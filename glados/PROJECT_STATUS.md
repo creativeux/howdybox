@@ -17,6 +17,10 @@ It should be updated whenever a significant change occurs in the architecture, r
 ## Current Focus
 *This section tracks the immediate work stack. Updates here should be specific.*
 
+### 0. Codebase Boilerplate
+-   [ ] **Project scaffolding**: Planning — `specs/2026-03-04_feature_codebaseBoilerplate/`
+    -   Backend (FastAPI + SQLModel + Alembic), Frontend (React + Vite + Tailwind), type generation (orval), Docker Compose (backend + frontend + Postgres), CI (GitHub Actions)
+
 ### 1. MVP — "First Dial Tone"
 -   [ ] **Guided Setup Wizard**: Not started — hardware prep, account connection (self-hosted/hosted fork), DID purchase, sub-account, HT801 config
 -   [ ] **Balance & Credit Visibility**: Not started
@@ -30,6 +34,25 @@ It should be updated whenever a significant change occurs in the architecture, r
 -   [ ] Multiple phone support
 -   [ ] Hosted service (multi-tenant, Stripe billing)
 
+## Architectural Standards (Enforced)
+
+See `glados/standards/` for full details. All severity `must`:
+
+- **Backend layered architecture** — service → repository → client for all external integrations
+- **Frontend state management** — TanStack Query + React Context + custom hooks only
+- **Type flow** — Python is source of truth, TypeScript types always generated via orval
+
+See `glados/philosophies/separation-of-concerns.md` for the guiding principle.
+
+## Compliance Debt
+
+Tracked in `glados/compliance-debt.md`. Philosophy: `glados/philosophies/compliance-awareness.md`.
+- CD-001: No auth/RBAC (P1)
+- CD-002: Plaintext secrets in .env (P2)
+- CD-003: No structured logging/audit (P1)
+- CD-004: No encryption at rest (P2)
+- CD-005: No data retention/deletion (P2)
+
 ## Known Issues / Technical Debt
 - Auth.js integration with Vite SPA may need evaluation — fallback to Lucia Auth or FastAPI authlib if awkward
 - Nomorobo API access/pricing needs research before spam protection implementation
@@ -39,3 +62,4 @@ It should be updated whenever a significant change occurs in the architecture, r
 - 2026-03-04: Competitive research completed (Tin Can, Pinwheel, ISP providers) — see `docs/market-analysis/`
 - 2026-03-04: VoIP.ms API reference consolidated — see `docs/voipms/`
 - 2026-03-04: Spam protection feature captured — see `specs/2026-03-04_feature_spam-protection/`
+- 2026-03-04: Architectural standards established — backend layering, frontend state management, type flow. See `glados/standards/`
