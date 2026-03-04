@@ -1,6 +1,6 @@
-# VoIP Manager
+# HowdyBox
 
-A management application that turns a vintage rotary phone (or any analog phone) into a parent-controlled home phone for kids — no screens, no apps, no smartphones.
+An application that turns a vintage rotary phone (or any analog phone) into a parent-controlled home phone for kids — no screens, no apps, no smartphones.
 
 Parents get a guided setup experience, parental controls that no other home phone solution offers, and full visibility into their child's phone activity. Kids get a real phone with real character that they can answer independently.
 
