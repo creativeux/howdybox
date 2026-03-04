@@ -1,0 +1,10 @@
+standards:
+  - file: backend-layered-architecture.md
+    scope: [backend]
+    severity: must
+  - file: frontend-state-management.md
+    scope: [frontend]
+    severity: must
+  - file: type-flow.md
+    scope: [api, backend, frontend]
+    severity: must

@@ -1,0 +1,50 @@
+# Compliance Debt Register
+
+Tracks architectural decisions that defer compliance requirements. Each entry must include a remediation plan.
+
+---
+
+## CD-001: No authentication on API endpoints
+- **Status**: Open
+- **Phase**: Boilerplate scaffold
+- **What**: API endpoints are unauthenticated during initial scaffold. No RBAC, no session management.
+- **Why**: Auth is out of scope for boilerplate — need to validate the stack first.
+- **Affects**: SOC 2 (access control), NIST (AC family), COPPA (parental verification)
+- **Remediation**: Implement auth (Auth.js or FastAPI authlib) before any real user data flows through the system. Design RBAC with at least parent/admin roles from the start.
+- **Priority**: P1 — must fix before any deployment with real data
+
+## CD-002: VoIP.ms credentials in plaintext .env
+- **Status**: Open
+- **Phase**: Boilerplate scaffold
+- **What**: VoIP.ms API credentials stored in `.env` file, loaded via Pydantic BaseSettings. No secrets manager integration.
+- **Why**: Simplest approach for local dev and initial Docker deployment.
+- **Affects**: SOC 2 (secret management), NIST (SC family)
+- **Remediation**: For hosted deployment, migrate to a secrets manager (AWS Secrets Manager, Vault, or platform-native like Railway/Fly secrets). `.env` remains acceptable for self-hosted/local dev.
+- **Priority**: P2 — must fix before hosted/paid service
+
+## CD-003: No structured logging or audit trail
+- **Status**: Open
+- **Phase**: Boilerplate scaffold
+- **What**: No logging framework configured. No audit trail for API access or data changes.
+- **Why**: Not in scope for boilerplate — adds complexity before there's behavior to log.
+- **Affects**: SOC 2 (monitoring/logging), NIST (AU family), FERPA (access records)
+- **Remediation**: Add structured logging (structlog or similar) with explicit PII exclusion. Add audit middleware to FastAPI that logs access events without sensitive data. Design log retention policy.
+- **Priority**: P1 — must fix before any real user data
+
+## CD-004: No data encryption at rest
+- **Status**: Open
+- **Phase**: Boilerplate scaffold
+- **What**: PostgreSQL stores data without field-level encryption. Docker volume is not encrypted.
+- **Why**: Unnecessary complexity for scaffold phase with no real data.
+- **Affects**: SOC 2 (encryption), NIST (SC-28), FERPA (data protection), COPPA (children's data)
+- **Remediation**: Enable PostgreSQL TDE or use application-level encryption for PII fields (contact names, phone numbers, call logs). For hosted: use managed Postgres with encryption at rest enabled.
+- **Priority**: P2 — must fix before real user data in hosted environment
+
+## CD-005: No data retention or deletion policy
+- **Status**: Open
+- **Phase**: Boilerplate scaffold
+- **What**: No mechanism for data expiry, user data export, or account deletion.
+- **Why**: No data to retain or delete yet.
+- **Affects**: COPPA (parental deletion rights), FERPA (access/amendment rights), SOC 2 (data lifecycle)
+- **Remediation**: Design retention policies for call logs, contacts, and account data. Implement hard-delete capability for account removal. Add data export endpoint.
+- **Priority**: P2 — must fix before paid users
