@@ -4,8 +4,8 @@ This document reflects the *current state* of the codebase and project.
 It should be updated whenever a significant change occurs in the architecture, roadmap, or standards.
 
 ## Project Overview
-**Mission**: [Link to mission.md or brief summary]
-**Current Phase**: [Planning / Implementation / Maintenance]
+**Mission**: [MISSION.md](/MISSION.md) — A management application that makes VoIP-based home phones accessible for families, providing screen-free communication for kids with parental controls.
+**Current Phase**: Planning
 
 ## Architecture
 [High-level description of the current architecture]
