@@ -1,2 +1,23 @@
-.idea
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+backend/.venv/
+*.egg
+
+# Node
+node_modules/
+dist/
+
+# Environment
 .env
+
+# IDE
+.idea
+.vscode/
+.DS_Store
+*.sw?
+
+# Generated
+frontend/src/api/generated/*
+!frontend/src/api/generated/.gitkeep
