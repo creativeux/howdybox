@@ -31,6 +31,11 @@ jobs:
           source .venv/bin/activate
           ruff check app/ tests/
 
+      - name: Format check
+        run: |
+          source .venv/bin/activate
+          ruff format --check app/ tests/
+
       - name: Test
         run: |
           source .venv/bin/activate
@@ -60,6 +65,12 @@ jobs:
 
       - name: Lint
         run: pnpm run lint
+
+      - name: Format check
+        run: pnpm exec prettier --check 'src/**/*.{ts,tsx}'
+
+      - name: Type check
+        run: pnpm exec tsc -b
 
       - name: Test
         run: pnpm run test

@@ -18,9 +18,7 @@ export function Dashboard() {
           <h2 className="mb-4 text-sm font-medium text-gray-500 uppercase tracking-wide">
             System Health
           </h2>
-          {health.isLoading && (
-            <p className="text-gray-400">Checking...</p>
-          )}
+          {health.isLoading && <p className="text-gray-400">Checking...</p>}
           {health.isError && (
             <p className="text-red-600">Unable to reach backend</p>
           )}
@@ -29,14 +27,10 @@ export function Dashboard() {
               <div className="flex items-center gap-2">
                 <span
                   className={`h-2.5 w-2.5 rounded-full ${
-                    health.data.status === "ok"
-                      ? "bg-green-500"
-                      : "bg-red-500"
+                    health.data.status === "ok" ? "bg-green-500" : "bg-red-500"
                   }`}
                 />
-                <span className="text-gray-900">
-                  API: {health.data.status}
-                </span>
+                <span className="text-gray-900">API: {health.data.status}</span>
               </div>
               <div className="flex items-center gap-2">
                 <span
@@ -59,13 +53,9 @@ export function Dashboard() {
           <h2 className="mb-4 text-sm font-medium text-gray-500 uppercase tracking-wide">
             VoIP.ms Balance
           </h2>
-          {balance.isLoading && (
-            <p className="text-gray-400">Loading...</p>
-          )}
+          {balance.isLoading && <p className="text-gray-400">Loading...</p>}
           {balance.isError && (
-            <p className="text-red-600">
-              Unable to fetch balance
-            </p>
+            <p className="text-red-600">Unable to fetch balance</p>
           )}
           {balance.data && (
             <div className="space-y-2">
@@ -73,8 +63,8 @@ export function Dashboard() {
                 ${balance.data.current_balance}
               </p>
               <p className="text-sm text-gray-500">
-                {balance.data.calls_in_progress} calls in progress
-                &middot; {balance.data.calls_total} total
+                {balance.data.calls_in_progress} calls in progress &middot;{" "}
+                {balance.data.calls_total} total
               </p>
               <p className="text-sm text-gray-500">
                 Time played: {balance.data.time_played}
