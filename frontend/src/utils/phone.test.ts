@@ -1,0 +1,32 @@
+import { describe, expect, it } from "vitest";
+import { formatPhoneNumber } from "./phone";
+
+describe("formatPhoneNumber", () => {
+  it("formats 10-digit number", () => {
+    expect(formatPhoneNumber("5551234567")).toBe("+1 (555) 123-4567");
+  });
+
+  it("formats 11-digit number starting with 1", () => {
+    expect(formatPhoneNumber("15551234567")).toBe("+1 (555) 123-4567");
+  });
+
+  it("strips non-digit characters before formatting", () => {
+    expect(formatPhoneNumber("(555) 123-4567")).toBe("+1 (555) 123-4567");
+  });
+
+  it("passes through international numbers", () => {
+    expect(formatPhoneNumber("+44 20 7946 0958")).toBe("+44 20 7946 0958");
+  });
+
+  it("passes through empty string", () => {
+    expect(formatPhoneNumber("")).toBe("");
+  });
+
+  it("passes through non-numeric strings", () => {
+    expect(formatPhoneNumber("Unknown")).toBe("Unknown");
+  });
+
+  it("passes through short numbers", () => {
+    expect(formatPhoneNumber("911")).toBe("911");
+  });
+});
