@@ -60,6 +60,10 @@ class DiagnosticsRepository:
                     description=acct.description,
                     is_active=True,
                     pop_servers=pop_servers,
+                    nat=acct.nat,
+                    allowed_codecs=acct.allowed_codecs,
+                    internal_dialtime=acct.internal_dialtime,
+                    callerid_number=acct.callerid_number,
                 )
         logger.warning(
             "Sub-account '%s' not found in %d accounts",
@@ -90,4 +94,8 @@ class DiagnosticsRepository:
             routing_target=routing,
             routes_to_sub_account=routes_to,
             pop_server=pop_server,
+            failover_busy=did_info.failover_busy,
+            failover_unreachable=did_info.failover_unreachable,
+            failover_noanswer=did_info.failover_noanswer,
+            dialtime=did_info.dialtime,
         )

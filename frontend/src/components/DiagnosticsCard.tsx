@@ -90,6 +90,21 @@ export function DiagnosticsCard() {
                       POP: {data.sub_account.pop_servers.join(", ")}
                     </p>
                   )}
+                {(data.sub_account.nat ||
+                  data.sub_account.allowed_codecs ||
+                  data.sub_account.internal_dialtime) && (
+                  <p className="text-xs text-gray-500">
+                    {[
+                      data.sub_account.nat && `NAT: ${data.sub_account.nat}`,
+                      data.sub_account.allowed_codecs &&
+                        `Codecs: ${data.sub_account.allowed_codecs}`,
+                      data.sub_account.internal_dialtime &&
+                        `Dial time: ${data.sub_account.internal_dialtime}s`,
+                    ]
+                      .filter(Boolean)
+                      .join(" \u00b7 ")}
+                  </p>
+                )}
               </div>
             </div>
           )}
@@ -111,6 +126,28 @@ export function DiagnosticsCard() {
                 {data.did_routing.pop_server && (
                   <p className="text-xs text-gray-500">
                     POP: {data.did_routing.pop_server}
+                  </p>
+                )}
+                {(data.did_routing.failover_busy ||
+                  data.did_routing.failover_unreachable ||
+                  data.did_routing.failover_noanswer) && (
+                  <p className="text-xs text-gray-500">
+                    Failover:{" "}
+                    {[
+                      data.did_routing.failover_busy &&
+                        `busy \u2192 ${data.did_routing.failover_busy}`,
+                      data.did_routing.failover_unreachable &&
+                        `unreach \u2192 ${data.did_routing.failover_unreachable}`,
+                      data.did_routing.failover_noanswer &&
+                        `no answer \u2192 ${data.did_routing.failover_noanswer}`,
+                    ]
+                      .filter(Boolean)
+                      .join(" \u00b7 ")}
+                  </p>
+                )}
+                {data.did_routing.dialtime && (
+                  <p className="text-xs text-gray-500">
+                    Dial time: {data.did_routing.dialtime}s
                   </p>
                 )}
               </div>

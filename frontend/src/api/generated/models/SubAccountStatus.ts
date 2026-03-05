@@ -13,4 +13,8 @@ export interface SubAccountStatus {
   description: string;
   is_active: boolean;
   pop_servers?: string[];
+  nat?: string;
+  allowed_codecs?: string;
+  internal_dialtime?: string;
+  callerid_number?: string;
 }

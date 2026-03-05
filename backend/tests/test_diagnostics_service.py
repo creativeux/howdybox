@@ -42,6 +42,10 @@ def _mock_sub_accounts() -> VoipMsSubAccountsResponse:
                 account="100000_VoIP",
                 username="100000_VoIP",
                 description="HowdyBox Phone",
+                nat="yes",
+                allowed_codecs="ulaw;g729",
+                internal_dialtime="60",
+                callerid_number="5551234567",
             )
         ],
     )
@@ -55,6 +59,10 @@ def _mock_dids() -> VoipMsDIDsInfoResponse:
                 did="5551234567",
                 routing="account:100000_VoIP",
                 description="Main",
+                failover_busy="sys:busy",
+                failover_unreachable="sys:busy",
+                failover_noanswer="sys:busy",
+                dialtime="60",
             )
         ],
     )

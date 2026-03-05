@@ -54,6 +54,10 @@ class VoipMsSubAccount(BaseModel):
     device_type: str = ""
     pop_restriction: str = ""
     enable_pop_restriction: str = ""
+    nat: str = ""
+    allowed_codecs: str = ""
+    internal_dialtime: str = ""
+    callerid_number: str = ""
 
 
 class VoipMsSubAccountsResponse(BaseModel):
@@ -70,6 +74,10 @@ class VoipMsDIDInfo(BaseModel):
     routing: str = ""
     pop: str = ""
     description: str = ""
+    failover_busy: str = ""
+    failover_unreachable: str = ""
+    failover_noanswer: str = ""
+    dialtime: str = ""
 
 
 class VoipMsDIDsInfoResponse(BaseModel):
@@ -103,6 +111,10 @@ class SubAccountStatus(BaseModel):
     description: str
     is_active: bool
     pop_servers: list[str] = []
+    nat: str = ""
+    allowed_codecs: str = ""
+    internal_dialtime: str = ""
+    callerid_number: str = ""
 
 
 class DIDRoutingInfo(BaseModel):
@@ -112,6 +124,10 @@ class DIDRoutingInfo(BaseModel):
     routing_target: str
     routes_to_sub_account: bool
     pop_server: str | None = None
+    failover_busy: str = ""
+    failover_unreachable: str = ""
+    failover_noanswer: str = ""
+    dialtime: str = ""
 
 
 class DiagnosticsResponse(BaseModel):
