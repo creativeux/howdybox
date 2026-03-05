@@ -58,7 +58,7 @@ class DiagnosticsRepository:
                 return SubAccountStatus(
                     account=acct.account or acct.username,
                     description=acct.description,
-                    is_active=True,
+                    is_active=False,
                     pop_servers=pop_servers,
                     nat=acct.nat,
                     allowed_codecs=acct.allowed_codecs,
@@ -82,7 +82,7 @@ class DiagnosticsRepository:
             return None
         did_info = raw.dids[0]
         routing = did_info.routing
-        routes_to = sub_account in routing
+        routes_to = routing == f"account:{sub_account}"
         pop_server: str | None = None
         if did_info.pop:
             if pop_map:
