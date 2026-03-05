@@ -13,7 +13,10 @@ export async function apiFetch<T>(
   });
 
   if (!response.ok) {
-    throw new Error(`API error: ${response.status}`);
+    const body = await response.json().catch(() => ({}));
+    const detail =
+      (body as Record<string, unknown>).detail ?? `HTTP ${response.status}`;
+    throw new Error(String(detail));
   }
 
   return response.json() as Promise<T>;

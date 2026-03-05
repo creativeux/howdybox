@@ -9,6 +9,7 @@ export default defineConfig({
       mode: "tags-split",
       target: "./src/api/generated",
       schemas: "./src/api/generated/models",
+      namingConvention: "PascalCase",
       client: "fetch",
       baseUrl: "",
       override: {

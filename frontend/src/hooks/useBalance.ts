@@ -1,12 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "../api/client";
-
-export interface AccountBalance {
-  current_balance: string;
-  calls_in_progress: number;
-  calls_total: number;
-  time_played: string;
-}
+import type { AccountBalance } from "../api/generated/models";
 
 export function useBalance() {
   return useQuery({
