@@ -9,6 +9,10 @@ import type { CallStats } from "./CallStats";
 
 /**
  * API response for GET /api/calls.
+
+Note: ``total`` is the count of calls after applying any disposition
+filter, while ``stats.total_calls`` always reflects the unfiltered
+total for the date range.
  */
 export interface CallLogResponse {
   calls: CallRecord[];

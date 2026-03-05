@@ -1,3 +1,4 @@
+import { DiagnosticsCard } from "../components/DiagnosticsCard";
 import { useBalance } from "../hooks/useBalance";
 import { useHealth } from "../hooks/useHealth";
 
@@ -72,6 +73,9 @@ export function Dashboard() {
             </div>
           )}
         </div>
+
+        {/* Phone Status */}
+        <DiagnosticsCard />
       </div>
     </div>
   );
