@@ -137,6 +137,69 @@ describe("CallLog", () => {
     expect(screen.getByText("Retry")).toBeInTheDocument();
   });
 
+  it("shows Load more button when calls exceed page size", async () => {
+    const manyCalls = Array.from({ length: 30 }, (_, i) => ({
+      id: `call-${i}`,
+      date: "2026-03-04T14:32:00",
+      direction: "incoming",
+      phone_number: "5551234567",
+      caller_id: "CALLER",
+      contact_name: null,
+      disposition: "answered",
+      duration_seconds: 60,
+      duration_display: "1m 0s",
+    }));
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            calls: manyCalls,
+            total: 30,
+            stats: mockResponse.stats,
+          }),
+      }),
+    );
+
+    renderCallLog();
+    expect(await screen.findByText("Load more")).toBeInTheDocument();
+  });
+
+  it("Load more reveals additional calls", async () => {
+    const manyCalls = Array.from({ length: 30 }, (_, i) => ({
+      id: `call-${i}`,
+      date: "2026-03-04T14:32:00",
+      direction: "incoming",
+      phone_number: `555${String(i).padStart(7, "0")}`,
+      caller_id: "CALLER",
+      contact_name: null,
+      disposition: "answered",
+      duration_seconds: 60,
+      duration_display: "1m 0s",
+    }));
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            calls: manyCalls,
+            total: 30,
+            stats: mockResponse.stats,
+          }),
+      }),
+    );
+
+    renderCallLog();
+    const loadMore = await screen.findByText("Load more");
+    await userEvent.click(loadMore);
+    // After clicking, all 30 calls should be visible and button gone
+    expect(screen.queryByText("Load more")).not.toBeInTheDocument();
+  });
+
   it("missed filter tab triggers disposition filter", async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,

@@ -35,21 +35,14 @@ def format_duration(seconds: int) -> str:
 
 
 def _safe_seconds(entry: VoipMsCDREntry) -> int:
-    try:
-        val = int(entry.seconds)
-        if val < 0:
-            logger.warning(
-                "Negative seconds for CDR %s, defaulting to 0",
-                entry.uniqueid,
-            )
-            return 0
-        return val
-    except (ValueError, TypeError):
+    # Pydantic guarantees entry.seconds is int; guard only against negative values.
+    if entry.seconds < 0:
         logger.warning(
-            "Non-numeric seconds for CDR %s, defaulting to 0",
+            "Negative seconds for CDR %s, defaulting to 0",
             entry.uniqueid,
         )
         return 0
+    return entry.seconds
 
 
 def _map_disposition(raw: str) -> CallDisposition:
