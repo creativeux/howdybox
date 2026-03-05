@@ -47,6 +47,7 @@ class DiagnosticSnapshot(SQLModel, table=True):
     did: str = ""
     sub_account: str = ""
 
+    snapshot_data: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
     raw_data: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
     anomaly_flags: list[dict[str, Any]] = Field(
         default_factory=list, sa_column=Column(JSON)
@@ -99,6 +100,7 @@ class SnapshotReport(BaseModel):
     status: str
     did: str
     sub_account: str
+    snapshot_data: dict[str, Any]
     raw_data: dict[str, Any]
     anomalies: list[AnomalyFlag]
     collection_errors: dict[str, str]

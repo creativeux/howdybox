@@ -261,7 +261,7 @@ _ANOMALY_CHECKS = [
 
 
 class SnapshotRepository:
-    def build_raw_data(
+    def build_snapshot_data(
         self,
         *,
         did_info: Any,
@@ -282,10 +282,10 @@ class SnapshotRepository:
         disas: Any,
         sip_uris: Any,
     ) -> tuple[dict[str, Any], dict[str, str]]:
-        """Assemble all API results into a raw_data dict.
+        """Assemble all API results into a snapshot_data dict.
 
         Each parameter is either a successful response or an exception.
-        Returns (raw_data, collection_errors).
+        Returns (snapshot_data, collection_errors).
         """
         raw_data: dict[str, Any] = {}
         errors: dict[str, str] = {}

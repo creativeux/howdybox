@@ -117,12 +117,12 @@ def _healthy_api_results():
     }
 
 
-# --- build_raw_data ---
+# --- build_snapshot_data ---
 
 
-def test_build_raw_data_all_success(repo):
+def test_build_snapshot_data_all_success(repo):
     results = _healthy_api_results()
-    raw_data, errors = repo.build_raw_data(**results)
+    raw_data, errors = repo.build_snapshot_data(**results)
     assert errors == {}
     assert raw_data["did_config"]["did"] == "5551234567"
     assert raw_data["registration"]["registered"] == "yes"
@@ -130,12 +130,12 @@ def test_build_raw_data_all_success(repo):
     assert len(raw_data["cdr_inbound"]) == 1
 
 
-def test_build_raw_data_handles_exceptions(repo):
+def test_build_snapshot_data_handles_exceptions(repo):
     results = _healthy_api_results()
     results["balance"] = TimeoutError("Connection timed out")
     results["cdr_inbound"] = ConnectionError("DNS failure")
 
-    raw_data, errors = repo.build_raw_data(**results)
+    raw_data, errors = repo.build_snapshot_data(**results)
     assert "balance" in errors
     assert "cdr_inbound" in errors
     assert "balance" not in raw_data
@@ -557,7 +557,7 @@ def test_flag_zero_duration_failures_small_sample():
 
 def test_compute_anomalies_healthy_returns_empty(repo):
     results = _healthy_api_results()
-    raw_data, _ = repo.build_raw_data(**results)
+    raw_data, _ = repo.build_snapshot_data(**results)
     anomalies = repo.compute_anomalies(raw_data)
     # Healthy data should have no critical/warning flags
     # (may have "no_inbound_cdr" info if only 1 CDR entry — that's fine)

@@ -38,7 +38,8 @@ def _seed_snapshot(session, **kwargs):
         "did": "5551234567",
         "sub_account": "test_sub",
         "status": SnapshotStatus.COMPLETE,
-        "raw_data": {"did_config": {"did": "5551234567"}},
+        "snapshot_data": {"did_config": {"did": "5551234567"}},
+        "raw_data": {"getDIDsInfo": {"dids": [{"did": "5551234567"}]}},
         "anomaly_flags": [],
         "collection_errors": {},
     }
@@ -121,6 +122,7 @@ class TestCaptureSnapshot:
             status=SnapshotStatus.COMPLETE,
             did="5551234567",
             sub_account="test",
+            snapshot_data={},
             raw_data={},
             anomalies=[],
             collection_errors={},

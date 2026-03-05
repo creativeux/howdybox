@@ -39,6 +39,7 @@ export interface SnapshotReport {
   status: SnapshotStatus;
   did: string;
   sub_account: string;
+  snapshot_data: Record<string, unknown>;
   raw_data: Record<string, unknown>;
   anomalies: AnomalyFlag[];
   collection_errors: Record<string, string>;
