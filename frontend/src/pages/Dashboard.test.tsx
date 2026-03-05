@@ -17,4 +17,18 @@ describe("Dashboard", () => {
 
     expect(screen.getByText("HowdyBox")).toBeInTheDocument();
   });
+
+  it("renders the Phone Status card", () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <Dashboard />
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByText("Phone Status")).toBeInTheDocument();
+  });
 });

@@ -1,7 +1,18 @@
+import logging
+import os
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.routers import balance, cdr, health
+from app.routers import balance, cdr, diagnostics, health
+
+logging.basicConfig(
+    level=getattr(logging, os.environ.get("LOG_LEVEL", "INFO").upper(), logging.INFO),
+    format="%(levelname)s %(name)s: %(message)s",
+)
+# Suppress httpx/httpcore loggers — they log full URLs including credentials
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 app = FastAPI(title="HowdyBox", version="0.1.0")
 
@@ -16,3 +27,4 @@ app.add_middleware(
 app.include_router(health.router)
 app.include_router(balance.router)
 app.include_router(cdr.router)
+app.include_router(diagnostics.router)
