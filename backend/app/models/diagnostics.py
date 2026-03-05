@@ -60,6 +60,7 @@ class VoipMsSubAccount(BaseModel):
     enable_pop_restriction: str = ""
     nat: str = ""
     allowed_codecs: str = ""
+    max_expiry: str = ""
     internal_dialtime: str = ""
     callerid_number: str = ""
 
