@@ -143,6 +143,97 @@ def _check_high_inbound_failure_rate(
     return None
 
 
+def _check_inbound_unreachable(data: dict[str, Any]) -> AnomalyFlag | None:
+    """Flag when failed inbound calls show 'Channel not available' —
+    meaning VoIP.ms sent the INVITE but the ATA didn't respond."""
+    inbound = data.get("cdr_inbound", [])
+    if len(inbound) < 3:
+        return None
+
+    unreachable = 0
+    for c in inbound:
+        desc = c.get("description", "").lower()
+        if c.get("disposition") != "ANSWERED" and (
+            "channel not available" in desc or "failover unreachable" in desc
+        ):
+            unreachable += 1
+
+    if unreachable == 0:
+        return None
+
+    pct = unreachable / len(inbound)
+    if pct >= 0.25:
+        return AnomalyFlag(
+            id="inbound_unreachable",
+            section="Call Records",
+            severity=AnomalySeverity.CRITICAL,
+            title="Inbound Calls Not Reaching Phone",
+            detail=(
+                f"{unreachable}/{len(inbound)} inbound calls "
+                f"failed as 'Channel not available' in the last "
+                f"48 hours. VoIP.ms is routing correctly but "
+                f"cannot reach the phone — likely a NAT/firewall "
+                f"issue."
+            ),
+        )
+    return None
+
+
+def _check_long_registration_interval(
+    data: dict[str, Any],
+) -> AnomalyFlag | None:
+    """Flag when the sub-account max_expiry is too long for NAT."""
+    config = data.get("sub_account_config", {})
+    if not config:
+        return None
+    try:
+        expiry = int(config.get("max_expiry", "0"))
+    except (ValueError, TypeError):
+        return None
+    if expiry > 300:
+        return AnomalyFlag(
+            id="long_registration_interval",
+            section="Registration",
+            severity=AnomalySeverity.WARNING,
+            title="Long Registration Interval",
+            detail=(
+                f"Sub-account max_expiry is {expiry}s "
+                f"({expiry // 60} minutes). Behind NAT, intervals "
+                f"over 5 minutes risk the NAT pinhole closing "
+                f"between re-registrations, making the phone "
+                f"unreachable for inbound calls."
+            ),
+        )
+    return None
+
+
+def _check_zero_duration_failures(
+    data: dict[str, Any],
+) -> AnomalyFlag | None:
+    """Flag when all failed inbound calls have zero duration —
+    the call never reached the device at all."""
+    inbound = data.get("cdr_inbound", [])
+    failed = [c for c in inbound if c.get("disposition") != "ANSWERED"]
+    if len(failed) < 3:
+        return None
+
+    zero_dur = sum(1 for c in failed if c.get("seconds", -1) == 0)
+    if zero_dur == len(failed):
+        return AnomalyFlag(
+            id="zero_duration_failures",
+            section="Call Records",
+            severity=AnomalySeverity.WARNING,
+            title="All Failed Calls Are Zero-Duration",
+            detail=(
+                f"All {len(failed)} failed inbound calls have "
+                f"0-second duration — the calls never connected "
+                f"to the phone at all. This points to a network "
+                f"path issue rather than a configuration problem."
+            ),
+        )
+    return None
+
+
 def _check_no_inbound_cdr(data: dict[str, Any]) -> AnomalyFlag | None:
     if len(data.get("cdr_inbound", [])) == 0:
         return AnomalyFlag(
@@ -162,6 +253,9 @@ _ANOMALY_CHECKS = [
     _check_missing_failovers,
     _check_pop_mismatch,
     _check_high_inbound_failure_rate,
+    _check_inbound_unreachable,
+    _check_long_registration_interval,
+    _check_zero_duration_failures,
     _check_no_inbound_cdr,
 ]
 

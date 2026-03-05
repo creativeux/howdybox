@@ -22,12 +22,15 @@ from app.models.snapshot import AnomalySeverity
 from app.repositories.snapshot import (
     SnapshotRepository,
     _check_high_inbound_failure_rate,
+    _check_inbound_unreachable,
+    _check_long_registration_interval,
     _check_low_balance,
     _check_missing_failovers,
     _check_no_inbound_cdr,
     _check_not_registered,
     _check_pop_mismatch,
     _check_routing_to_system,
+    _check_zero_duration_failures,
 )
 
 
@@ -176,6 +179,11 @@ def test_flag_not_registered_healthy():
     assert flag is None
 
 
+def test_flag_not_registered_missing_key():
+    flag = _check_not_registered({})
+    assert flag is None
+
+
 def test_flag_pop_mismatch():
     flag = _check_pop_mismatch(
         {
@@ -185,6 +193,7 @@ def test_flag_pop_mismatch():
     )
     assert flag is not None
     assert flag.id == "pop_mismatch"
+    assert flag.severity == AnomalySeverity.WARNING
 
 
 def test_flag_pop_mismatch_healthy():
@@ -194,6 +203,16 @@ def test_flag_pop_mismatch_healthy():
             "registrations": [{"server_pop": "1"}],
         }
     )
+    assert flag is None
+
+
+def test_flag_pop_mismatch_no_registrations():
+    flag = _check_pop_mismatch({"did_config": {"pop": "1"}, "registrations": []})
+    assert flag is None
+
+
+def test_flag_pop_mismatch_no_did_config():
+    flag = _check_pop_mismatch({"registrations": [{"server_pop": "2"}]})
     assert flag is None
 
 
@@ -211,8 +230,33 @@ def test_flag_low_balance():
     assert flag.id == "low_balance"
 
 
+def test_flag_negative_balance():
+    flag = _check_low_balance({"balance": {"current_balance": "-5.00"}})
+    assert flag is not None
+    assert flag.severity == AnomalySeverity.CRITICAL
+    assert flag.id == "zero_balance"
+
+
+def test_flag_balance_at_boundary():
+    """$1.00 exactly is <= 1.0, so it should trigger low_balance."""
+    flag = _check_low_balance({"balance": {"current_balance": "1.00"}})
+    assert flag is not None
+    assert flag.severity == AnomalySeverity.WARNING
+    assert flag.id == "low_balance"
+
+
+def test_flag_balance_just_above_boundary():
+    flag = _check_low_balance({"balance": {"current_balance": "1.01"}})
+    assert flag is None
+
+
 def test_flag_balance_healthy():
     flag = _check_low_balance({"balance": {"current_balance": "25.00"}})
+    assert flag is None
+
+
+def test_flag_balance_missing_key():
+    flag = _check_low_balance({})
     assert flag is None
 
 
@@ -227,8 +271,32 @@ def test_flag_missing_failovers():
         }
     )
     assert flag is not None
+    assert flag.id == "missing_failovers"
+    assert flag.severity == AnomalySeverity.WARNING
     assert "busy" in flag.detail
     assert "no answer" in flag.detail
+    assert "unreachable" not in flag.detail
+
+
+def test_flag_missing_failovers_all_missing():
+    flag = _check_missing_failovers(
+        {
+            "did_config": {
+                "failover_busy": "",
+                "failover_unreachable": "",
+                "failover_noanswer": "",
+            }
+        }
+    )
+    assert flag is not None
+    assert "busy" in flag.detail
+    assert "unreachable" in flag.detail
+    assert "no answer" in flag.detail
+
+
+def test_flag_missing_failovers_no_did_config():
+    flag = _check_missing_failovers({})
+    assert flag is None
 
 
 def test_flag_missing_failovers_healthy():
@@ -244,14 +312,25 @@ def test_flag_missing_failovers_healthy():
     assert flag is None
 
 
-def test_flag_routing_to_system():
-    flag = _check_routing_to_system({"did_config": {"routing": "sys:busy"}})
+@pytest.mark.parametrize(
+    "routing",
+    ["sys:busy", "sys:hangup", "sys:noservice", "sys:disconnected"],
+)
+def test_flag_routing_to_system(routing):
+    flag = _check_routing_to_system({"did_config": {"routing": routing}})
     assert flag is not None
+    assert flag.id == "routing_to_system"
     assert flag.severity == AnomalySeverity.CRITICAL
+    assert routing in flag.detail
 
 
 def test_flag_routing_to_system_healthy():
     flag = _check_routing_to_system({"did_config": {"routing": "account:100000_VoIP"}})
+    assert flag is None
+
+
+def test_flag_routing_to_system_no_did_config():
+    flag = _check_routing_to_system({})
     assert flag is None
 
 
@@ -278,10 +357,27 @@ def test_flag_high_inbound_failure_rate_healthy():
     assert flag is None
 
 
+def test_flag_high_inbound_failure_rate_at_boundary():
+    """Exactly 50% failure rate should NOT trigger (> 0.5 required)."""
+    cdr = [
+        {"disposition": "FAILED"},
+        {"disposition": "FAILED"},
+        {"disposition": "ANSWERED"},
+        {"disposition": "ANSWERED"},
+    ]
+    flag = _check_high_inbound_failure_rate({"cdr_inbound": cdr})
+    assert flag is None
+
+
 def test_flag_high_inbound_failure_rate_small_sample():
     cdr = [{"disposition": "FAILED"}, {"disposition": "FAILED"}]
     flag = _check_high_inbound_failure_rate({"cdr_inbound": cdr})
     assert flag is None  # below min sample size
+
+
+def test_flag_high_inbound_failure_rate_no_cdr():
+    flag = _check_high_inbound_failure_rate({"cdr_inbound": []})
+    assert flag is None
 
 
 def test_flag_no_inbound_cdr():
@@ -292,6 +388,167 @@ def test_flag_no_inbound_cdr():
 
 def test_flag_no_inbound_cdr_healthy():
     flag = _check_no_inbound_cdr({"cdr_inbound": [{"disposition": "ANSWERED"}]})
+    assert flag is None
+
+
+# --- Inbound unreachable ---
+
+
+def test_flag_inbound_unreachable():
+    cdr = [
+        {
+            "disposition": "NO ANSWER",
+            "description": "Channel not available → Failover Unreachable",
+        },
+        {
+            "disposition": "NO ANSWER",
+            "description": "Channel not available → Failover Unreachable",
+        },
+        {
+            "disposition": "NO ANSWER",
+            "description": "Channel not available → Failover Unreachable",
+        },
+        {"disposition": "ANSWERED", "description": "Answered"},
+    ]
+    flag = _check_inbound_unreachable({"cdr_inbound": cdr})
+    assert flag is not None
+    assert flag.severity == AnomalySeverity.CRITICAL
+    assert flag.id == "inbound_unreachable"
+    assert "3/4" in flag.detail
+
+
+def test_flag_inbound_unreachable_healthy():
+    cdr = [
+        {"disposition": "ANSWERED", "description": "Answered"},
+        {"disposition": "ANSWERED", "description": "Answered"},
+        {"disposition": "ANSWERED", "description": "Answered"},
+        {
+            "disposition": "NO ANSWER",
+            "description": "No answer → Failover No Answer",
+        },
+    ]
+    flag = _check_inbound_unreachable({"cdr_inbound": cdr})
+    assert flag is None
+
+
+def test_flag_inbound_unreachable_below_threshold():
+    """1/4 unreachable = 25%, threshold is >= 25% so this triggers."""
+    cdr = [
+        {
+            "disposition": "NO ANSWER",
+            "description": "Channel not available",
+        },
+        {"disposition": "ANSWERED", "description": "Answered"},
+        {"disposition": "ANSWERED", "description": "Answered"},
+        {"disposition": "ANSWERED", "description": "Answered"},
+    ]
+    flag = _check_inbound_unreachable({"cdr_inbound": cdr})
+    assert flag is not None
+    assert flag.id == "inbound_unreachable"
+
+
+def test_flag_inbound_unreachable_just_under_threshold():
+    """1/5 = 20%, below 25% threshold — should not trigger."""
+    cdr = [
+        {
+            "disposition": "NO ANSWER",
+            "description": "Channel not available",
+        },
+        {"disposition": "ANSWERED", "description": "Answered"},
+        {"disposition": "ANSWERED", "description": "Answered"},
+        {"disposition": "ANSWERED", "description": "Answered"},
+        {"disposition": "ANSWERED", "description": "Answered"},
+    ]
+    flag = _check_inbound_unreachable({"cdr_inbound": cdr})
+    assert flag is None
+
+
+def test_flag_inbound_unreachable_small_sample():
+    cdr = [
+        {
+            "disposition": "NO ANSWER",
+            "description": "Channel not available",
+        }
+    ]
+    flag = _check_inbound_unreachable({"cdr_inbound": cdr})
+    assert flag is None
+
+
+# --- Long registration interval ---
+
+
+def test_flag_long_registration_interval():
+    flag = _check_long_registration_interval(
+        {"sub_account_config": {"max_expiry": "3600"}}
+    )
+    assert flag is not None
+    assert flag.id == "long_registration_interval"
+    assert "3600s" in flag.detail
+    assert "60 minutes" in flag.detail
+
+
+def test_flag_long_registration_interval_at_boundary():
+    """Exactly 300s should NOT trigger (> 300 required)."""
+    flag = _check_long_registration_interval(
+        {"sub_account_config": {"max_expiry": "300"}}
+    )
+    assert flag is None
+
+
+def test_flag_long_registration_interval_just_above():
+    flag = _check_long_registration_interval(
+        {"sub_account_config": {"max_expiry": "301"}}
+    )
+    assert flag is not None
+    assert flag.id == "long_registration_interval"
+
+
+def test_flag_long_registration_interval_healthy():
+    flag = _check_long_registration_interval(
+        {"sub_account_config": {"max_expiry": "120"}}
+    )
+    assert flag is None
+
+
+def test_flag_long_registration_interval_missing():
+    flag = _check_long_registration_interval({})
+    assert flag is None
+
+
+# --- Zero-duration failures ---
+
+
+def test_flag_zero_duration_failures():
+    cdr = [
+        {"disposition": "NO ANSWER", "seconds": 0},
+        {"disposition": "BUSY", "seconds": 0},
+        {"disposition": "FAILED", "seconds": 0},
+        {"disposition": "ANSWERED", "seconds": 90},
+    ]
+    flag = _check_zero_duration_failures({"cdr_inbound": cdr})
+    assert flag is not None
+    assert flag.id == "zero_duration_failures"
+    assert "3 failed" in flag.detail
+
+
+def test_flag_zero_duration_failures_mixed():
+    """Some failures have nonzero duration — don't flag."""
+    cdr = [
+        {"disposition": "NO ANSWER", "seconds": 15},
+        {"disposition": "NO ANSWER", "seconds": 0},
+        {"disposition": "FAILED", "seconds": 0},
+        {"disposition": "ANSWERED", "seconds": 90},
+    ]
+    flag = _check_zero_duration_failures({"cdr_inbound": cdr})
+    assert flag is None
+
+
+def test_flag_zero_duration_failures_small_sample():
+    cdr = [
+        {"disposition": "FAILED", "seconds": 0},
+        {"disposition": "ANSWERED", "seconds": 90},
+    ]
+    flag = _check_zero_duration_failures({"cdr_inbound": cdr})
     assert flag is None
 
 
