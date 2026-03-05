@@ -1,0 +1,144 @@
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.pool import StaticPool
+from sqlmodel import Session, SQLModel, create_engine
+
+from app.db import get_session
+from app.main import app
+from app.models.snapshot import (
+    DiagnosticSnapshot,
+    SnapshotStatus,
+)
+
+
+@pytest.fixture
+def db_session():
+    engine = create_engine(
+        "sqlite://",
+        echo=False,
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as session:
+        yield session
+
+
+@pytest.fixture
+def client(db_session):
+    app.dependency_overrides[get_session] = lambda: db_session
+    yield TestClient(app)
+    app.dependency_overrides.clear()
+
+
+def _seed_snapshot(session, **kwargs):
+    defaults = {
+        "did": "5551234567",
+        "sub_account": "test_sub",
+        "status": SnapshotStatus.COMPLETE,
+        "raw_data": {"did_config": {"did": "5551234567"}},
+        "anomaly_flags": [],
+        "collection_errors": {},
+    }
+    defaults.update(kwargs)
+    row = DiagnosticSnapshot(**defaults)
+    session.add(row)
+    session.commit()
+    session.refresh(row)
+    return row
+
+
+class TestListSnapshots:
+    def test_empty(self, client):
+        resp = client.get("/api/diagnostics/snapshots")
+        assert resp.status_code == 200
+        assert resp.json() == []
+
+    def test_returns_summaries(self, client, db_session):
+        _seed_snapshot(db_session)
+        _seed_snapshot(db_session, did="5559999999")
+        resp = client.get("/api/diagnostics/snapshots")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert len(data) == 2
+        assert "id" in data[0]
+        assert "anomaly_count" in data[0]
+
+
+class TestGetSnapshot:
+    def test_found(self, client, db_session):
+        row = _seed_snapshot(
+            db_session,
+            anomaly_flags=[
+                {
+                    "id": "test",
+                    "section": "Test",
+                    "severity": "warning",
+                    "title": "Test Flag",
+                    "detail": "detail",
+                }
+            ],
+        )
+        resp = client.get(f"/api/diagnostics/snapshots/{row.id}")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["did"] == "5551234567"
+        assert len(data["anomalies"]) == 1
+
+    def test_not_found(self, client):
+        resp = client.get("/api/diagnostics/snapshots/nonexistent-id")
+        assert resp.status_code == 404
+
+
+class TestCaptureSnapshot:
+    def test_empty_account_rejected(self, client):
+        resp = client.get(
+            "/api/diagnostics/snapshot",
+            params={"account": "  "},
+        )
+        assert resp.status_code == 400
+
+    @patch("app.routers.diagnostics.SnapshotService")
+    def test_sse_streams_events(self, mock_cls, client):
+        from app.models.snapshot import (
+            SnapshotPhase,
+            SnapshotProgress,
+            SnapshotReport,
+            SnapshotStatus,
+        )
+
+        progress = SnapshotProgress(
+            phase=SnapshotPhase.DID_CONFIG,
+            message="Collecting...",
+            phase_number=1,
+            total_phases=4,
+        )
+        report = SnapshotReport(
+            id="test-id",
+            created_at="2026-03-05T00:00:00",
+            status=SnapshotStatus.COMPLETE,
+            did="5551234567",
+            sub_account="test",
+            raw_data={},
+            anomalies=[],
+            collection_errors={},
+        )
+
+        async def fake_capture(account=None):
+            yield progress
+            yield report
+
+        mock_service = AsyncMock()
+        mock_service.capture = fake_capture
+        mock_cls.return_value = mock_service
+
+        resp = client.get("/api/diagnostics/snapshot")
+        assert resp.status_code == 200
+        assert "text/event-stream" in resp.headers["content-type"]
+
+        body = resp.text
+        assert "event: progress" in body
+        assert "event: complete" in body
+        assert "5551234567" in body

@@ -1,0 +1,315 @@
+import logging
+from typing import Any
+
+from app.models.snapshot import AnomalyFlag, AnomalySeverity
+
+logger = logging.getLogger(__name__)
+
+
+# --- Anomaly check functions ---
+# Each: (raw_data: dict) -> AnomalyFlag | None
+
+
+def _check_not_registered(data: dict[str, Any]) -> AnomalyFlag | None:
+    reg = data.get("registration")
+    if reg and reg.get("registered") != "yes":
+        return AnomalyFlag(
+            id="not_registered",
+            section="Registration",
+            severity=AnomalySeverity.CRITICAL,
+            title="Not Registered",
+            detail=(
+                "The phone is not currently registered with VoIP.ms. "
+                "It cannot receive or make calls."
+            ),
+        )
+    return None
+
+
+def _check_pop_mismatch(data: dict[str, Any]) -> AnomalyFlag | None:
+    did_config = data.get("did_config")
+    registrations = data.get("registrations", [])
+    if did_config and registrations:
+        did_pop = did_config.get("pop", "")
+        reg_pop = registrations[0].get("server_pop", "")
+        if did_pop and reg_pop and did_pop != reg_pop:
+            return AnomalyFlag(
+                id="pop_mismatch",
+                section="Registration",
+                severity=AnomalySeverity.WARNING,
+                title="POP Mismatch",
+                detail=(
+                    f"DID is on POP {did_pop} but phone registered on "
+                    f"POP {reg_pop}. This may cause routing issues."
+                ),
+            )
+    return None
+
+
+def _check_low_balance(data: dict[str, Any]) -> AnomalyFlag | None:
+    balance_data = data.get("balance")
+    if not balance_data:
+        return None
+    try:
+        balance = float(balance_data.get("current_balance", ""))
+    except (ValueError, TypeError):
+        return None
+    if balance <= 0:
+        return AnomalyFlag(
+            id="zero_balance",
+            section="Account Health",
+            severity=AnomalySeverity.CRITICAL,
+            title="Zero/Negative Balance",
+            detail=(f"Account balance is ${balance:.2f}. Calls may be suspended."),
+        )
+    if balance <= 1.0:
+        return AnomalyFlag(
+            id="low_balance",
+            section="Account Health",
+            severity=AnomalySeverity.WARNING,
+            title="Low Balance",
+            detail=(f"Account balance is ${balance:.2f}. Consider adding funds."),
+        )
+    return None
+
+
+def _check_missing_failovers(data: dict[str, Any]) -> AnomalyFlag | None:
+    did_config = data.get("did_config")
+    if did_config:
+        missing = []
+        if not did_config.get("failover_busy"):
+            missing.append("busy")
+        if not did_config.get("failover_unreachable"):
+            missing.append("unreachable")
+        if not did_config.get("failover_noanswer"):
+            missing.append("no answer")
+        if missing:
+            return AnomalyFlag(
+                id="missing_failovers",
+                section="DID Configuration",
+                severity=AnomalySeverity.WARNING,
+                title="Missing Failovers",
+                detail=(
+                    f"No failover configured for: {', '.join(missing)}. "
+                    "Callers may get dead air if the phone is unavailable."
+                ),
+            )
+    return None
+
+
+def _check_routing_to_system(data: dict[str, Any]) -> AnomalyFlag | None:
+    did_config = data.get("did_config")
+    if did_config:
+        routing = did_config.get("routing", "")
+        bad_routes = {
+            "sys:busy",
+            "sys:hangup",
+            "sys:noservice",
+            "sys:disconnected",
+        }
+        if routing in bad_routes:
+            return AnomalyFlag(
+                id="routing_to_system",
+                section="DID Configuration",
+                severity=AnomalySeverity.CRITICAL,
+                title="DID Routing to System Action",
+                detail=(
+                    f"DID is routing to '{routing}'. All incoming calls "
+                    "will hear a busy/disconnect tone."
+                ),
+            )
+    return None
+
+
+def _check_high_inbound_failure_rate(
+    data: dict[str, Any],
+) -> AnomalyFlag | None:
+    inbound = data.get("cdr_inbound", [])
+    if len(inbound) < 3:
+        return None
+    answered = sum(1 for c in inbound if c.get("disposition") == "ANSWERED")
+    failure_rate = 1.0 - (answered / len(inbound))
+    if failure_rate > 0.5:
+        return AnomalyFlag(
+            id="high_inbound_failure_rate",
+            section="Call Records",
+            severity=AnomalySeverity.WARNING,
+            title="High Inbound Failure Rate",
+            detail=(
+                f"{answered}/{len(inbound)} inbound calls answered "
+                f"({failure_rate:.0%} failure rate) in the last 48 hours."
+            ),
+        )
+    return None
+
+
+def _check_no_inbound_cdr(data: dict[str, Any]) -> AnomalyFlag | None:
+    if len(data.get("cdr_inbound", [])) == 0:
+        return AnomalyFlag(
+            id="no_inbound_cdr",
+            section="Call Records",
+            severity=AnomalySeverity.INFO,
+            title="No Inbound Calls",
+            detail="No inbound calls recorded in the last 48 hours.",
+        )
+    return None
+
+
+_ANOMALY_CHECKS = [
+    _check_routing_to_system,
+    _check_not_registered,
+    _check_low_balance,
+    _check_missing_failovers,
+    _check_pop_mismatch,
+    _check_high_inbound_failure_rate,
+    _check_no_inbound_cdr,
+]
+
+
+class SnapshotRepository:
+    def build_raw_data(
+        self,
+        *,
+        did_info: Any,
+        sub_accounts: Any,
+        registration: Any,
+        servers: Any,
+        cdr_inbound: Any,
+        cdr_all: Any,
+        balance: Any,
+        caller_id_filters: Any,
+        time_conditions: Any,
+        ring_groups: Any,
+        ivrs: Any,
+        forwardings: Any,
+        voicemails: Any,
+        call_huntings: Any,
+        queues: Any,
+        disas: Any,
+        sip_uris: Any,
+    ) -> tuple[dict[str, Any], dict[str, str]]:
+        """Assemble all API results into a raw_data dict.
+
+        Each parameter is either a successful response or an exception.
+        Returns (raw_data, collection_errors).
+        """
+        raw_data: dict[str, Any] = {}
+        errors: dict[str, str] = {}
+
+        def _extract(key: str, result: Any) -> Any | None:
+            if isinstance(result, BaseException):
+                logger.warning("Snapshot collection failed for %s: %s", key, result)
+                errors[key] = str(result)
+                return None
+            return result
+
+        # Phase 1
+        did_resp = _extract("did_config", did_info)
+        if did_resp is not None:
+            dids = did_resp.dids if hasattr(did_resp, "dids") else []
+            raw_data["dids"] = [d.model_dump() for d in dids]
+            if dids:
+                raw_data["did_config"] = dids[0].model_dump()
+
+        sub_resp = _extract("sub_account_config", sub_accounts)
+        if sub_resp is not None:
+            accounts = sub_resp.accounts if hasattr(sub_resp, "accounts") else []
+            raw_data["sub_accounts"] = [a.model_dump() for a in accounts]
+            if accounts:
+                raw_data["sub_account_config"] = accounts[0].model_dump()
+
+        reg_resp = _extract("registration", registration)
+        if reg_resp is not None:
+            raw_data["registration"] = {
+                "registered": reg_resp.registered,
+                "registrations": [r.model_dump() for r in reg_resp.registrations],
+            }
+            raw_data["registrations"] = [r.model_dump() for r in reg_resp.registrations]
+
+        srv_resp = _extract("server_info", servers)
+        if srv_resp is not None:
+            raw_data["server_info"] = [s.model_dump() for s in srv_resp.servers]
+
+        # Phase 2
+        cdr_in_resp = _extract("cdr_inbound", cdr_inbound)
+        if cdr_in_resp is not None:
+            raw_data["cdr_inbound"] = [c.model_dump() for c in cdr_in_resp.cdr]
+
+        cdr_all_resp = _extract("cdr_all", cdr_all)
+        if cdr_all_resp is not None:
+            raw_data["cdr_all"] = [c.model_dump() for c in cdr_all_resp.cdr]
+
+        # Phase 3
+        bal_resp = _extract("balance", balance)
+        if bal_resp is not None:
+            raw_data["balance"] = bal_resp.balance.model_dump()
+
+        # Phase 4
+        cid_resp = _extract("caller_id_filters", caller_id_filters)
+        if cid_resp is not None:
+            raw_data["caller_id_filters"] = [f.model_dump() for f in cid_resp.filtering]
+
+        tc_resp = _extract("time_conditions", time_conditions)
+        if tc_resp is not None:
+            raw_data["time_conditions"] = [
+                t.model_dump() for t in tc_resp.timeconditions
+            ]
+
+        rg_resp = _extract("ring_groups", ring_groups)
+        if rg_resp is not None:
+            raw_data["ring_groups"] = [r.model_dump() for r in rg_resp.ring_groups]
+
+        ivr_resp = _extract("ivrs", ivrs)
+        if ivr_resp is not None:
+            raw_data["ivrs"] = [i.model_dump() for i in ivr_resp.ivrs]
+
+        fwd_resp = _extract("forwardings", forwardings)
+        if fwd_resp is not None:
+            raw_data["forwardings"] = [f.model_dump() for f in fwd_resp.forwardings]
+
+        vm_resp = _extract("voicemails", voicemails)
+        if vm_resp is not None:
+            raw_data["voicemails"] = [v.model_dump() for v in vm_resp.voicemails]
+
+        # Generic list targets
+        ch_resp = _extract("call_huntings", call_huntings)
+        if ch_resp is not None:
+            raw_data["call_huntings"] = ch_resp
+
+        q_resp = _extract("queues", queues)
+        if q_resp is not None:
+            raw_data["queues"] = q_resp
+
+        d_resp = _extract("disas", disas)
+        if d_resp is not None:
+            raw_data["disas"] = d_resp
+
+        su_resp = _extract("sip_uris", sip_uris)
+        if su_resp is not None:
+            raw_data["sip_uris"] = su_resp
+
+        return raw_data, errors
+
+    def extract_did(
+        self,
+        did_info: Any,
+        sub_account: str,
+    ) -> str:
+        """Extract the primary DID number from getDIDsInfo results."""
+        if isinstance(did_info, BaseException) or not hasattr(did_info, "dids"):
+            return ""
+        for did in did_info.dids:
+            if did.routing == f"account:{sub_account}":
+                return did.did
+        if did_info.dids:
+            return did_info.dids[0].did
+        return ""
+
+    def compute_anomalies(self, raw_data: dict[str, Any]) -> list[AnomalyFlag]:
+        """Run all anomaly checks against raw_data."""
+        flags: list[AnomalyFlag] = []
+        for check in _ANOMALY_CHECKS:
+            flag = check(raw_data)
+            if flag is not None:
+                flags.append(flag)
+        return flags
