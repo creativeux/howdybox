@@ -16,8 +16,8 @@ export function useRegistrationIntervalStatus() {
 }
 
 export function useFixRegistrationInterval() {
-  const mutation = useMutation({
-    mutationFn: (account?: string) => {
+  const mutation = useMutation<RemediationResult, Error, string | void>({
+    mutationFn: (account) => {
       const params = account ? `?account=${encodeURIComponent(account)}` : "";
       return apiFetch<RemediationResult>(
         `/api/diagnostics/remediate/registration-interval${params}`,
