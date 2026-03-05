@@ -1,6 +1,7 @@
 from unittest.mock import AsyncMock
 
 import pytest
+from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
 from app.models.cdr import VoipMsCDRResponse
@@ -8,27 +9,40 @@ from app.models.diagnostics import (
     VoipMsBalanceAdvancedResponse,
     VoipMsBalanceDetail,
     VoipMsCallerIDFilteringResponse,
+    VoipMsCallHuntingsResponse,
     VoipMsDIDInfo,
     VoipMsDIDsInfoResponse,
+    VoipMsDISAsResponse,
     VoipMsForwardingsResponse,
     VoipMsIVRsResponse,
+    VoipMsQueuesResponse,
     VoipMsRegistrationEntry,
     VoipMsRegistrationStatusResponse,
     VoipMsRingGroupsResponse,
     VoipMsServersInfoResponse,
+    VoipMsSIPURIsResponse,
     VoipMsSubAccount,
     VoipMsSubAccountsResponse,
     VoipMsTimeConditionsResponse,
     VoipMsVoicemailsResponse,
 )
-from app.models.snapshot import DiagnosticSnapshot, SnapshotStatus
+from app.models.snapshot import DiagnosticSnapshot, SnapshotData, SnapshotStatus
 from app.services.snapshot import SnapshotService
 
 
 @pytest.fixture
 def db_session():
-    """In-memory SQLite session for testing."""
-    engine = create_engine("sqlite://", echo=False)
+    """In-memory SQLite session for testing.
+
+    check_same_thread=False is needed because SnapshotService uses
+    asyncio.to_thread() to run blocking DB operations off the event loop.
+    """
+    engine = create_engine(
+        "sqlite://",
+        echo=False,
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
     SQLModel.metadata.create_all(engine)
     with Session(engine) as session:
         yield session
@@ -98,10 +112,12 @@ def _mock_client():
     mock.get_voicemails.return_value = VoipMsVoicemailsResponse(
         status="no_voicemail",
     )
-    mock.get_call_huntings.return_value = []
-    mock.get_queues.return_value = []
-    mock.get_disas.return_value = []
-    mock.get_sip_uris.return_value = []
+    mock.get_call_huntings.return_value = VoipMsCallHuntingsResponse(
+        status="no_callhunting",
+    )
+    mock.get_queues.return_value = VoipMsQueuesResponse(status="no_queue")
+    mock.get_disas.return_value = VoipMsDISAsResponse(status="no_disa")
+    mock.get_sip_uris.return_value = VoipMsSIPURIsResponse(status="no_sipuri")
     mock.close.return_value = None
     return mock
 
@@ -148,9 +164,10 @@ async def test_capture_stores_raw_data_separately(db_session):
     # raw_data keys are API method names
     assert "getDIDsInfo" in report.raw_data
     assert "getBalance" in report.raw_data
-    # snapshot_data keys are domain names
-    assert "did_config" in report.snapshot_data
-    assert "balance" in report.snapshot_data
+    # snapshot_data is typed SnapshotData
+    assert isinstance(report.snapshot_data, SnapshotData)
+    assert report.snapshot_data.did_config is not None
+    assert report.snapshot_data.balance is not None
 
 
 @pytest.mark.asyncio
@@ -241,7 +258,8 @@ def test_get_report_found(db_session):
     assert report.did == "5551234567"
     assert len(report.anomalies) == 1
     assert report.anomalies[0].id == "test"
-    assert "did_config" in report.snapshot_data
+    assert isinstance(report.snapshot_data, SnapshotData)
+    assert report.snapshot_data.did_config is not None
     assert "getDIDsInfo" in report.raw_data
 
 

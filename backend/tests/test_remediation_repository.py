@@ -32,12 +32,21 @@ _SAMPLE_SUB_ACCOUNT = VoipMsSubAccount(
 
 def _mock_client(
     accounts: list[VoipMsSubAccount] | None = None,
+    verify_accounts: list[VoipMsSubAccount] | None = None,
 ) -> AsyncMock:
     client = AsyncMock()
-    client.get_sub_accounts.return_value = VoipMsSubAccountsResponse(
-        status="success",
-        accounts=accounts if accounts is not None else [_SAMPLE_SUB_ACCOUNT],
-    )
+    initial = accounts if accounts is not None else [_SAMPLE_SUB_ACCOUNT]
+    if verify_accounts is not None:
+        # First call returns initial, second call returns verified
+        client.get_sub_accounts.side_effect = [
+            VoipMsSubAccountsResponse(status="success", accounts=initial),
+            VoipMsSubAccountsResponse(status="success", accounts=verify_accounts),
+        ]
+    else:
+        client.get_sub_accounts.return_value = VoipMsSubAccountsResponse(
+            status="success",
+            accounts=initial,
+        )
     client.set_sub_account.return_value = {"status": "success"}
     return client
 
@@ -65,7 +74,14 @@ class TestGetSubAccountConfig:
 class TestSetSubAccountMaxExpiry:
     @pytest.mark.asyncio
     async def test_passes_through_config_and_overrides_max_expiry(self):
-        client = _mock_client()
+        updated_sub = VoipMsSubAccount(
+            **{
+                k: v
+                for k, v in {**_SAMPLE_CONFIG_FIELDS, "max_expiry": "120"}.items()
+                if k in VoipMsSubAccount.model_fields
+            }
+        )
+        client = _mock_client(verify_accounts=[updated_sub])
         repo = RemediationRepository()
         config = await repo.get_sub_account_config(client, "100000_VoIP")
 
@@ -85,7 +101,14 @@ class TestSetSubAccountMaxExpiry:
 
     @pytest.mark.asyncio
     async def test_excludes_read_only_fields(self):
-        client = _mock_client()
+        updated_sub = VoipMsSubAccount(
+            **{
+                k: v
+                for k, v in {**_SAMPLE_CONFIG_FIELDS, "max_expiry": "120"}.items()
+                if k in VoipMsSubAccount.model_fields
+            }
+        )
+        client = _mock_client(verify_accounts=[updated_sub])
         repo = RemediationRepository()
         config = await repo.get_sub_account_config(client, "100000_VoIP")
 
@@ -104,7 +127,14 @@ class TestSetSubAccountMaxExpiry:
                 if k in VoipMsSubAccount.model_fields
             }
         )
-        client = _mock_client(accounts=[sub])
+        updated_sub = VoipMsSubAccount(
+            **{
+                k: v
+                for k, v in {**_SAMPLE_CONFIG_FIELDS, "max_expiry": "120"}.items()
+                if k in VoipMsSubAccount.model_fields
+            }
+        )
+        client = _mock_client(accounts=[sub], verify_accounts=[updated_sub])
         repo = RemediationRepository()
         config = await repo.get_sub_account_config(client, "100000_VoIP")
 
@@ -115,7 +145,14 @@ class TestSetSubAccountMaxExpiry:
 
     @pytest.mark.asyncio
     async def test_handles_missing_max_expiry(self):
-        client = _mock_client()
+        updated_sub = VoipMsSubAccount(
+            **{
+                k: v
+                for k, v in {**_SAMPLE_CONFIG_FIELDS, "max_expiry": "120"}.items()
+                if k in VoipMsSubAccount.model_fields
+            }
+        )
+        client = _mock_client(verify_accounts=[updated_sub])
         repo = RemediationRepository()
         # Get config then remove max_expiry to simulate missing field
         config = await repo.get_sub_account_config(client, "100000_VoIP")
@@ -124,3 +161,16 @@ class TestSetSubAccountMaxExpiry:
         result = await repo.set_sub_account_max_expiry(client, config, "120")
 
         assert result.previous_value == "unknown"
+
+    @pytest.mark.asyncio
+    async def test_verification_failure_returns_not_success(self):
+        """When read-back shows old value, result should indicate failure."""
+        # Verify call returns the old value (unchanged)
+        client = _mock_client(verify_accounts=[_SAMPLE_SUB_ACCOUNT])
+        repo = RemediationRepository()
+        config = await repo.get_sub_account_config(client, "100000_VoIP")
+
+        result = await repo.set_sub_account_max_expiry(client, config, "120")
+
+        assert result.success is False
+        assert "still 3600" in result.detail
