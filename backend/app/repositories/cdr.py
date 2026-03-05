@@ -53,7 +53,11 @@ def _safe_seconds(entry: VoipMsCDREntry) -> int:
 
 
 def _map_disposition(raw: str) -> CallDisposition:
-    return DISPOSITION_MAP.get(raw.upper(), CallDisposition.FAILED)
+    mapped = DISPOSITION_MAP.get(raw.upper())
+    if mapped is None:
+        logger.warning("Unknown CDR disposition '%s', defaulting to FAILED", raw)
+        return CallDisposition.FAILED
+    return mapped
 
 
 class CDRRepository:
