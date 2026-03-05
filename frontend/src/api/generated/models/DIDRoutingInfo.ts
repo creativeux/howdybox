@@ -13,4 +13,8 @@ export interface DIDRoutingInfo {
   routing_target: string;
   routes_to_sub_account: boolean;
   pop_server?: string | null;
+  failover_busy?: string;
+  failover_unreachable?: string;
+  failover_noanswer?: string;
+  dialtime?: string;
 }

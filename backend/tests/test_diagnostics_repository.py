@@ -144,6 +144,10 @@ class TestToSubAccountStatus:
                     description="HowdyBox Phone",
                     protocol="3",
                     device_type="ATA / IP Phone",
+                    nat="yes",
+                    allowed_codecs="ulaw;g729",
+                    internal_dialtime="60",
+                    callerid_number="5551234567",
                 ),
             ],
         )
@@ -154,6 +158,10 @@ class TestToSubAccountStatus:
         assert result.account == "100000_VoIP"
         assert result.description == "HowdyBox Phone"
         assert result.is_active is True
+        assert result.nat == "yes"
+        assert result.allowed_codecs == "ulaw;g729"
+        assert result.internal_dialtime == "60"
+        assert result.callerid_number == "5551234567"
 
     def test_pop_restriction_resolved_with_map(self):
         raw = VoipMsSubAccountsResponse(
@@ -252,6 +260,10 @@ class TestToDIDRouting:
                     did="5551234567",
                     routing="account:100000_VoIP",
                     description="Main Number",
+                    failover_busy="sys:busy",
+                    failover_unreachable="sys:busy",
+                    failover_noanswer="sys:busy",
+                    dialtime="60",
                 )
             ],
         )
@@ -262,6 +274,10 @@ class TestToDIDRouting:
         assert result.did == "5551234567"
         assert result.routing_target == "account:100000_VoIP"
         assert result.routes_to_sub_account is True
+        assert result.failover_busy == "sys:busy"
+        assert result.failover_unreachable == "sys:busy"
+        assert result.failover_noanswer == "sys:busy"
+        assert result.dialtime == "60"
 
     def test_pop_resolved_with_map(self):
         raw = VoipMsDIDsInfoResponse(
