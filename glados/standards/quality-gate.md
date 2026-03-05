@@ -12,18 +12,21 @@ All lint, formatting, and test checks **must** pass before any spec or set of ta
 
 ## Required Checks
 
+All commands run from the repo root. These match the precommit hooks (husky + lint-staged in root `package.json`).
+
 ### Backend
 | Check | Command |
 |-------|---------|
-| Lint | `cd backend && python -m ruff check .` |
-| Tests | `cd backend && python -m pytest` |
+| Lint | `backend/.venv/bin/ruff check backend/` |
+| Format | `backend/.venv/bin/ruff format --check backend/` |
+| Tests | `backend/.venv/bin/pytest backend/tests/ -q` |
 
 ### Frontend
 | Check | Command |
 |-------|---------|
-| Lint | `cd frontend && npx eslint src/` |
-| Format | `cd frontend && npx prettier --check "src/**/*.{ts,tsx}"` |
-| Tests | `cd frontend && npx vitest run` |
+| Lint | `frontend/node_modules/.bin/eslint --config frontend/eslint.config.js frontend/src/` |
+| Format | `frontend/node_modules/.bin/prettier --check --config frontend/.prettierrc "frontend/src/**/*.{ts,tsx}"` |
+| Tests | `cd frontend && pnpm test` |
 
 ## Enforcement
 
