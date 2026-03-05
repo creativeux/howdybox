@@ -51,3 +51,128 @@ async def test_get_balance_error(client, monkeypatch):
     with pytest.raises(VoipMsError) as exc_info:
         await client.get_balance()
     assert "invalid_credentials" in str(exc_info.value)
+
+
+@pytest.mark.asyncio
+async def test_get_registration_status_success(client, monkeypatch):
+    mock_response = httpx.Response(
+        200,
+        json={
+            "status": "success",
+            "registered": "yes",
+            "registrations": [
+                {
+                    "server_name": "sip1.voip.ms",
+                    "server_ip": "1.2.3.4",
+                    "register_ip": "192.168.1.5",
+                    "register_port": "5060",
+                    "register_next": "2026-03-04 15:00:00",
+                    "register_expiry": "120",
+                }
+            ],
+        },
+        request=httpx.Request("GET", "https://voip.ms/api/v1/rest.php"),
+    )
+
+    async def mock_get(*args, **kwargs):
+        return mock_response
+
+    monkeypatch.setattr(client._http, "get", mock_get)
+
+    result = await client.get_registration_status("100000_VoIP")
+    assert result.status == "success"
+    assert result.registered == "yes"
+    assert len(result.registrations) == 1
+    assert result.registrations[0].server_name == "sip1.voip.ms"
+
+
+@pytest.mark.asyncio
+async def test_get_sub_accounts_success(client, monkeypatch):
+    mock_response = httpx.Response(
+        200,
+        json={
+            "status": "success",
+            "accounts": [
+                {
+                    "id": "1",
+                    "account": "100000_VoIP",
+                    "username": "100000_VoIP",
+                    "description": "HowdyBox Phone",
+                    "protocol": "3",
+                    "device_type": "ATA / IP Phone",
+                }
+            ],
+        },
+        request=httpx.Request("GET", "https://voip.ms/api/v1/rest.php"),
+    )
+
+    async def mock_get(*args, **kwargs):
+        return mock_response
+
+    monkeypatch.setattr(client._http, "get", mock_get)
+
+    result = await client.get_sub_accounts("100000_VoIP")
+    assert result.status == "success"
+    assert len(result.accounts) == 1
+    assert result.accounts[0].account == "100000_VoIP"
+
+
+@pytest.mark.asyncio
+async def test_get_dids_info_success(client, monkeypatch):
+    mock_response = httpx.Response(
+        200,
+        json={
+            "status": "success",
+            "dids": [
+                {
+                    "did": "5551234567",
+                    "routing": "account:100000_VoIP",
+                    "description": "Main Number",
+                }
+            ],
+        },
+        request=httpx.Request("GET", "https://voip.ms/api/v1/rest.php"),
+    )
+
+    async def mock_get(*args, **kwargs):
+        return mock_response
+
+    monkeypatch.setattr(client._http, "get", mock_get)
+
+    result = await client.get_dids_info("5551234567")
+    assert result.status == "success"
+    assert len(result.dids) == 1
+    assert result.dids[0].did == "5551234567"
+    assert result.dids[0].routing == "account:100000_VoIP"
+
+
+@pytest.mark.asyncio
+async def test_get_servers_info_success(client, monkeypatch):
+    mock_response = httpx.Response(
+        200,
+        json={
+            "status": "success",
+            "servers": [
+                {
+                    "server_name": "Denver",
+                    "server_shortname": "denver",
+                    "server_hostname": "denver.voip.ms",
+                    "server_ip": "1.2.3.4",
+                    "server_country": "US",
+                    "server_pop": "1",
+                }
+            ],
+        },
+        request=httpx.Request("GET", "https://voip.ms/api/v1/rest.php"),
+    )
+
+    async def mock_get(*args, **kwargs):
+        return mock_response
+
+    monkeypatch.setattr(client._http, "get", mock_get)
+
+    result = await client.get_servers_info()
+    assert result.status == "success"
+    assert len(result.servers) == 1
+    assert result.servers[0].server_hostname == "denver.voip.ms"
+    assert result.servers[0].server_pop == "1"

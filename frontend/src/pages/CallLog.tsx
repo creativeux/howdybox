@@ -1,37 +1,8 @@
 import { useState } from "react";
-import { useCallLog, type CallRecord } from "../hooks/useCallLog";
-import { formatPhoneNumber } from "../utils/phone";
+import { useCallLog } from "../hooks/useCallLog";
+import { CallRow } from "../components/CallRow";
 
 const PAGE_SIZE = 25;
-
-function relativeTime(dateStr: string): string {
-  const now = Date.now();
-  const then = new Date(dateStr).getTime();
-  if (Number.isNaN(then)) return dateStr;
-  const diffMs = now - then;
-  const diffMin = Math.floor(diffMs / 60_000);
-  if (diffMin < 1) return "just now";
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h ago`;
-  const diffDay = Math.floor(diffHr / 24);
-  return `${diffDay}d ago`;
-}
-
-function dispositionColor(disposition: CallRecord["disposition"]): string {
-  switch (disposition) {
-    case "answered":
-      return "text-green-600";
-    case "missed":
-      return "text-red-600";
-    default:
-      return "text-gray-500";
-  }
-}
-
-function dispositionLabel(disposition: CallRecord["disposition"]): string {
-  return disposition.charAt(0).toUpperCase() + disposition.slice(1);
-}
 
 function defaultDateFrom(): string {
   const d = new Date();
@@ -65,21 +36,28 @@ export function CallLog() {
     <div className="min-h-screen bg-gray-50 p-8">
       {/* Header */}
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-2xl font-bold text-gray-900">Call Log</h1>
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-gray-900">
+            Call Log
+          </h1>
+          <p className="mt-1 text-sm text-gray-400">
+            View and filter call history
+          </p>
+        </div>
         <div className="flex items-center gap-2">
           <input
             type="date"
             value={dateFrom}
             onChange={(e) => setDateFrom(e.target.value)}
-            className="rounded border border-gray-300 px-3 py-1.5 text-sm"
+            className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm shadow-sm transition-colors focus:border-gray-400 focus:outline-none"
             aria-label="Start date"
           />
-          <span className="text-gray-400">to</span>
+          <span className="text-xs font-medium text-gray-400">to</span>
           <input
             type="date"
             value={dateTo}
             onChange={(e) => setDateTo(e.target.value)}
-            className="rounded border border-gray-300 px-3 py-1.5 text-sm"
+            className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm shadow-sm transition-colors focus:border-gray-400 focus:outline-none"
             aria-label="End date"
           />
         </div>
@@ -88,24 +66,57 @@ export function CallLog() {
       {/* Stats Bar */}
       {data && (
         <div className="mb-6 grid gap-4 sm:grid-cols-3">
-          <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
-            <p className="text-3xl font-semibold text-gray-900">
-              {data.stats.total_calls}
-            </p>
-            <p className="text-sm text-gray-500">calls</p>
+          <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+            <div className="h-1 bg-gradient-to-r from-emerald-400 via-emerald-500 to-teal-500" />
+            <div className="p-4">
+              <p className="font-mono text-3xl font-bold tabular-nums tracking-tight text-gray-900">
+                {data.stats.total_calls}
+              </p>
+              <p className="text-xs font-medium uppercase tracking-[0.12em] text-gray-400">
+                calls
+              </p>
+            </div>
           </div>
-          <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
-            <p className="text-3xl font-semibold text-gray-900">
-              {data.stats.total_talk_display}
-            </p>
-            <p className="text-sm text-gray-500">talk time</p>
+          <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+            <div className="h-1 bg-gradient-to-r from-blue-400 via-indigo-400 to-violet-400" />
+            <div className="p-4">
+              <p className="font-mono text-3xl font-bold tabular-nums tracking-tight text-gray-900">
+                {data.stats.total_talk_display}
+              </p>
+              <p className="text-xs font-medium uppercase tracking-[0.12em] text-gray-400">
+                talk time
+              </p>
+            </div>
           </div>
-          <div className="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
-            <p className="text-3xl font-semibold text-red-600">
-              {data.stats.missed_calls}
-            </p>
-            <p className="text-sm text-gray-500">missed</p>
+          <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+            <div className="h-1 bg-gradient-to-r from-red-400 via-rose-400 to-pink-400" />
+            <div className="p-4">
+              <p className="font-mono text-3xl font-bold tabular-nums tracking-tight text-red-600">
+                {data.stats.missed_calls}
+              </p>
+              <p className="text-xs font-medium uppercase tracking-[0.12em] text-gray-400">
+                missed
+              </p>
+            </div>
           </div>
+        </div>
+      )}
+
+      {/* Stats skeleton */}
+      {isLoading && (
+        <div className="mb-6 grid gap-4 sm:grid-cols-3">
+          {[...Array(3)].map((_, i) => (
+            <div
+              key={i}
+              className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm"
+            >
+              <div className="h-1 animate-pulse bg-gray-200" />
+              <div className="space-y-2 p-4">
+                <div className="h-8 w-16 animate-pulse rounded bg-gray-100" />
+                <div className="h-3 w-12 animate-pulse rounded bg-gray-50" />
+              </div>
+            </div>
+          ))}
         </div>
       )}
 
@@ -116,9 +127,9 @@ export function CallLog() {
             setFilter("all");
             setVisibleCount(PAGE_SIZE);
           }}
-          className={`rounded-full px-4 py-1.5 text-sm font-medium ${
+          className={`rounded-lg px-4 py-1.5 text-sm font-medium transition-colors ${
             filter === "all"
-              ? "bg-gray-900 text-white"
+              ? "bg-gray-800 text-white shadow-sm"
               : "bg-gray-100 text-gray-600 hover:bg-gray-200"
           }`}
         >
@@ -129,9 +140,9 @@ export function CallLog() {
             setFilter("missed");
             setVisibleCount(PAGE_SIZE);
           }}
-          className={`rounded-full px-4 py-1.5 text-sm font-medium ${
+          className={`rounded-lg px-4 py-1.5 text-sm font-medium transition-colors ${
             filter === "missed"
-              ? "bg-gray-900 text-white"
+              ? "bg-gray-800 text-white shadow-sm"
               : "bg-gray-100 text-gray-600 hover:bg-gray-200"
           }`}
         >
@@ -140,12 +151,28 @@ export function CallLog() {
       </div>
 
       {/* Loading */}
-      {isLoading && <p className="text-gray-400">Loading call history...</p>}
+      {isLoading && (
+        <div className="divide-y divide-gray-100 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+          {[...Array(5)].map((_, i) => (
+            <div key={i} className="flex items-center gap-3 px-4 py-3">
+              <div className="h-9 w-9 animate-pulse rounded-full bg-gray-100" />
+              <div className="flex-1 space-y-1.5">
+                <div className="h-3 w-32 animate-pulse rounded bg-gray-100" />
+                <div className="h-2.5 w-24 animate-pulse rounded bg-gray-50" />
+              </div>
+              <div className="space-y-1.5 text-right">
+                <div className="ml-auto h-4 w-14 animate-pulse rounded-full bg-gray-100" />
+                <div className="ml-auto h-2.5 w-10 animate-pulse rounded bg-gray-50" />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Error */}
       {isError && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-4">
-          <p className="text-red-700">
+        <div className="rounded-xl border border-red-100 bg-red-50/60 px-5 py-4">
+          <p className="text-sm font-medium text-red-700">
             Unable to load call history. Try again.
           </p>
           <button
@@ -159,51 +186,18 @@ export function CallLog() {
 
       {/* Empty State */}
       {data && data.calls.length === 0 && (
-        <p className="text-gray-500">No calls found for this period</p>
+        <div className="rounded-xl border border-gray-200 bg-white py-12 text-center shadow-sm">
+          <p className="text-sm text-gray-400">
+            No calls found for this period
+          </p>
+        </div>
       )}
 
       {/* Call List */}
       {visibleCalls.length > 0 && (
-        <div className="divide-y divide-gray-100 rounded-lg border border-gray-200 bg-white shadow-sm">
+        <div className="divide-y divide-gray-100 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
           {visibleCalls.map((call) => (
-            <div
-              key={call.id}
-              className="flex items-center justify-between px-4 py-3"
-            >
-              <div className="flex items-center gap-3">
-                <span
-                  className="text-lg"
-                  title={
-                    call.direction === "incoming" ? "Incoming" : "Outgoing"
-                  }
-                >
-                  {call.direction === "incoming" ? "↙" : "↗"}
-                </span>
-                <div>
-                  <p className="font-medium text-gray-900">
-                    {formatPhoneNumber(call.phone_number)}
-                  </p>
-                  {call.caller_id && (
-                    <p className="text-sm text-gray-400">
-                      {call.contact_name ?? call.caller_id}
-                    </p>
-                  )}
-                </div>
-              </div>
-              <div className="text-right">
-                <p className="text-sm text-gray-700">
-                  {call.duration_seconds > 0 ? call.duration_display : "—"}
-                  <span className="ml-3 text-gray-400" title={call.date}>
-                    {relativeTime(call.date)}
-                  </span>
-                </p>
-                <p
-                  className={`text-xs font-medium ${dispositionColor(call.disposition)}`}
-                >
-                  {dispositionLabel(call.disposition)}
-                </p>
-              </div>
-            </div>
+            <CallRow key={call.id} call={call} />
           ))}
         </div>
       )}
@@ -213,7 +207,7 @@ export function CallLog() {
         <div className="mt-4 text-center">
           <button
             onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
-            className="rounded bg-gray-100 px-6 py-2 text-sm font-medium text-gray-700 hover:bg-gray-200"
+            className="rounded-lg bg-gray-100 px-6 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-200"
           >
             Load more
           </button>
