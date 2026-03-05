@@ -136,8 +136,8 @@ def _check_high_inbound_failure_rate(
             severity=AnomalySeverity.WARNING,
             title="High Inbound Failure Rate",
             detail=(
-                f"{answered}/{len(inbound)} inbound calls answered "
-                f"({failure_rate:.0%} failure rate) in the last 48 hours."
+                f"{len(inbound) - answered} of {len(inbound)} inbound calls "
+                f"failed ({failure_rate:.0%} failure rate) in the last 48 hours."
             ),
         )
     return None
