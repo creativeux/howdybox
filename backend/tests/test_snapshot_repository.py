@@ -172,6 +172,7 @@ def test_flag_not_registered():
     assert flag is not None
     assert flag.severity == AnomalySeverity.CRITICAL
     assert flag.id == "not_registered"
+    assert flag.actionable is False
 
 
 def test_flag_not_registered_healthy():
@@ -483,6 +484,7 @@ def test_flag_long_registration_interval():
     )
     assert flag is not None
     assert flag.id == "long_registration_interval"
+    assert flag.actionable is True
     assert "3600s" in flag.detail
     assert "60 minutes" in flag.detail
 
