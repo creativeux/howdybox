@@ -21,6 +21,10 @@ It should be updated whenever a significant change occurs in the architecture, r
 -   [ ] **Project scaffolding**: Planning — `specs/2026-03-04_feature_codebaseBoilerplate/`
     -   Backend (FastAPI + SQLModel + Alembic), Frontend (React + Vite + Tailwind), type generation (orval), Docker Compose (backend + frontend + Postgres), CI (GitHub Actions)
 
+### 0.5. Diagnostic Tooling
+-   [ ] **VoIP Diagnostic Tool**: Planning — `specs/2026-03-05_feature_voipDiagnostic/`
+    -   Exhaustive VoIP.ms state snapshot for a DID + sub-account, rendered as a structured configuration report with anomaly flags. Triggered from phone status card on dashboard + dedicated `/diagnostic` page. Forces VoIP.ms client API coverage. Pluggable analyzers (inbound call failure, etc.) are future work on top of this data.
+
 ### 1. MVP — "First Dial Tone"
 -   [ ] **Guided Setup Wizard**: Not started — hardware prep, account connection (self-hosted/hosted fork), DID purchase, sub-account, HT801 config
 -   [ ] **Balance & Credit Visibility**: Not started
@@ -58,6 +62,8 @@ Tracked in `glados/compliance-debt.md`. Philosophy: `glados/philosophies/complia
 - Nomorobo API access/pricing needs research before spam protection implementation
 
 ## Recent Changes
+- 2026-03-05: Manual VoIP.ms diagnostic performed — root cause: NAT binding expiration. Report at `docs/voipms/diagnostic-report-2026-03-05.md`
+- 2026-03-05: VoIP Diagnostic Tool feature planned — `specs/2026-03-05_feature_voipDiagnostic/`
 - 2026-03-04: Product planning — MISSION.md, TECH_STACK.md, ROADMAP.md created
 - 2026-03-04: Competitive research completed (Tin Can, Pinwheel, ISP providers) — see `docs/market-analysis/`
 - 2026-03-04: VoIP.ms API reference consolidated — see `docs/voipms/`
