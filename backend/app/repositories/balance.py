@@ -5,7 +5,7 @@ class BalanceRepository:
     def to_domain(self, raw: VoipMsBalanceResponse) -> AccountBalance:
         balance = raw.balance
         return AccountBalance(
-            current_balance=balance.get("current_balance", "0.00"),
+            current_balance=f"{float(balance.get('current_balance', '0.00')):.2f}",
             calls_in_progress=int(balance.get("calls_in_progress", "0")),
             calls_total=int(balance.get("calls_total", "0")),
             time_played=balance.get("time_played", "00:00:00"),
