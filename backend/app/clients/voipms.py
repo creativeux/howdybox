@@ -44,16 +44,6 @@ class VoipMsClient:
         response = await self._http.get(BASE_URL, params=params_with_auth)
         response.raise_for_status()
         data = response.json()
-        logger.debug("VoIP.ms %s response keys: %s", method, list(data.keys()))
-        for key, val in data.items():
-            if key == "status":
-                continue
-            if isinstance(val, list) and val:
-                logger.debug(
-                    "VoIP.ms %s[%s][0] keys: %s", method, key, list(val[0].keys())
-                )
-            elif isinstance(val, dict):
-                logger.debug("VoIP.ms %s[%s] keys: %s", method, key, list(val.keys()))
         if data.get("status") != "success":
             raise VoipMsError(
                 status=data.get("status", "unknown"),

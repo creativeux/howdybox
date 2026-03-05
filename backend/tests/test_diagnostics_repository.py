@@ -157,7 +157,8 @@ class TestToSubAccountStatus:
         assert result is not None
         assert result.account == "100000_VoIP"
         assert result.description == "HowdyBox Phone"
-        assert result.is_active is True
+        # repo defaults to False; service derives from DID routing
+        assert result.is_active is False
         assert result.nat == "yes"
         assert result.allowed_codecs == "ulaw;g729"
         assert result.internal_dialtime == "60"
@@ -342,6 +343,23 @@ class TestToDIDRouting:
         )
         repo = DiagnosticsRepository()
         result = repo.to_did_routing(raw, "100000_VoIP")
+
+        assert result is not None
+        assert result.routes_to_sub_account is False
+
+    def test_substring_does_not_false_positive(self):
+        """Sub-account 'VoIP' must NOT match routing 'account:100000_VoIP'."""
+        raw = VoipMsDIDsInfoResponse(
+            status="success",
+            dids=[
+                VoipMsDIDInfo(
+                    did="5551234567",
+                    routing="account:100000_VoIP",
+                )
+            ],
+        )
+        repo = DiagnosticsRepository()
+        result = repo.to_did_routing(raw, "VoIP")
 
         assert result is not None
         assert result.routes_to_sub_account is False

@@ -66,7 +66,15 @@ class DiagnosticsService:
         if isinstance(did_result, BaseException):
             logger.warning("DID routing check failed: %s", did_result)
         else:
+            # NOTE: Only checks the first DID.
+            # Multi-DID support is a future enhancement.
             did_routing = self._repo.to_did_routing(did_result, sub_account, pop_map)
+
+        # is_active means "the primary DID routes to this sub-account"
+        if sub_account_status is not None:
+            sub_account_status.is_active = (
+                did_routing is not None and did_routing.routes_to_sub_account
+            )
 
         return DiagnosticsResponse(
             sip_registrations=sip_registrations,

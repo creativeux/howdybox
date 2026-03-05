@@ -11,10 +11,7 @@ function NavBar() {
     }`;
 
   return (
-    <nav
-      className="border-b border-gray-200/80 bg-white/80 px-8 py-3 backdrop-blur-sm"
-      style={{ fontFamily: "'DM Sans', system-ui, sans-serif" }}
-    >
+    <nav className="border-b border-gray-200/80 bg-white/80 px-8 py-3 backdrop-blur-sm font-sans">
       <div className="flex items-center gap-5">
         <span className="mr-2 text-lg font-bold tracking-tight text-gray-900">
           HowdyBox

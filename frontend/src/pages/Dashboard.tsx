@@ -32,10 +32,7 @@ export function Dashboard() {
   const balance = useBalance();
 
   return (
-    <div
-      className="min-h-screen bg-gray-50 p-8"
-      style={{ fontFamily: "'DM Sans', system-ui, sans-serif" }}
-    >
+    <div className="min-h-screen bg-gray-50 p-8 font-sans">
       <header className="mb-8">
         <h1 className="text-2xl font-bold tracking-tight text-gray-900">
           Dashboard
@@ -142,10 +139,7 @@ export function Dashboard() {
 
           {balance.data && (
             <div className="space-y-3">
-              <p
-                className="text-3xl font-bold tabular-nums tracking-tight text-gray-900"
-                style={{ fontFamily: "'JetBrains Mono', monospace" }}
-              >
+              <p className="font-mono text-3xl font-bold tabular-nums tracking-tight text-gray-900">
                 ${balance.data.current_balance}
               </p>
               <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-500">

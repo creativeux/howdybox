@@ -40,10 +40,7 @@ export function DiagnosticsCard() {
   const { data, isLoading, isError, dataUpdatedAt, refetch } = useDiagnostics();
 
   return (
-    <div
-      className="flex flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition-shadow hover:shadow-md"
-      style={{ fontFamily: "'DM Sans', system-ui, sans-serif" }}
-    >
+    <div className="flex flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition-shadow hover:shadow-md font-sans">
       {/* Accent strip — warm copper */}
       <div className="h-1 bg-gradient-to-r from-orange-400 via-amber-500 to-yellow-500" />
 
@@ -88,13 +85,7 @@ export function DiagnosticsCard() {
                     SIP Registration &middot; {sipStatusLabel(reg.status)}
                   </p>
                   {(reg.server_name || reg.register_ip) && (
-                    <p
-                      className="text-xs text-gray-500"
-                      style={{
-                        fontFamily: "'JetBrains Mono', monospace",
-                        fontSize: "0.7rem",
-                      }}
-                    >
+                    <p className="font-mono text-[0.7rem] text-gray-500">
                       {[
                         reg.server_name && `via ${reg.server_name}`,
                         reg.register_ip,
@@ -116,12 +107,7 @@ export function DiagnosticsCard() {
                 <div>
                   <p className="text-sm font-medium text-gray-900">
                     Sub-account &middot;{" "}
-                    <span
-                      style={{
-                        fontFamily: "'JetBrains Mono', monospace",
-                        fontSize: "0.8em",
-                      }}
-                    >
+                    <span className="font-mono text-[0.8em]">
                       {data.sub_account.account}
                     </span>
                   </p>
@@ -173,12 +159,7 @@ export function DiagnosticsCard() {
                 <div>
                   <p className="text-sm font-medium text-gray-900">
                     DID Routing &middot;{" "}
-                    <span
-                      style={{
-                        fontFamily: "'JetBrains Mono', monospace",
-                        fontSize: "0.8em",
-                      }}
-                    >
+                    <span className="font-mono text-[0.8em]">
                       {data.did_routing.did}
                     </span>
                   </p>

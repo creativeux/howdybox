@@ -7,5 +7,6 @@ export function useDiagnostics() {
     queryKey: ["diagnostics"],
     queryFn: () => apiFetch<DiagnosticsResponse>("/api/diagnostics"),
     refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
   });
 }
