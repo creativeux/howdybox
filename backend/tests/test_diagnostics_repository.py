@@ -1,0 +1,375 @@
+from app.models.diagnostics import (
+    RegistrationStatus,
+    VoipMsDIDInfo,
+    VoipMsDIDsInfoResponse,
+    VoipMsRegistrationEntry,
+    VoipMsRegistrationStatusResponse,
+    VoipMsServerInfo,
+    VoipMsServersInfoResponse,
+    VoipMsSubAccount,
+    VoipMsSubAccountsResponse,
+)
+from app.repositories.diagnostics import DiagnosticsRepository, build_pop_map
+
+
+def _pop_map() -> dict[str, str]:
+    raw = VoipMsServersInfoResponse(
+        status="success",
+        servers=[
+            VoipMsServerInfo(
+                server_name="Denver",
+                server_shortname="denver",
+                server_hostname="denver.voip.ms",
+                server_ip="1.2.3.4",
+                server_country="US",
+                server_pop="1",
+            ),
+            VoipMsServerInfo(
+                server_name="Chicago",
+                server_shortname="chicago",
+                server_hostname="chicago.voip.ms",
+                server_ip="5.6.7.8",
+                server_country="US",
+                server_pop="5",
+            ),
+        ],
+    )
+    return build_pop_map(raw)
+
+
+class TestBuildPopMap:
+    def test_maps_pop_ids_to_hostnames(self):
+        result = _pop_map()
+
+        assert result["1"] == "denver.voip.ms"
+        assert result["5"] == "chicago.voip.ms"
+
+    def test_empty_servers(self):
+        raw = VoipMsServersInfoResponse(status="success", servers=[])
+        assert build_pop_map(raw) == {}
+
+    def test_skips_entries_without_pop_or_hostname(self):
+        raw = VoipMsServersInfoResponse(
+            status="success",
+            servers=[
+                VoipMsServerInfo(server_pop="1", server_hostname=""),
+                VoipMsServerInfo(server_pop="", server_hostname="denver.voip.ms"),
+            ],
+        )
+        assert build_pop_map(raw) == {}
+
+
+class TestToSipRegistrations:
+    def test_single_registration(self):
+        raw = VoipMsRegistrationStatusResponse(
+            status="success",
+            registered="yes",
+            registrations=[
+                VoipMsRegistrationEntry(
+                    server_name="sip1.voip.ms",
+                    server_ip="1.2.3.4",
+                    register_ip="192.168.1.5",
+                    register_port="5060",
+                )
+            ],
+        )
+        repo = DiagnosticsRepository()
+        result = repo.to_sip_registrations(raw)
+
+        assert len(result) == 1
+        assert result[0].status == RegistrationStatus.REGISTERED
+        assert result[0].server_name == "sip1.voip.ms"
+        assert result[0].register_ip == "192.168.1.5"
+
+    def test_multiple_registrations(self):
+        raw = VoipMsRegistrationStatusResponse(
+            status="success",
+            registered="yes",
+            registrations=[
+                VoipMsRegistrationEntry(
+                    server_name="atlanta1.voip.ms",
+                    server_ip="1.2.3.4",
+                    register_ip="192.168.1.5",
+                ),
+                VoipMsRegistrationEntry(
+                    server_name="chicago1.voip.ms",
+                    server_ip="5.6.7.8",
+                    register_ip="192.168.1.5",
+                ),
+            ],
+        )
+        repo = DiagnosticsRepository()
+        result = repo.to_sip_registrations(raw)
+
+        assert len(result) == 2
+        assert result[0].server_name == "atlanta1.voip.ms"
+        assert result[1].server_name == "chicago1.voip.ms"
+        assert all(r.status == RegistrationStatus.REGISTERED for r in result)
+
+    def test_not_registered(self):
+        raw = VoipMsRegistrationStatusResponse(
+            status="success",
+            registered="no",
+            registrations=[],
+        )
+        repo = DiagnosticsRepository()
+        result = repo.to_sip_registrations(raw)
+
+        assert len(result) == 1
+        assert result[0].status == RegistrationStatus.NOT_REGISTERED
+        assert result[0].server_name is None
+
+    def test_registered_yes_but_empty_entries(self):
+        raw = VoipMsRegistrationStatusResponse(
+            status="success",
+            registered="yes",
+            registrations=[],
+        )
+        repo = DiagnosticsRepository()
+        result = repo.to_sip_registrations(raw)
+
+        assert len(result) == 1
+        assert result[0].status == RegistrationStatus.NOT_REGISTERED
+
+
+class TestToSubAccountStatus:
+    def test_finds_matching_account(self):
+        raw = VoipMsSubAccountsResponse(
+            status="success",
+            accounts=[
+                VoipMsSubAccount(
+                    id="1",
+                    account="100000_VoIP",
+                    username="100000_VoIP",
+                    description="HowdyBox Phone",
+                    protocol="3",
+                    device_type="ATA / IP Phone",
+                    nat="yes",
+                    allowed_codecs="ulaw;g729",
+                    internal_dialtime="60",
+                    callerid_number="5551234567",
+                ),
+            ],
+        )
+        repo = DiagnosticsRepository()
+        result = repo.to_sub_account_status(raw, "100000_VoIP")
+
+        assert result is not None
+        assert result.account == "100000_VoIP"
+        assert result.description == "HowdyBox Phone"
+        # repo defaults to False; service derives from DID routing
+        assert result.is_active is False
+        assert result.nat == "yes"
+        assert result.allowed_codecs == "ulaw;g729"
+        assert result.internal_dialtime == "60"
+        assert result.callerid_number == "5551234567"
+
+    def test_pop_restriction_resolved_with_map(self):
+        raw = VoipMsSubAccountsResponse(
+            status="success",
+            accounts=[
+                VoipMsSubAccount(
+                    account="100000_VoIP",
+                    username="100000_VoIP",
+                    description="HowdyBox Phone",
+                    pop_restriction="1,5",
+                    enable_pop_restriction="1",
+                ),
+            ],
+        )
+        repo = DiagnosticsRepository()
+        result = repo.to_sub_account_status(raw, "100000_VoIP", _pop_map())
+
+        assert result is not None
+        assert result.pop_servers == ["denver.voip.ms", "chicago.voip.ms"]
+
+    def test_pop_restriction_disabled_returns_empty(self):
+        raw = VoipMsSubAccountsResponse(
+            status="success",
+            accounts=[
+                VoipMsSubAccount(
+                    account="100000_VoIP",
+                    username="100000_VoIP",
+                    description="HowdyBox Phone",
+                    pop_restriction="1,5",
+                    enable_pop_restriction="0",
+                ),
+            ],
+        )
+        repo = DiagnosticsRepository()
+        result = repo.to_sub_account_status(raw, "100000_VoIP", _pop_map())
+
+        assert result is not None
+        assert result.pop_servers == []
+
+    def test_pop_restriction_without_map_returns_ids(self):
+        raw = VoipMsSubAccountsResponse(
+            status="success",
+            accounts=[
+                VoipMsSubAccount(
+                    account="100000_VoIP",
+                    username="100000_VoIP",
+                    description="HowdyBox Phone",
+                    pop_restriction="1,5",
+                    enable_pop_restriction="1",
+                ),
+            ],
+        )
+        repo = DiagnosticsRepository()
+        result = repo.to_sub_account_status(raw, "100000_VoIP")
+
+        assert result is not None
+        assert result.pop_servers == ["1", "5"]
+
+    def test_no_matching_account(self, caplog):
+        raw = VoipMsSubAccountsResponse(
+            status="success",
+            accounts=[
+                VoipMsSubAccount(
+                    id="1",
+                    account="other_account",
+                    username="other_account",
+                    description="Other",
+                ),
+            ],
+        )
+        repo = DiagnosticsRepository()
+        with caplog.at_level("WARNING", logger="app.repositories.diagnostics"):
+            result = repo.to_sub_account_status(raw, "100000_VoIP")
+
+        assert result is None
+        assert "not found" in caplog.text
+
+    def test_empty_accounts_list(self, caplog):
+        raw = VoipMsSubAccountsResponse(
+            status="success",
+            accounts=[],
+        )
+        repo = DiagnosticsRepository()
+        with caplog.at_level("WARNING", logger="app.repositories.diagnostics"):
+            result = repo.to_sub_account_status(raw, "100000_VoIP")
+
+        assert result is None
+
+
+class TestToDIDRouting:
+    def test_routes_to_sub_account(self):
+        raw = VoipMsDIDsInfoResponse(
+            status="success",
+            dids=[
+                VoipMsDIDInfo(
+                    did="5551234567",
+                    routing="account:100000_VoIP",
+                    description="Main Number",
+                    failover_busy="sys:busy",
+                    failover_unreachable="sys:busy",
+                    failover_noanswer="sys:busy",
+                    dialtime="60",
+                )
+            ],
+        )
+        repo = DiagnosticsRepository()
+        result = repo.to_did_routing(raw, "100000_VoIP")
+
+        assert result is not None
+        assert result.did == "5551234567"
+        assert result.routing_target == "account:100000_VoIP"
+        assert result.routes_to_sub_account is True
+        assert result.failover_busy == "sys:busy"
+        assert result.failover_unreachable == "sys:busy"
+        assert result.failover_noanswer == "sys:busy"
+        assert result.dialtime == "60"
+
+    def test_pop_resolved_with_map(self):
+        raw = VoipMsDIDsInfoResponse(
+            status="success",
+            dids=[
+                VoipMsDIDInfo(
+                    did="5551234567",
+                    routing="account:100000_VoIP",
+                    pop="5",
+                )
+            ],
+        )
+        repo = DiagnosticsRepository()
+        result = repo.to_did_routing(raw, "100000_VoIP", _pop_map())
+
+        assert result is not None
+        assert result.pop_server == "chicago.voip.ms"
+
+    def test_pop_without_map_returns_id(self):
+        raw = VoipMsDIDsInfoResponse(
+            status="success",
+            dids=[
+                VoipMsDIDInfo(
+                    did="5551234567",
+                    routing="account:100000_VoIP",
+                    pop="5",
+                )
+            ],
+        )
+        repo = DiagnosticsRepository()
+        result = repo.to_did_routing(raw, "100000_VoIP")
+
+        assert result is not None
+        assert result.pop_server == "5"
+
+    def test_no_pop_field(self):
+        raw = VoipMsDIDsInfoResponse(
+            status="success",
+            dids=[
+                VoipMsDIDInfo(
+                    did="5551234567",
+                    routing="account:100000_VoIP",
+                )
+            ],
+        )
+        repo = DiagnosticsRepository()
+        result = repo.to_did_routing(raw, "100000_VoIP", _pop_map())
+
+        assert result is not None
+        assert result.pop_server is None
+
+    def test_routes_to_different_account(self):
+        raw = VoipMsDIDsInfoResponse(
+            status="success",
+            dids=[
+                VoipMsDIDInfo(
+                    did="5551234567",
+                    routing="account:other_account",
+                    description="Main Number",
+                )
+            ],
+        )
+        repo = DiagnosticsRepository()
+        result = repo.to_did_routing(raw, "100000_VoIP")
+
+        assert result is not None
+        assert result.routes_to_sub_account is False
+
+    def test_substring_does_not_false_positive(self):
+        """Sub-account 'VoIP' must NOT match routing 'account:100000_VoIP'."""
+        raw = VoipMsDIDsInfoResponse(
+            status="success",
+            dids=[
+                VoipMsDIDInfo(
+                    did="5551234567",
+                    routing="account:100000_VoIP",
+                )
+            ],
+        )
+        repo = DiagnosticsRepository()
+        result = repo.to_did_routing(raw, "VoIP")
+
+        assert result is not None
+        assert result.routes_to_sub_account is False
+
+    def test_empty_dids(self):
+        raw = VoipMsDIDsInfoResponse(
+            status="success",
+            dids=[],
+        )
+        repo = DiagnosticsRepository()
+        result = repo.to_did_routing(raw, "100000_VoIP")
+
+        assert result is None

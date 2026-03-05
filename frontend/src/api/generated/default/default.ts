@@ -7,7 +7,9 @@
 import type {
   AccountBalance,
   CallLogResponse,
+  DiagnosticsResponse,
   GetCallsApiCallsGetParams,
+  GetDiagnosticsApiDiagnosticsGetParams,
   HTTPValidationError,
   HealthResponse,
 } from "../models";
@@ -126,6 +128,63 @@ export const getCallsApiCallsGet = async (
 ): Promise<getCallsApiCallsGetResponse> => {
   return apiFetch<getCallsApiCallsGetResponse>(
     getGetCallsApiCallsGetUrl(params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+/**
+ * @summary Get Diagnostics
+ */
+export type getDiagnosticsApiDiagnosticsGetResponse200 = {
+  data: DiagnosticsResponse;
+  status: 200;
+};
+
+export type getDiagnosticsApiDiagnosticsGetResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type getDiagnosticsApiDiagnosticsGetResponseSuccess =
+  getDiagnosticsApiDiagnosticsGetResponse200 & {
+    headers: Headers;
+  };
+export type getDiagnosticsApiDiagnosticsGetResponseError =
+  getDiagnosticsApiDiagnosticsGetResponse422 & {
+    headers: Headers;
+  };
+
+export type getDiagnosticsApiDiagnosticsGetResponse =
+  | getDiagnosticsApiDiagnosticsGetResponseSuccess
+  | getDiagnosticsApiDiagnosticsGetResponseError;
+
+export const getGetDiagnosticsApiDiagnosticsGetUrl = (
+  params?: GetDiagnosticsApiDiagnosticsGetParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/diagnostics?${stringifiedParams}`
+    : `/api/diagnostics`;
+};
+
+export const getDiagnosticsApiDiagnosticsGet = async (
+  params?: GetDiagnosticsApiDiagnosticsGetParams,
+  options?: RequestInit,
+): Promise<getDiagnosticsApiDiagnosticsGetResponse> => {
+  return apiFetch<getDiagnosticsApiDiagnosticsGetResponse>(
+    getGetDiagnosticsApiDiagnosticsGetUrl(params),
     {
       ...options,
       method: "GET",

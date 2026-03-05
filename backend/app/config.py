@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     voipms_username: str = ""
     voipms_password: str = ""
     voipms_token: str = ""
+    voipms_sub_account: str = ""
 
     model_config = {
         "env_file": str(PROJECT_ROOT / ".env"),
