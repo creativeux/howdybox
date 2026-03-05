@@ -21,6 +21,7 @@ export interface AnomalyFlag {
   severity: AnomalySeverity;
   title: string;
   detail: string;
+  actionable?: boolean;
 }
 
 export interface SnapshotSummary {

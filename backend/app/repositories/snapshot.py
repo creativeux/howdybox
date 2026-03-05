@@ -203,6 +203,7 @@ def _check_long_registration_interval(
                 f"between re-registrations, making the phone "
                 f"unreachable for inbound calls."
             ),
+            actionable=True,
         )
     return None
 

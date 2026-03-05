@@ -78,6 +78,7 @@ class AnomalyFlag(BaseModel):
     severity: AnomalySeverity
     title: str
     detail: str
+    actionable: bool = False
 
 
 class SnapshotSummary(BaseModel):

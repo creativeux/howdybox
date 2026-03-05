@@ -9,12 +9,14 @@ from sqlmodel import Session
 from app.clients.voipms import VoipMsError
 from app.db import get_session
 from app.models.diagnostics import DiagnosticsResponse
+from app.models.remediation import RegistrationIntervalStatus, RemediationResult
 from app.models.snapshot import (
     SnapshotProgress,
     SnapshotReport,
     SnapshotSummary,
 )
 from app.services.diagnostics import DiagnosticsService
+from app.services.remediation import RemediationService
 from app.services.snapshot import SnapshotService
 
 logger = logging.getLogger(__name__)
@@ -79,6 +81,79 @@ async def capture_snapshot(
             await service.close()
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+
+@router.get(
+    "/api/diagnostics/remediate/registration-interval/status",
+    response_model=RegistrationIntervalStatus,
+)
+async def check_registration_interval(
+    account: str | None = None,
+) -> RegistrationIntervalStatus:
+    if account is not None and not account.strip():
+        raise HTTPException(400, detail="Account parameter cannot be empty")
+
+    service = RemediationService()
+    try:
+        return await service.check_registration_interval(sub_account=account)
+    except VoipMsError as exc:
+        raise HTTPException(
+            502, detail="Unable to check registration interval"
+        ) from exc
+    except httpx.TimeoutException as exc:
+        raise HTTPException(504, detail="Request timed out. Please try again.") from exc
+    except httpx.HTTPError as exc:
+        logger.error("VoIP.ms connection failure: %s", exc)
+        raise HTTPException(
+            502,
+            detail="Unable to reach phone service. Please try again later.",
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(404, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.error("Unexpected error checking registration interval: %s", exc)
+        raise HTTPException(
+            500, detail="An unexpected error occurred. Please try again."
+        ) from exc
+    finally:
+        await service.close()
+
+
+@router.post(
+    "/api/diagnostics/remediate/registration-interval",
+    response_model=RemediationResult,
+)
+async def fix_registration_interval(
+    account: str | None = None,
+) -> RemediationResult:
+    if account is not None and not account.strip():
+        raise HTTPException(400, detail="Account parameter cannot be empty")
+
+    service = RemediationService()
+    try:
+        return await service.fix_registration_interval(sub_account=account)
+    except VoipMsError as exc:
+        logger.error("VoIP.ms API error during remediation: %s", exc)
+        raise HTTPException(
+            502, detail="Unable to update registration interval"
+        ) from exc
+    except httpx.TimeoutException as exc:
+        raise HTTPException(504, detail="Request timed out. Please try again.") from exc
+    except httpx.HTTPError as exc:
+        logger.error("VoIP.ms connection failure: %s", exc)
+        raise HTTPException(
+            502,
+            detail="Unable to reach phone service. Please try again later.",
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(404, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.error("Unexpected error during remediation: %s", exc)
+        raise HTTPException(
+            500, detail="An unexpected error occurred. Please try again."
+        ) from exc
+    finally:
+        await service.close()
 
 
 @router.get(
