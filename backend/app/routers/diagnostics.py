@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 
@@ -41,13 +42,13 @@ async def get_diagnostics(
             504, detail="Diagnostics request timed out. Please try again."
         ) from exc
     except httpx.HTTPError as exc:
-        logger.error("VoIP.ms connection failure: %s", exc)
+        logger.error("VoIP.ms connection failure: %s", exc, exc_info=True)
         raise HTTPException(
             502,
             detail="Unable to reach phone service. Please try again later.",
         ) from exc
     except Exception as exc:
-        logger.error("Unexpected error fetching diagnostics: %s", exc)
+        logger.error("Unexpected error fetching diagnostics: %s", exc, exc_info=True)
         raise HTTPException(
             500, detail="An unexpected error occurred. Please try again."
         ) from exc
@@ -73,8 +74,22 @@ async def capture_snapshot(
                     yield (f"event: progress\ndata: {event.model_dump_json()}\n\n")
                 else:
                     yield (f"event: complete\ndata: {event.model_dump_json()}\n\n")
+        except asyncio.CancelledError:
+            raise
+        except VoipMsError as exc:
+            logger.error("Snapshot capture failed: %s", exc, exc_info=True)
+            error_data = json.dumps({"detail": "Phone service returned an error"})
+            yield f"event: error\ndata: {error_data}\n\n"
+        except httpx.TimeoutException as exc:
+            logger.error("Snapshot capture timed out: %s", exc, exc_info=True)
+            error_data = json.dumps({"detail": "Phone service timed out"})
+            yield f"event: error\ndata: {error_data}\n\n"
+        except httpx.HTTPError as exc:
+            logger.error("Snapshot capture connection failure: %s", exc, exc_info=True)
+            error_data = json.dumps({"detail": "Unable to reach phone service"})
+            yield f"event: error\ndata: {error_data}\n\n"
         except Exception as exc:
-            logger.error("Snapshot capture failed: %s", exc)
+            logger.error("Snapshot capture failed: %s", exc, exc_info=True)
             error_data = json.dumps({"detail": "Unable to complete diagnostic"})
             yield f"event: error\ndata: {error_data}\n\n"
         finally:
@@ -103,7 +118,7 @@ async def check_registration_interval(
     except httpx.TimeoutException as exc:
         raise HTTPException(504, detail="Request timed out. Please try again.") from exc
     except httpx.HTTPError as exc:
-        logger.error("VoIP.ms connection failure: %s", exc)
+        logger.error("VoIP.ms connection failure: %s", exc, exc_info=True)
         raise HTTPException(
             502,
             detail="Unable to reach phone service. Please try again later.",
@@ -111,7 +126,11 @@ async def check_registration_interval(
     except ValueError as exc:
         raise HTTPException(404, detail=str(exc)) from exc
     except Exception as exc:
-        logger.error("Unexpected error checking registration interval: %s", exc)
+        logger.error(
+            "Unexpected error checking registration interval: %s",
+            exc,
+            exc_info=True,
+        )
         raise HTTPException(
             500, detail="An unexpected error occurred. Please try again."
         ) from exc
@@ -133,14 +152,14 @@ async def fix_registration_interval(
     try:
         return await service.fix_registration_interval(sub_account=account)
     except VoipMsError as exc:
-        logger.error("VoIP.ms API error during remediation: %s", exc)
+        logger.error("VoIP.ms API error during remediation: %s", exc, exc_info=True)
         raise HTTPException(
             502, detail="Unable to update registration interval"
         ) from exc
     except httpx.TimeoutException as exc:
         raise HTTPException(504, detail="Request timed out. Please try again.") from exc
     except httpx.HTTPError as exc:
-        logger.error("VoIP.ms connection failure: %s", exc)
+        logger.error("VoIP.ms connection failure: %s", exc, exc_info=True)
         raise HTTPException(
             502,
             detail="Unable to reach phone service. Please try again later.",
@@ -148,7 +167,7 @@ async def fix_registration_interval(
     except ValueError as exc:
         raise HTTPException(404, detail=str(exc)) from exc
     except Exception as exc:
-        logger.error("Unexpected error during remediation: %s", exc)
+        logger.error("Unexpected error during remediation: %s", exc, exc_info=True)
         raise HTTPException(
             500, detail="An unexpected error occurred. Please try again."
         ) from exc

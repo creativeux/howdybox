@@ -1,4 +1,6 @@
-export type SnapshotStatus = "collecting" | "complete" | "failed";
+// TODO(orval): Replace with generated types from pnpm run generate-api
+
+export type SnapshotStatus = "pending" | "collecting" | "complete" | "failed";
 
 export type SnapshotPhase =
   | "did_config"
@@ -21,7 +23,7 @@ export interface AnomalyFlag {
   severity: AnomalySeverity;
   title: string;
   detail: string;
-  actionable?: boolean;
+  actionable: boolean;
 }
 
 export interface SnapshotSummary {
@@ -46,10 +48,3 @@ export interface SnapshotReport {
   collection_errors: Record<string, string>;
   error?: string;
 }
-
-export const PHASE_LABELS: Record<SnapshotPhase, string> = {
-  did_config: "DID Configuration",
-  call_records: "Call Records",
-  account_health: "Account Health",
-  routing_config: "Routing Configuration",
-};

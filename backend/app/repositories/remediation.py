@@ -16,12 +16,11 @@ class RemediationRepository:
         self, client: VoipMsClient, sub_account: str
     ) -> dict:
         """Fetch the current sub-account config from VoIP.ms."""
-        data = await client.call("getSubAccounts", account=sub_account)
-        accounts = data.get("accounts", [])
-        if not accounts:
+        response = await client.get_sub_accounts(account=sub_account)
+        if not response.accounts:
             msg = f"Sub-account '{sub_account}' not found"
             raise ValueError(msg)
-        return accounts[0]
+        return response.accounts[0].model_dump()
 
     async def set_sub_account_max_expiry(
         self,
@@ -39,7 +38,7 @@ class RemediationRepository:
         }
         params["max_expiry"] = new_expiry
 
-        await client.call("setSubAccount", **params)
+        await client.set_sub_account(**params)
 
         return RemediationResult(
             action="fix_registration_interval",

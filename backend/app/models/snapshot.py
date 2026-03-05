@@ -86,7 +86,7 @@ class SnapshotSummary(BaseModel):
 
     id: str
     created_at: datetime
-    status: str
+    status: SnapshotStatus
     did: str
     sub_account: str
     anomaly_count: int
@@ -98,7 +98,7 @@ class SnapshotReport(BaseModel):
 
     id: str
     created_at: datetime
-    status: str
+    status: SnapshotStatus
     did: str
     sub_account: str
     snapshot_data: dict[str, Any]

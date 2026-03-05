@@ -1,7 +1,7 @@
 from datetime import datetime
 from enum import StrEnum
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 # --- Raw API response models (Client layer) ---
 
@@ -99,10 +99,10 @@ class VoipMsBalanceDetail(BaseModel):
     """Balance detail from getBalance with advanced=true."""
 
     current_balance: str
-    spent_total: float
+    spent_total: str
     calls_total: int
     time_total: str
-    spent_today: float
+    spent_today: str
     calls_today: int
     time_today: str
 
@@ -161,7 +161,7 @@ class VoipMsVoicemail(BaseModel):
 
     mailbox: str = ""
     name: str = ""
-    password: str = ""
+    password: str = Field(default="", exclude=True)
     email: str = ""
     attach_message: str = ""
     say_time: str = ""

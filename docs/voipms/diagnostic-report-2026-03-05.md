@@ -1,8 +1,8 @@
 # VoIP.ms Incoming Call Failure — Diagnostic Report
 
 **Date**: 2026-03-05
-**DID**: (720) 722-1131
-**Sub-account**: 528494_rotary
+**DID**: 555-XXX-XXXX
+**Sub-account**: [REDACTED_ACCOUNT]
 **ATA**: Grandstream HT801V2 (firmware 1.0.1.16)
 **Symptom**: Incoming calls fail with 1-2 seconds silence then busy tone. Outbound works fine.
 
@@ -22,7 +22,7 @@ This is **not a VoIP.ms configuration issue** — it's a network path issue betw
 
 | # | Check | Result | Status |
 |---|-------|--------|--------|
-| 1 | DID routing = `sys:busy`/broken? | `account:528494_rotary` (correct) | PASS |
+| 1 | DID routing = `sys:busy`/broken? | `account:[REDACTED_ACCOUNT]` (correct) | PASS |
 | 2 | Sub-account disabled? | Exists and active | PASS |
 | 3 | Account balance zero/negative? | $11.67 | PASS |
 | 4 | Caller ID filters blocking? | No filters exist | PASS |
@@ -37,26 +37,26 @@ This is **not a VoIP.ms configuration issue** — it's a network path issue betw
 
 ## CDR Analysis — Inbound Calls (March 4, 2026)
 
-### Timeline (chronological, all inbound to 7207221131)
+### Timeline (chronological, all inbound to 555-XXX-XXXX)
 
 | Time (UTC) | Caller | Disposition | Call Logs | Duration |
 |------------|--------|-------------|-----------|----------|
-| 03:37:43 | KATHRYN 765-278-4346 | **ANSWERED** | Routing to 528494_rotary → Answered | 22s |
-| 03:38:31 | KATHRYN 765-278-4346 | BUSY | Routing to 528494_rotary → Busy → Failover Busy | 0s |
-| 03:38:36 | KATHRYN 765-278-4346 | NO ANSWER | Channel not available → Failover Unreachable | 0s |
-| 03:42:00 | KATHRYN 765-278-4346 | **ANSWERED** | Routing to 528494_rotary → Answered | 10s |
-| 04:17:37 | KATHRYN 765-278-4346 | NO ANSWER | Channel not available → Failover Unreachable | 0s |
-| 12:27:46 | AARON 203-843-3390 | NO ANSWER | Channel not available → Failover Unreachable | 0s |
-| 12:27:56 | AARON 203-843-3390 | NO ANSWER | Channel not available → Failover Unreachable | 0s |
-| 12:29:34 | KATHRYN 765-278-4346 | NO ANSWER | Channel not available → Failover Unreachable | 0s |
-| 12:36:55 | AARON 203-843-3390 | **ANSWERED** | Routing to 528494_rotary → Answered | 14s |
-| 15:31:57 | OMAR 303-371-9570 | NO ANSWER | Channel not available → Failover Unreachable | 0s |
-| 15:33:33 | OMAR 303-371-9570 | NO ANSWER | No answer → Failover No Answer | 0s |
-| 15:35:37 | OMAR 303-371-9570 | NO ANSWER | Channel not available → Failover Unreachable | 0s |
-| 18:49:10 | BIG ISLAND VA 434-299-1103 | NO ANSWER | Channel not available → Failover Unreachable | 0s |
-| 20:37:34 | DENVER CO 720-500-1883 | NO ANSWER | Channel not available → Failover Unreachable | 0s |
-| 21:32:12 | OMAR 303-371-9570 | **ANSWERED** | Routing to 528494_rotary → Answered | 11s |
-| 21:54:12 | OMAR 303-371-9570 | BUSY | Routing to 528494_rotary → Busy → Failover Busy | 0s |
+| 03:37:43 | [REDACTED] 555-XXX-XXXX | **ANSWERED** | Routing to [REDACTED_ACCOUNT] → Answered | 22s |
+| 03:38:31 | [REDACTED] 555-XXX-XXXX | BUSY | Routing to [REDACTED_ACCOUNT] → Busy → Failover Busy | 0s |
+| 03:38:36 | [REDACTED] 555-XXX-XXXX | NO ANSWER | Channel not available → Failover Unreachable | 0s |
+| 03:42:00 | [REDACTED] 555-XXX-XXXX | **ANSWERED** | Routing to [REDACTED_ACCOUNT] → Answered | 10s |
+| 04:17:37 | [REDACTED] 555-XXX-XXXX | NO ANSWER | Channel not available → Failover Unreachable | 0s |
+| 12:27:46 | [REDACTED] 555-XXX-XXXX | NO ANSWER | Channel not available → Failover Unreachable | 0s |
+| 12:27:56 | [REDACTED] 555-XXX-XXXX | NO ANSWER | Channel not available → Failover Unreachable | 0s |
+| 12:29:34 | [REDACTED] 555-XXX-XXXX | NO ANSWER | Channel not available → Failover Unreachable | 0s |
+| 12:36:55 | [REDACTED] 555-XXX-XXXX | **ANSWERED** | Routing to [REDACTED_ACCOUNT] → Answered | 14s |
+| 15:31:57 | [REDACTED] 555-XXX-XXXX | NO ANSWER | Channel not available → Failover Unreachable | 0s |
+| 15:33:33 | [REDACTED] 555-XXX-XXXX | NO ANSWER | No answer → Failover No Answer | 0s |
+| 15:35:37 | [REDACTED] 555-XXX-XXXX | NO ANSWER | Channel not available → Failover Unreachable | 0s |
+| 18:49:10 | [REDACTED] 555-XXX-XXXX | NO ANSWER | Channel not available → Failover Unreachable | 0s |
+| 20:37:34 | [REDACTED] 555-XXX-XXXX | NO ANSWER | Channel not available → Failover Unreachable | 0s |
+| 21:32:12 | [REDACTED] 555-XXX-XXXX | **ANSWERED** | Routing to [REDACTED_ACCOUNT] → Answered | 11s |
+| 21:54:12 | [REDACTED] 555-XXX-XXXX | BUSY | Routing to [REDACTED_ACCOUNT] → Busy → Failover Busy | 0s |
 
 ### Failure Mode Breakdown
 
@@ -96,18 +96,18 @@ All outbound calls work correctly, confirming registration and network path for 
 
 | Time | Destination | Disposition | Duration | User Agent |
 |------|-------------|-------------|----------|------------|
-| 03:36:44 | 765-278-4346 | ANSWERED | 43s | HT801V2 |
+| 03:36:44 | 555-XXX-XXXX | ANSWERED | 43s | HT801V2 |
 | 04:15:35 | 4443 (echo test) | ANSWERED | 9s | HT801V2 |
-| 04:16:06 | 203-843-3390 | ANSWERED | 8s | HT801V2 |
-| 04:16:56 | 203-843-3390 | ANSWERED | 8s | HT801V2 |
-| 12:38:51 | 203-843-3390 | ANSWERED | 3m09s | HT801V2 |
-| 12:42:45 | 765-278-4346 | ANSWERED | 53s | HT801V2 |
-| 14:16:19 | 203-248-7027 | ANSWERED | 5m16s | HT801V2 |
-| 21:38:26 | 765-623-1342 | ANSWERED | 8m43s | HT801V2 |
-| 21:47:53 | 202-248-7027 | ANSWERED | 43s | HT801V2 |
-| 21:49:21 | 203-253-8786 | ANSWERED | 58s | HT801V2 |
+| 04:16:06 | 555-XXX-XXXX | ANSWERED | 8s | HT801V2 |
+| 04:16:56 | 555-XXX-XXXX | ANSWERED | 8s | HT801V2 |
+| 12:38:51 | 555-XXX-XXXX | ANSWERED | 3m09s | HT801V2 |
+| 12:42:45 | 555-XXX-XXXX | ANSWERED | 53s | HT801V2 |
+| 14:16:19 | 555-XXX-XXXX | ANSWERED | 5m16s | HT801V2 |
+| 21:38:26 | 555-XXX-XXXX | ANSWERED | 8m43s | HT801V2 |
+| 21:47:53 | 555-XXX-XXXX | ANSWERED | 43s | HT801V2 |
+| 21:49:21 | 555-XXX-XXXX | ANSWERED | 58s | HT801V2 |
 | Mar 5 01:08:54 | 4443 (echo test) | ANSWERED | 29s | HT801V2 |
-| Mar 5 01:12:20 | 203-843-3390 | NO ANSWER | 0s | HT801V2 |
+| Mar 5 01:12:20 | 555-XXX-XXXX | NO ANSWER | 0s | HT801V2 |
 | Mar 5 04:20:06 | 4443 (echo test) | ANSWERED | 6s | HT801V2 |
 
 ---
@@ -118,9 +118,9 @@ All outbound calls work correctly, confirming registration and network path for 
 
 ```json
 {
-    "did": "7207221131",
+    "did": "[REDACTED_DID]",
     "description": "DENVER, CO",
-    "routing": "account:528494_rotary",
+    "routing": "account:[REDACTED_ACCOUNT]",
     "failover_busy": "vm:1",
     "failover_unreachable": "vm:1",
     "failover_noanswer": "vm:1",
@@ -139,20 +139,20 @@ All outbound calls work correctly, confirming registration and network path for 
 }
 ```
 
-**Analysis**: Routing is correct (`account:528494_rotary`). All three failovers go to `vm:1` (voicemail box 1). POP 88 = Denver 1. DID was ordered on March 3, 2026 — brand new.
+**Analysis**: Routing is correct (`account:[REDACTED_ACCOUNT]`). All three failovers go to `vm:1` (voicemail box 1). POP 88 = Denver 1. DID was ordered on March 3, 2026 — brand new.
 
 ### Sub-Account Configuration (getSubAccounts)
 
 ```json
 {
-    "id": "799861",
-    "account": "528494_rotary",
-    "username": "rotary",
+    "id": "[REDACTED]",
+    "account": "[REDACTED_ACCOUNT]",
+    "username": "[REDACTED]",
     "description": "Rotary phone",
     "protocol": "1",
     "auth_type": "1",
     "device_type": "2",
-    "callerid_number": "7207221131",
+    "callerid_number": "[REDACTED_DID]",
     "allowed_codecs": "ulaw;g729",
     "dtmf_mode": "auto",
     "nat": "yes",
@@ -176,13 +176,13 @@ All outbound calls work correctly, confirming registration and network path for 
     "registered": "yes",
     "registrations": [
         {
-            "account": "528494_rotary",
+            "account": "[REDACTED_ACCOUNT]",
             "server_name": "Denver 1, CO",
             "server_shortname": "Denver-1",
             "server_hostname": "denver1.voip.ms",
-            "server_ip": "208.100.60.32",
+            "server_ip": "[REDACTED_IP]",
             "server_pop": "88",
-            "register_ip": "76.154.8.5",
+            "register_ip": "[REDACTED_IP]",
             "register_port": "54294",
             "register_next": "2026-03-05 10:21:05",
             "register_protocol": "SIP",
@@ -193,7 +193,7 @@ All outbound calls work correctly, confirming registration and network path for 
 }
 ```
 
-**Analysis**: Registered on Denver 1 (POP 88), matching the DID's POP. Transport is **TCP** (not UDP). Register port 54294 is an ephemeral port behind NAT. Public IP is 76.154.8.5. Next registration at 10:21:05 — roughly confirms ~1 hour registration interval.
+**Analysis**: Registered on Denver 1 (POP 88), matching the DID's POP. Transport is **TCP** (not UDP). Register port 54294 is an ephemeral port behind NAT. Next registration at 10:21:05 — roughly confirms ~1 hour registration interval.
 
 ### Account Balance (getBalance advanced=true)
 
@@ -218,7 +218,7 @@ All outbound calls work correctly, confirming registration and network path for 
     "server_name": "Denver 1, CO",
     "server_shortname": "Denver-1",
     "server_hostname": "denver1.voip.ms",
-    "server_ip": "208.100.60.32",
+    "server_ip": "[REDACTED_IP]",
     "server_country": "USA",
     "server_pop": "88",
     "server_recommended": "No"
@@ -262,7 +262,7 @@ All outbound calls work correctly, confirming registration and network path for 
     {
         "mailbox": "1",
         "name": "Test",
-        "password": "9977",
+        "password": "[REDACTED]",
         "skip_password": "1",
         "email": "",
         "attach_message": "yes",
@@ -273,7 +273,7 @@ All outbound calls work correctly, confirming registration and network path for 
     {
         "mailbox": "2",
         "name": "Test2",
-        "password": "9977",
+        "password": "[REDACTED]",
         "skip_password": "1",
         "email": "",
         "attach_message": "yes",
@@ -292,9 +292,9 @@ All outbound calls work correctly, confirming registration and network path for 
 
 ```
 Incoming PSTN call
-  → VoIP.ms DID 7207221131 (POP 88, Denver 1)
-    → routing: account:528494_rotary
-      → SIP INVITE to ATA at 76.154.8.5:54294 (via TCP)
+  → VoIP.ms DID [REDACTED_DID] (POP 88, Denver 1)
+    → routing: account:[REDACTED_ACCOUNT]
+      → SIP INVITE to ATA at [REDACTED_IP]:54294 (via TCP)
         → SUCCESS: ATA answers (4 of 16 calls)
         → FAILURE: "Channel not available" (10 of 16 calls)
            → failover_unreachable: vm:1
@@ -315,7 +315,7 @@ The caller reporting "busy tone" instead of voicemail suggests either:
 
 ### Primary Issue: ATA Intermittently Unreachable for Inbound SIP
 
-VoIP.ms correctly routes the call to `528494_rotary`, but when it sends the SIP INVITE, the ATA frequently does not respond. The VoIP.ms server logs this as **"Channel not available"** and triggers the unreachable failover.
+VoIP.ms correctly routes the call to `[REDACTED_ACCOUNT]`, but when it sends the SIP INVITE, the ATA frequently does not respond. The VoIP.ms server logs this as **"Channel not available"** and triggers the unreachable failover.
 
 **Why outbound works but inbound fails:**
 - **Outbound**: The ATA initiates the connection → the ATA's NAT binding is active → VoIP.ms can respond on the same connection
@@ -354,7 +354,7 @@ On the HT801V2:
 
 ### 3. Disable SIP ALG on Router (Immediate)
 
-Check the home router (whatever is at 76.154.8.5):
+Check the home router:
 - Look for **SIP ALG** (Application Layer Gateway) setting
 - **Disable it** — SIP ALG is notorious for mangling SIP packets and breaking inbound calls
 
@@ -370,10 +370,7 @@ If TCP keep-alive is not being maintained properly, switching to UDP + short reg
 
 ### 6. Escalate to VoIP.ms with CDR Evidence (If Still Failing)
 
-Provide these unique IDs showing "Channel not available" for server-side investigation:
-- `4524512018`, `4524512152`, `4524513628` (12:27-12:29 cluster)
-- `4525098728`, `4525106252`, `4525115772` (15:31-15:35 cluster)
-- `4526476397` (20:37)
+Provide CDR unique IDs showing "Channel not available" for server-side investigation.
 
 ---
 

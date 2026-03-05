@@ -1,3 +1,5 @@
+// TODO(orval): Replace with generated types from pnpm run generate-api
+
 export interface RemediationResult {
   action: string;
   success: boolean;

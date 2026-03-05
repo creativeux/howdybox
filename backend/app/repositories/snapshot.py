@@ -1,4 +1,5 @@
 import logging
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from app.models.snapshot import AnomalyFlag, AnomalySeverity
@@ -51,8 +52,8 @@ def _check_low_balance(data: dict[str, Any]) -> AnomalyFlag | None:
     if not balance_data:
         return None
     try:
-        balance = float(balance_data.get("current_balance", ""))
-    except (ValueError, TypeError):
+        balance = Decimal(balance_data.get("current_balance", ""))
+    except (InvalidOperation, TypeError):
         return None
     if balance <= 0:
         return AnomalyFlag(
@@ -62,7 +63,7 @@ def _check_low_balance(data: dict[str, Any]) -> AnomalyFlag | None:
             title="Zero/Negative Balance",
             detail=(f"Account balance is ${balance:.2f}. Calls may be suspended."),
         )
-    if balance <= 1.0:
+    if balance <= 1:
         return AnomalyFlag(
             id="low_balance",
             section="Account Health",
