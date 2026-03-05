@@ -219,7 +219,7 @@ async def test_get_call_huntings_none(client, monkeypatch):
         _mock_get({"status": "no_callhunting"}),
     )
     result = await client.get_call_huntings()
-    assert result == []
+    assert result.callhuntings == []
 
 
 @pytest.mark.asyncio
@@ -230,7 +230,7 @@ async def test_get_queues_none(client, monkeypatch):
         _mock_get({"status": "no_queue"}),
     )
     result = await client.get_queues()
-    assert result == []
+    assert result.queues == []
 
 
 @pytest.mark.asyncio
@@ -241,7 +241,7 @@ async def test_get_disas_none(client, monkeypatch):
         _mock_get({"status": "no_disa"}),
     )
     result = await client.get_disas()
-    assert result == []
+    assert result.disas == []
 
 
 @pytest.mark.asyncio
@@ -252,7 +252,7 @@ async def test_get_sip_uris_none(client, monkeypatch):
         _mock_get({"status": "no_sipuri"}),
     )
     result = await client.get_sip_uris()
-    assert result == []
+    assert result.sipuris == []
 
 
 # --- get_servers_info with server_pop ---

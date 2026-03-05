@@ -224,6 +224,65 @@ class VoipMsForwardingsResponse(BaseModel):
     forwardings: list[VoipMsForwarding] = []
 
 
+class VoipMsCallHunting(BaseModel):
+    """Single call hunting entry."""
+
+    callhunting: str = ""
+    name: str = ""
+    members: str = ""
+
+
+class VoipMsCallHuntingsResponse(BaseModel):
+    """Raw VoIP.ms API response for getCallHuntings."""
+
+    status: str
+    callhuntings: list[VoipMsCallHunting] = []
+
+
+class VoipMsQueue(BaseModel):
+    """Single queue entry."""
+
+    queue: str = ""
+    name: str = ""
+    members: str = ""
+
+
+class VoipMsQueuesResponse(BaseModel):
+    """Raw VoIP.ms API response for getQueues."""
+
+    status: str
+    queues: list[VoipMsQueue] = []
+
+
+class VoipMsDISA(BaseModel):
+    """Single DISA entry."""
+
+    disa: str = ""
+    name: str = ""
+    pin: str = Field(default="", exclude=True)
+
+
+class VoipMsDISAsResponse(BaseModel):
+    """Raw VoIP.ms API response for getDISAs."""
+
+    status: str
+    disas: list[VoipMsDISA] = []
+
+
+class VoipMsSIPURI(BaseModel):
+    """Single SIP URI entry."""
+
+    sipuri: str = ""
+    uri: str = ""
+
+
+class VoipMsSIPURIsResponse(BaseModel):
+    """Raw VoIP.ms API response for getSIPURIs."""
+
+    status: str
+    sipuris: list[VoipMsSIPURI] = []
+
+
 # --- Domain models (Service/API layer) ---
 
 

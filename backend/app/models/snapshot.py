@@ -58,6 +58,38 @@ class DiagnosticSnapshot(SQLModel, table=True):
     error: str | None = None
 
 
+# --- Typed snapshot data ---
+
+
+class SnapshotData(BaseModel):
+    """Typed representation of processed snapshot data.
+
+    All fields are optional with defaults since any section can fail
+    during collection.
+    """
+
+    did_config: dict[str, Any] | None = None
+    dids: list[dict[str, Any]] = []
+    sub_account_config: dict[str, Any] | None = None
+    sub_accounts: list[dict[str, Any]] = []
+    registration: dict[str, Any] | None = None
+    registrations: list[dict[str, Any]] = []
+    server_info: list[dict[str, Any]] = []
+    cdr_inbound: list[dict[str, Any]] = []
+    cdr_all: list[dict[str, Any]] = []
+    balance: dict[str, Any] | None = None
+    caller_id_filters: list[dict[str, Any]] = []
+    time_conditions: list[dict[str, Any]] = []
+    ring_groups: list[dict[str, Any]] = []
+    ivrs: list[dict[str, Any]] = []
+    forwardings: list[dict[str, Any]] = []
+    voicemails: list[dict[str, Any]] = []
+    call_huntings: list[dict[str, Any]] = []
+    queues: list[dict[str, Any]] = []
+    disas: list[dict[str, Any]] = []
+    sip_uris: list[dict[str, Any]] = []
+
+
 # --- API Response Models ---
 
 
@@ -101,7 +133,7 @@ class SnapshotReport(BaseModel):
     status: SnapshotStatus
     did: str
     sub_account: str
-    snapshot_data: dict[str, Any]
+    snapshot_data: SnapshotData
     raw_data: dict[str, Any]
     anomalies: list[AnomalyFlag]
     collection_errors: dict[str, str]

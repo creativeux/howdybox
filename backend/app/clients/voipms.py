@@ -8,12 +8,16 @@ from app.models.cdr import VoipMsCDRResponse
 from app.models.diagnostics import (
     VoipMsBalanceAdvancedResponse,
     VoipMsCallerIDFilteringResponse,
+    VoipMsCallHuntingsResponse,
     VoipMsDIDsInfoResponse,
+    VoipMsDISAsResponse,
     VoipMsForwardingsResponse,
     VoipMsIVRsResponse,
+    VoipMsQueuesResponse,
     VoipMsRegistrationStatusResponse,
     VoipMsRingGroupsResponse,
     VoipMsServersInfoResponse,
+    VoipMsSIPURIsResponse,
     VoipMsSubAccountsResponse,
     VoipMsTimeConditionsResponse,
     VoipMsVoicemailsResponse,
@@ -182,31 +186,41 @@ class VoipMsClient:
     async def set_sub_account(self, **params: str) -> dict:
         return await self._call("setSubAccount", **params)
 
-    async def _get_generic_list(
-        self, method: str, no_status: str, key: str
-    ) -> list[dict]:
-        """Fetch a list endpoint, returning [] if no entries."""
+    async def get_call_huntings(self) -> VoipMsCallHuntingsResponse:
         try:
-            data = await self._call(method)
+            data = await self._call("getCallHuntings")
         except VoipMsError as exc:
-            if exc.status == no_status:
-                return []
+            if exc.status == "no_callhunting":
+                return VoipMsCallHuntingsResponse(status="no_callhunting")
             raise
-        return data.get(key, [])
+        return VoipMsCallHuntingsResponse(**data)
 
-    async def get_call_huntings(self) -> list[dict]:
-        return await self._get_generic_list(
-            "getCallHuntings", "no_callhunting", "callhuntings"
-        )
+    async def get_queues(self) -> VoipMsQueuesResponse:
+        try:
+            data = await self._call("getQueues")
+        except VoipMsError as exc:
+            if exc.status == "no_queue":
+                return VoipMsQueuesResponse(status="no_queue")
+            raise
+        return VoipMsQueuesResponse(**data)
 
-    async def get_queues(self) -> list[dict]:
-        return await self._get_generic_list("getQueues", "no_queue", "queues")
+    async def get_disas(self) -> VoipMsDISAsResponse:
+        try:
+            data = await self._call("getDISAs")
+        except VoipMsError as exc:
+            if exc.status == "no_disa":
+                return VoipMsDISAsResponse(status="no_disa")
+            raise
+        return VoipMsDISAsResponse(**data)
 
-    async def get_disas(self) -> list[dict]:
-        return await self._get_generic_list("getDISAs", "no_disa", "disas")
-
-    async def get_sip_uris(self) -> list[dict]:
-        return await self._get_generic_list("getSIPURIs", "no_sipuri", "sipuris")
+    async def get_sip_uris(self) -> VoipMsSIPURIsResponse:
+        try:
+            data = await self._call("getSIPURIs")
+        except VoipMsError as exc:
+            if exc.status == "no_sipuri":
+                return VoipMsSIPURIsResponse(status="no_sipuri")
+            raise
+        return VoipMsSIPURIsResponse(**data)
 
     async def close(self) -> None:
         await self._http.aclose()

@@ -5,20 +5,24 @@ from app.models.diagnostics import (
     VoipMsBalanceAdvancedResponse,
     VoipMsBalanceDetail,
     VoipMsCallerIDFilteringResponse,
+    VoipMsCallHuntingsResponse,
     VoipMsDIDInfo,
     VoipMsDIDsInfoResponse,
+    VoipMsDISAsResponse,
     VoipMsForwardingsResponse,
     VoipMsIVRsResponse,
+    VoipMsQueuesResponse,
     VoipMsRegistrationEntry,
     VoipMsRegistrationStatusResponse,
     VoipMsRingGroupsResponse,
     VoipMsServersInfoResponse,
+    VoipMsSIPURIsResponse,
     VoipMsSubAccount,
     VoipMsSubAccountsResponse,
     VoipMsTimeConditionsResponse,
     VoipMsVoicemailsResponse,
 )
-from app.models.snapshot import AnomalySeverity
+from app.models.snapshot import AnomalySeverity, SnapshotData
 from app.repositories.snapshot import (
     SnapshotRepository,
     _check_high_inbound_failure_rate,
@@ -110,10 +114,10 @@ def _healthy_api_results():
         "ivrs": VoipMsIVRsResponse(status="no_ivr"),
         "forwardings": VoipMsForwardingsResponse(status="no_forwarding"),
         "voicemails": VoipMsVoicemailsResponse(status="no_voicemail"),
-        "call_huntings": [],
-        "queues": [],
-        "disas": [],
-        "sip_uris": [],
+        "call_huntings": VoipMsCallHuntingsResponse(status="no_callhunting"),
+        "queues": VoipMsQueuesResponse(status="no_queue"),
+        "disas": VoipMsDISAsResponse(status="no_disa"),
+        "sip_uris": VoipMsSIPURIsResponse(status="no_sipuri"),
     }
 
 
@@ -122,12 +126,13 @@ def _healthy_api_results():
 
 def test_build_snapshot_data_all_success(repo):
     results = _healthy_api_results()
-    raw_data, errors = repo.build_snapshot_data(**results)
+    snapshot_data, errors = repo.build_snapshot_data(**results)
     assert errors == {}
-    assert raw_data["did_config"]["did"] == "5551234567"
-    assert raw_data["registration"]["registered"] == "yes"
-    assert raw_data["balance"]["current_balance"] == "25.43"
-    assert len(raw_data["cdr_inbound"]) == 1
+    assert isinstance(snapshot_data, SnapshotData)
+    assert snapshot_data.did_config["did"] == "5551234567"
+    assert snapshot_data.registration["registered"] == "yes"
+    assert snapshot_data.balance["current_balance"] == "25.43"
+    assert len(snapshot_data.cdr_inbound) == 1
 
 
 def test_build_snapshot_data_handles_exceptions(repo):
@@ -135,13 +140,13 @@ def test_build_snapshot_data_handles_exceptions(repo):
     results["balance"] = TimeoutError("Connection timed out")
     results["cdr_inbound"] = ConnectionError("DNS failure")
 
-    raw_data, errors = repo.build_snapshot_data(**results)
+    snapshot_data, errors = repo.build_snapshot_data(**results)
     assert "balance" in errors
     assert "cdr_inbound" in errors
-    assert "balance" not in raw_data
-    assert "cdr_inbound" not in raw_data
+    assert snapshot_data.balance is None
+    assert snapshot_data.cdr_inbound == []
     # Other fields should still be present
-    assert raw_data["did_config"]["did"] == "5551234567"
+    assert snapshot_data.did_config["did"] == "5551234567"
 
 
 # --- extract_did ---
@@ -559,8 +564,8 @@ def test_flag_zero_duration_failures_small_sample():
 
 def test_compute_anomalies_healthy_returns_empty(repo):
     results = _healthy_api_results()
-    raw_data, _ = repo.build_snapshot_data(**results)
-    anomalies = repo.compute_anomalies(raw_data)
+    snapshot_data, _ = repo.build_snapshot_data(**results)
+    anomalies = repo.compute_anomalies(snapshot_data)
     # Healthy data should have no critical/warning flags
     # (may have "no_inbound_cdr" info if only 1 CDR entry — that's fine)
     critical = [a for a in anomalies if a.severity == AnomalySeverity.CRITICAL]

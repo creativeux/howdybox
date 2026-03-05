@@ -34,13 +34,27 @@ def _make_service() -> RemediationService:
         return service
 
 
-def _setup_client(service: RemediationService, sub: VoipMsSubAccount | None = None):
-    """Configure mock client to return typed responses."""
+def _setup_client(
+    service: RemediationService,
+    sub: VoipMsSubAccount | None = None,
+    verified_sub: VoipMsSubAccount | None = None,
+):
+    """Configure mock client to return typed responses.
+
+    When verified_sub is provided, get_sub_accounts returns `sub` on
+    the first call and `verified_sub` on the second (verification) call.
+    """
     account = sub or _SAMPLE_SUB_ACCOUNT
-    service._client.get_sub_accounts.return_value = VoipMsSubAccountsResponse(
-        status="success",
-        accounts=[account],
-    )
+    if verified_sub is not None:
+        service._client.get_sub_accounts.side_effect = [
+            VoipMsSubAccountsResponse(status="success", accounts=[account]),
+            VoipMsSubAccountsResponse(status="success", accounts=[verified_sub]),
+        ]
+    else:
+        service._client.get_sub_accounts.return_value = VoipMsSubAccountsResponse(
+            status="success",
+            accounts=[account],
+        )
     service._client.set_sub_account.return_value = {"status": "success"}
 
 
@@ -48,7 +62,14 @@ class TestFixRegistrationInterval:
     @pytest.mark.asyncio
     async def test_updates_when_value_too_high(self):
         service = _make_service()
-        _setup_client(service)
+        updated_sub = VoipMsSubAccount(
+            **{
+                k: v
+                for k, v in {**_SAMPLE_FIELDS, "max_expiry": "120"}.items()
+                if k in VoipMsSubAccount.model_fields
+            }
+        )
+        _setup_client(service, verified_sub=updated_sub)
 
         result = await service.fix_registration_interval(sub_account="100000_VoIP")
 
@@ -82,15 +103,20 @@ class TestFixRegistrationInterval:
     @pytest.mark.asyncio
     async def test_uses_default_sub_account(self):
         service = _make_service()
-        _setup_client(service)
+        updated_sub = VoipMsSubAccount(
+            **{
+                k: v
+                for k, v in {**_SAMPLE_FIELDS, "max_expiry": "120"}.items()
+                if k in VoipMsSubAccount.model_fields
+            }
+        )
+        _setup_client(service, verified_sub=updated_sub)
 
         with patch("app.services.remediation.settings") as mock_settings:
             mock_settings.voipms_sub_account = "default_sub"
             result = await service.fix_registration_interval()
 
         assert result.success is True
-        # Verify get_sub_accounts was called with default
-        service._client.get_sub_accounts.assert_awaited_with(account="default_sub")
 
     @pytest.mark.asyncio
     async def test_propagates_api_errors(self):

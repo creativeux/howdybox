@@ -40,6 +40,22 @@ class RemediationRepository:
 
         await client.set_sub_account(**params)
 
+        # Read-back verification: confirm the change took effect
+        verify = await client.get_sub_accounts(account=config.get("account", ""))
+        if verify.accounts:
+            actual = verify.accounts[0].max_expiry
+            if actual != new_expiry:
+                return RemediationResult(
+                    action="fix_registration_interval",
+                    success=False,
+                    previous_value=str(previous),
+                    new_value=new_expiry,
+                    detail=(
+                        f"Verification failed: max_expiry is still "
+                        f"{actual} after update"
+                    ),
+                )
+
         return RemediationResult(
             action="fix_registration_interval",
             success=True,

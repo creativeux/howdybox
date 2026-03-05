@@ -12,6 +12,7 @@ from app.config import settings
 from app.models.snapshot import (
     AnomalyFlag,
     DiagnosticSnapshot,
+    SnapshotData,
     SnapshotPhase,
     SnapshotProgress,
     SnapshotReport,
@@ -28,15 +29,12 @@ CRITICAL_SECTIONS = {"did_config", "sub_account_config", "registration"}
 def _collect_raw(
     raw: dict[str, Any],
     key: str,
-    result: BaseModel | list[dict] | BaseException,
+    result: BaseModel | BaseException,
 ) -> None:
     """Store a successful result in raw_data. Skip exceptions."""
     if isinstance(result, BaseException):
         return
-    if isinstance(result, BaseModel):
-        raw[key] = result.model_dump()
-    else:
-        raw[key] = result
+    raw[key] = result.model_dump()
 
 
 class SnapshotService:
@@ -58,8 +56,8 @@ class SnapshotService:
             status=SnapshotStatus.COLLECTING,
         )
         self._session.add(snapshot_row)
-        self._session.commit()
-        self._session.refresh(snapshot_row)
+        await asyncio.to_thread(self._session.commit)
+        await asyncio.to_thread(self._session.refresh, snapshot_row)
 
         try:
             raw_data: dict[str, Any] = {}
@@ -206,13 +204,13 @@ class SnapshotService:
                 snapshot_row.status = SnapshotStatus.COMPLETE
 
             snapshot_row.did = did
-            snapshot_row.snapshot_data = snapshot_data
+            snapshot_row.snapshot_data = snapshot_data.model_dump()
             snapshot_row.raw_data = raw_data
             snapshot_row.anomaly_flags = [a.model_dump() for a in anomalies]
             snapshot_row.collection_errors = collection_errors
             self._session.add(snapshot_row)
-            self._session.commit()
-            self._session.refresh(snapshot_row)
+            await asyncio.to_thread(self._session.commit)
+            await asyncio.to_thread(self._session.refresh, snapshot_row)
 
             yield SnapshotReport(
                 id=snapshot_row.id,
@@ -230,7 +228,7 @@ class SnapshotService:
             snapshot_row.status = SnapshotStatus.FAILED
             snapshot_row.error = str(exc)
             self._session.add(snapshot_row)
-            self._session.commit()
+            await asyncio.to_thread(self._session.commit)
             raise
 
     def list_snapshots(self) -> list[SnapshotSummary]:
@@ -261,7 +259,7 @@ class SnapshotService:
             status=snapshot.status,
             did=snapshot.did,
             sub_account=snapshot.sub_account,
-            snapshot_data=snapshot.snapshot_data,
+            snapshot_data=SnapshotData(**snapshot.snapshot_data),
             raw_data=snapshot.raw_data,
             anomalies=[AnomalyFlag(**f) for f in snapshot.anomaly_flags],
             collection_errors=snapshot.collection_errors,

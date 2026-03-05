@@ -579,12 +579,7 @@ function ReportView({
                     flag.id === "long_registration_interval" ? (
                       <FixRegistrationIntervalButton
                         snapshotValue={
-                          (
-                            report.snapshot_data?.sub_account_config as Record<
-                              string,
-                              string
-                            >
-                          )?.max_expiry
+                          report.snapshot_data.sub_account_config?.max_expiry
                         }
                       />
                     ) : undefined

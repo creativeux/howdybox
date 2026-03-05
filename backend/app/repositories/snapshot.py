@@ -2,7 +2,7 @@ import logging
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from app.models.snapshot import AnomalyFlag, AnomalySeverity
+from app.models.snapshot import AnomalyFlag, AnomalySeverity, SnapshotData
 
 logger = logging.getLogger(__name__)
 
@@ -283,8 +283,8 @@ class SnapshotRepository:
         queues: Any,
         disas: Any,
         sip_uris: Any,
-    ) -> tuple[dict[str, Any], dict[str, str]]:
-        """Assemble all API results into a snapshot_data dict.
+    ) -> tuple[SnapshotData, dict[str, str]]:
+        """Assemble all API results into a SnapshotData model.
 
         Each parameter is either a successful response or an exception.
         Returns (snapshot_data, collection_errors).
@@ -367,24 +367,24 @@ class SnapshotRepository:
         if vm_resp is not None:
             raw_data["voicemails"] = [v.model_dump() for v in vm_resp.voicemails]
 
-        # Generic list targets
+        # Typed list targets
         ch_resp = _extract("call_huntings", call_huntings)
         if ch_resp is not None:
-            raw_data["call_huntings"] = ch_resp
+            raw_data["call_huntings"] = [c.model_dump() for c in ch_resp.callhuntings]
 
         q_resp = _extract("queues", queues)
         if q_resp is not None:
-            raw_data["queues"] = q_resp
+            raw_data["queues"] = [q.model_dump() for q in q_resp.queues]
 
         d_resp = _extract("disas", disas)
         if d_resp is not None:
-            raw_data["disas"] = d_resp
+            raw_data["disas"] = [d.model_dump() for d in d_resp.disas]
 
         su_resp = _extract("sip_uris", sip_uris)
         if su_resp is not None:
-            raw_data["sip_uris"] = su_resp
+            raw_data["sip_uris"] = [s.model_dump() for s in su_resp.sipuris]
 
-        return raw_data, errors
+        return SnapshotData(**raw_data), errors
 
     def extract_did(
         self,
@@ -401,11 +401,12 @@ class SnapshotRepository:
             return did_info.dids[0].did
         return ""
 
-    def compute_anomalies(self, raw_data: dict[str, Any]) -> list[AnomalyFlag]:
-        """Run all anomaly checks against raw_data."""
+    def compute_anomalies(self, snapshot_data: SnapshotData) -> list[AnomalyFlag]:
+        """Run all anomaly checks against snapshot data."""
+        data = snapshot_data.model_dump()
         flags: list[AnomalyFlag] = []
         for check in _ANOMALY_CHECKS:
-            flag = check(raw_data)
+            flag = check(data)
             if flag is not None:
                 flags.append(flag)
         return flags
