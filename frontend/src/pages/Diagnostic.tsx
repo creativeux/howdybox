@@ -232,7 +232,11 @@ function AnomalyCard({
   );
 }
 
-function FixRegistrationIntervalButton() {
+function FixRegistrationIntervalButton({
+  snapshotValue,
+}: {
+  snapshotValue?: string;
+}) {
   const status = useRegistrationIntervalStatus();
   const { fix, isPending, isSuccess, error, data, reset } =
     useFixRegistrationInterval();
@@ -308,70 +312,91 @@ function FixRegistrationIntervalButton() {
     );
   }
 
+  const hasDrifted =
+    snapshotValue &&
+    status.data?.current_value &&
+    status.data.current_value !== snapshotValue;
+
   return (
-    <button
-      type="button"
-      onClick={() => fix()}
-      disabled={isPending || status.isLoading}
-      className="inline-flex items-center gap-1.5 rounded-lg bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-800 transition-colors hover:bg-amber-200 disabled:opacity-50"
-    >
-      {isPending ? (
-        <>
-          <svg className="h-3 w-3 animate-spin" fill="none" viewBox="0 0 24 24">
-            <circle
-              className="opacity-25"
-              cx="12"
-              cy="12"
-              r="10"
+    <div>
+      <button
+        type="button"
+        onClick={() => fix()}
+        disabled={isPending || status.isLoading}
+        className="inline-flex items-center gap-1.5 rounded-lg bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-800 transition-colors hover:bg-amber-200 disabled:opacity-50"
+      >
+        {isPending ? (
+          <>
+            <svg
+              className="h-3 w-3 animate-spin"
+              fill="none"
+              viewBox="0 0 24 24"
+            >
+              <circle
+                className="opacity-25"
+                cx="12"
+                cy="12"
+                r="10"
+                stroke="currentColor"
+                strokeWidth="4"
+              />
+              <path
+                className="opacity-75"
+                fill="currentColor"
+                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
+              />
+            </svg>
+            Fixing...
+          </>
+        ) : status.isLoading ? (
+          <>
+            <svg
+              className="h-3 w-3 animate-spin"
+              fill="none"
+              viewBox="0 0 24 24"
+            >
+              <circle
+                className="opacity-25"
+                cx="12"
+                cy="12"
+                r="10"
+                stroke="currentColor"
+                strokeWidth="4"
+              />
+              <path
+                className="opacity-75"
+                fill="currentColor"
+                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
+              />
+            </svg>
+            Checking...
+          </>
+        ) : (
+          <>
+            <svg
+              className="h-3 w-3"
+              fill="none"
+              viewBox="0 0 24 24"
               stroke="currentColor"
-              strokeWidth="4"
-            />
-            <path
-              className="opacity-75"
-              fill="currentColor"
-              d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
-            />
-          </svg>
-          Fixing...
-        </>
-      ) : status.isLoading ? (
-        <>
-          <svg className="h-3 w-3 animate-spin" fill="none" viewBox="0 0 24 24">
-            <circle
-              className="opacity-25"
-              cx="12"
-              cy="12"
-              r="10"
-              stroke="currentColor"
-              strokeWidth="4"
-            />
-            <path
-              className="opacity-75"
-              fill="currentColor"
-              d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
-            />
-          </svg>
-          Checking...
-        </>
-      ) : (
-        <>
-          <svg
-            className="h-3 w-3"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            strokeWidth={2}
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M21.75 6.75a4.5 4.5 0 01-4.884 4.484c-1.076-.091-2.264.071-2.95.904l-7.152 8.684a2.548 2.548 0 11-3.586-3.586l8.684-7.152c.833-.686.995-1.874.904-2.95a4.5 4.5 0 016.336-4.486l-3.276 3.276a3.004 3.004 0 002.25 2.25l3.276-3.276c.256.565.398 1.192.398 1.852z"
-            />
-          </svg>
-          Fix Registration Interval
-        </>
+              strokeWidth={2}
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M21.75 6.75a4.5 4.5 0 01-4.884 4.484c-1.076-.091-2.264.071-2.95.904l-7.152 8.684a2.548 2.548 0 11-3.586-3.586l8.684-7.152c.833-.686.995-1.874.904-2.95a4.5 4.5 0 016.336-4.486l-3.276 3.276a3.004 3.004 0 002.25 2.25l3.276-3.276c.256.565.398 1.192.398 1.852z"
+              />
+            </svg>
+            Fix Registration Interval
+          </>
+        )}
+      </button>
+      {hasDrifted && (
+        <p className="mt-1.5 text-[0.7rem] text-amber-600">
+          Value changed from {snapshotValue}s to {status.data!.current_value}s
+          since this snapshot
+        </p>
       )}
-    </button>
+    </div>
   );
 }
 
@@ -552,7 +577,16 @@ function ReportView({
                   flag={flag}
                   action={
                     flag.id === "long_registration_interval" ? (
-                      <FixRegistrationIntervalButton />
+                      <FixRegistrationIntervalButton
+                        snapshotValue={
+                          (
+                            report.snapshot_data?.sub_account_config as Record<
+                              string,
+                              string
+                            >
+                          )?.max_expiry
+                        }
+                      />
                     ) : undefined
                   }
                 />
