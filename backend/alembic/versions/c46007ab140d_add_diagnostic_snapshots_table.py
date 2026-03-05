@@ -30,6 +30,7 @@ def upgrade() -> None:
         sa.Column("status", sqlmodel.sql.sqltypes.AutoString(), nullable=False),
         sa.Column("did", sqlmodel.sql.sqltypes.AutoString(), nullable=False),
         sa.Column("sub_account", sqlmodel.sql.sqltypes.AutoString(), nullable=False),
+        sa.Column("snapshot_data", sa.JSON(), nullable=True),
         sa.Column("raw_data", sa.JSON(), nullable=True),
         sa.Column("anomaly_flags", sa.JSON(), nullable=True),
         sa.Column("collection_errors", sa.JSON(), nullable=True),

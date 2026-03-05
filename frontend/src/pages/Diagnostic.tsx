@@ -286,7 +286,7 @@ function ReportView({
   })).filter((g) => g.flags.length > 0);
 
   const errorEntries = Object.entries(report.collection_errors);
-  const raw = report.raw_data;
+  const raw = report.snapshot_data;
 
   return (
     <div className="space-y-8">

@@ -41,7 +41,7 @@ class VoipMsClient:
         self._password = password or settings.voipms_password
         self._http = httpx.AsyncClient(timeout=30.0)
 
-    async def _call(self, method: str, **params: str) -> dict:
+    async def call(self, method: str, **params: str) -> dict:
         params_with_auth = {
             "api_username": self._username,
             "api_password": self._password,
@@ -59,7 +59,7 @@ class VoipMsClient:
         return data
 
     async def get_balance(self) -> VoipMsBalanceResponse:
-        data = await self._call("getBalance")
+        data = await self.call("getBalance")
         return VoipMsBalanceResponse(**data)
 
     async def get_cdr(
@@ -81,7 +81,7 @@ class VoipMsClient:
         if calltype is not None:
             params["calltype"] = calltype
         try:
-            data = await self._call("getCDR", **params)
+            data = await self.call("getCDR", **params)
         except VoipMsError as exc:
             if exc.status == "no_cdr":
                 return VoipMsCDRResponse(status="no_cdr", cdr=[])
@@ -91,7 +91,7 @@ class VoipMsClient:
     async def get_registration_status(
         self, account: str
     ) -> VoipMsRegistrationStatusResponse:
-        data = await self._call("getRegistrationStatus", account=account)
+        data = await self.call("getRegistrationStatus", account=account)
         return VoipMsRegistrationStatusResponse(**data)
 
     async def get_sub_accounts(
@@ -100,7 +100,7 @@ class VoipMsClient:
         params: dict[str, str] = {}
         if account is not None:
             params["account"] = account
-        data = await self._call("getSubAccounts", **params)
+        data = await self.call("getSubAccounts", **params)
         return VoipMsSubAccountsResponse(**data)
 
     async def get_servers_info(
@@ -109,25 +109,25 @@ class VoipMsClient:
         params: dict[str, str] = {}
         if server_pop is not None:
             params["server_pop"] = server_pop
-        data = await self._call("getServersInfo", **params)
+        data = await self.call("getServersInfo", **params)
         return VoipMsServersInfoResponse(**data)
 
     async def get_dids_info(self, did: str | None = None) -> VoipMsDIDsInfoResponse:
         params: dict[str, str] = {}
         if did is not None:
             params["did"] = did
-        data = await self._call("getDIDsInfo", **params)
+        data = await self.call("getDIDsInfo", **params)
         return VoipMsDIDsInfoResponse(**data)
 
     async def get_balance_advanced(self) -> VoipMsBalanceAdvancedResponse:
-        data = await self._call("getBalance", advanced="true")
+        data = await self.call("getBalance", advanced="true")
         return VoipMsBalanceAdvancedResponse(**data)
 
     async def get_caller_id_filtering(
         self, account: str
     ) -> VoipMsCallerIDFilteringResponse:
         try:
-            data = await self._call("getCallerIDFiltering", account=account)
+            data = await self.call("getCallerIDFiltering", account=account)
         except VoipMsError as exc:
             if exc.status in ("no_filtering", "no_filter"):
                 return VoipMsCallerIDFilteringResponse(status=exc.status)
@@ -136,7 +136,7 @@ class VoipMsClient:
 
     async def get_time_conditions(self, account: str) -> VoipMsTimeConditionsResponse:
         try:
-            data = await self._call("getTimeConditions", account=account)
+            data = await self.call("getTimeConditions", account=account)
         except VoipMsError as exc:
             if exc.status == "no_timecondition":
                 return VoipMsTimeConditionsResponse(status="no_timecondition")
@@ -145,7 +145,7 @@ class VoipMsClient:
 
     async def get_voicemails(self) -> VoipMsVoicemailsResponse:
         try:
-            data = await self._call("getVoicemails")
+            data = await self.call("getVoicemails")
         except VoipMsError as exc:
             if exc.status == "no_voicemail":
                 return VoipMsVoicemailsResponse(status="no_voicemail")
@@ -154,7 +154,7 @@ class VoipMsClient:
 
     async def get_ring_groups(self) -> VoipMsRingGroupsResponse:
         try:
-            data = await self._call("getRingGroups")
+            data = await self.call("getRingGroups")
         except VoipMsError as exc:
             if exc.status == "no_ringgroup":
                 return VoipMsRingGroupsResponse(status="no_ringgroup")
@@ -163,7 +163,7 @@ class VoipMsClient:
 
     async def get_ivrs(self) -> VoipMsIVRsResponse:
         try:
-            data = await self._call("getIVRs")
+            data = await self.call("getIVRs")
         except VoipMsError as exc:
             if exc.status == "no_ivr":
                 return VoipMsIVRsResponse(status="no_ivr")
@@ -172,7 +172,7 @@ class VoipMsClient:
 
     async def get_forwardings(self) -> VoipMsForwardingsResponse:
         try:
-            data = await self._call("getForwardings")
+            data = await self.call("getForwardings")
         except VoipMsError as exc:
             if exc.status == "no_forwarding":
                 return VoipMsForwardingsResponse(status="no_forwarding")
@@ -184,7 +184,7 @@ class VoipMsClient:
     ) -> list[dict]:
         """Fetch a list endpoint, returning [] if no entries."""
         try:
-            data = await self._call(method)
+            data = await self.call(method)
         except VoipMsError as exc:
             if exc.status == no_status:
                 return []
