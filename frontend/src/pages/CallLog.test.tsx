@@ -12,7 +12,7 @@ const mockResponse = {
       date: "2026-03-04T14:32:00",
       direction: "incoming",
       phone_number: "5551234567",
-      caller_id: "JOHN SMITH",
+      caller_id: '"JOHN SMITH" <5551234567>',
       contact_name: null,
       disposition: "answered",
       duration_seconds: 154,
