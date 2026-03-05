@@ -21,3 +21,6 @@ dist/
 # Generated
 frontend/src/api/generated/*
 !frontend/src/api/generated/.gitkeep
+
+# Playwright
+.playwright-mcp

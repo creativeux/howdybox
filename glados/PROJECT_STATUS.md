@@ -24,7 +24,7 @@ It should be updated whenever a significant change occurs in the architecture, r
 ### 1. MVP — "First Dial Tone"
 -   [ ] **Guided Setup Wizard**: Not started — hardware prep, account connection (self-hosted/hosted fork), DID purchase, sub-account, HT801 config
 -   [ ] **Balance & Credit Visibility**: Not started
--   [ ] **Call Log Dashboard**: Not started
+-   [ ] **Call Log Dashboard**: Spec complete, ready for implementation — `specs/2026-03-04_feature_callLoggingDashboard/`
 -   *v0.1 "Dial Tone" release point — functional managed home phone*
 -   [ ] **Spam & Robocall Protection**: Spec captured (`specs/2026-03-04_feature_spam-protection/`)
 -   [ ] **Parental Controls**: Needs spec — contact filtering (mode TBD), time-of-day restrictions
@@ -63,3 +63,4 @@ Tracked in `glados/compliance-debt.md`. Philosophy: `glados/philosophies/complia
 - 2026-03-04: VoIP.ms API reference consolidated — see `docs/voipms/`
 - 2026-03-04: Spam protection feature captured — see `specs/2026-03-04_feature_spam-protection/`
 - 2026-03-04: Architectural standards established — backend layering, frontend state management, type flow. See `glados/standards/`
+- 2026-03-04: Call Logging Dashboard feature planned and spec'd — `specs/2026-03-04_feature_callLoggingDashboard/`
