@@ -6,6 +6,7 @@
     "lint": "lint-staged",
     "test:backend": "cd backend && .venv/bin/pytest tests/ -q",
     "test:frontend": "cd frontend && pnpm test",
+    "typecheck": "cd frontend && pnpm run typecheck",
     "test": "pnpm run test:backend && pnpm run test:frontend"
   },
   "lint-staged": {
