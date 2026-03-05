@@ -1,11 +1,21 @@
+import json
 import logging
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
+from sqlmodel import Session
 
 from app.clients.voipms import VoipMsError
+from app.db import get_session
 from app.models.diagnostics import DiagnosticsResponse
+from app.models.snapshot import (
+    SnapshotProgress,
+    SnapshotReport,
+    SnapshotSummary,
+)
 from app.services.diagnostics import DiagnosticsService
+from app.services.snapshot import SnapshotService
 
 logger = logging.getLogger(__name__)
 
@@ -41,3 +51,57 @@ async def get_diagnostics(
         ) from exc
     finally:
         await service.close()
+
+
+@router.get("/api/diagnostics/snapshot")
+async def capture_snapshot(
+    account: str | None = None,
+    session: Session = Depends(get_session),
+) -> StreamingResponse:
+    """SSE endpoint: streams progress events, then the complete report."""
+    if account is not None and not account.strip():
+        raise HTTPException(400, detail="Account parameter cannot be empty")
+
+    service = SnapshotService(session)
+
+    async def event_stream():  # type: ignore[no-untyped-def]
+        try:
+            async for event in service.capture(account=account):
+                if isinstance(event, SnapshotProgress):
+                    yield (f"event: progress\ndata: {event.model_dump_json()}\n\n")
+                else:
+                    yield (f"event: complete\ndata: {event.model_dump_json()}\n\n")
+        except Exception as exc:
+            logger.error("Snapshot capture failed: %s", exc)
+            error_data = json.dumps({"detail": "Unable to complete diagnostic"})
+            yield f"event: error\ndata: {error_data}\n\n"
+        finally:
+            await service.close()
+
+    return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+
+@router.get(
+    "/api/diagnostics/snapshots",
+    response_model=list[SnapshotSummary],
+)
+async def list_snapshots(
+    session: Session = Depends(get_session),
+) -> list[SnapshotSummary]:
+    service = SnapshotService(session)
+    return service.list_snapshots()
+
+
+@router.get(
+    "/api/diagnostics/snapshots/{snapshot_id}",
+    response_model=SnapshotReport,
+)
+async def get_snapshot(
+    snapshot_id: str,
+    session: Session = Depends(get_session),
+) -> SnapshotReport:
+    service = SnapshotService(session)
+    report = service.get_report(snapshot_id)
+    if report is None:
+        raise HTTPException(404, detail="Snapshot not found")
+    return report

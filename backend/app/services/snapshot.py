@@ -1,0 +1,195 @@
+import asyncio
+import logging
+from collections.abc import AsyncGenerator
+from datetime import date, timedelta
+
+from sqlmodel import Session, select
+
+from app.clients.voipms import VoipMsClient
+from app.config import settings
+from app.models.snapshot import (
+    AnomalyFlag,
+    DiagnosticSnapshot,
+    SnapshotPhase,
+    SnapshotProgress,
+    SnapshotReport,
+    SnapshotStatus,
+    SnapshotSummary,
+)
+from app.repositories.snapshot import SnapshotRepository
+
+logger = logging.getLogger(__name__)
+
+
+class SnapshotService:
+    def __init__(self, session: Session) -> None:
+        self._session = session
+        self._client = VoipMsClient()
+        self._repo = SnapshotRepository()
+
+    async def close(self) -> None:
+        await self._client.close()
+
+    async def capture(
+        self, account: str | None = None
+    ) -> AsyncGenerator[SnapshotProgress | SnapshotReport, None]:
+        sub_account = account or settings.voipms_sub_account
+
+        snapshot_row = DiagnosticSnapshot(
+            sub_account=sub_account,
+            status=SnapshotStatus.COLLECTING,
+        )
+        self._session.add(snapshot_row)
+        self._session.commit()
+        self._session.refresh(snapshot_row)
+
+        try:
+            # Phase 1: DID & Sub-account
+            yield SnapshotProgress(
+                phase=SnapshotPhase.DID_CONFIG,
+                message="Collecting DID configuration...",
+                phase_number=1,
+                total_phases=4,
+            )
+            phase1 = await asyncio.gather(
+                self._client.get_dids_info(),
+                self._client.get_sub_accounts(sub_account),
+                self._client.get_registration_status(sub_account),
+                self._client.get_servers_info(),
+                return_exceptions=True,
+            )
+
+            # Phase 2: Call Records
+            yield SnapshotProgress(
+                phase=SnapshotPhase.CALL_RECORDS,
+                message="Collecting call records (48h)...",
+                phase_number=2,
+                total_phases=4,
+            )
+            today = date.today()
+            date_from = (today - timedelta(days=2)).isoformat()
+            date_to = today.isoformat()
+            phase2 = await asyncio.gather(
+                self._client.get_cdr(
+                    date_from, date_to, timezone=0, calltype="incoming"
+                ),
+                self._client.get_cdr(date_from, date_to, timezone=0),
+                return_exceptions=True,
+            )
+
+            # Phase 3: Account Health
+            yield SnapshotProgress(
+                phase=SnapshotPhase.ACCOUNT_HEALTH,
+                message="Checking account health...",
+                phase_number=3,
+                total_phases=4,
+            )
+            phase3 = await asyncio.gather(
+                self._client.get_balance_advanced(),
+                return_exceptions=True,
+            )
+
+            # Phase 4: Routing Configuration
+            yield SnapshotProgress(
+                phase=SnapshotPhase.ROUTING_CONFIG,
+                message="Collecting routing configuration...",
+                phase_number=4,
+                total_phases=4,
+            )
+            phase4 = await asyncio.gather(
+                self._client.get_caller_id_filtering(sub_account),
+                self._client.get_time_conditions(sub_account),
+                self._client.get_ring_groups(),
+                self._client.get_ivrs(),
+                self._client.get_forwardings(),
+                self._client.get_voicemails(),
+                self._client.get_call_huntings(),
+                self._client.get_queues(),
+                self._client.get_disas(),
+                self._client.get_sip_uris(),
+                return_exceptions=True,
+            )
+
+            raw_data, collection_errors = self._repo.build_raw_data(
+                did_info=phase1[0],
+                sub_accounts=phase1[1],
+                registration=phase1[2],
+                servers=phase1[3],
+                cdr_inbound=phase2[0],
+                cdr_all=phase2[1],
+                balance=phase3[0],
+                caller_id_filters=phase4[0],
+                time_conditions=phase4[1],
+                ring_groups=phase4[2],
+                ivrs=phase4[3],
+                forwardings=phase4[4],
+                voicemails=phase4[5],
+                call_huntings=phase4[6],
+                queues=phase4[7],
+                disas=phase4[8],
+                sip_uris=phase4[9],
+            )
+
+            did = self._repo.extract_did(phase1[0], sub_account)
+            anomalies = self._repo.compute_anomalies(raw_data)
+
+            snapshot_row.status = SnapshotStatus.COMPLETE
+            snapshot_row.did = did
+            snapshot_row.raw_data = raw_data
+            snapshot_row.anomaly_flags = [a.model_dump() for a in anomalies]
+            snapshot_row.collection_errors = collection_errors
+            self._session.add(snapshot_row)
+            self._session.commit()
+            self._session.refresh(snapshot_row)
+
+            yield SnapshotReport(
+                id=snapshot_row.id,
+                created_at=snapshot_row.created_at,
+                status=snapshot_row.status,
+                did=did,
+                sub_account=sub_account,
+                raw_data=raw_data,
+                anomalies=anomalies,
+                collection_errors=collection_errors,
+            )
+
+        except Exception as exc:
+            snapshot_row.status = SnapshotStatus.FAILED
+            snapshot_row.error = str(exc)
+            self._session.add(snapshot_row)
+            self._session.commit()
+            raise
+
+    def list_snapshots(self) -> list[SnapshotSummary]:
+        statement = select(DiagnosticSnapshot).order_by(
+            DiagnosticSnapshot.created_at.desc()  # type: ignore[union-attr]
+        )
+        snapshots = self._session.exec(statement).all()
+        return [
+            SnapshotSummary(
+                id=s.id,
+                created_at=s.created_at,
+                status=s.status,
+                did=s.did,
+                sub_account=s.sub_account,
+                anomaly_count=len(s.anomaly_flags),
+                collection_error_count=len(s.collection_errors),
+            )
+            for s in snapshots
+        ]
+
+    def get_report(self, snapshot_id: str) -> SnapshotReport | None:
+        snapshot = self._session.get(DiagnosticSnapshot, snapshot_id)
+        if snapshot is None:
+            return None
+        return SnapshotReport(
+            id=snapshot.id,
+            created_at=snapshot.created_at,
+            status=snapshot.status,
+            did=snapshot.did,
+            sub_account=snapshot.sub_account,
+            raw_data=snapshot.raw_data,
+            anomalies=[AnomalyFlag(**f) for f in snapshot.anomaly_flags],
+            collection_errors=snapshot.collection_errors,
+            error=snapshot.error,
+        )

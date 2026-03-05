@@ -1,6 +1,7 @@
 import { BrowserRouter, NavLink, Route, Routes } from "react-router-dom";
 import { CallLog } from "./pages/CallLog";
 import { Dashboard } from "./pages/Dashboard";
+import { Diagnostic } from "./pages/Diagnostic";
 
 function NavBar() {
   const linkClass = ({ isActive }: { isActive: boolean }) =>
@@ -23,6 +24,9 @@ function NavBar() {
         <NavLink to="/calls" className={linkClass}>
           Call Log
         </NavLink>
+        <NavLink to="/diagnostic" className={linkClass}>
+          Diagnostic
+        </NavLink>
       </div>
     </nav>
   );
@@ -35,6 +39,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Dashboard />} />
         <Route path="/calls" element={<CallLog />} />
+        <Route path="/diagnostic" element={<Diagnostic />} />
       </Routes>
     </BrowserRouter>
   );

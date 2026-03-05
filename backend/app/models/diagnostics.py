@@ -11,10 +11,13 @@ class VoipMsRegistrationEntry(BaseModel):
 
     server_name: str = ""
     server_ip: str = ""
+    server_pop: str = ""
     register_ip: str = ""
     register_port: str = ""
     register_next: str = ""
     register_expiry: str = ""
+    register_transport: str = ""
+    register_useragent: str = ""
 
 
 class VoipMsRegistrationStatusResponse(BaseModel):
@@ -34,6 +37,7 @@ class VoipMsServerInfo(BaseModel):
     server_ip: str = ""
     server_country: str = ""
     server_pop: str = ""
+    server_recommended: str = ""
 
 
 class VoipMsServersInfoResponse(BaseModel):
@@ -85,6 +89,138 @@ class VoipMsDIDsInfoResponse(BaseModel):
 
     status: str
     dids: list[VoipMsDIDInfo] = []
+
+
+# --- Additional raw API response models for snapshot ---
+
+
+class VoipMsBalanceDetail(BaseModel):
+    """Balance detail from getBalance with advanced=true."""
+
+    current_balance: str
+    spent_total: float
+    calls_total: int
+    time_total: str
+    spent_today: float
+    calls_today: int
+    time_today: str
+
+
+class VoipMsBalanceAdvancedResponse(BaseModel):
+    """Raw VoIP.ms API response for getBalance(advanced=true)."""
+
+    status: str
+    balance: VoipMsBalanceDetail
+
+
+class VoipMsCallerIDFilter(BaseModel):
+    """Single caller ID filter entry."""
+
+    filtering: str = ""
+    callerid: str = ""
+    did: str = ""
+    routing: str = ""
+    failover_unreachable: str = ""
+    failover_busy: str = ""
+    failover_noanswer: str = ""
+    note: str = ""
+
+
+class VoipMsCallerIDFilteringResponse(BaseModel):
+    """Raw VoIP.ms API response for getCallerIDFiltering."""
+
+    status: str
+    filtering: list[VoipMsCallerIDFilter] = []
+
+
+class VoipMsTimeCondition(BaseModel):
+    """Single time condition entry."""
+
+    timecondition: str = ""
+    name: str = ""
+    routing_match: str = ""
+    routing_nomatch: str = ""
+    starthour: str = ""
+    startminute: str = ""
+    endhour: str = ""
+    endminute: str = ""
+    weekdaystart: str = ""
+    weekdayend: str = ""
+
+
+class VoipMsTimeConditionsResponse(BaseModel):
+    """Raw VoIP.ms API response for getTimeConditions."""
+
+    status: str
+    timeconditions: list[VoipMsTimeCondition] = []
+
+
+class VoipMsVoicemail(BaseModel):
+    """Single voicemail box."""
+
+    mailbox: str = ""
+    name: str = ""
+    password: str = ""
+    email: str = ""
+    attach_message: str = ""
+    say_time: str = ""
+    timezone: str = ""
+    play_instructions: str = ""
+
+
+class VoipMsVoicemailsResponse(BaseModel):
+    """Raw VoIP.ms API response for getVoicemails."""
+
+    status: str
+    voicemails: list[VoipMsVoicemail] = []
+
+
+class VoipMsRingGroup(BaseModel):
+    """Single ring group."""
+
+    ringgroup: str = ""
+    name: str = ""
+    members: str = ""
+    voicemail: str = ""
+
+
+class VoipMsRingGroupsResponse(BaseModel):
+    """Raw VoIP.ms API response for getRingGroups."""
+
+    status: str
+    ring_groups: list[VoipMsRingGroup] = []
+
+
+class VoipMsIVR(BaseModel):
+    """Single IVR."""
+
+    ivr: str = ""
+    name: str = ""
+    recording: str = ""
+    timeout: str = ""
+
+
+class VoipMsIVRsResponse(BaseModel):
+    """Raw VoIP.ms API response for getIVRs."""
+
+    status: str
+    ivrs: list[VoipMsIVR] = []
+
+
+class VoipMsForwarding(BaseModel):
+    """Single forwarding entry."""
+
+    forwarding: str = ""
+    phone_number: str = ""
+    callerid_override: str = ""
+    description: str = ""
+
+
+class VoipMsForwardingsResponse(BaseModel):
+    """Raw VoIP.ms API response for getForwardings."""
+
+    status: str
+    forwardings: list[VoipMsForwarding] = []
 
 
 # --- Domain models (Service/API layer) ---
