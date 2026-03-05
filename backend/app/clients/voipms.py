@@ -63,7 +63,12 @@ class VoipMsClient:
         }
         if calltype is not None:
             params["calltype"] = calltype
-        data = await self._call("getCDR", **params)
+        try:
+            data = await self._call("getCDR", **params)
+        except VoipMsError as exc:
+            if exc.status == "no_cdr":
+                return VoipMsCDRResponse(status="no_cdr", cdr=[])
+            raise
         return VoipMsCDRResponse(**data)
 
     async def close(self) -> None:

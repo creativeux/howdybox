@@ -1,11 +1,15 @@
+import logging
 import re
 from datetime import date
 
+import httpx
 from fastapi import APIRouter, HTTPException
 
 from app.clients.voipms import VoipMsError
 from app.models.cdr import CallDisposition, CallLogResponse
 from app.services.cdr import CDRService
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -39,8 +43,8 @@ async def get_calls(
     if not (-12 <= timezone <= 13):
         raise HTTPException(400, detail="Timezone offset must be between -12 and 13")
 
+    service = CDRService()
     try:
-        service = CDRService()
         return await service.get_call_log(
             date_from=date_from,
             date_to=date_to,
@@ -49,3 +53,20 @@ async def get_calls(
         )
     except VoipMsError as exc:
         raise HTTPException(502, detail="Unable to retrieve call history") from exc
+    except httpx.TimeoutException as exc:
+        raise HTTPException(
+            504, detail="Call history request timed out. Please try again."
+        ) from exc
+    except httpx.HTTPError as exc:
+        logger.error("VoIP.ms connection failure: %s", exc)
+        raise HTTPException(
+            502,
+            detail="Unable to reach phone service. Please try again later.",
+        ) from exc
+    except Exception as exc:
+        logger.error("Unexpected error fetching call log: %s", exc)
+        raise HTTPException(
+            500, detail="An unexpected error occurred. Please try again."
+        ) from exc
+    finally:
+        await service.close()

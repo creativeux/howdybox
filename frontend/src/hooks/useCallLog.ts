@@ -12,7 +12,7 @@ export interface UseCallLogParams {
 }
 
 function getTimezoneOffset(): number {
-  return -(new Date().getTimezoneOffset() / 60);
+  return Math.round(-(new Date().getTimezoneOffset() / 60));
 }
 
 export function useCallLog(params: UseCallLogParams = {}) {

@@ -133,3 +133,39 @@ async def test_voipms_error_propagates():
 
         with pytest.raises(VoipMsError):
             await service.get_call_log(date_from="2026-03-04", date_to="2026-03-04")
+
+
+@pytest.mark.asyncio
+async def test_no_cdr_returns_empty_response():
+    empty = _make_cdr_response([])
+    with patch.object(CDRService, "__init__", lambda self: None):
+        service = CDRService()
+        service._client = AsyncMock()
+        service._client.get_cdr = AsyncMock(return_value=empty)
+
+        from app.repositories.cdr import CDRRepository
+
+        service._repo = CDRRepository()
+
+        result = await service.get_call_log(
+            date_from="2026-03-04", date_to="2026-03-04"
+        )
+
+    assert result.total == 0
+    assert result.calls == []
+    assert result.stats.total_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_both_calls_fail_raises_first_error():
+    with patch.object(CDRService, "__init__", lambda self: None):
+        service = CDRService()
+        service._client = AsyncMock()
+        service._client.get_cdr = AsyncMock(side_effect=VoipMsError(status="api_error"))
+
+        from app.repositories.cdr import CDRRepository
+
+        service._repo = CDRRepository()
+
+        with pytest.raises(VoipMsError, match="api_error"):
+            await service.get_call_log(date_from="2026-03-04", date_to="2026-03-04")

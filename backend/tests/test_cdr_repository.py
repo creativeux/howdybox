@@ -89,12 +89,14 @@ class TestCDRRepositoryToDomain:
         result = repo.to_domain(raw, CallDirection.INCOMING)
         assert result[0].disposition == CallDisposition.BUSY
 
-    def test_unknown_disposition_defaults_to_failed(self):
+    def test_unknown_disposition_defaults_to_failed_with_warning(self, caplog):
         entry = _make_entry(disposition="SOMETHING_NEW")
         raw = VoipMsCDRResponse(status="success", cdr=[entry])
         repo = CDRRepository()
-        result = repo.to_domain(raw, CallDirection.INCOMING)
+        with caplog.at_level("WARNING", logger="app.repositories.cdr"):
+            result = repo.to_domain(raw, CallDirection.INCOMING)
         assert result[0].disposition == CallDisposition.FAILED
+        assert "Unknown CDR disposition 'SOMETHING_NEW'" in caplog.text
 
     def test_empty_cdr_list(self):
         raw = VoipMsCDRResponse(status="success", cdr=[])

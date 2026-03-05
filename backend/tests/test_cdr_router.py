@@ -1,5 +1,6 @@
 from unittest.mock import AsyncMock, patch
 
+import httpx
 from fastapi.testclient import TestClient
 
 from app.clients.voipms import VoipMsError
@@ -99,3 +100,56 @@ class TestGetCallsErrors:
         )
         assert response.status_code == 502
         assert "Unable to retrieve call history" in response.json()["detail"]
+
+    @patch("app.routers.cdr.CDRService")
+    def test_504_on_timeout(self, mock_cls):
+        mock_service = AsyncMock()
+        mock_service.get_call_log = AsyncMock(
+            side_effect=httpx.ReadTimeout("timed out")
+        )
+        mock_cls.return_value = mock_service
+
+        response = client.get(
+            "/api/calls",
+            params={"date_from": "2026-03-01", "date_to": "2026-03-04"},
+        )
+        assert response.status_code == 504
+        assert "timed out" in response.json()["detail"].lower()
+
+    @patch("app.routers.cdr.CDRService")
+    def test_502_on_connect_error(self, mock_cls):
+        mock_service = AsyncMock()
+        mock_service.get_call_log = AsyncMock(
+            side_effect=httpx.ConnectError("connection refused")
+        )
+        mock_cls.return_value = mock_service
+
+        response = client.get(
+            "/api/calls",
+            params={"date_from": "2026-03-01", "date_to": "2026-03-04"},
+        )
+        assert response.status_code == 502
+        assert "Unable to reach phone service" in response.json()["detail"]
+
+    @patch("app.routers.cdr.CDRService")
+    def test_service_closed_on_success(self, mock_cls):
+        mock_service = AsyncMock()
+        mock_service.get_call_log = AsyncMock(return_value=_empty_response())
+        mock_cls.return_value = mock_service
+
+        client.get("/api/calls")
+        mock_service.close.assert_awaited_once()
+
+    @patch("app.routers.cdr.CDRService")
+    def test_service_closed_on_error(self, mock_cls):
+        mock_service = AsyncMock()
+        mock_service.get_call_log = AsyncMock(
+            side_effect=VoipMsError(status="api_error")
+        )
+        mock_cls.return_value = mock_service
+
+        client.get(
+            "/api/calls",
+            params={"date_from": "2026-03-01", "date_to": "2026-03-04"},
+        )
+        mock_service.close.assert_awaited_once()
