@@ -96,10 +96,10 @@ def _healthy_api_results():
             status="success",
             balance=VoipMsBalanceDetail(
                 current_balance="25.43",
-                spent_total=12.50,
+                spent_total="12.50",
                 calls_total=42,
                 time_total="01:23:45",
-                spent_today=1.20,
+                spent_today="1.20",
                 calls_today=3,
                 time_today="00:05:12",
             ),

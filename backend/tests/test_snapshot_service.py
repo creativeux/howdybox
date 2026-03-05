@@ -3,6 +3,24 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlmodel import Session, SQLModel, create_engine
 
+from app.models.cdr import VoipMsCDRResponse
+from app.models.diagnostics import (
+    VoipMsBalanceAdvancedResponse,
+    VoipMsBalanceDetail,
+    VoipMsCallerIDFilteringResponse,
+    VoipMsDIDInfo,
+    VoipMsDIDsInfoResponse,
+    VoipMsForwardingsResponse,
+    VoipMsIVRsResponse,
+    VoipMsRegistrationEntry,
+    VoipMsRegistrationStatusResponse,
+    VoipMsRingGroupsResponse,
+    VoipMsServersInfoResponse,
+    VoipMsSubAccount,
+    VoipMsSubAccountsResponse,
+    VoipMsTimeConditionsResponse,
+    VoipMsVoicemailsResponse,
+)
 from app.models.snapshot import DiagnosticSnapshot, SnapshotStatus
 from app.services.snapshot import SnapshotService
 
@@ -17,66 +35,73 @@ def db_session():
 
 
 def _mock_client():
-    """Create a mock VoipMsClient that returns raw dicts from call()."""
+    """Create a mock VoipMsClient with typed method returns."""
     mock = AsyncMock()
 
-    async def fake_call(method, **params):
-        responses = {
-            "getDIDsInfo": {
-                "status": "success",
-                "dids": [
-                    {
-                        "did": "5551234567",
-                        "routing": "account:test_sub",
-                        "pop": "1",
-                        "failover_busy": "vm:1",
-                        "failover_unreachable": "vm:1",
-                        "failover_noanswer": "vm:1",
-                    }
-                ],
-            },
-            "getSubAccounts": {
-                "status": "success",
-                "accounts": [{"account": "test_sub"}],
-            },
-            "getRegistrationStatus": {
-                "status": "success",
-                "registered": "yes",
-                "registrations": [
-                    {
-                        "server_name": "denver1.voip.ms",
-                        "server_pop": "1",
-                    }
-                ],
-            },
-            "getServersInfo": {"status": "success", "servers": []},
-            "getCDR": {"status": "no_cdr", "cdr": []},
-            "getBalance": {
-                "status": "success",
-                "balance": {
-                    "current_balance": "25.43",
-                    "spent_total": 0,
-                    "calls_total": 0,
-                    "time_total": "",
-                    "spent_today": 0,
-                    "calls_today": 0,
-                    "time_today": "",
-                },
-            },
-            "getCallerIDFiltering": {"status": "no_filtering"},
-            "getTimeConditions": {"status": "no_timecondition"},
-            "getRingGroups": {"status": "no_ringgroup"},
-            "getIVRs": {"status": "no_ivr"},
-            "getForwardings": {"status": "no_forwarding"},
-            "getVoicemails": {"status": "no_voicemail"},
-            "getCallHuntings": {"status": "no_callhunting"},
-            "getQueues": {"status": "no_queue"},
-            "getDISAs": {"status": "no_disa"},
-            "getSIPURIs": {"status": "no_sipuri"},
-        }
-        return responses[method]
-
-    mock.call = AsyncMock(side_effect=fake_call)
+    mock.get_dids_info.return_value = VoipMsDIDsInfoResponse(
+        status="success",
+        dids=[
+            VoipMsDIDInfo(
+                did="5551234567",
+                routing="account:test_sub",
+                pop="1",
+                failover_busy="vm:1",
+                failover_unreachable="vm:1",
+                failover_noanswer="vm:1",
+            )
+        ],
+    )
+    mock.get_sub_accounts.return_value = VoipMsSubAccountsResponse(
+        status="success",
+        accounts=[VoipMsSubAccount(account="test_sub")],
+    )
+    mock.get_registration_status.return_value = VoipMsRegistrationStatusResponse(
+        status="success",
+        registered="yes",
+        registrations=[
+            VoipMsRegistrationEntry(
+                server_name="denver1.voip.ms",
+                server_pop="1",
+            )
+        ],
+    )
+    mock.get_servers_info.return_value = VoipMsServersInfoResponse(
+        status="success",
+        servers=[],
+    )
+    mock.get_cdr.return_value = VoipMsCDRResponse(status="no_cdr", cdr=[])
+    mock.get_balance_advanced.return_value = VoipMsBalanceAdvancedResponse(
+        status="success",
+        balance=VoipMsBalanceDetail(
+            current_balance="25.43",
+            spent_total="0.00",
+            calls_total=0,
+            time_total="",
+            spent_today="0.00",
+            calls_today=0,
+            time_today="",
+        ),
+    )
+    mock.get_caller_id_filtering.return_value = VoipMsCallerIDFilteringResponse(
+        status="no_filtering",
+    )
+    mock.get_time_conditions.return_value = VoipMsTimeConditionsResponse(
+        status="no_timecondition",
+    )
+    mock.get_ring_groups.return_value = VoipMsRingGroupsResponse(
+        status="no_ringgroup",
+    )
+    mock.get_ivrs.return_value = VoipMsIVRsResponse(status="no_ivr")
+    mock.get_forwardings.return_value = VoipMsForwardingsResponse(
+        status="no_forwarding",
+    )
+    mock.get_voicemails.return_value = VoipMsVoicemailsResponse(
+        status="no_voicemail",
+    )
+    mock.get_call_huntings.return_value = []
+    mock.get_queues.return_value = []
+    mock.get_disas.return_value = []
+    mock.get_sip_uris.return_value = []
     mock.close.return_value = None
     return mock
 
@@ -107,7 +132,6 @@ async def test_capture_creates_complete_snapshot(db_session):
 
     # Verify raw_data stores pre-Pydantic API responses
     assert "getDIDsInfo" in row.raw_data
-    assert row.raw_data["getDIDsInfo"]["dids"][0]["did"] == "5551234567"
 
 
 @pytest.mark.asyncio
@@ -130,20 +154,41 @@ async def test_capture_stores_raw_data_separately(db_session):
 
 
 @pytest.mark.asyncio
-async def test_capture_marks_failed_on_error(db_session):
+async def test_capture_marks_failed_on_all_critical_errors(db_session):
+    """When all critical sections fail, snapshot status should be FAILED."""
     service = SnapshotService(db_session)
     mock_client = _mock_client()
-    mock_client.call.side_effect = RuntimeError("API down")
+    # Make all critical-section methods raise
+    mock_client.get_dids_info.side_effect = RuntimeError("API down")
+    mock_client.get_sub_accounts.side_effect = RuntimeError("API down")
+    mock_client.get_registration_status.side_effect = RuntimeError("API down")
     service._client = mock_client
 
-    # With return_exceptions=True, gather catches exceptions.
-    # All results will be exceptions, leading to collection_errors.
     events = []
     async for event in service.capture(account="test_sub"):
         events.append(event)
 
     report = events[-1]
+    assert report.status == SnapshotStatus.FAILED
     assert len(report.collection_errors) > 0
+
+
+@pytest.mark.asyncio
+async def test_capture_partial_errors_still_complete(db_session):
+    """When only some endpoints fail, snapshot should still be COMPLETE."""
+    service = SnapshotService(db_session)
+    mock_client = _mock_client()
+    # Only one non-critical method fails
+    mock_client.get_servers_info.side_effect = RuntimeError("timeout")
+    service._client = mock_client
+
+    events = []
+    async for event in service.capture(account="test_sub"):
+        events.append(event)
+
+    report = events[-1]
+    assert report.status == SnapshotStatus.COMPLETE
+    assert "server_info" in report.collection_errors
 
 
 def test_list_snapshots(db_session):

@@ -33,19 +33,35 @@ export function useSnapshot(): UseSnapshotReturn {
     sourceRef.current = es;
 
     es.addEventListener("progress", (e: MessageEvent) => {
-      setProgress(JSON.parse(e.data) as SnapshotProgress);
+      try {
+        setProgress(JSON.parse(e.data) as SnapshotProgress);
+      } catch {
+        setError("Received malformed progress data");
+        setIsCapturing(false);
+        es.close();
+      }
     });
 
     es.addEventListener("complete", (e: MessageEvent) => {
-      setReport(JSON.parse(e.data) as SnapshotReport);
-      setIsCapturing(false);
-      es.close();
+      try {
+        setReport(JSON.parse(e.data) as SnapshotReport);
+        setIsCapturing(false);
+        es.close();
+      } catch {
+        setError("Received malformed report data");
+        setIsCapturing(false);
+        es.close();
+      }
     });
 
     es.addEventListener("error", (e: MessageEvent) => {
       if (e.data) {
-        const parsed = JSON.parse(e.data) as { detail?: string };
-        setError(parsed.detail ?? "Diagnostic capture failed");
+        try {
+          const parsed = JSON.parse(e.data) as { detail?: string };
+          setError(parsed.detail ?? "Diagnostic capture failed");
+        } catch {
+          setError("Diagnostic capture failed");
+        }
       } else {
         setError("Connection lost during diagnostic capture");
       }

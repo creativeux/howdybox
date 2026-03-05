@@ -5,13 +5,13 @@ import {
 } from "../hooks/useRemediation";
 import { useSnapshot } from "../hooks/useSnapshot";
 import { useSnapshotReport, useSnapshots } from "../hooks/useSnapshots";
+import { PHASE_LABELS } from "../constants/snapshot";
 import type {
   AnomalyFlag,
   AnomalySeverity,
   SnapshotReport,
   SnapshotSummary,
 } from "../types/snapshot";
-import { PHASE_LABELS } from "../types/snapshot";
 
 /* ------------------------------------------------------------------ */
 /*  Severity helpers                                                   */

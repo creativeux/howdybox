@@ -7,22 +7,8 @@ from typing import Any
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
-from app.clients.voipms import VoipMsClient, VoipMsError
+from app.clients.voipms import VoipMsClient
 from app.config import settings
-from app.models.cdr import VoipMsCDRResponse
-from app.models.diagnostics import (
-    VoipMsBalanceAdvancedResponse,
-    VoipMsCallerIDFilteringResponse,
-    VoipMsDIDsInfoResponse,
-    VoipMsForwardingsResponse,
-    VoipMsIVRsResponse,
-    VoipMsRegistrationStatusResponse,
-    VoipMsRingGroupsResponse,
-    VoipMsServersInfoResponse,
-    VoipMsSubAccountsResponse,
-    VoipMsTimeConditionsResponse,
-    VoipMsVoicemailsResponse,
-)
 from app.models.snapshot import (
     AnomalyFlag,
     DiagnosticSnapshot,
@@ -36,34 +22,21 @@ from app.repositories.snapshot import SnapshotRepository
 
 logger = logging.getLogger(__name__)
 
+CRITICAL_SECTIONS = {"did_config", "sub_account_config", "registration"}
 
-def _parse(
-    raw_responses: dict[str, Any],
+
+def _collect_raw(
+    raw: dict[str, Any],
     key: str,
-    result: Any,
-    model_cls: type[BaseModel],
-) -> Any:
-    """Store raw dict and parse into Pydantic. Pass through exceptions."""
+    result: BaseModel | list[dict] | BaseException,
+) -> None:
+    """Store a successful result in raw_data. Skip exceptions."""
     if isinstance(result, BaseException):
-        return result
-    raw_responses[key] = result
-    return model_cls(**result)
-
-
-async def _call_with_empty_fallback(
-    client: VoipMsClient,
-    method: str,
-    empty_statuses: set[str],
-    **params: str,
-) -> dict[str, Any]:
-    """Call a VoIP.ms API method, returning an empty-list response
-    for expected 'no data' statuses instead of raising."""
-    try:
-        return await client.call(method, **params)
-    except VoipMsError as exc:
-        if exc.status in empty_statuses:
-            return {"status": exc.status}
-        raise
+        return
+    if isinstance(result, BaseModel):
+        raw[key] = result.model_dump()
+    else:
+        raw[key] = result
 
 
 class SnapshotService:
@@ -99,33 +72,21 @@ class SnapshotService:
                 total_phases=4,
             )
             phase1 = await asyncio.gather(
-                self._client.call("getDIDsInfo"),
-                self._client.call("getSubAccounts", account=sub_account),
-                self._client.call("getRegistrationStatus", account=sub_account),
-                self._client.call("getServersInfo"),
+                self._client.get_dids_info(),
+                self._client.get_sub_accounts(account=sub_account),
+                self._client.get_registration_status(account=sub_account),
+                self._client.get_servers_info(),
                 return_exceptions=True,
             )
-            did_info = _parse(
-                raw_data, "getDIDsInfo", phase1[0], VoipMsDIDsInfoResponse
-            )
-            sub_accounts = _parse(
-                raw_data,
-                "getSubAccounts",
-                phase1[1],
-                VoipMsSubAccountsResponse,
-            )
-            registration = _parse(
-                raw_data,
-                "getRegistrationStatus",
-                phase1[2],
-                VoipMsRegistrationStatusResponse,
-            )
-            servers = _parse(
-                raw_data,
-                "getServersInfo",
-                phase1[3],
-                VoipMsServersInfoResponse,
-            )
+            did_info = phase1[0]
+            sub_accounts = phase1[1]
+            registration = phase1[2]
+            servers = phase1[3]
+
+            _collect_raw(raw_data, "getDIDsInfo", did_info)
+            _collect_raw(raw_data, "getSubAccounts", sub_accounts)
+            _collect_raw(raw_data, "getRegistrationStatus", registration)
+            _collect_raw(raw_data, "getServersInfo", servers)
 
             # Phase 2: Call Records
             yield SnapshotProgress(
@@ -138,37 +99,24 @@ class SnapshotService:
             date_from = (today - timedelta(days=2)).isoformat()
             date_to = today.isoformat()
             phase2 = await asyncio.gather(
-                _call_with_empty_fallback(
-                    self._client,
-                    "getCDR",
-                    {"no_cdr"},
+                self._client.get_cdr(
                     date_from=date_from,
                     date_to=date_to,
-                    timezone="0",
-                    answered="1",
-                    noanswer="1",
-                    busy="1",
-                    failed="1",
+                    timezone=0,
                     calltype="incoming",
                 ),
-                _call_with_empty_fallback(
-                    self._client,
-                    "getCDR",
-                    {"no_cdr"},
+                self._client.get_cdr(
                     date_from=date_from,
                     date_to=date_to,
-                    timezone="0",
-                    answered="1",
-                    noanswer="1",
-                    busy="1",
-                    failed="1",
+                    timezone=0,
                 ),
                 return_exceptions=True,
             )
-            cdr_inbound = _parse(
-                raw_data, "getCDR_inbound", phase2[0], VoipMsCDRResponse
-            )
-            cdr_all = _parse(raw_data, "getCDR_all", phase2[1], VoipMsCDRResponse)
+            cdr_inbound = phase2[0]
+            cdr_all = phase2[1]
+
+            _collect_raw(raw_data, "getCDR_inbound", cdr_inbound)
+            _collect_raw(raw_data, "getCDR_all", cdr_all)
 
             # Phase 3: Account Health
             yield SnapshotProgress(
@@ -178,15 +126,12 @@ class SnapshotService:
                 total_phases=4,
             )
             phase3 = await asyncio.gather(
-                self._client.call("getBalance", advanced="true"),
+                self._client.get_balance_advanced(),
                 return_exceptions=True,
             )
-            balance = _parse(
-                raw_data,
-                "getBalance",
-                phase3[0],
-                VoipMsBalanceAdvancedResponse,
-            )
+            balance = phase3[0]
+
+            _collect_raw(raw_data, "getBalance", balance)
 
             # Phase 4: Routing Configuration
             yield SnapshotProgress(
@@ -196,84 +141,39 @@ class SnapshotService:
                 total_phases=4,
             )
             phase4 = await asyncio.gather(
-                _call_with_empty_fallback(
-                    self._client,
-                    "getCallerIDFiltering",
-                    {"no_filtering", "no_filter"},
-                    account=sub_account,
-                ),
-                _call_with_empty_fallback(
-                    self._client,
-                    "getTimeConditions",
-                    {"no_timecondition"},
-                    account=sub_account,
-                ),
-                _call_with_empty_fallback(
-                    self._client,
-                    "getRingGroups",
-                    {"no_ringgroup"},
-                ),
-                _call_with_empty_fallback(self._client, "getIVRs", {"no_ivr"}),
-                _call_with_empty_fallback(
-                    self._client, "getForwardings", {"no_forwarding"}
-                ),
-                _call_with_empty_fallback(
-                    self._client, "getVoicemails", {"no_voicemail"}
-                ),
-                _call_with_empty_fallback(
-                    self._client,
-                    "getCallHuntings",
-                    {"no_callhunting"},
-                ),
-                _call_with_empty_fallback(self._client, "getQueues", {"no_queue"}),
-                _call_with_empty_fallback(self._client, "getDISAs", {"no_disa"}),
-                _call_with_empty_fallback(self._client, "getSIPURIs", {"no_sipuri"}),
+                self._client.get_caller_id_filtering(account=sub_account),
+                self._client.get_time_conditions(account=sub_account),
+                self._client.get_ring_groups(),
+                self._client.get_ivrs(),
+                self._client.get_forwardings(),
+                self._client.get_voicemails(),
+                self._client.get_call_huntings(),
+                self._client.get_queues(),
+                self._client.get_disas(),
+                self._client.get_sip_uris(),
                 return_exceptions=True,
             )
-            caller_id_filters = _parse(
-                raw_data,
-                "getCallerIDFiltering",
-                phase4[0],
-                VoipMsCallerIDFilteringResponse,
-            )
-            time_conditions = _parse(
-                raw_data,
-                "getTimeConditions",
-                phase4[1],
-                VoipMsTimeConditionsResponse,
-            )
-            ring_groups = _parse(
-                raw_data,
-                "getRingGroups",
-                phase4[2],
-                VoipMsRingGroupsResponse,
-            )
-            ivrs = _parse(raw_data, "getIVRs", phase4[3], VoipMsIVRsResponse)
-            forwardings = _parse(
-                raw_data,
-                "getForwardings",
-                phase4[4],
-                VoipMsForwardingsResponse,
-            )
-            voicemails = _parse(
-                raw_data,
-                "getVoicemails",
-                phase4[5],
-                VoipMsVoicemailsResponse,
-            )
+            caller_id_filters = phase4[0]
+            time_conditions = phase4[1]
+            ring_groups = phase4[2]
+            ivrs = phase4[3]
+            forwardings = phase4[4]
+            voicemails = phase4[5]
+            call_huntings = phase4[6]
+            queues = phase4[7]
+            disas = phase4[8]
+            sip_uris = phase4[9]
 
-            def _extract_generic_list(key: str, result: Any, list_key: str) -> Any:
-                if isinstance(result, BaseException):
-                    return result
-                raw_data[key] = result
-                return result.get(list_key, [])
-
-            call_huntings = _extract_generic_list(
-                "getCallHuntings", phase4[6], "callhuntings"
-            )
-            queues = _extract_generic_list("getQueues", phase4[7], "queues")
-            disas = _extract_generic_list("getDISAs", phase4[8], "disas")
-            sip_uris = _extract_generic_list("getSIPURIs", phase4[9], "sipuris")
+            _collect_raw(raw_data, "getCallerIDFiltering", caller_id_filters)
+            _collect_raw(raw_data, "getTimeConditions", time_conditions)
+            _collect_raw(raw_data, "getRingGroups", ring_groups)
+            _collect_raw(raw_data, "getIVRs", ivrs)
+            _collect_raw(raw_data, "getForwardings", forwardings)
+            _collect_raw(raw_data, "getVoicemails", voicemails)
+            _collect_raw(raw_data, "getCallHuntings", call_huntings)
+            _collect_raw(raw_data, "getQueues", queues)
+            _collect_raw(raw_data, "getDISAs", disas)
+            _collect_raw(raw_data, "getSIPURIs", sip_uris)
 
             snapshot_data, collection_errors = self._repo.build_snapshot_data(
                 did_info=did_info,
@@ -298,7 +198,13 @@ class SnapshotService:
             did = self._repo.extract_did(did_info, sub_account)
             anomalies = self._repo.compute_anomalies(snapshot_data)
 
-            snapshot_row.status = SnapshotStatus.COMPLETE
+            # Mark FAILED if all critical sections failed
+            if CRITICAL_SECTIONS.issubset(collection_errors.keys()):
+                snapshot_row.status = SnapshotStatus.FAILED
+                snapshot_row.error = "All critical data collections failed"
+            else:
+                snapshot_row.status = SnapshotStatus.COMPLETE
+
             snapshot_row.did = did
             snapshot_row.snapshot_data = snapshot_data
             snapshot_row.raw_data = raw_data
