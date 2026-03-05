@@ -1,39 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "../api/client";
+import type { CallLogResponse } from "../api/generated/models";
 
-export interface CallRecord {
-  id: string;
-  date: string;
-  direction: "incoming" | "outgoing";
-  phone_number: string;
-  caller_id: string;
-  contact_name: string | null;
-  disposition: "answered" | "missed" | "busy" | "failed";
-  duration_seconds: number;
-  duration_display: string;
-}
-
-export interface TopCaller {
-  phone_number: string;
-  contact_name: string | null;
-  call_count: number;
-}
-
-export interface CallStats {
-  total_calls: number;
-  incoming_calls: number;
-  outgoing_calls: number;
-  missed_calls: number;
-  total_talk_seconds: number;
-  total_talk_display: string;
-  top_callers: TopCaller[];
-}
-
-export interface CallLogResponse {
-  calls: CallRecord[];
-  total: number;
-  stats: CallStats;
-}
+export type { CallRecord, CallLogResponse } from "../api/generated/models";
 
 export interface UseCallLogParams {
   dateFrom?: string;
