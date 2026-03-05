@@ -8,3 +8,6 @@ standards:
   - file: type-flow.md
     scope: [api, backend, frontend]
     severity: must
+  - file: quality-gate.md
+    scope: [all]
+    severity: must

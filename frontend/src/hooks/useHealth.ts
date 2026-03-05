@@ -1,10 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "../api/client";
-
-export interface HealthResponse {
-  status: string;
-  database: string;
-}
+import type { HealthResponse } from "../api/generated/models";
 
 export function useHealth() {
   return useQuery({

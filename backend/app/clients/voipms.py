@@ -2,6 +2,7 @@ import httpx
 
 from app.config import settings
 from app.models.balance import VoipMsBalanceResponse
+from app.models.cdr import VoipMsCDRResponse
 
 BASE_URL = "https://voip.ms/api/v1/rest.php"
 
@@ -43,6 +44,32 @@ class VoipMsClient:
     async def get_balance(self) -> VoipMsBalanceResponse:
         data = await self._call("getBalance")
         return VoipMsBalanceResponse(**data)
+
+    async def get_cdr(
+        self,
+        date_from: str,
+        date_to: str,
+        timezone: int,
+        calltype: str | None = None,
+    ) -> VoipMsCDRResponse:
+        params: dict[str, str] = {
+            "date_from": date_from,
+            "date_to": date_to,
+            "timezone": str(timezone),
+            "answered": "1",
+            "noanswer": "1",
+            "busy": "1",
+            "failed": "1",
+        }
+        if calltype is not None:
+            params["calltype"] = calltype
+        try:
+            data = await self._call("getCDR", **params)
+        except VoipMsError as exc:
+            if exc.status == "no_cdr":
+                return VoipMsCDRResponse(status="no_cdr", cdr=[])
+            raise
+        return VoipMsCDRResponse(**data)
 
     async def close(self) -> None:
         await self._http.aclose()
