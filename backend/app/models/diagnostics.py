@@ -1,7 +1,14 @@
 from datetime import datetime
 from enum import StrEnum
+from typing import Annotated
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, BeforeValidator, Field
+
+
+def _coerce_str(v: object) -> str:
+    """Accept floats/ints from VoIP.ms and coerce to str."""
+    return str(v)
+
 
 # --- Raw API response models (Client layer) ---
 
@@ -95,16 +102,19 @@ class VoipMsDIDsInfoResponse(BaseModel):
 # --- Additional raw API response models for snapshot ---
 
 
+CoercedStr = Annotated[str, BeforeValidator(_coerce_str)]
+
+
 class VoipMsBalanceDetail(BaseModel):
     """Balance detail from getBalance with advanced=true."""
 
-    current_balance: str
-    spent_total: str
+    current_balance: CoercedStr
+    spent_total: CoercedStr
     calls_total: int
-    time_total: str
-    spent_today: str
+    time_total: CoercedStr
+    spent_today: CoercedStr
     calls_today: int
-    time_today: str
+    time_today: CoercedStr
 
 
 class VoipMsBalanceAdvancedResponse(BaseModel):
