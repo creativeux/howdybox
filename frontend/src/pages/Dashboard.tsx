@@ -13,7 +13,7 @@ export function Dashboard() {
     health.data?.voipms === "connected";
 
   return (
-    <div className="relative min-h-screen bg-[#f5f2ec] font-sans">
+    <div className="relative font-sans">
       {/* Dot-grid texture */}
       <div className="pc-texture pointer-events-none fixed inset-0 opacity-40" />
 

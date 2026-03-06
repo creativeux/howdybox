@@ -43,14 +43,18 @@ function NavBar() {
 export default function App() {
   return (
     <BrowserRouter>
-      <NavBar />
-      <Routes>
-        <Route path="/" element={<Dashboard />} />
-        <Route path="/calls" element={<CallLog />} />
-        <Route path="/diagnostic" element={<Diagnostic />} />
-        <Route path="/phones" element={<PhonePicker />} />
-        <Route path="/phones/:did" element={<ParentalControls />} />
-      </Routes>
+      <div className="flex min-h-screen flex-col">
+        <NavBar />
+        <div className="flex-1 bg-[#f5f2ec]">
+          <Routes>
+            <Route path="/" element={<Dashboard />} />
+            <Route path="/calls" element={<CallLog />} />
+            <Route path="/diagnostic" element={<Diagnostic />} />
+            <Route path="/phones" element={<PhonePicker />} />
+            <Route path="/phones/:did" element={<ParentalControls />} />
+          </Routes>
+        </div>
+      </div>
     </BrowserRouter>
   );
 }
