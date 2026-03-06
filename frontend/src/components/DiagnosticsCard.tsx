@@ -4,9 +4,9 @@ import { useDiagnostics } from "../hooks/useDiagnostics";
 
 function StatusDot({ color }: { color: "green" | "red" | "yellow" }) {
   const classes: Record<string, string> = {
-    green: "bg-emerald-500",
-    red: "bg-red-500",
-    yellow: "bg-amber-500",
+    green: "bg-[#2d7a4f]",
+    red: "bg-[#b83d2e]",
+    yellow: "bg-[#c27d0e]",
   };
   return (
     <span
@@ -41,23 +41,41 @@ export function DiagnosticsCard() {
   const { data, isLoading, isError, dataUpdatedAt, refetch } = useDiagnostics();
 
   return (
-    <div className="flex flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition-shadow hover:shadow-md font-sans">
-      {/* Accent strip — warm copper */}
-      <div className="h-1 bg-gradient-to-r from-orange-400 via-amber-500 to-yellow-500" />
+    <div className="hb-card flex flex-col overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9] font-sans shadow-sm transition-shadow hover:shadow-md">
+      {/* Warm amber accent strip */}
+      <div className="h-1 bg-[#c27d0e]" />
 
       <div className="flex-1 p-6">
-        <h2 className="mb-5 text-xs font-semibold uppercase tracking-[0.12em] text-gray-400">
-          Phone Status
-        </h2>
+        <div className="mb-5 flex items-center gap-2">
+          {/* Signal bars icon */}
+          <div className="flex h-5 w-5 items-center justify-center">
+            <svg
+              className="h-4 w-4 text-[#8c7e6e]"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth={2}
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M9.348 14.652a3.75 3.75 0 010-5.304m5.304 0a3.75 3.75 0 010 5.304m-7.425 2.121a6.75 6.75 0 010-9.546m9.546 0a6.75 6.75 0 010 9.546M5.106 18.894c-3.808-3.807-3.808-9.98 0-13.788m13.788 0c3.808 3.807 3.808 9.98 0 13.788M12 12h.008v.008H12V12zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z"
+              />
+            </svg>
+          </div>
+          <h2 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#8c7e6e]">
+            Phone Status
+          </h2>
+        </div>
 
         {isLoading && (
           <div className="space-y-4">
             {[...Array(3)].map((_, i) => (
               <div key={i} className="flex items-start gap-2.5">
-                <div className="mt-0.5 h-2.5 w-2.5 animate-pulse rounded-full bg-gray-200" />
+                <div className="mt-0.5 h-2.5 w-2.5 animate-pulse rounded-full bg-[#e0d8ca]" />
                 <div className="flex-1 space-y-1.5">
-                  <div className="h-3 w-36 animate-pulse rounded bg-gray-100" />
-                  <div className="h-2.5 w-24 animate-pulse rounded bg-gray-50" />
+                  <div className="h-3 w-36 animate-pulse rounded bg-[#ece6da]/60" />
+                  <div className="h-2.5 w-24 animate-pulse rounded bg-[#ece6da]/40" />
                 </div>
               </div>
             ))}
@@ -65,8 +83,8 @@ export function DiagnosticsCard() {
         )}
 
         {isError && (
-          <div className="rounded-lg border border-red-100 bg-red-50/60 px-4 py-3">
-            <p className="text-sm font-medium text-red-700">
+          <div className="rounded-lg border border-[#e8c8b8] bg-[#fdf5f0] px-4 py-3">
+            <p className="text-sm font-medium text-[#b83d2e]">
               Unable to fetch diagnostics
             </p>
           </div>
@@ -82,11 +100,11 @@ export function DiagnosticsCard() {
               >
                 <StatusDot color={sipDotColor(reg.status)} />
                 <div>
-                  <p className="text-sm font-medium text-gray-900">
+                  <p className="text-sm font-medium text-[#2c2316]">
                     SIP Registration &middot; {sipStatusLabel(reg.status)}
                   </p>
                   {(reg.server_name || reg.register_ip) && (
-                    <p className="font-mono text-[0.7rem] text-gray-500">
+                    <p className="font-mono text-[0.7rem] text-[#8c7e6e]">
                       {[
                         reg.server_name && `via ${reg.server_name}`,
                         reg.register_ip,
@@ -106,19 +124,19 @@ export function DiagnosticsCard() {
                   color={data.sub_account.is_active ? "green" : "red"}
                 />
                 <div>
-                  <p className="text-sm font-medium text-gray-900">
+                  <p className="text-sm font-medium text-[#2c2316]">
                     Sub-account &middot;{" "}
                     <span className="font-mono text-[0.8em]">
                       {data.sub_account.account}
                     </span>
                   </p>
-                  <p className="text-xs text-gray-500">
+                  <p className="text-xs text-[#8c7e6e]">
                     {data.sub_account.description} &middot;{" "}
                     <span
                       className={
                         data.sub_account.is_active
-                          ? "text-emerald-600"
-                          : "text-red-600"
+                          ? "text-[#2d7a4f]"
+                          : "text-[#b83d2e]"
                       }
                     >
                       {data.sub_account.is_active ? "Active" : "Inactive"}
@@ -126,14 +144,14 @@ export function DiagnosticsCard() {
                   </p>
                   {data.sub_account.pop_servers &&
                     data.sub_account.pop_servers.length > 0 && (
-                      <p className="text-xs text-gray-500">
+                      <p className="text-xs text-[#8c7e6e]">
                         POP: {data.sub_account.pop_servers.join(", ")}
                       </p>
                     )}
                   {(data.sub_account.nat ||
                     data.sub_account.allowed_codecs ||
                     data.sub_account.internal_dialtime) && (
-                    <p className="text-xs text-gray-500">
+                    <p className="text-xs text-[#8c7e6e]">
                       {[
                         data.sub_account.nat && `NAT: ${data.sub_account.nat}`,
                         data.sub_account.allowed_codecs &&
@@ -158,27 +176,27 @@ export function DiagnosticsCard() {
                   }
                 />
                 <div>
-                  <p className="text-sm font-medium text-gray-900">
+                  <p className="text-sm font-medium text-[#2c2316]">
                     DID Routing &middot;{" "}
                     <span className="font-mono text-[0.8em]">
                       {data.did_routing.did}
                     </span>
                   </p>
-                  <p className="text-xs text-gray-500">
+                  <p className="text-xs text-[#8c7e6e]">
                     &rarr; {data.did_routing.routing_target}{" "}
                     {data.did_routing.routes_to_sub_account
                       ? "\u2713"
                       : "\u2717"}
                   </p>
                   {data.did_routing.pop_server && (
-                    <p className="text-xs text-gray-500">
+                    <p className="text-xs text-[#8c7e6e]">
                       POP: {data.did_routing.pop_server}
                     </p>
                   )}
                   {(data.did_routing.failover_busy ||
                     data.did_routing.failover_unreachable ||
                     data.did_routing.failover_noanswer) && (
-                    <p className="text-xs text-gray-500">
+                    <p className="text-xs text-[#8c7e6e]">
                       Failover:{" "}
                       {[
                         data.did_routing.failover_busy &&
@@ -193,7 +211,7 @@ export function DiagnosticsCard() {
                     </p>
                   )}
                   {data.did_routing.dialtime && (
-                    <p className="text-xs text-gray-500">
+                    <p className="text-xs text-[#8c7e6e]">
                       Dial time: {data.did_routing.dialtime}s
                     </p>
                   )}
@@ -205,8 +223,8 @@ export function DiagnosticsCard() {
       </div>
 
       {/* Footer */}
-      <div className="flex items-center justify-between border-t border-gray-100 bg-gray-50/40 px-6 py-3">
-        <p className="text-xs text-gray-400">
+      <div className="flex items-center justify-between border-t border-[#e0d8ca] bg-[#faf7f2] px-6 py-3">
+        <p className="text-xs text-[#b0a494]">
           Last checked{" "}
           {dataUpdatedAt
             ? timeAgo(new Date(dataUpdatedAt).toISOString())
@@ -216,7 +234,7 @@ export function DiagnosticsCard() {
           <button
             type="button"
             onClick={() => refetch()}
-            className="inline-flex items-center gap-1 text-xs font-medium text-gray-400 transition-colors hover:text-gray-600"
+            className="inline-flex items-center gap-1 text-xs font-medium text-[#8c7e6e] transition-colors hover:text-[#2c2316]"
           >
             <svg
               className="h-3.5 w-3.5"
@@ -233,10 +251,10 @@ export function DiagnosticsCard() {
             </svg>
             Refresh
           </button>
-          <div className="h-3 w-px bg-gray-200" />
+          <div className="h-3 w-px bg-[#e0d8ca]" />
           <Link
             to="/diagnostic"
-            className="inline-flex items-center gap-1 text-xs font-medium text-gray-400 transition-colors hover:text-gray-600"
+            className="inline-flex items-center gap-1 text-xs font-medium text-[#8c7e6e] transition-colors hover:text-[#2c2316]"
           >
             Full Diagnostic
             <svg

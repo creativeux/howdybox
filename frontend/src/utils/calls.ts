@@ -20,27 +20,27 @@ export const dispositionConfig: Record<
 > = {
   answered: {
     label: "Answered",
-    bg: "bg-emerald-50",
-    text: "text-emerald-700",
-    dot: "bg-emerald-500",
+    bg: "bg-[#2d7a4f]/10",
+    text: "text-[#2d7a4f]",
+    dot: "bg-[#2d7a4f]",
   },
   missed: {
     label: "Missed",
-    bg: "bg-red-50",
-    text: "text-red-700",
-    dot: "bg-red-500",
+    bg: "bg-[#b83d2e]/10",
+    text: "text-[#b83d2e]",
+    dot: "bg-[#b83d2e]",
   },
   busy: {
     label: "Busy",
-    bg: "bg-amber-50",
-    text: "text-amber-700",
-    dot: "bg-amber-500",
+    bg: "bg-[#c27d0e]/10",
+    text: "text-[#c27d0e]",
+    dot: "bg-[#c27d0e]",
   },
   failed: {
     label: "Failed",
-    bg: "bg-gray-100",
-    text: "text-gray-600",
-    dot: "bg-gray-400",
+    bg: "bg-[#f0ece4]",
+    text: "text-[#8c7e6e]",
+    dot: "bg-[#b0a494]",
   },
 };
 

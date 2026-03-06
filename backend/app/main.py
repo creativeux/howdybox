@@ -4,7 +4,7 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.routers import balance, cdr, diagnostics, health
+from app.routers import balance, cdr, diagnostics, health, parental_controls
 
 logging.basicConfig(
     level=getattr(logging, os.environ.get("LOG_LEVEL", "INFO").upper(), logging.INFO),
@@ -28,3 +28,5 @@ app.include_router(health.router)
 app.include_router(balance.router)
 app.include_router(cdr.router)
 app.include_router(diagnostics.router)
+app.include_router(parental_controls.router)
+app.include_router(parental_controls.account_router)

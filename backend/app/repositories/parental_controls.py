@@ -1,0 +1,201 @@
+import uuid
+from datetime import datetime, time
+
+from sqlalchemy.exc import IntegrityError
+from sqlmodel import Session, select
+
+from app.models.parental_controls import (
+    AfterHoursAction,
+    AllowedContact,
+    DuplicateContactError,
+    ParentalControls,
+    PhoneSchedule,
+    ScheduleType,
+)
+
+
+class ParentalControlsRepository:
+    def __init__(self, session: Session):
+        self._session = session
+
+    # --- Controls ---
+
+    def get_controls(self, did: str) -> ParentalControls | None:
+        stmt = select(ParentalControls).where(ParentalControls.did == did)
+        return self._session.exec(stmt).first()
+
+    def create_controls(
+        self,
+        did: str,
+        sub_account_id: str,
+        voicemail_id: str,
+    ) -> ParentalControls:
+        controls = ParentalControls(
+            did=did,
+            sub_account_id=sub_account_id,
+            voicemail_id=voicemail_id,
+            enabled=True,
+        )
+        self._session.add(controls)
+        self._session.flush()
+        return controls
+
+    def update_enabled(self, did: str, enabled: bool) -> ParentalControls:
+        controls = self.get_controls(did)
+        if controls is None:
+            msg = f"No controls for DID {did}"
+            raise ValueError(msg)
+        controls.enabled = enabled
+        controls.updated_at = datetime.utcnow()
+        self._session.add(controls)
+        self._session.flush()
+        return controls
+
+    # --- Contacts ---
+
+    def get_contacts(self, did: str) -> list[AllowedContact]:
+        stmt = (
+            select(AllowedContact)
+            .where(AllowedContact.did == did)
+            .order_by(AllowedContact.created_at)
+        )
+        return list(self._session.exec(stmt).all())
+
+    def add_contact(
+        self,
+        did: str,
+        phone_number: str,
+        display_name: str,
+    ) -> AllowedContact:
+        contact = AllowedContact(
+            did=did,
+            phone_number=phone_number,
+            display_name=display_name,
+        )
+        self._session.add(contact)
+        try:
+            self._session.flush()
+        except IntegrityError as exc:
+            self._session.rollback()
+            raise DuplicateContactError() from exc
+        return contact
+
+    def update_contact_filtering_id(
+        self,
+        contact_id: uuid.UUID,
+        filtering_id: str,
+    ) -> None:
+        stmt = select(AllowedContact).where(AllowedContact.id == contact_id)
+        contact = self._session.exec(stmt).one()
+        contact.voipms_filtering_id = filtering_id
+        self._session.add(contact)
+        self._session.flush()
+
+    def get_contact_by_id(self, contact_id: uuid.UUID) -> AllowedContact | None:
+        stmt = select(AllowedContact).where(AllowedContact.id == contact_id)
+        return self._session.exec(stmt).first()
+
+    def remove_contact(self, contact_id: uuid.UUID) -> AllowedContact:
+        stmt = select(AllowedContact).where(AllowedContact.id == contact_id)
+        contact = self._session.exec(stmt).one()
+        self._session.delete(contact)
+        self._session.flush()
+        return contact
+
+    # --- Schedules ---
+
+    def get_schedules(self, did: str) -> list[PhoneSchedule]:
+        stmt = (
+            select(PhoneSchedule)
+            .where(PhoneSchedule.did == did)
+            .order_by(PhoneSchedule.schedule_type)
+        )
+        return list(self._session.exec(stmt).all())
+
+    def upsert_schedule(
+        self,
+        did: str,
+        schedule_type: ScheduleType,
+        active_start: time,
+        active_end: time,
+    ) -> PhoneSchedule:
+        stmt = select(PhoneSchedule).where(
+            PhoneSchedule.did == did,
+            PhoneSchedule.schedule_type == schedule_type,
+        )
+        existing = self._session.exec(stmt).first()
+
+        if existing is not None:
+            existing.active_start = active_start
+            existing.active_end = active_end
+            existing.updated_at = datetime.utcnow()
+            self._session.add(existing)
+            self._session.flush()
+            return existing
+
+        schedule = PhoneSchedule(
+            did=did,
+            schedule_type=schedule_type,
+            active_start=active_start,
+            active_end=active_end,
+        )
+        self._session.add(schedule)
+        self._session.flush()
+        return schedule
+
+    def update_lock_international(
+        self, did: str, lock_international: bool
+    ) -> ParentalControls:
+        controls = self.get_controls(did)
+        if controls is None:
+            msg = f"No controls for DID {did}"
+            raise ValueError(msg)
+        controls.lock_international = lock_international
+        controls.updated_at = datetime.utcnow()
+        self._session.add(controls)
+        self._session.flush()
+        return controls
+
+    def update_allow_all_callers(
+        self, did: str, allow_all_callers: bool
+    ) -> ParentalControls:
+        controls = self.get_controls(did)
+        if controls is None:
+            msg = f"No controls for DID {did}"
+            raise ValueError(msg)
+        controls.allow_all_callers = allow_all_callers
+        controls.updated_at = datetime.utcnow()
+        self._session.add(controls)
+        self._session.flush()
+        return controls
+
+    def update_after_hours_action(
+        self, did: str, action: AfterHoursAction
+    ) -> ParentalControls:
+        controls = self.get_controls(did)
+        if controls is None:
+            msg = f"No controls for DID {did}"
+            raise ValueError(msg)
+        controls.after_hours_action = action
+        controls.updated_at = datetime.utcnow()
+        self._session.add(controls)
+        self._session.flush()
+        return controls
+
+    def update_schedule_tc_id(
+        self,
+        schedule_id: uuid.UUID,
+        tc_id: str,
+    ) -> None:
+        stmt = select(PhoneSchedule).where(PhoneSchedule.id == schedule_id)
+        schedule = self._session.exec(stmt).one()
+        schedule.voipms_tc_id = tc_id
+        self._session.add(schedule)
+        self._session.flush()
+
+    def remove_schedules(self, did: str) -> list[PhoneSchedule]:
+        schedules = self.get_schedules(did)
+        for schedule in schedules:
+            self._session.delete(schedule)
+        self._session.flush()
+        return schedules
