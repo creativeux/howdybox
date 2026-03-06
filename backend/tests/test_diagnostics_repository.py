@@ -8,6 +8,7 @@ from app.models.diagnostics import (
     VoipMsServersInfoResponse,
     VoipMsSubAccount,
     VoipMsSubAccountsResponse,
+    VoipMsTimeCondition,
 )
 from app.repositories.diagnostics import DiagnosticsRepository, build_pop_map
 
@@ -373,3 +374,120 @@ class TestToDIDRouting:
         result = repo.to_did_routing(raw, "100000_VoIP")
 
         assert result is None
+
+
+def _tc(
+    tc_id: str,
+    routing_match: str,
+    routing_nomatch: str = "sys:noservice",
+) -> VoipMsTimeCondition:
+    return VoipMsTimeCondition(
+        timecondition=tc_id,
+        name=f"TC {tc_id}",
+        routing_match=routing_match,
+        routing_nomatch=routing_nomatch,
+    )
+
+
+class TestResolvesToSubAccount:
+    def test_direct_routing(self):
+        repo = DiagnosticsRepository()
+        assert repo._resolves_to_sub_account("account:100000_VoIP", "100000_VoIP")
+
+    def test_direct_routing_mismatch(self):
+        repo = DiagnosticsRepository()
+        assert not repo._resolves_to_sub_account("account:other_sub", "100000_VoIP")
+
+    def test_tc_routing_match(self):
+        repo = DiagnosticsRepository()
+        tcs = [_tc("123", "account:100000_VoIP")]
+        assert repo._resolves_to_sub_account("tc:123", "100000_VoIP", tcs)
+
+    def test_tc_routing_via_nomatch_path(self):
+        repo = DiagnosticsRepository()
+        tcs = [_tc("123", "sys:noservice", "account:100000_VoIP")]
+        assert repo._resolves_to_sub_account("tc:123", "100000_VoIP", tcs)
+
+    def test_chained_tc_routing(self):
+        repo = DiagnosticsRepository()
+        tcs = [
+            _tc("1", "account:100000_VoIP", "tc:2"),
+            _tc("2", "account:100000_VoIP"),
+        ]
+        assert repo._resolves_to_sub_account("tc:1", "100000_VoIP", tcs)
+
+    def test_tc_routes_to_different_sub(self):
+        repo = DiagnosticsRepository()
+        tcs = [_tc("123", "account:other_sub", "sys:noservice")]
+        assert not repo._resolves_to_sub_account("tc:123", "100000_VoIP", tcs)
+
+    def test_missing_tc_id_returns_false(self):
+        repo = DiagnosticsRepository()
+        tcs = [_tc("999", "account:100000_VoIP")]
+        assert not repo._resolves_to_sub_account("tc:123", "100000_VoIP", tcs)
+
+    def test_cycle_protection(self):
+        repo = DiagnosticsRepository()
+        tcs = [
+            _tc("1", "tc:2", "sys:noservice"),
+            _tc("2", "tc:1", "sys:noservice"),
+        ]
+        assert not repo._resolves_to_sub_account("tc:1", "100000_VoIP", tcs)
+
+    def test_tc_without_tc_list(self):
+        repo = DiagnosticsRepository()
+        assert not repo._resolves_to_sub_account("tc:123", "100000_VoIP")
+
+    def test_non_account_non_tc_routing(self):
+        repo = DiagnosticsRepository()
+        assert not repo._resolves_to_sub_account("ivr:5", "100000_VoIP")
+
+
+class TestToDIDRoutingWithTimeConditions:
+    def test_tc_routing_resolves_with_tcs(self):
+        repo = DiagnosticsRepository()
+        raw = VoipMsDIDsInfoResponse(
+            status="success",
+            dids=[
+                VoipMsDIDInfo(
+                    did="5551234567",
+                    routing="tc:42",
+                    failover_busy="sys:busy",
+                    failover_unreachable="sys:busy",
+                    failover_noanswer="sys:busy",
+                    dialtime="60",
+                )
+            ],
+        )
+        tcs = [_tc("42", "account:100000_VoIP")]
+        result = repo.to_did_routing(raw, "100000_VoIP", time_conditions=tcs)
+
+        assert result is not None
+        assert result.routes_to_sub_account is True
+        assert result.routing_target == "tc:42"
+
+    def test_tc_routing_without_tcs_is_false(self):
+        repo = DiagnosticsRepository()
+        raw = VoipMsDIDsInfoResponse(
+            status="success",
+            dids=[VoipMsDIDInfo(did="5551234567", routing="tc:42")],
+        )
+        result = repo.to_did_routing(raw, "100000_VoIP")
+
+        assert result is not None
+        assert result.routes_to_sub_account is False
+
+    def test_chained_tc_routing_resolves(self):
+        repo = DiagnosticsRepository()
+        raw = VoipMsDIDsInfoResponse(
+            status="success",
+            dids=[VoipMsDIDInfo(did="5551234567", routing="tc:1")],
+        )
+        tcs = [
+            _tc("1", "account:100000_VoIP", "tc:2"),
+            _tc("2", "account:100000_VoIP"),
+        ]
+        result = repo.to_did_routing(raw, "100000_VoIP", time_conditions=tcs)
+
+        assert result is not None
+        assert result.routes_to_sub_account is True

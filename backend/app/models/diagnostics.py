@@ -57,6 +57,8 @@ class VoipMsServersInfoResponse(BaseModel):
 class VoipMsSubAccount(BaseModel):
     """Single sub-account from getSubAccounts."""
 
+    model_config = {"extra": "allow"}
+
     id: str = ""
     account: str = ""
     username: str = ""

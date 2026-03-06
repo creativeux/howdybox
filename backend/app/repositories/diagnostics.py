@@ -9,6 +9,7 @@ from app.models.diagnostics import (
     VoipMsRegistrationStatusResponse,
     VoipMsServersInfoResponse,
     VoipMsSubAccountsResponse,
+    VoipMsTimeCondition,
 )
 
 logger = logging.getLogger(__name__)
@@ -72,17 +73,52 @@ class DiagnosticsRepository:
         )
         return None
 
+    def _resolves_to_sub_account(
+        self,
+        routing: str,
+        sub_account: str,
+        time_conditions: list[VoipMsTimeCondition] | None = None,
+        _depth: int = 0,
+    ) -> bool:
+        """Follow routing chains (including time conditions) to check
+        if the routing ultimately reaches the given sub-account.
+        """
+        if _depth >= 5:
+            return False
+        if routing == f"account:{sub_account}":
+            return True
+        if not routing.startswith("tc:") or not time_conditions:
+            return False
+        tc_id = routing[3:]
+        for tc in time_conditions:
+            if tc.timecondition == tc_id:
+                if self._resolves_to_sub_account(
+                    tc.routing_match,
+                    sub_account,
+                    time_conditions,
+                    _depth + 1,
+                ):
+                    return True
+                return self._resolves_to_sub_account(
+                    tc.routing_nomatch,
+                    sub_account,
+                    time_conditions,
+                    _depth + 1,
+                )
+        return False
+
     def to_did_routing(
         self,
         raw: VoipMsDIDsInfoResponse,
         sub_account: str,
         pop_map: dict[str, str] | None = None,
+        time_conditions: list[VoipMsTimeCondition] | None = None,
     ) -> DIDRoutingInfo | None:
         if not raw.dids:
             return None
         did_info = raw.dids[0]
         routing = did_info.routing
-        routes_to = routing == f"account:{sub_account}"
+        routes_to = self._resolves_to_sub_account(routing, sub_account, time_conditions)
         pop_server: str | None = None
         if did_info.pop:
             if pop_map:

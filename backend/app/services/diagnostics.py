@@ -70,6 +70,23 @@ class DiagnosticsService:
             # Multi-DID support is a future enhancement.
             did_routing = self._repo.to_did_routing(did_result, sub_account, pop_map)
 
+            # If routed via time condition, fetch TCs and re-evaluate
+            if did_routing and did_routing.routing_target.startswith("tc:"):
+                try:
+                    tc_result = await self._client.get_time_conditions()
+                    did_routing = self._repo.to_did_routing(
+                        did_result,
+                        sub_account,
+                        pop_map,
+                        tc_result.timeconditions,
+                    )
+                except Exception:
+                    logger.warning(
+                        "Time conditions fetch failed; "
+                        "routes_to_sub_account may be inaccurate",
+                        exc_info=True,
+                    )
+
         # is_active means "the primary DID routes to this sub-account"
         if sub_account_status is not None:
             sub_account_status.is_active = (
