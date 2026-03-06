@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useParams } from "react-router-dom";
+import { ApiError } from "../api/client";
 import {
   useParentalControls,
   useEnableControls,
@@ -304,19 +305,22 @@ function AddContactForm({
   isPending,
   error,
 }: {
-  onSubmit: (phone: string, name: string) => void;
+  onSubmit: (phone: string, name: string, onSuccess: () => void) => void;
   isPending: boolean;
   error: Error | null;
 }) {
   const [phone, setPhone] = useState("");
   const [name, setName] = useState("");
+  const phoneRef = useRef<HTMLInputElement>(null);
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!phone.trim() || !name.trim()) return;
-    onSubmit(phone.trim(), name.trim());
-    setPhone("");
-    setName("");
+    onSubmit(phone.trim(), name.trim(), () => {
+      setPhone("");
+      setName("");
+      phoneRef.current?.focus();
+    });
   }
 
   const inputClass =
@@ -326,6 +330,7 @@ function AddContactForm({
     <form onSubmit={handleSubmit} className="space-y-3">
       <div className="flex gap-2.5">
         <input
+          ref={phoneRef}
           type="text"
           placeholder="Phone number"
           value={phone}
@@ -360,7 +365,11 @@ function AllowedContactsList({ did }: { did: string }) {
     isPending: isAdding,
     error: addError,
   } = useAddContact(did);
-  const { removeContact, isPending: isRemoving } = useRemoveContact(did);
+  const {
+    removeContact,
+    isPending: isRemoving,
+    error: removeError,
+  } = useRemoveContact(did);
 
   return (
     <div className={PANEL + " p-6"}>
@@ -374,8 +383,8 @@ function AllowedContactsList({ did }: { did: string }) {
       </div>
 
       <AddContactForm
-        onSubmit={(phone, name) =>
-          addContact({ phone_number: phone, display_name: name })
+        onSubmit={(phone, name, onSuccess) =>
+          addContact({ phone_number: phone, display_name: name }, { onSuccess })
         }
         isPending={isAdding}
         error={addError}
@@ -418,6 +427,8 @@ function AllowedContactsList({ did }: { did: string }) {
           ))}
         </div>
       )}
+
+      {removeError && <ErrorNote message={removeError.message} />}
     </div>
   );
 }
@@ -534,7 +545,11 @@ function ScheduleEditor({
   });
 
   const { setSchedules, isPending, error } = useSetSchedules(did);
-  const { removeSchedules, isPending: isRemoving } = useRemoveSchedules(did);
+  const {
+    removeSchedules,
+    isPending: isRemoving,
+    error: removeError,
+  } = useRemoveSchedules(did);
 
   function handleSave() {
     const schedules: ScheduleInput[] = [];
@@ -546,9 +561,12 @@ function ScheduleEditor({
   }
 
   function handleClear() {
-    removeSchedules();
-    setWeekday(null);
-    setWeekend(null);
+    removeSchedules(undefined, {
+      onSuccess: () => {
+        setWeekday(null);
+        setWeekend(null);
+      },
+    });
   }
 
   return (
@@ -617,6 +635,7 @@ function ScheduleEditor({
       )}
 
       {error && <ErrorNote message={error.message} />}
+      {removeError && <ErrorNote message={removeError.message} />}
     </div>
   );
 }
@@ -813,7 +832,7 @@ export function ParentalControls() {
         )}
 
         {/* Error — not configured (404) → show enable form */}
-        {isError && error?.message?.includes("not configured") && (
+        {isError && error instanceof ApiError && error.status === 404 && (
           <EnableForm
             did={did}
             voicemailId={voicemailId}
@@ -825,7 +844,7 @@ export function ParentalControls() {
         )}
 
         {/* Error — other */}
-        {isError && !error?.message?.includes("not configured") && (
+        {isError && !(error instanceof ApiError && error.status === 404) && (
           <div className="pc-panel rounded-2xl border-[1.5px] border-[#e8c8b8] bg-[#fdf5f0] p-6">
             <p className="text-sm font-medium text-[#b83d2e]">
               Unable to load parental controls

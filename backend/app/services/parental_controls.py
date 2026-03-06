@@ -186,7 +186,8 @@ class ParentalControlsService:
                 for k, v in sub_account_config.items()
                 if k not in ("account", "username")
             }
-            sub_params["lock_international"] = "1"
+            lock_intl = existing.lock_international if existing else True
+            sub_params["lock_international"] = "1" if lock_intl else "0"
             await self._client.set_sub_account(**sub_params)
 
             # Re-push any existing contacts with empty
@@ -205,6 +206,12 @@ class ParentalControlsService:
             self._session.commit()
         except Exception:
             self._session.rollback()
+            logger.warning(
+                "Failed during enable_controls for DID %s; "
+                "VoIP.ms may have been partially modified",
+                did,
+                exc_info=True,
+            )
             raise
 
         return await self.get_status(did)
@@ -269,6 +276,12 @@ class ParentalControlsService:
             self._session.commit()
         except Exception:
             self._session.rollback()
+            logger.warning(
+                "Failed during disable_controls for DID %s; "
+                "VoIP.ms may have been partially modified",
+                did,
+                exc_info=True,
+            )
             raise
 
         return await self.get_status(did)
@@ -335,6 +348,12 @@ class ParentalControlsService:
             self._session.commit()
         except Exception:
             self._session.rollback()
+            logger.warning(
+                "Failed during add_contact for DID %s; "
+                "VoIP.ms may have been partially modified",
+                did,
+                exc_info=True,
+            )
             raise
 
         return _contact_to_response(contact)
@@ -363,6 +382,12 @@ class ParentalControlsService:
             self._session.commit()
         except Exception:
             self._session.rollback()
+            logger.warning(
+                "Failed during remove_contact for DID %s; "
+                "VoIP.ms may have been partially modified",
+                did,
+                exc_info=True,
+            )
             raise
 
     # --- Schedules ---
@@ -381,12 +406,6 @@ class ParentalControlsService:
                 msg = "Duplicate schedule type"
                 raise ValueError(msg)
             seen_types.add(si.schedule_type)
-
-            start = _parse_time(si.active_start)
-            end = _parse_time(si.active_end)
-            if start >= end:
-                msg = "Active hours start must be before end"
-                raise ValueError(msg)
 
         try:
             schedules = []
@@ -434,6 +453,12 @@ class ParentalControlsService:
             self._session.commit()
         except Exception:
             self._session.rollback()
+            logger.warning(
+                "Failed during set_schedules for DID %s; "
+                "VoIP.ms may have been partially modified",
+                did,
+                exc_info=True,
+            )
             raise
 
         # Re-read from DB for accurate response
@@ -467,6 +492,12 @@ class ParentalControlsService:
             self._session.commit()
         except Exception:
             self._session.rollback()
+            logger.warning(
+                "Failed during remove_schedules for DID %s; "
+                "VoIP.ms may have been partially modified",
+                did,
+                exc_info=True,
+            )
             raise
 
     async def set_after_hours_action(
@@ -489,6 +520,12 @@ class ParentalControlsService:
             self._session.commit()
         except Exception:
             self._session.rollback()
+            logger.warning(
+                "Failed during set_after_hours_action for DID %s; "
+                "VoIP.ms may have been partially modified",
+                did,
+                exc_info=True,
+            )
             raise
 
         return await self.get_status(did)
@@ -522,6 +559,12 @@ class ParentalControlsService:
             self._session.commit()
         except Exception:
             self._session.rollback()
+            logger.warning(
+                "Failed during set_lock_international for DID %s; "
+                "VoIP.ms may have been partially modified",
+                did,
+                exc_info=True,
+            )
             raise
 
         return await self.get_status(did)
@@ -549,6 +592,12 @@ class ParentalControlsService:
             self._session.commit()
         except Exception:
             self._session.rollback()
+            logger.warning(
+                "Failed during set_allow_all_callers for DID %s; "
+                "VoIP.ms may have been partially modified",
+                did,
+                exc_info=True,
+            )
             raise
 
         return await self.get_status(did)
@@ -567,22 +616,32 @@ class ParentalControlsService:
         if not controls.enabled:
             return
 
-        # Re-push DID routing (handles schedules, allow_all, etc.)
-        await self._update_did_routing_for_schedules(did, controls)
+        try:
+            # Re-push DID routing (handles schedules, allow_all, etc.)
+            await self._update_did_routing_for_schedules(did, controls)
 
-        # Re-sync filtering rules for contacts
-        contacts = self._repo.get_contacts(did)
-        for contact in contacts:
-            if not contact.voipms_filtering_id:
-                result = await self._client.set_caller_id_filtering(
-                    callerid=contact.phone_number,
-                    did=did,
-                    routing=f"account:{controls.sub_account_id}",
-                    note=contact.display_name,
-                )
-                self._repo.update_contact_filtering_id(contact.id, result.filtering)
+            # Re-sync filtering rules for contacts
+            contacts = self._repo.get_contacts(did)
+            for contact in contacts:
+                if not contact.voipms_filtering_id:
+                    result = await self._client.set_caller_id_filtering(
+                        callerid=contact.phone_number,
+                        did=did,
+                        routing=f"account:{controls.sub_account_id}",
+                        note=contact.display_name,
+                    )
+                    self._repo.update_contact_filtering_id(contact.id, result.filtering)
 
-        self._session.commit()
+            self._session.commit()
+        except Exception:
+            self._session.rollback()
+            logger.warning(
+                "Failed during sync_config for DID %s; "
+                "VoIP.ms may have been partially modified",
+                did,
+                exc_info=True,
+            )
+            raise
 
     async def _update_did_routing_for_schedules(
         self, did: str, controls: ParentalControls
@@ -645,16 +704,12 @@ class ParentalControlsService:
             else:
                 weekend_sched = s
 
-        if (
-            weekday_sched
-            and weekend_sched
-            and weekday_sched.voipms_tc_id
-            and weekend_sched.voipms_tc_id
-        ):
+        if weekday_sched and weekend_sched:
             # Re-create weekend TC with the final fallback
             # routing (what happens outside ALL active hours).
             final_nomatch = _nomatch_routing(after_hours, vm_id)
-            await self._client.del_time_condition(weekend_sched.voipms_tc_id)
+            if weekend_sched.voipms_tc_id:
+                await self._client.del_time_condition(weekend_sched.voipms_tc_id)
             wds_we, wde_we = _weekday_params(ScheduleType.WEEKEND)
             we_result = await self._client.set_time_condition(
                 name=f"HB_{did}_weekend",
@@ -670,7 +725,8 @@ class ParentalControlsService:
             self._repo.update_schedule_tc_id(weekend_sched.id, we_result.timecondition)
 
             # Re-create weekday TC with nomatch → weekend TC
-            await self._client.del_time_condition(weekday_sched.voipms_tc_id)
+            if weekday_sched.voipms_tc_id:
+                await self._client.del_time_condition(weekday_sched.voipms_tc_id)
             wds, wde = _weekday_params(ScheduleType.WEEKDAY)
             tc_result = await self._client.set_time_condition(
                 name=f"HB_{did}_weekday",
@@ -690,3 +746,12 @@ class ParentalControlsService:
                 did=did,
                 routing=f"tc:{tc_result.timecondition}",
             )
+        else:
+            logger.error(
+                "Unexpected schedule state for DID %s: weekday=%s, weekend=%s",
+                did,
+                weekday_sched,
+                weekend_sched,
+            )
+            msg = "Schedule configuration is incomplete"
+            raise ValueError(msg)

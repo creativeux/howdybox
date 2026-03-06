@@ -90,7 +90,7 @@ class SnapshotService:
                 did,
                 exc_info=True,
             )
-            return None
+            return {"_error": "Failed to load parental controls from database"}
 
     async def capture(
         self, account: str | None = None
