@@ -195,6 +195,21 @@
 .schedule-bar::before { left: -2px; }
 .schedule-bar::after { right: -2px; }
 
+/* Diagnostics card: status dot pulse for healthy indicators */
+@keyframes dotPulse {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(45, 122, 79, 0.15); }
+  50% { box-shadow: 0 0 0 5px rgba(45, 122, 79, 0.08); }
+}
+
+.status-dot-pulse {
+  animation: dotPulse 3s ease-in-out infinite;
+}
+
+/* Diagnostics card: staggered row entrance */
+.diag-row {
+  animation: fadeSlideIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 /* International calls globe */
 @keyframes globeSpin {
   from { transform: rotateY(0deg); }

@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   useFixRegistrationInterval,
   useRegistrationIntervalStatus,
@@ -751,10 +752,17 @@ function HistoryRow({
 /* ------------------------------------------------------------------ */
 
 export function Diagnostic() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const capture = useSnapshot();
   const snapshots = useSnapshots();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selectedReport = useSnapshotReport(selectedId);
+
+  // Show trigger prompt when navigated with ?trigger=true
+  const showTriggerPrompt = searchParams.get("trigger") === "true";
+  const dismissTrigger = useCallback(() => {
+    setSearchParams({}, { replace: true });
+  }, [setSearchParams]);
 
   // View a completed capture immediately
   const activeReport = capture.report ?? selectedReport.data ?? null;
@@ -784,6 +792,69 @@ export function Diagnostic() {
             <div className="h-px flex-1 bg-[#e0d8ca]" />
           </div>
         </header>
+
+        {/* --- Trigger prompt from dashboard link --- */}
+        {showTriggerPrompt && !capture.isCapturing && !showingReport && (
+          <div className="mb-8 overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9] shadow-sm">
+            <div className="h-1 bg-[#c27d0e]" />
+            <div className="p-6 text-center">
+              <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-[#c27d0e]/10">
+                <svg
+                  className="h-5 w-5 text-[#c27d0e]"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"
+                  />
+                </svg>
+              </div>
+              <h3 className="text-sm font-semibold text-[#2c2316]">
+                Run a full diagnostic?
+              </h3>
+              <p className="mx-auto mt-1 max-w-sm text-xs text-[#8c7e6e]">
+                This will scan your VoIP.ms configuration across 18+ API
+                endpoints and check for anomalies. Takes about 10 seconds.
+              </p>
+              <div className="mt-4 flex items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    dismissTrigger();
+                    capture.start();
+                  }}
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#2c2316] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#3d3224] hover:shadow-md active:scale-[0.98]"
+                >
+                  <svg
+                    className="h-4 w-4"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"
+                    />
+                  </svg>
+                  Start Diagnostic
+                </button>
+                <button
+                  type="button"
+                  onClick={dismissTrigger}
+                  className="rounded-xl px-4 py-2.5 text-sm font-medium text-[#8c7e6e] transition-colors hover:bg-[#f0ece4] hover:text-[#2c2316]"
+                >
+                  Not now
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* --- Capturing state --- */}
         {capture.isCapturing && capture.progress && (

@@ -84,25 +84,6 @@ export function RecentCallsCard() {
 
       {/* Footer */}
       <div className="flex items-center justify-between border-t border-[#e0d8ca] bg-[#faf7f2] px-6 py-3">
-        <Link
-          to="/calls"
-          className="inline-flex items-center gap-1 text-xs font-semibold text-[#2c2316] transition-colors hover:text-[#c27d0e]"
-        >
-          View all calls
-          <svg
-            className="h-3 w-3 transition-transform group-hover:translate-x-0.5"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            strokeWidth={2.5}
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3"
-            />
-          </svg>
-        </Link>
         <button
           onClick={() => refetch()}
           className="inline-flex items-center gap-1 text-xs font-medium text-[#8c7e6e] transition-colors hover:text-[#2c2316]"
@@ -123,6 +104,25 @@ export function RecentCallsCard() {
           </svg>
           Refresh
         </button>
+        <Link
+          to="/calls"
+          className="inline-flex items-center gap-1 text-xs font-semibold text-[#2c2316] transition-colors hover:text-[#c27d0e]"
+        >
+          View all calls
+          <svg
+            className="h-3 w-3 transition-transform group-hover:translate-x-0.5"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            strokeWidth={2.5}
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3"
+            />
+          </svg>
+        </Link>
       </div>
     </div>
   );
