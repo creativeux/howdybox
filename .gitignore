@@ -20,3 +20,6 @@ dist/
 
 # Playwright
 .playwright-mcp
+
+# Serena
+.serena/cache/
