@@ -5,9 +5,7 @@ import type {
   ContactListResponse,
   ContactResponse,
 } from "../types/parental-controls";
-
-const contactsKey = (did: string) => ["allowedContacts", did];
-const controlsKey = (did: string) => ["parentalControls", did];
+import { contactsKey, controlsKey } from "./queryKeys";
 
 export function useAllowedContacts(did: string) {
   return useQuery({

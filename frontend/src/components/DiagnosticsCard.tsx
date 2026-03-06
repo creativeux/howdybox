@@ -292,20 +292,20 @@ export function DiagnosticsCard() {
                       ? "\u2713"
                       : "\u2717"}
                   </p>
-                  {routingModeLabel(
-                    data.did_routing.routing_mode,
-                    data.parental_controls?.in_active_window,
-                  ) && (
-                    <p className="text-xs text-[#c27d0e]">
-                      {routingModeLabel(
-                        data.did_routing.routing_mode,
-                        data.parental_controls?.in_active_window,
-                      )}
-                      {data.did_routing.routing_mode === "filtered_only" &&
-                        data.parental_controls &&
-                        ` (${data.parental_controls.contact_count} contacts)`}
-                    </p>
-                  )}
+                  {(() => {
+                    const label = routingModeLabel(
+                      data.did_routing.routing_mode,
+                      data.parental_controls?.in_active_window,
+                    );
+                    return label ? (
+                      <p className="text-xs text-[#c27d0e]">
+                        {label}
+                        {data.did_routing.routing_mode === "filtered_only" &&
+                          data.parental_controls &&
+                          ` (${data.parental_controls.contact_count} contacts)`}
+                      </p>
+                    ) : null;
+                  })()}
                   {data.did_routing.routing_mode === "time_conditioned" &&
                     data.parental_controls?.schedules &&
                     data.parental_controls.schedules.length > 0 && (

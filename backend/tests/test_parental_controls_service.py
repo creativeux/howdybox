@@ -765,3 +765,183 @@ class TestSetAfterHoursAction:
 
         with pytest.raises(NotConfiguredError):
             await service.set_after_hours_action("9999999999", AfterHoursAction.BUSY)
+
+    @pytest.mark.asyncio
+    async def test_set_after_hours_action_with_schedules(self, session):
+        """Changing after-hours action re-creates TCs with new nomatch routing."""
+        service = _make_service(session)
+        await self._enable(service)
+
+        from app.models.parental_controls import AfterHoursAction, ScheduleInput
+
+        service._client.set_time_condition = AsyncMock(
+            return_value=_mock_time_condition()
+        )
+        service._client.set_did_routing = AsyncMock()
+        service._client.del_time_condition = AsyncMock()
+
+        await service.set_schedules(
+            "5551234567",
+            [
+                ScheduleInput(
+                    schedule_type="weekday",
+                    active_start="08:00",
+                    active_end="20:00",
+                )
+            ],
+        )
+
+        service._client.set_time_condition = AsyncMock(
+            return_value=_mock_time_condition()
+        )
+        service._client.del_time_condition = AsyncMock()
+        service._client.set_did_routing = AsyncMock()
+
+        result = await service.set_after_hours_action(
+            "5551234567", AfterHoursAction.BUSY
+        )
+
+        assert result.after_hours_action == "busy"
+        # TC should have been re-created
+        service._client.del_time_condition.assert_awaited()
+        service._client.set_time_condition.assert_awaited()
+
+
+class TestWeekdayWeekendTCChaining:
+    """Two-schedule TC chaining: weekday nomatch → weekend TC."""
+
+    async def _enable(self, service):
+        service._client.get_dids_info = AsyncMock(return_value=_mock_dids_info())
+        service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
+        service._client.get_voicemails = AsyncMock(return_value=_mock_voicemails(1))
+        service._client.set_did_routing = AsyncMock()
+        service._client.set_sub_account = AsyncMock()
+        await service.enable_controls("5551234567", voicemail_id="101")
+
+    @pytest.mark.asyncio
+    async def test_weekday_weekend_tc_chaining(self, session):
+        service = _make_service(session)
+        await self._enable(service)
+
+        from app.models.parental_controls import ScheduleInput
+
+        tc_counter = {"count": 0}
+
+        def _tc_factory(*args, **kwargs):
+            tc_counter["count"] += 1
+            return VoipMsSetTimeConditionResponse(
+                status="success", timecondition=f"tc_{tc_counter['count']}"
+            )
+
+        service._client.set_time_condition = AsyncMock(side_effect=_tc_factory)
+        service._client.del_time_condition = AsyncMock()
+        service._client.set_did_routing = AsyncMock()
+
+        result = await service.set_schedules(
+            "5551234567",
+            [
+                ScheduleInput(
+                    schedule_type="weekday",
+                    active_start="08:00",
+                    active_end="20:00",
+                ),
+                ScheduleInput(
+                    schedule_type="weekend",
+                    active_start="09:00",
+                    active_end="21:00",
+                ),
+            ],
+        )
+
+        assert len(result) == 2
+        # DID routing should be set (to the weekday TC)
+        service._client.set_did_routing.assert_awaited()
+
+
+class TestSyncConfig:
+    async def _enable_with_contact(self, service, session):
+        service._client.get_dids_info = AsyncMock(return_value=_mock_dids_info())
+        service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
+        service._client.get_voicemails = AsyncMock(return_value=_mock_voicemails(1))
+        service._client.set_did_routing = AsyncMock()
+        service._client.set_sub_account = AsyncMock()
+        await service.enable_controls("5551234567", voicemail_id="101")
+
+        service._client.set_caller_id_filtering = AsyncMock(
+            return_value=_mock_filtering()
+        )
+        await service.add_contact("5551234567", "5559876543", "Grandma")
+
+    @pytest.mark.asyncio
+    async def test_sync_config_repushes_empty_filtering(self, session):
+        """Sync re-creates missing CallerIDFiltering rules."""
+        service = _make_service(session)
+        await self._enable_with_contact(service, session)
+
+        # Simulate drift: clear the filtering ID
+        contacts = service._repo.get_contacts("5551234567")
+        assert len(contacts) == 1
+        service._repo.update_contact_filtering_id(contacts[0].id, "")
+        session.flush()
+
+        service._client.set_caller_id_filtering = AsyncMock(
+            return_value=_mock_filtering()
+        )
+        service._client.set_did_routing = AsyncMock()
+
+        await service.sync_config("5551234567")
+
+        service._client.set_caller_id_filtering.assert_awaited_once()
+
+
+class TestDisableRollback:
+    async def _enable(self, service):
+        service._client.get_dids_info = AsyncMock(return_value=_mock_dids_info())
+        service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
+        service._client.get_voicemails = AsyncMock(return_value=_mock_voicemails(1))
+        service._client.set_did_routing = AsyncMock()
+        service._client.set_sub_account = AsyncMock()
+        await service.enable_controls("5551234567", voicemail_id="101")
+
+    @pytest.mark.asyncio
+    async def test_disable_rollback_on_voipms_error(self, session):
+        """DB rolls back when VoIP.ms fails during disable."""
+        service = _make_service(session)
+        await self._enable(service)
+
+        service._client.set_did_routing = AsyncMock(
+            side_effect=VoipMsError(status="api_error")
+        )
+
+        with pytest.raises(VoipMsError):
+            await service.disable_controls("5551234567")
+
+        # Controls should still be enabled (rolled back)
+        result = await service.get_status("5551234567")
+        assert result.enabled is True
+
+
+class TestReenableControls:
+    @pytest.mark.asyncio
+    async def test_reenable_reuses_voicemail_id(self, session):
+        """Re-enable after disable reuses existing voicemail_id."""
+        service = _make_service(session)
+        service._client.get_dids_info = AsyncMock(return_value=_mock_dids_info())
+        service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
+        service._client.get_voicemails = AsyncMock(return_value=_mock_voicemails(1))
+        service._client.set_did_routing = AsyncMock()
+        service._client.set_sub_account = AsyncMock()
+
+        # Enable with explicit voicemail
+        await service.enable_controls("5551234567", voicemail_id="101")
+
+        # Disable
+        await service.disable_controls("5551234567")
+
+        # Re-enable without specifying voicemail — should reuse "101"
+        service._client.get_voicemails = AsyncMock()  # should NOT be called
+        result = await service.enable_controls("5551234567")
+
+        assert result.enabled is True
+        assert result.voicemail_id == "101"
+        service._client.get_voicemails.assert_not_awaited()

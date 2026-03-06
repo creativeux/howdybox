@@ -1,9 +1,11 @@
 import logging
 
+import httpx
 from sqlmodel import Session
 
-from app.clients.voipms import VoipMsClient
+from app.clients.voipms import VoipMsClient, VoipMsError
 from app.config import settings
+from app.models.parental_controls import NotConfiguredError
 from app.models.remediation import RegistrationIntervalStatus, RemediationResult
 from app.repositories.remediation import RemediationRepository
 from app.services.parental_controls import ParentalControlsService
@@ -75,7 +77,13 @@ class RemediationService:
                     f"for DID {did}"
                 ),
             )
-        except Exception as exc:
+        except NotConfiguredError:
+            return RemediationResult(
+                action="sync_parental_controls",
+                success=False,
+                detail="Parental controls not configured for this phone",
+            )
+        except (VoipMsError, httpx.HTTPError, httpx.TimeoutException) as exc:
             logger.error(
                 "Failed to sync parental controls for DID %s: %s",
                 did,
@@ -85,7 +93,7 @@ class RemediationService:
             return RemediationResult(
                 action="sync_parental_controls",
                 success=False,
-                detail=f"Sync failed: {exc}",
+                detail="Unable to sync phone restrictions with VoIP.ms",
             )
         finally:
             await pc_service.close()

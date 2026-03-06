@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from app.clients.voipms import VoipMsError
 from app.main import app
 from app.models.parental_controls import (
+    AfterHoursAction,
     AlreadyDisabledError,
     AlreadyEnabledError,
     ContactListResponse,
@@ -15,6 +16,7 @@ from app.models.parental_controls import (
     MultipleVoicemailsError,
     NotConfiguredError,
     ScheduleResponse,
+    VoicemailOption,
 )
 
 client = TestClient(app)
@@ -134,8 +136,8 @@ class TestEnableControls:
         svc.enable_controls = AsyncMock(
             side_effect=MultipleVoicemailsError(
                 [
-                    {"id": "101", "name": "VM1"},
-                    {"id": "102", "name": "VM2"},
+                    VoicemailOption(mailbox="101", name="VM1"),
+                    VoicemailOption(mailbox="102", name="VM2"),
                 ]
             )
         )
@@ -493,7 +495,7 @@ class TestSetAfterHoursAction:
     def test_200(self, mock_cls):
         svc = _mock_service()
         status = _ok_status()
-        status.after_hours_action = "busy"
+        status.after_hours_action = AfterHoursAction.BUSY
         svc.set_after_hours_action = AsyncMock(return_value=status)
         mock_cls.return_value = svc
 

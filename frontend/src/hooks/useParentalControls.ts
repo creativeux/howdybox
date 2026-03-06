@@ -6,8 +6,7 @@ import type {
   EnableControlsRequest,
   VoicemailOption,
 } from "../types/parental-controls";
-
-const controlsKey = (did: string) => ["parentalControls", did];
+import { controlsKey } from "./queryKeys";
 
 export function useParentalControls(did: string) {
   return useQuery({

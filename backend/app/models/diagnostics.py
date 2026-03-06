@@ -4,6 +4,8 @@ from typing import Annotated
 
 from pydantic import BaseModel, BeforeValidator, Field
 
+from app.models.parental_controls import AfterHoursAction, ScheduleType
+
 
 def _coerce_str(v: object) -> str:
     """Accept floats/ints from VoIP.ms and coerce to str."""
@@ -320,7 +322,7 @@ class RoutingMode(StrEnum):
 class ScheduleSummary(BaseModel):
     """Summary of a phone schedule for diagnostics display."""
 
-    schedule_type: str
+    schedule_type: ScheduleType
     active_start: str
     active_end: str
 
@@ -332,7 +334,7 @@ class ParentalControlsSummary(BaseModel):
     allow_all_callers: bool
     contact_count: int
     schedules: list[ScheduleSummary]
-    after_hours_action: str
+    after_hours_action: AfterHoursAction
     in_active_window: bool = True
 
 

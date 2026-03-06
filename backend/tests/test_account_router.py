@@ -17,7 +17,7 @@ def _mock_client():
 
 
 class TestListDIDs:
-    @patch("app.routers.parental_controls.VoipMsClient")
+    @patch("app.services.account.VoipMsClient")
     def test_200(self, mock_cls):
         vc = _mock_client()
         did_obj = AsyncMock()
@@ -35,7 +35,7 @@ class TestListDIDs:
         assert data[0]["did"] == "5551234567"
         assert data[0]["description"] == "Home Phone"
 
-    @patch("app.routers.parental_controls.VoipMsClient")
+    @patch("app.services.account.VoipMsClient")
     def test_empty(self, mock_cls):
         vc = _mock_client()
         resp_obj = AsyncMock()
@@ -47,7 +47,7 @@ class TestListDIDs:
         assert resp.status_code == 200
         assert resp.json() == []
 
-    @patch("app.routers.parental_controls.VoipMsClient")
+    @patch("app.services.account.VoipMsClient")
     def test_502_voipms_error(self, mock_cls):
         vc = _mock_client()
         vc.get_dids_info = AsyncMock(side_effect=VoipMsError("invalid_credentials"))
@@ -56,7 +56,7 @@ class TestListDIDs:
         resp = client.get("/api/v1/account/dids")
         assert resp.status_code == 502
 
-    @patch("app.routers.parental_controls.VoipMsClient")
+    @patch("app.services.account.VoipMsClient")
     def test_504_timeout(self, mock_cls):
         vc = _mock_client()
         vc.get_dids_info = AsyncMock(side_effect=httpx.ReadTimeout("timed out"))
@@ -65,7 +65,7 @@ class TestListDIDs:
         resp = client.get("/api/v1/account/dids")
         assert resp.status_code == 504
 
-    @patch("app.routers.parental_controls.VoipMsClient")
+    @patch("app.services.account.VoipMsClient")
     def test_client_closed(self, mock_cls):
         vc = _mock_client()
         resp_obj = AsyncMock()
@@ -81,7 +81,7 @@ class TestListDIDs:
 
 
 class TestListVoicemails:
-    @patch("app.routers.parental_controls.VoipMsClient")
+    @patch("app.services.account.VoipMsClient")
     def test_200(self, mock_cls):
         vc = _mock_client()
         vm = AsyncMock()
@@ -99,7 +99,7 @@ class TestListVoicemails:
         assert data[0]["mailbox"] == "101"
         assert data[0]["name"] == "Kids VM"
 
-    @patch("app.routers.parental_controls.VoipMsClient")
+    @patch("app.services.account.VoipMsClient")
     def test_empty(self, mock_cls):
         vc = _mock_client()
         resp_obj = AsyncMock()
@@ -111,7 +111,7 @@ class TestListVoicemails:
         assert resp.status_code == 200
         assert resp.json() == []
 
-    @patch("app.routers.parental_controls.VoipMsClient")
+    @patch("app.services.account.VoipMsClient")
     def test_502_voipms_error(self, mock_cls):
         vc = _mock_client()
         vc.get_voicemails = AsyncMock(side_effect=VoipMsError("invalid_credentials"))
@@ -120,7 +120,7 @@ class TestListVoicemails:
         resp = client.get("/api/v1/account/voicemails")
         assert resp.status_code == 502
 
-    @patch("app.routers.parental_controls.VoipMsClient")
+    @patch("app.services.account.VoipMsClient")
     def test_client_closed(self, mock_cls):
         vc = _mock_client()
         resp_obj = AsyncMock()
