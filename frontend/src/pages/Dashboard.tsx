@@ -19,7 +19,7 @@ export function Dashboard() {
 
       <div className="relative p-8">
         {/* Page header: title left, balance right */}
-        <header className="mb-8">
+        <header className="mb-4">
           <div className="flex items-start justify-between gap-4">
             <div>
               <h1 className="text-2xl font-bold tracking-tight text-[#2c2316]">
@@ -59,91 +59,87 @@ export function Dashboard() {
           </div>
         </header>
 
+        {/* System health bar */}
+        <div className="mb-6 flex items-center gap-3 rounded-xl border border-[#e0d8ca]/80 bg-[#fdfcf9]/60 px-4 py-2.5 backdrop-blur-sm">
+          {health.isLoading && (
+            <div className="flex items-center gap-2">
+              <div className="h-2 w-2 animate-pulse rounded-full bg-[#e0d8ca]" />
+              <span className="text-xs text-[#b0a494]">Checking systems…</span>
+            </div>
+          )}
+
+          {health.isError && (
+            <div className="flex items-center gap-2">
+              <span className="h-2 w-2 rounded-full bg-[#b83d2e]" />
+              <span className="text-xs font-medium text-[#b83d2e]">
+                Unable to reach backend
+              </span>
+            </div>
+          )}
+
+          {health.data && (
+            <>
+              <span
+                className={`h-2 w-2 flex-shrink-0 rounded-full ${
+                  allHealthy ? "bg-[#2d7a4f]" : "bg-[#b83d2e]"
+                }`}
+              />
+              <span
+                className={`text-xs font-medium ${
+                  allHealthy ? "text-[#2d7a4f]" : "text-[#b83d2e]"
+                }`}
+              >
+                {allHealthy
+                  ? "All systems operational"
+                  : "System issues detected"}
+              </span>
+
+              <div className="mx-1 h-3 w-px bg-[#e0d8ca]" />
+
+              {/* API status */}
+              <span className="flex items-center gap-1.5 text-xs text-[#8c7e6e]">
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    health.data.status === "ok"
+                      ? "bg-[#2d7a4f]"
+                      : "bg-[#b83d2e]"
+                  }`}
+                />
+                API
+              </span>
+
+              {/* Database status */}
+              <span className="flex items-center gap-1.5 text-xs text-[#8c7e6e]">
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    health.data.database === "connected"
+                      ? "bg-[#2d7a4f]"
+                      : "bg-[#b83d2e]"
+                  }`}
+                />
+                Database
+              </span>
+
+              {/* VoIP.ms status */}
+              <span className="flex items-center gap-1.5 text-xs text-[#8c7e6e]">
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    health.data.voipms === "connected"
+                      ? "bg-[#2d7a4f]"
+                      : "bg-[#b83d2e]"
+                  }`}
+                />
+                VoIP.ms
+              </span>
+            </>
+          )}
+        </div>
+
         {/* Main content: Phone Status + Recent Calls, front and center */}
         <div className="grid gap-6 sm:grid-cols-2">
           <DiagnosticsCard />
           <RecentCallsCard />
         </div>
-
-        {/* System health footer */}
-        <footer className="mt-6">
-          <div className="flex items-center gap-3 rounded-xl border border-[#e0d8ca]/80 bg-[#fdfcf9]/60 px-4 py-2.5 backdrop-blur-sm">
-            {health.isLoading && (
-              <div className="flex items-center gap-2">
-                <div className="h-2 w-2 animate-pulse rounded-full bg-[#e0d8ca]" />
-                <span className="text-xs text-[#b0a494]">
-                  Checking systems…
-                </span>
-              </div>
-            )}
-
-            {health.isError && (
-              <div className="flex items-center gap-2">
-                <span className="h-2 w-2 rounded-full bg-[#b83d2e]" />
-                <span className="text-xs font-medium text-[#b83d2e]">
-                  Unable to reach backend
-                </span>
-              </div>
-            )}
-
-            {health.data && (
-              <>
-                <span
-                  className={`h-2 w-2 flex-shrink-0 rounded-full ${
-                    allHealthy ? "bg-[#2d7a4f]" : "bg-[#b83d2e]"
-                  }`}
-                />
-                <span
-                  className={`text-xs font-medium ${
-                    allHealthy ? "text-[#2d7a4f]" : "text-[#b83d2e]"
-                  }`}
-                >
-                  {allHealthy
-                    ? "All systems operational"
-                    : "System issues detected"}
-                </span>
-
-                <div className="mx-1 h-3 w-px bg-[#e0d8ca]" />
-
-                {/* API status */}
-                <span className="flex items-center gap-1.5 text-xs text-[#8c7e6e]">
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      health.data.status === "ok"
-                        ? "bg-[#2d7a4f]"
-                        : "bg-[#b83d2e]"
-                    }`}
-                  />
-                  API
-                </span>
-
-                {/* Database status */}
-                <span className="flex items-center gap-1.5 text-xs text-[#8c7e6e]">
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      health.data.database === "connected"
-                        ? "bg-[#2d7a4f]"
-                        : "bg-[#b83d2e]"
-                    }`}
-                  />
-                  Database
-                </span>
-
-                {/* VoIP.ms status */}
-                <span className="flex items-center gap-1.5 text-xs text-[#8c7e6e]">
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      health.data.voipms === "connected"
-                        ? "bg-[#2d7a4f]"
-                        : "bg-[#b83d2e]"
-                    }`}
-                  />
-                  VoIP.ms
-                </span>
-              </>
-            )}
-          </div>
-        </footer>
       </div>
     </div>
   );
