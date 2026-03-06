@@ -31,7 +31,8 @@ It should be updated whenever a significant change occurs in the architecture, r
 -   [ ] **Call Log Dashboard**: Spec complete, ready for implementation — `specs/2026-03-04_feature_callLoggingDashboard/`
 -   *v0.1 "Dial Tone" release point — functional managed home phone*
 -   [ ] **Spam & Robocall Protection**: Spec captured (`specs/2026-03-04_feature_spam-protection/`)
--   [ ] **Parental Controls**: Needs spec — contact filtering (mode TBD), time-of-day restrictions
+-   [ ] **Parental Controls**: Spec complete, ready for implementation — `specs/2026-03-05_feature_parentalControls/`
+    -   Allowlist-only inbound filtering via CallerIDFiltering, weekday/weekend schedules via TimeCondition, international lock via sub-account. Non-allowlisted → voicemail. Our DB is SoT, VoIP.ms is push-only target. Transactional rollback on push failure.
 
 ### 2. Backlog / Upcoming
 -   [ ] Voicemail management
@@ -62,6 +63,7 @@ Tracked in `glados/compliance-debt.md`. Philosophy: `glados/philosophies/complia
 - Nomorobo API access/pricing needs research before spam protection implementation
 
 ## Recent Changes
+- 2026-03-05: Parental Controls feature spec complete — allowlist, weekday/weekend schedules, international lock, transactional VoIP.ms push. See `specs/2026-03-05_feature_parentalControls/`
 - 2026-03-05: Manual VoIP.ms diagnostic performed — root cause: NAT binding expiration. Report at `docs/voipms/diagnostic-report-2026-03-05.md`
 - 2026-03-05: VoIP Diagnostic Tool feature planned — `specs/2026-03-05_feature_voipDiagnostic/`
 - 2026-03-04: Product planning — MISSION.md, TECH_STACK.md, ROADMAP.md created
