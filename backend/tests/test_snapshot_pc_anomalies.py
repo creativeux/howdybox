@@ -1,0 +1,319 @@
+"""Tests for parental controls anomaly checks in snapshot repository."""
+
+from app.repositories.snapshot import (
+    _check_missing_filtering_rules,
+    _check_missing_time_conditions,
+    _check_routing_config_drift,
+    _check_tc_schedule_mismatch,
+    _check_voicemail_missing,
+)
+
+
+def _base_data() -> dict:
+    """Minimal snapshot data dict for anomaly checks."""
+    return {
+        "did_config": {
+            "did": "5551234567",
+            "routing": "account:100000_VoIP",
+        },
+        "caller_id_filters": [],
+        "time_conditions": [],
+        "voicemails": [],
+    }
+
+
+def _pc_context(
+    *,
+    enabled: bool = True,
+    allow_all: bool = False,
+    sub_id: str = "100000_VoIP",
+    vm_id: str = "100",
+    contacts: list | None = None,
+    schedules: list | None = None,
+) -> dict:
+    return {
+        "enabled": enabled,
+        "sub_account_id": sub_id,
+        "voicemail_id": vm_id,
+        "allow_all_callers": allow_all,
+        "after_hours_action": "voicemail",
+        "contacts": contacts or [],
+        "schedules": schedules or [],
+    }
+
+
+# --- routing_config_drift ---
+
+
+class TestRoutingConfigDrift:
+    def test_no_context_no_flag(self):
+        assert _check_routing_config_drift(_base_data(), None) is None
+
+    def test_disabled_no_flag(self):
+        ctx = _pc_context(enabled=False)
+        assert _check_routing_config_drift(_base_data(), ctx) is None
+
+    def test_allow_all_correct_routing(self):
+        ctx = _pc_context(allow_all=True)
+        data = _base_data()
+        data["did_config"]["routing"] = "account:100000_VoIP"
+        assert _check_routing_config_drift(data, ctx) is None
+
+    def test_allow_all_wrong_routing(self):
+        ctx = _pc_context(allow_all=True)
+        data = _base_data()
+        data["did_config"]["routing"] = "vm:100"
+        flag = _check_routing_config_drift(data, ctx)
+        assert flag is not None
+        assert flag.id == "routing_config_drift"
+        assert flag.actionable is True
+
+    def test_filtering_correct_vm_routing(self):
+        ctx = _pc_context(allow_all=False)
+        data = _base_data()
+        data["did_config"]["routing"] = "vm:100"
+        assert _check_routing_config_drift(data, ctx) is None
+
+    def test_filtering_wrong_routing(self):
+        ctx = _pc_context(allow_all=False)
+        data = _base_data()
+        data["did_config"]["routing"] = "account:100000_VoIP"
+        flag = _check_routing_config_drift(data, ctx)
+        assert flag is not None
+        assert flag.id == "routing_config_drift"
+
+    def test_schedule_correct_tc_routing(self):
+        ctx = _pc_context(
+            schedules=[
+                {
+                    "schedule_type": "weekday",
+                    "voipms_tc_id": "10",
+                    "active_start": "08:00",
+                    "active_end": "20:00",
+                }
+            ]
+        )
+        data = _base_data()
+        data["did_config"]["routing"] = "tc:10"
+        assert _check_routing_config_drift(data, ctx) is None
+
+    def test_schedule_wrong_tc_routing(self):
+        ctx = _pc_context(
+            schedules=[
+                {
+                    "schedule_type": "weekday",
+                    "voipms_tc_id": "10",
+                    "active_start": "08:00",
+                    "active_end": "20:00",
+                }
+            ]
+        )
+        data = _base_data()
+        data["did_config"]["routing"] = "tc:99"
+        flag = _check_routing_config_drift(data, ctx)
+        assert flag is not None
+        assert flag.id == "routing_config_drift"
+
+    def test_two_schedules_uses_weekday_tc(self):
+        ctx = _pc_context(
+            schedules=[
+                {
+                    "schedule_type": "weekday",
+                    "voipms_tc_id": "10",
+                    "active_start": "08:00",
+                    "active_end": "20:00",
+                },
+                {
+                    "schedule_type": "weekend",
+                    "voipms_tc_id": "11",
+                    "active_start": "09:00",
+                    "active_end": "21:00",
+                },
+            ]
+        )
+        data = _base_data()
+        data["did_config"]["routing"] = "tc:10"
+        assert _check_routing_config_drift(data, ctx) is None
+
+
+# --- missing_filtering_rules ---
+
+
+class TestMissingFilteringRules:
+    def test_no_context_no_flag(self):
+        assert _check_missing_filtering_rules(_base_data(), None) is None
+
+    def test_all_contacts_have_rules(self):
+        ctx = _pc_context(
+            contacts=[
+                {"phone_number": "5550001", "voipms_filtering_id": "1"},
+                {"phone_number": "5550002", "voipms_filtering_id": "2"},
+            ]
+        )
+        data = _base_data()
+        data["caller_id_filters"] = [
+            {"filtering": "1", "callerid": "5550001"},
+            {"filtering": "2", "callerid": "5550002"},
+        ]
+        assert _check_missing_filtering_rules(data, ctx) is None
+
+    def test_missing_rule_flags(self):
+        ctx = _pc_context(
+            contacts=[
+                {"phone_number": "5550001", "voipms_filtering_id": "1"},
+                {"phone_number": "5550002", "voipms_filtering_id": "2"},
+                {"phone_number": "5550003", "voipms_filtering_id": "3"},
+            ]
+        )
+        data = _base_data()
+        data["caller_id_filters"] = [
+            {"filtering": "1", "callerid": "5550001"},
+            {"filtering": "2", "callerid": "5550002"},
+        ]
+        flag = _check_missing_filtering_rules(data, ctx)
+        assert flag is not None
+        assert flag.id == "missing_filtering_rules"
+        assert "1 contact" in flag.detail
+
+    def test_no_contacts_no_flag(self):
+        ctx = _pc_context(contacts=[])
+        assert _check_missing_filtering_rules(_base_data(), ctx) is None
+
+
+# --- missing_time_conditions ---
+
+
+class TestMissingTimeConditions:
+    def test_no_schedules_no_flag(self):
+        ctx = _pc_context(schedules=[])
+        assert _check_missing_time_conditions(_base_data(), ctx) is None
+
+    def test_tc_exists(self):
+        ctx = _pc_context(
+            schedules=[
+                {
+                    "schedule_type": "weekday",
+                    "voipms_tc_id": "10",
+                    "active_start": "08:00",
+                    "active_end": "20:00",
+                }
+            ]
+        )
+        data = _base_data()
+        data["time_conditions"] = [{"timecondition": "10", "name": "HB_weekday"}]
+        assert _check_missing_time_conditions(data, ctx) is None
+
+    def test_tc_missing_flags(self):
+        ctx = _pc_context(
+            schedules=[
+                {
+                    "schedule_type": "weekday",
+                    "voipms_tc_id": "10",
+                    "active_start": "08:00",
+                    "active_end": "20:00",
+                }
+            ]
+        )
+        data = _base_data()
+        data["time_conditions"] = []
+        flag = _check_missing_time_conditions(data, ctx)
+        assert flag is not None
+        assert flag.id == "missing_time_conditions"
+        assert "weekday" in flag.detail
+
+
+# --- voicemail_missing ---
+
+
+class TestVoicemailMissing:
+    def test_vm_exists(self):
+        ctx = _pc_context(vm_id="100")
+        data = _base_data()
+        data["voicemails"] = [{"mailbox": "100", "name": "HowdyBox"}]
+        assert _check_voicemail_missing(data, ctx) is None
+
+    def test_vm_missing_flags(self):
+        ctx = _pc_context(vm_id="100")
+        data = _base_data()
+        data["voicemails"] = [{"mailbox": "200", "name": "Other"}]
+        flag = _check_voicemail_missing(data, ctx)
+        assert flag is not None
+        assert flag.id == "voicemail_missing"
+
+    def test_no_vm_id_no_flag(self):
+        ctx = _pc_context(vm_id="")
+        assert _check_voicemail_missing(_base_data(), ctx) is None
+
+
+# --- tc_schedule_mismatch ---
+
+
+class TestTcScheduleMismatch:
+    def test_matching_times(self):
+        ctx = _pc_context(
+            schedules=[
+                {
+                    "schedule_type": "weekday",
+                    "voipms_tc_id": "10",
+                    "active_start": "08:00",
+                    "active_end": "20:00",
+                }
+            ]
+        )
+        data = _base_data()
+        data["time_conditions"] = [
+            {
+                "timecondition": "10",
+                "starthour": "8",
+                "startminute": "0",
+                "endhour": "20",
+                "endminute": "0",
+            }
+        ]
+        assert _check_tc_schedule_mismatch(data, ctx) is None
+
+    def test_mismatched_times(self):
+        ctx = _pc_context(
+            schedules=[
+                {
+                    "schedule_type": "weekday",
+                    "voipms_tc_id": "10",
+                    "active_start": "08:00",
+                    "active_end": "20:00",
+                }
+            ]
+        )
+        data = _base_data()
+        data["time_conditions"] = [
+            {
+                "timecondition": "10",
+                "starthour": "9",
+                "startminute": "0",
+                "endhour": "21",
+                "endminute": "0",
+            }
+        ]
+        flag = _check_tc_schedule_mismatch(data, ctx)
+        assert flag is not None
+        assert flag.id == "tc_schedule_mismatch"
+        assert "weekday" in flag.detail
+
+    def test_no_schedules_no_flag(self):
+        ctx = _pc_context(schedules=[])
+        assert _check_tc_schedule_mismatch(_base_data(), ctx) is None
+
+    def test_tc_not_found_no_flag(self):
+        ctx = _pc_context(
+            schedules=[
+                {
+                    "schedule_type": "weekday",
+                    "voipms_tc_id": "10",
+                    "active_start": "08:00",
+                    "active_end": "20:00",
+                }
+            ]
+        )
+        data = _base_data()
+        data["time_conditions"] = []
+        # TC not found → handled by missing_time_conditions, not here
+        assert _check_tc_schedule_mismatch(data, ctx) is None

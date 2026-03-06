@@ -28,11 +28,12 @@ router = APIRouter()
 @router.get("/api/diagnostics", response_model=DiagnosticsResponse)
 async def get_diagnostics(
     account: str | None = None,
+    session: Session = Depends(get_session),
 ) -> DiagnosticsResponse:
     if account is not None and not account.strip():
         raise HTTPException(400, detail="Account parameter cannot be empty")
 
-    service = DiagnosticsService()
+    service = DiagnosticsService(session=session)
     try:
         return await service.run_diagnostics(account=account)
     except VoipMsError as exc:
@@ -168,6 +169,41 @@ async def fix_registration_interval(
         raise HTTPException(404, detail=str(exc)) from exc
     except Exception as exc:
         logger.error("Unexpected error during remediation: %s", exc, exc_info=True)
+        raise HTTPException(
+            500, detail="An unexpected error occurred. Please try again."
+        ) from exc
+    finally:
+        await service.close()
+
+
+@router.post(
+    "/api/diagnostics/remediate/parental-controls-sync",
+    response_model=RemediationResult,
+)
+async def sync_parental_controls(
+    did: str,
+    session: Session = Depends(get_session),
+) -> RemediationResult:
+    if not did.strip():
+        raise HTTPException(400, detail="DID parameter cannot be empty")
+
+    service = RemediationService(session=session)
+    try:
+        return await service.sync_parental_controls(did=did)
+    except VoipMsError as exc:
+        raise HTTPException(502, detail="Unable to sync parental controls") from exc
+    except httpx.TimeoutException as exc:
+        raise HTTPException(504, detail="Request timed out. Please try again.") from exc
+    except httpx.HTTPError as exc:
+        logger.error("VoIP.ms connection failure: %s", exc, exc_info=True)
+        raise HTTPException(
+            502,
+            detail="Unable to reach phone service. Please try again later.",
+        ) from exc
+    except Exception as exc:
+        logger.error(
+            "Unexpected error syncing parental controls: %s", exc, exc_info=True
+        )
         raise HTTPException(
             500, detail="An unexpected error occurred. Please try again."
         ) from exc

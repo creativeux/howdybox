@@ -2,27 +2,48 @@ import asyncio
 import logging
 from datetime import UTC, datetime
 
+from sqlmodel import Session
+
 from app.clients.voipms import VoipMsClient
 from app.config import settings
 from app.models.diagnostics import (
     DiagnosticsResponse,
     DIDRoutingInfo,
+    ParentalControlsSummary,
     RegistrationStatus,
+    RoutingMode,
     SipRegistration,
     SubAccountStatus,
 )
 from app.repositories.diagnostics import DiagnosticsRepository, build_pop_map
+from app.repositories.parental_controls import ParentalControlsRepository
 
 logger = logging.getLogger(__name__)
 
 
 class DiagnosticsService:
-    def __init__(self) -> None:
+    def __init__(self, session: Session | None = None) -> None:
         self._client = VoipMsClient()
         self._repo = DiagnosticsRepository()
+        self._pc_repo = ParentalControlsRepository(session) if session else None
 
     async def close(self) -> None:
         await self._client.close()
+
+    def _get_parental_controls_summary(
+        self, did: str
+    ) -> ParentalControlsSummary | None:
+        """Query parental controls DB for summary info. Returns None if
+        no DB session or controls not configured.
+        """
+        if self._pc_repo is None:
+            return None
+        controls = self._pc_repo.get_controls(did)
+        if controls is None:
+            return None
+        contacts = self._pc_repo.get_contacts(did)
+        schedules = self._pc_repo.get_schedules(did)
+        return self._repo.to_parental_controls_summary(controls, contacts, schedules)
 
     async def run_diagnostics(self, account: str | None = None) -> DiagnosticsResponse:
         sub_account = account or settings.voipms_sub_account
@@ -87,6 +108,20 @@ class DiagnosticsService:
                         exc_info=True,
                     )
 
+        # Query parental controls for context and FILTERED_ONLY detection
+        pc_summary: ParentalControlsSummary | None = None
+        if did_routing is not None:
+            pc_summary = self._get_parental_controls_summary(did_routing.did)
+            if (
+                pc_summary is not None
+                and pc_summary.enabled
+                and did_routing.routing_mode == RoutingMode.UNREACHABLE
+                and did_routing.routing_target.startswith("vm:")
+                and pc_summary.contact_count > 0
+            ):
+                did_routing.routing_mode = RoutingMode.FILTERED_ONLY
+                did_routing.routes_to_sub_account = True
+
         # is_active means "the primary DID routes to this sub-account"
         if sub_account_status is not None:
             sub_account_status.is_active = (
@@ -97,5 +132,6 @@ class DiagnosticsService:
             sip_registrations=sip_registrations,
             sub_account=sub_account_status,
             did_routing=did_routing,
+            parental_controls=pc_summary,
             checked_at=datetime.now(UTC),
         )

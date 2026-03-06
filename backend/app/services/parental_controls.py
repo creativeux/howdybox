@@ -538,6 +538,36 @@ class ParentalControlsService:
 
         return await self.get_status(did)
 
+    async def sync_config(self, did: str) -> None:
+        """Re-push full parental controls configuration to VoIP.ms.
+
+        This re-creates DID routing (direct, TC, or VM), and re-creates
+        any missing CallerIDFiltering rules for contacts.
+        Used by remediation when config drift is detected.
+        """
+        controls = self._repo.get_controls(did)
+        if controls is None:
+            raise NotConfiguredError(did)
+        if not controls.enabled:
+            return
+
+        # Re-push DID routing (handles schedules, allow_all, etc.)
+        await self._update_did_routing_for_schedules(did, controls)
+
+        # Re-sync filtering rules for contacts
+        contacts = self._repo.get_contacts(did)
+        for contact in contacts:
+            if not contact.voipms_filtering_id:
+                result = await self._client.set_caller_id_filtering(
+                    callerid=contact.phone_number,
+                    did=did,
+                    routing=f"account:{controls.sub_account_id}",
+                    note=contact.display_name,
+                )
+                self._repo.update_contact_filtering_id(contact.id, result.filtering)
+
+        self._session.commit()
+
     async def _update_did_routing_for_schedules(
         self, did: str, controls: object
     ) -> None:
