@@ -129,9 +129,9 @@ def test_build_snapshot_data_all_success(repo):
     snapshot_data, errors = repo.build_snapshot_data(**results)
     assert errors == {}
     assert isinstance(snapshot_data, SnapshotData)
-    assert snapshot_data.did_config["did"] == "5551234567"
-    assert snapshot_data.registration["registered"] == "yes"
-    assert snapshot_data.balance["current_balance"] == "25.43"
+    assert snapshot_data.did_config.did == "5551234567"
+    assert snapshot_data.registration.registered == "yes"
+    assert snapshot_data.balance.current_balance == "25.43"
     assert len(snapshot_data.cdr_inbound) == 1
 
 
@@ -146,7 +146,7 @@ def test_build_snapshot_data_handles_exceptions(repo):
     assert snapshot_data.balance is None
     assert snapshot_data.cdr_inbound == []
     # Other fields should still be present
-    assert snapshot_data.did_config["did"] == "5551234567"
+    assert snapshot_data.did_config.did == "5551234567"
 
 
 # --- extract_did ---

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { SnapshotProgress, SnapshotReport } from "../types/snapshot";
 
 const BASE_URL = import.meta.env.VITE_API_URL ?? "";
@@ -74,6 +74,12 @@ export function useSnapshot(): UseSnapshotReturn {
       setError("Connection lost during diagnostic capture");
       setIsCapturing(false);
       es.close();
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      sourceRef.current?.close();
     };
   }, []);
 

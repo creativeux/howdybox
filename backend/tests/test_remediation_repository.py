@@ -174,3 +174,15 @@ class TestSetSubAccountMaxExpiry:
 
         assert result.success is False
         assert "still 3600" in result.detail
+
+    @pytest.mark.asyncio
+    async def test_verification_empty_accounts_returns_not_success(self):
+        """When verification returns no accounts, result should indicate failure."""
+        client = _mock_client(verify_accounts=[])
+        repo = RemediationRepository()
+        config = await repo.get_sub_account_config(client, "100000_VoIP")
+
+        result = await repo.set_sub_account_max_expiry(client, config, "120")
+
+        assert result.success is False
+        assert "could not retrieve" in result.detail

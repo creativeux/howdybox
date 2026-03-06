@@ -802,7 +802,7 @@ export function Diagnostic() {
         </div>
       )}
 
-      {/* --- Error state --- */}
+      {/* --- Error state (capture) --- */}
       {capture.error && !capture.isCapturing && !showingReport && (
         <div className="mb-8 rounded-xl border border-red-200 bg-red-50/60 px-6 py-5">
           <p className="text-sm font-semibold text-red-700">
@@ -816,6 +816,43 @@ export function Diagnostic() {
           >
             Try again
           </button>
+        </div>
+      )}
+
+      {/* --- Error state (loading historical snapshot) --- */}
+      {selectedReport.isError && !capture.isCapturing && !showingReport && (
+        <div className="mb-8 rounded-xl border border-red-200 bg-red-50/60 px-6 py-5">
+          <p className="text-sm font-semibold text-red-700">
+            Unable to load snapshot report
+          </p>
+          <p className="mt-1 text-sm text-red-600">
+            {selectedReport.error?.message ?? "An unexpected error occurred"}
+          </p>
+          <button
+            type="button"
+            onClick={handleBack}
+            className="mt-3 rounded-lg bg-red-100 px-4 py-1.5 text-sm font-medium text-red-700 transition-colors hover:bg-red-200"
+          >
+            Back to list
+          </button>
+        </div>
+      )}
+
+      {/* --- Loading state (historical snapshot) --- */}
+      {selectedReport.isLoading && !capture.isCapturing && (
+        <div className="mx-auto max-w-xl">
+          <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+            <div className="h-1 animate-pulse bg-gradient-to-r from-orange-400 via-amber-500 to-yellow-500" />
+            <div className="flex items-center justify-center gap-3 p-12">
+              <span className="relative flex h-3 w-3">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75" />
+                <span className="relative inline-flex h-3 w-3 rounded-full bg-amber-500" />
+              </span>
+              <p className="text-sm font-medium text-gray-500">
+                Loading snapshot report...
+              </p>
+            </div>
+          </div>
         </div>
       )}
 

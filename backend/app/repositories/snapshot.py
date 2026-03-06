@@ -2,6 +2,24 @@ import logging
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from app.models.cdr import VoipMsCDRResponse
+from app.models.diagnostics import (
+    VoipMsBalanceAdvancedResponse,
+    VoipMsCallerIDFilteringResponse,
+    VoipMsCallHuntingsResponse,
+    VoipMsDIDsInfoResponse,
+    VoipMsDISAsResponse,
+    VoipMsForwardingsResponse,
+    VoipMsIVRsResponse,
+    VoipMsQueuesResponse,
+    VoipMsRegistrationStatusResponse,
+    VoipMsRingGroupsResponse,
+    VoipMsServersInfoResponse,
+    VoipMsSIPURIsResponse,
+    VoipMsSubAccountsResponse,
+    VoipMsTimeConditionsResponse,
+    VoipMsVoicemailsResponse,
+)
 from app.models.snapshot import AnomalyFlag, AnomalySeverity, SnapshotData
 
 logger = logging.getLogger(__name__)
@@ -54,7 +72,15 @@ def _check_low_balance(data: dict[str, Any]) -> AnomalyFlag | None:
     try:
         balance = Decimal(balance_data.get("current_balance", ""))
     except (InvalidOperation, TypeError):
-        return None
+        raw_value = balance_data.get("current_balance", "")
+        logger.warning("Could not parse balance value %r", raw_value)
+        return AnomalyFlag(
+            id="balance_parse_error",
+            section="Account Health",
+            severity=AnomalySeverity.INFO,
+            title="Balance Unreadable",
+            detail=f"Could not parse balance value: {raw_value!r}",
+        )
     if balance <= 0:
         return AnomalyFlag(
             id="zero_balance",
@@ -190,7 +216,15 @@ def _check_long_registration_interval(
     try:
         expiry = int(config.get("max_expiry", "0"))
     except (ValueError, TypeError):
-        return None
+        raw_value = config.get("max_expiry", "")
+        logger.warning("Could not parse max_expiry value %r", raw_value)
+        return AnomalyFlag(
+            id="max_expiry_parse_error",
+            section="Registration",
+            severity=AnomalySeverity.INFO,
+            title="Registration Interval Unreadable",
+            detail=f"Could not parse max_expiry value: {raw_value!r}",
+        )
     if expiry > 300:
         return AnomalyFlag(
             id="long_registration_interval",
@@ -266,23 +300,23 @@ class SnapshotRepository:
     def build_snapshot_data(
         self,
         *,
-        did_info: Any,
-        sub_accounts: Any,
-        registration: Any,
-        servers: Any,
-        cdr_inbound: Any,
-        cdr_all: Any,
-        balance: Any,
-        caller_id_filters: Any,
-        time_conditions: Any,
-        ring_groups: Any,
-        ivrs: Any,
-        forwardings: Any,
-        voicemails: Any,
-        call_huntings: Any,
-        queues: Any,
-        disas: Any,
-        sip_uris: Any,
+        did_info: VoipMsDIDsInfoResponse | BaseException,
+        sub_accounts: VoipMsSubAccountsResponse | BaseException,
+        registration: VoipMsRegistrationStatusResponse | BaseException,
+        servers: VoipMsServersInfoResponse | BaseException,
+        cdr_inbound: VoipMsCDRResponse | BaseException,
+        cdr_all: VoipMsCDRResponse | BaseException,
+        balance: VoipMsBalanceAdvancedResponse | BaseException,
+        caller_id_filters: VoipMsCallerIDFilteringResponse | BaseException,
+        time_conditions: VoipMsTimeConditionsResponse | BaseException,
+        ring_groups: VoipMsRingGroupsResponse | BaseException,
+        ivrs: VoipMsIVRsResponse | BaseException,
+        forwardings: VoipMsForwardingsResponse | BaseException,
+        voicemails: VoipMsVoicemailsResponse | BaseException,
+        call_huntings: VoipMsCallHuntingsResponse | BaseException,
+        queues: VoipMsQueuesResponse | BaseException,
+        disas: VoipMsDISAsResponse | BaseException,
+        sip_uris: VoipMsSIPURIsResponse | BaseException,
     ) -> tuple[SnapshotData, dict[str, str]]:
         """Assemble all API results into a SnapshotData model.
 
@@ -314,81 +348,154 @@ class SnapshotRepository:
             if accounts:
                 raw_data["sub_account_config"] = accounts[0].model_dump()
 
-        reg_resp = _extract("registration", registration)
-        if reg_resp is not None:
-            raw_data["registration"] = {
-                "registered": reg_resp.registered,
-                "registrations": [r.model_dump() for r in reg_resp.registrations],
-            }
-            raw_data["registrations"] = [r.model_dump() for r in reg_resp.registrations]
+        def _process(key: str, result: Any, fn: Any) -> None:
+            """Extract and process a section, catching shape errors."""
+            resp = _extract(key, result)
+            if resp is not None:
+                try:
+                    fn(resp)
+                except (AttributeError, TypeError) as exc:
+                    logger.warning("Unexpected response shape for %s: %s", key, exc)
+                    errors[key] = f"Unexpected response: {exc}"
 
-        srv_resp = _extract("server_info", servers)
-        if srv_resp is not None:
-            raw_data["server_info"] = [s.model_dump() for s in srv_resp.servers]
+        _process(
+            "registration",
+            registration,
+            lambda resp: raw_data.update(
+                {
+                    "registration": {
+                        "registered": resp.registered,
+                        "registrations": [r.model_dump() for r in resp.registrations],
+                    },
+                    "registrations": [r.model_dump() for r in resp.registrations],
+                }
+            ),
+        )
+
+        _process(
+            "server_info",
+            servers,
+            lambda resp: raw_data.__setitem__(
+                "server_info", [s.model_dump() for s in resp.servers]
+            ),
+        )
 
         # Phase 2
-        cdr_in_resp = _extract("cdr_inbound", cdr_inbound)
-        if cdr_in_resp is not None:
-            raw_data["cdr_inbound"] = [c.model_dump() for c in cdr_in_resp.cdr]
+        _process(
+            "cdr_inbound",
+            cdr_inbound,
+            lambda resp: raw_data.__setitem__(
+                "cdr_inbound", [c.model_dump() for c in resp.cdr]
+            ),
+        )
 
-        cdr_all_resp = _extract("cdr_all", cdr_all)
-        if cdr_all_resp is not None:
-            raw_data["cdr_all"] = [c.model_dump() for c in cdr_all_resp.cdr]
+        _process(
+            "cdr_all",
+            cdr_all,
+            lambda resp: raw_data.__setitem__(
+                "cdr_all", [c.model_dump() for c in resp.cdr]
+            ),
+        )
 
         # Phase 3
-        bal_resp = _extract("balance", balance)
-        if bal_resp is not None:
-            raw_data["balance"] = bal_resp.balance.model_dump()
+        _process(
+            "balance",
+            balance,
+            lambda resp: raw_data.__setitem__("balance", resp.balance.model_dump()),
+        )
 
         # Phase 4
-        cid_resp = _extract("caller_id_filters", caller_id_filters)
-        if cid_resp is not None:
-            raw_data["caller_id_filters"] = [f.model_dump() for f in cid_resp.filtering]
+        _process(
+            "caller_id_filters",
+            caller_id_filters,
+            lambda resp: raw_data.__setitem__(
+                "caller_id_filters",
+                [f.model_dump() for f in resp.filtering],
+            ),
+        )
 
-        tc_resp = _extract("time_conditions", time_conditions)
-        if tc_resp is not None:
-            raw_data["time_conditions"] = [
-                t.model_dump() for t in tc_resp.timeconditions
-            ]
+        _process(
+            "time_conditions",
+            time_conditions,
+            lambda resp: raw_data.__setitem__(
+                "time_conditions",
+                [t.model_dump() for t in resp.timeconditions],
+            ),
+        )
 
-        rg_resp = _extract("ring_groups", ring_groups)
-        if rg_resp is not None:
-            raw_data["ring_groups"] = [r.model_dump() for r in rg_resp.ring_groups]
+        _process(
+            "ring_groups",
+            ring_groups,
+            lambda resp: raw_data.__setitem__(
+                "ring_groups",
+                [r.model_dump() for r in resp.ring_groups],
+            ),
+        )
 
-        ivr_resp = _extract("ivrs", ivrs)
-        if ivr_resp is not None:
-            raw_data["ivrs"] = [i.model_dump() for i in ivr_resp.ivrs]
+        _process(
+            "ivrs",
+            ivrs,
+            lambda resp: raw_data.__setitem__(
+                "ivrs", [i.model_dump() for i in resp.ivrs]
+            ),
+        )
 
-        fwd_resp = _extract("forwardings", forwardings)
-        if fwd_resp is not None:
-            raw_data["forwardings"] = [f.model_dump() for f in fwd_resp.forwardings]
+        _process(
+            "forwardings",
+            forwardings,
+            lambda resp: raw_data.__setitem__(
+                "forwardings",
+                [f.model_dump() for f in resp.forwardings],
+            ),
+        )
 
-        vm_resp = _extract("voicemails", voicemails)
-        if vm_resp is not None:
-            raw_data["voicemails"] = [v.model_dump() for v in vm_resp.voicemails]
+        _process(
+            "voicemails",
+            voicemails,
+            lambda resp: raw_data.__setitem__(
+                "voicemails",
+                [v.model_dump() for v in resp.voicemails],
+            ),
+        )
 
-        # Typed list targets
-        ch_resp = _extract("call_huntings", call_huntings)
-        if ch_resp is not None:
-            raw_data["call_huntings"] = [c.model_dump() for c in ch_resp.callhuntings]
+        _process(
+            "call_huntings",
+            call_huntings,
+            lambda resp: raw_data.__setitem__(
+                "call_huntings",
+                [c.model_dump() for c in resp.callhuntings],
+            ),
+        )
 
-        q_resp = _extract("queues", queues)
-        if q_resp is not None:
-            raw_data["queues"] = [q.model_dump() for q in q_resp.queues]
+        _process(
+            "queues",
+            queues,
+            lambda resp: raw_data.__setitem__(
+                "queues", [q.model_dump() for q in resp.queues]
+            ),
+        )
 
-        d_resp = _extract("disas", disas)
-        if d_resp is not None:
-            raw_data["disas"] = [d.model_dump() for d in d_resp.disas]
+        _process(
+            "disas",
+            disas,
+            lambda resp: raw_data.__setitem__(
+                "disas", [d.model_dump() for d in resp.disas]
+            ),
+        )
 
-        su_resp = _extract("sip_uris", sip_uris)
-        if su_resp is not None:
-            raw_data["sip_uris"] = [s.model_dump() for s in su_resp.sipuris]
+        _process(
+            "sip_uris",
+            sip_uris,
+            lambda resp: raw_data.__setitem__(
+                "sip_uris", [s.model_dump() for s in resp.sipuris]
+            ),
+        )
 
         return SnapshotData(**raw_data), errors
 
     def extract_did(
         self,
-        did_info: Any,
+        did_info: VoipMsDIDsInfoResponse | BaseException,
         sub_account: str,
     ) -> str:
         """Extract the primary DID number from getDIDsInfo results."""

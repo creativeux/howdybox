@@ -31,8 +31,10 @@ def _collect_raw(
     key: str,
     result: BaseModel | BaseException,
 ) -> None:
-    """Store a successful result in raw_data. Skip exceptions."""
+    """Store a successful result in raw_data. Mark exceptions."""
     if isinstance(result, BaseException):
+        logger.warning("Raw data collection failed for %s: %s", key, result)
+        raw[key] = {"_error": str(result)}
         return
     raw[key] = result.model_dump()
 
@@ -225,10 +227,18 @@ class SnapshotService:
             )
 
         except Exception as exc:
-            snapshot_row.status = SnapshotStatus.FAILED
-            snapshot_row.error = str(exc)
-            self._session.add(snapshot_row)
-            await asyncio.to_thread(self._session.commit)
+            try:
+                snapshot_row.status = SnapshotStatus.FAILED
+                snapshot_row.error = str(exc)[:500]
+                self._session.add(snapshot_row)
+                await asyncio.to_thread(self._session.commit)
+            except Exception as db_exc:
+                logger.error(
+                    "Failed to record snapshot failure in DB: %s (original error: %s)",
+                    db_exc,
+                    exc,
+                    exc_info=True,
+                )
             raise
 
     def list_snapshots(self) -> list[SnapshotSummary]:
