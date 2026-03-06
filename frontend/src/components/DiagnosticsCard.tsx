@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { RegistrationStatus } from "../api/generated/models";
 import { useDiagnostics } from "../hooks/useDiagnostics";
+import type { RoutingMode } from "../types/diagnostics";
 
 function StatusDot({ color }: { color: "green" | "red" | "yellow" }) {
   const classes: Record<string, string> = {
@@ -35,6 +36,41 @@ function sipStatusLabel(status: string): string {
   if (status === RegistrationStatus.registered) return "Registered";
   if (status === RegistrationStatus.not_registered) return "Not Registered";
   return "Unknown";
+}
+
+function subAccountDotColor(
+  isActive: boolean,
+  routingMode?: RoutingMode,
+  inActiveWindow?: boolean,
+): "green" | "red" | "yellow" {
+  if (routingMode === "unreachable") return "red";
+  if (routingMode === "time_conditioned")
+    return inActiveWindow === false ? "yellow" : "green";
+  if (routingMode === "filtered_only") return "green";
+  return isActive ? "green" : "red";
+}
+
+function didRoutingDotColor(
+  routingMode?: RoutingMode,
+  inActiveWindow?: boolean,
+): "green" | "red" | "yellow" {
+  if (routingMode === "direct") return "green";
+  if (routingMode === "time_conditioned")
+    return inActiveWindow === false ? "yellow" : "green";
+  if (routingMode === "filtered_only") return "yellow";
+  return "red";
+}
+
+function routingModeLabel(
+  routingMode?: RoutingMode,
+  inActiveWindow?: boolean,
+): string | null {
+  if (routingMode === "time_conditioned") {
+    if (inActiveWindow === false) return "Outside scheduled hours";
+    return "Active during scheduled hours";
+  }
+  if (routingMode === "filtered_only") return "Allowed contacts only";
+  return null;
 }
 
 export function DiagnosticsCard() {
@@ -121,7 +157,11 @@ export function DiagnosticsCard() {
             {data.sub_account && (
               <div className="flex items-start gap-2.5">
                 <StatusDot
-                  color={data.sub_account.is_active ? "green" : "red"}
+                  color={subAccountDotColor(
+                    data.sub_account.is_active,
+                    data.did_routing?.routing_mode,
+                    data.parental_controls?.in_active_window,
+                  )}
                 />
                 <div>
                   <p className="text-sm font-medium text-[#2c2316]">
@@ -171,9 +211,10 @@ export function DiagnosticsCard() {
             {data.did_routing && (
               <div className="flex items-start gap-2.5">
                 <StatusDot
-                  color={
-                    data.did_routing.routes_to_sub_account ? "green" : "red"
-                  }
+                  color={didRoutingDotColor(
+                    data.did_routing.routing_mode,
+                    data.parental_controls?.in_active_window,
+                  )}
                 />
                 <div>
                   <p className="text-sm font-medium text-[#2c2316]">
@@ -188,6 +229,32 @@ export function DiagnosticsCard() {
                       ? "\u2713"
                       : "\u2717"}
                   </p>
+                  {routingModeLabel(
+                    data.did_routing.routing_mode,
+                    data.parental_controls?.in_active_window,
+                  ) && (
+                    <p className="text-xs text-[#c27d0e]">
+                      {routingModeLabel(
+                        data.did_routing.routing_mode,
+                        data.parental_controls?.in_active_window,
+                      )}
+                      {data.did_routing.routing_mode === "filtered_only" &&
+                        data.parental_controls &&
+                        ` (${data.parental_controls.contact_count} contacts)`}
+                    </p>
+                  )}
+                  {data.did_routing.routing_mode === "time_conditioned" &&
+                    data.parental_controls?.schedules &&
+                    data.parental_controls.schedules.length > 0 && (
+                      <p className="text-xs text-[#8c7e6e]">
+                        {data.parental_controls.schedules
+                          .map(
+                            (s) =>
+                              `${s.schedule_type}: ${s.active_start}\u2013${s.active_end}`,
+                          )
+                          .join(" \u00b7 ")}
+                      </p>
+                    )}
                   {data.did_routing.pop_server && (
                     <p className="text-xs text-[#8c7e6e]">
                       POP: {data.did_routing.pop_server}
@@ -218,6 +285,14 @@ export function DiagnosticsCard() {
                 </div>
               </div>
             )}
+          </div>
+        )}
+
+        {data?.parental_controls?.enabled && (
+          <div className="mt-4 flex items-center gap-1.5 rounded-md border border-[#e0d8ca] bg-[#faf7f2] px-3 py-1.5">
+            <span className="text-xs font-medium text-[#c27d0e]">
+              Parental Controls Active
+            </span>
           </div>
         )}
       </div>

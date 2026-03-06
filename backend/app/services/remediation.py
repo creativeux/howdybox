@@ -1,9 +1,12 @@
 import logging
 
+from sqlmodel import Session
+
 from app.clients.voipms import VoipMsClient
 from app.config import settings
 from app.models.remediation import RegistrationIntervalStatus, RemediationResult
 from app.repositories.remediation import RemediationRepository
+from app.services.parental_controls import ParentalControlsService
 
 logger = logging.getLogger(__name__)
 
@@ -11,9 +14,10 @@ TARGET_MAX_EXPIRY = "120"
 
 
 class RemediationService:
-    def __init__(self) -> None:
+    def __init__(self, session: Session | None = None) -> None:
         self._client = VoipMsClient()
         self._repo = RemediationRepository()
+        self._session = session
 
     async def close(self) -> None:
         await self._client.close()
@@ -51,3 +55,37 @@ class RemediationService:
             current_value=current,
             needs_fix=current != TARGET_MAX_EXPIRY,
         )
+
+    async def sync_parental_controls(self, did: str) -> RemediationResult:
+        """Re-push parental controls configuration to VoIP.ms."""
+        if self._session is None:
+            return RemediationResult(
+                action="sync_parental_controls",
+                success=False,
+                detail="Database session required for parental controls sync",
+            )
+        pc_service = ParentalControlsService(self._session)
+        try:
+            await pc_service.sync_config(did)
+            return RemediationResult(
+                action="sync_parental_controls",
+                success=True,
+                detail=(
+                    f"Parental controls configuration re-synced to VoIP.ms "
+                    f"for DID {did}"
+                ),
+            )
+        except Exception as exc:
+            logger.error(
+                "Failed to sync parental controls for DID %s: %s",
+                did,
+                exc,
+                exc_info=True,
+            )
+            return RemediationResult(
+                action="sync_parental_controls",
+                success=False,
+                detail=f"Sync failed: {exc}",
+            )
+        finally:
+            await pc_service.close()

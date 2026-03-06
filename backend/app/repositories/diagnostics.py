@@ -1,8 +1,12 @@
 import logging
+from datetime import UTC, datetime
 
 from app.models.diagnostics import (
     DIDRoutingInfo,
+    ParentalControlsSummary,
     RegistrationStatus,
+    RoutingMode,
+    ScheduleSummary,
     SipRegistration,
     SubAccountStatus,
     VoipMsDIDsInfoResponse,
@@ -11,6 +15,7 @@ from app.models.diagnostics import (
     VoipMsSubAccountsResponse,
     VoipMsTimeCondition,
 )
+from app.models.parental_controls import AllowedContact, ParentalControls, PhoneSchedule
 
 logger = logging.getLogger(__name__)
 
@@ -107,6 +112,21 @@ class DiagnosticsRepository:
                 )
         return False
 
+    def _derive_routing_mode(
+        self,
+        routing: str,
+        sub_account: str,
+        routes_to: bool,
+    ) -> RoutingMode:
+        """Derive the routing mode from routing target and resolution result."""
+        if routing == f"account:{sub_account}":
+            return RoutingMode.DIRECT
+        if routes_to and routing.startswith("tc:"):
+            return RoutingMode.TIME_CONDITIONED
+        if routes_to:
+            return RoutingMode.DIRECT
+        return RoutingMode.UNREACHABLE
+
     def to_did_routing(
         self,
         raw: VoipMsDIDsInfoResponse,
@@ -119,6 +139,7 @@ class DiagnosticsRepository:
         did_info = raw.dids[0]
         routing = did_info.routing
         routes_to = self._resolves_to_sub_account(routing, sub_account, time_conditions)
+        routing_mode = self._derive_routing_mode(routing, sub_account, routes_to)
         pop_server: str | None = None
         if did_info.pop:
             if pop_map:
@@ -128,10 +149,57 @@ class DiagnosticsRepository:
         return DIDRoutingInfo(
             did=did_info.did,
             routing_target=routing,
+            routing_mode=routing_mode,
             routes_to_sub_account=routes_to,
             pop_server=pop_server,
             failover_busy=did_info.failover_busy,
             failover_unreachable=did_info.failover_unreachable,
             failover_noanswer=did_info.failover_noanswer,
             dialtime=did_info.dialtime,
+        )
+
+    def _is_in_active_window(
+        self,
+        schedules: list[PhoneSchedule],
+        now: datetime | None = None,
+    ) -> bool:
+        """Check if the current time falls within any schedule window."""
+        if not schedules:
+            return True  # No schedules = always active
+        if now is None:
+            now = datetime.now(UTC)
+        current_time = now.time()
+        weekday = now.weekday()  # 0=Mon, 6=Sun
+        is_weekend = weekday >= 5
+
+        for sched in schedules:
+            stype = str(sched.schedule_type)
+            if stype == "weekday" and is_weekend:
+                continue
+            if stype == "weekend" and not is_weekend:
+                continue
+            if sched.active_start <= current_time < sched.active_end:
+                return True
+        return False
+
+    def to_parental_controls_summary(
+        self,
+        controls: ParentalControls,
+        contacts: list[AllowedContact],
+        schedules: list[PhoneSchedule],
+    ) -> ParentalControlsSummary:
+        return ParentalControlsSummary(
+            enabled=controls.enabled,
+            allow_all_callers=controls.allow_all_callers,
+            contact_count=len(contacts),
+            schedules=[
+                ScheduleSummary(
+                    schedule_type=str(s.schedule_type),
+                    active_start=s.active_start.strftime("%H:%M"),
+                    active_end=s.active_end.strftime("%H:%M"),
+                )
+                for s in schedules
+            ],
+            after_hours_action=str(controls.after_hours_action),
+            in_active_window=self._is_in_active_window(schedules),
         )

@@ -162,10 +162,16 @@ class VoipMsTimeCondition(BaseModel):
 
 
 class VoipMsTimeConditionsResponse(BaseModel):
-    """Raw VoIP.ms API response for getTimeConditions."""
+    """Raw VoIP.ms API response for getTimeConditions.
+
+    VoIP.ms returns the key as singular ``timecondition``; the alias
+    lets Pydantic accept both spellings.
+    """
+
+    model_config = {"populate_by_name": True}
 
     status: str
-    timeconditions: list[VoipMsTimeCondition] = []
+    timeconditions: list[VoipMsTimeCondition] = Field(default=[], alias="timecondition")
 
 
 class VoipMsVoicemail(BaseModel):
@@ -304,6 +310,32 @@ class RegistrationStatus(StrEnum):
     UNKNOWN = "unknown"
 
 
+class RoutingMode(StrEnum):
+    DIRECT = "direct"
+    TIME_CONDITIONED = "time_conditioned"
+    FILTERED_ONLY = "filtered_only"
+    UNREACHABLE = "unreachable"
+
+
+class ScheduleSummary(BaseModel):
+    """Summary of a phone schedule for diagnostics display."""
+
+    schedule_type: str
+    active_start: str
+    active_end: str
+
+
+class ParentalControlsSummary(BaseModel):
+    """Summary of parental controls state for diagnostics display."""
+
+    enabled: bool
+    allow_all_callers: bool
+    contact_count: int
+    schedules: list[ScheduleSummary]
+    after_hours_action: str
+    in_active_window: bool = True
+
+
 class SipRegistration(BaseModel):
     """Domain model for SIP registration check."""
 
@@ -330,6 +362,7 @@ class DIDRoutingInfo(BaseModel):
 
     did: str
     routing_target: str
+    routing_mode: RoutingMode = RoutingMode.UNREACHABLE
     routes_to_sub_account: bool
     pop_server: str | None = None
     failover_busy: str = ""
@@ -344,4 +377,5 @@ class DiagnosticsResponse(BaseModel):
     sip_registrations: list[SipRegistration] = []
     sub_account: SubAccountStatus | None = None
     did_routing: DIDRoutingInfo | None = None
+    parental_controls: ParentalControlsSummary | None = None
     checked_at: datetime

@@ -7,6 +7,7 @@
 import type { DIDRoutingInfo } from "./DIDRoutingInfo";
 import type { SipRegistration } from "./SipRegistration";
 import type { SubAccountStatus } from "./SubAccountStatus";
+import type { ParentalControlsSummary } from "../../../types/diagnostics";
 
 /**
  * API response for GET /api/diagnostics.
@@ -15,5 +16,6 @@ export interface DiagnosticsResponse {
   sip_registrations?: SipRegistration[];
   sub_account?: SubAccountStatus | null;
   did_routing?: DIDRoutingInfo | null;
+  parental_controls?: ParentalControlsSummary | null;
   checked_at: string;
 }
