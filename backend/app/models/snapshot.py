@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from sqlalchemy import JSON, Column
 from sqlmodel import Field, SQLModel
 
@@ -150,6 +150,13 @@ class SnapshotSummary(BaseModel):
     anomaly_count: int
     collection_error_count: int
 
+    @field_validator("created_at", mode="before")
+    @classmethod
+    def _ensure_utc(cls, v: datetime) -> datetime:
+        if isinstance(v, datetime) and v.tzinfo is None:
+            return v.replace(tzinfo=UTC)
+        return v
+
 
 class SnapshotReport(BaseModel):
     """Full snapshot data + anomaly flags."""
@@ -164,3 +171,10 @@ class SnapshotReport(BaseModel):
     anomalies: list[AnomalyFlag]
     collection_errors: dict[str, str]
     error: str | None = None
+
+    @field_validator("created_at", mode="before")
+    @classmethod
+    def _ensure_utc(cls, v: datetime) -> datetime:
+        if isinstance(v, datetime) and v.tzinfo is None:
+            return v.replace(tzinfo=UTC)
+        return v
