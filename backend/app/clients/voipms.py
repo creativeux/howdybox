@@ -1,4 +1,5 @@
 import logging
+from typing import Any
 
 import httpx
 
@@ -45,7 +46,7 @@ class VoipMsClient:
         self._password = password or settings.voipms_password
         self._http = httpx.AsyncClient(timeout=30.0)
 
-    async def _call(self, method: str, **params: str) -> dict:
+    async def _call(self, method: str, **params: str) -> dict[str, Any]:
         params_with_auth = {
             "api_username": self._username,
             "api_password": self._password,

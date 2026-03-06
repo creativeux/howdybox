@@ -1,10 +1,12 @@
 from unittest.mock import AsyncMock, patch
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
+from app.clients.voipms import VoipMsError
 from app.db import get_session
 from app.main import app
 from app.models.snapshot import (
@@ -144,3 +146,68 @@ class TestCaptureSnapshot:
         assert "event: progress" in body
         assert "event: complete" in body
         assert "5551234567" in body
+
+    @patch("app.routers.diagnostics.SnapshotService")
+    def test_sse_voipms_error(self, mock_cls, client):
+        async def failing_capture(account=None):
+            raise VoipMsError("invalid_credentials")
+            yield  # noqa: RUF028 – makes this an async generator
+
+        mock_service = AsyncMock()
+        mock_service.capture = failing_capture
+        mock_cls.return_value = mock_service
+
+        resp = client.get("/api/diagnostics/snapshot")
+        assert resp.status_code == 200
+        body = resp.text
+        assert "event: error" in body
+        assert "Phone service returned an error" in body
+        mock_service.close.assert_awaited_once()
+
+    @patch("app.routers.diagnostics.SnapshotService")
+    def test_sse_timeout_error(self, mock_cls, client):
+        async def failing_capture(account=None):
+            raise httpx.ReadTimeout("timed out")
+            yield  # noqa: RUF028
+
+        mock_service = AsyncMock()
+        mock_service.capture = failing_capture
+        mock_cls.return_value = mock_service
+
+        resp = client.get("/api/diagnostics/snapshot")
+        body = resp.text
+        assert "event: error" in body
+        assert "Phone service timed out" in body
+        mock_service.close.assert_awaited_once()
+
+    @patch("app.routers.diagnostics.SnapshotService")
+    def test_sse_http_error(self, mock_cls, client):
+        async def failing_capture(account=None):
+            raise httpx.ConnectError("connection refused")
+            yield  # noqa: RUF028
+
+        mock_service = AsyncMock()
+        mock_service.capture = failing_capture
+        mock_cls.return_value = mock_service
+
+        resp = client.get("/api/diagnostics/snapshot")
+        body = resp.text
+        assert "event: error" in body
+        assert "Unable to reach phone service" in body
+        mock_service.close.assert_awaited_once()
+
+    @patch("app.routers.diagnostics.SnapshotService")
+    def test_sse_unexpected_error(self, mock_cls, client):
+        async def failing_capture(account=None):
+            raise RuntimeError("something broke")
+            yield  # noqa: RUF028
+
+        mock_service = AsyncMock()
+        mock_service.capture = failing_capture
+        mock_cls.return_value = mock_service
+
+        resp = client.get("/api/diagnostics/snapshot")
+        body = resp.text
+        assert "event: error" in body
+        assert "Unable to complete diagnostic" in body
+        mock_service.close.assert_awaited_once()

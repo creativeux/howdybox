@@ -14,7 +14,7 @@ _EXCLUDED_FIELDS: frozenset[str] = frozenset(
 class RemediationRepository:
     async def get_sub_account_config(
         self, client: VoipMsClient, sub_account: str
-    ) -> dict:
+    ) -> dict[str, str]:
         """Fetch the current sub-account config from VoIP.ms."""
         response = await client.get_sub_accounts(account=sub_account)
         if not response.accounts:
@@ -25,7 +25,7 @@ class RemediationRepository:
     async def set_sub_account_max_expiry(
         self,
         client: VoipMsClient,
-        config: dict,
+        config: dict[str, str],
         new_expiry: str,
     ) -> RemediationResult:
         """Update max_expiry on the sub-account via setSubAccount."""
@@ -42,19 +42,28 @@ class RemediationRepository:
 
         # Read-back verification: confirm the change took effect
         verify = await client.get_sub_accounts(account=config.get("account", ""))
-        if verify.accounts:
-            actual = verify.accounts[0].max_expiry
-            if actual != new_expiry:
-                return RemediationResult(
-                    action="fix_registration_interval",
-                    success=False,
-                    previous_value=str(previous),
-                    new_value=new_expiry,
-                    detail=(
-                        f"Verification failed: max_expiry is still "
-                        f"{actual} after update"
-                    ),
-                )
+        if not verify.accounts:
+            return RemediationResult(
+                action="fix_registration_interval",
+                success=False,
+                previous_value=str(previous),
+                new_value=new_expiry,
+                detail=(
+                    "Verification failed: could not retrieve sub-account after update"
+                ),
+            )
+
+        actual = verify.accounts[0].max_expiry
+        if actual != new_expiry:
+            return RemediationResult(
+                action="fix_registration_interval",
+                success=False,
+                previous_value=str(previous),
+                new_value=new_expiry,
+                detail=(
+                    f"Verification failed: max_expiry is still {actual} after update"
+                ),
+            )
 
         return RemediationResult(
             action="fix_registration_interval",

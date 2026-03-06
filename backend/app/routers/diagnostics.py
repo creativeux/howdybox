@@ -182,8 +182,12 @@ async def fix_registration_interval(
 async def list_snapshots(
     session: Session = Depends(get_session),
 ) -> list[SnapshotSummary]:
-    service = SnapshotService(session)
-    return service.list_snapshots()
+    try:
+        service = SnapshotService(session)
+        return service.list_snapshots()
+    except Exception as exc:
+        logger.error("Failed to list snapshots: %s", exc, exc_info=True)
+        raise HTTPException(500, detail="Unable to load snapshot history") from exc
 
 
 @router.get(
@@ -194,8 +198,14 @@ async def get_snapshot(
     snapshot_id: str,
     session: Session = Depends(get_session),
 ) -> SnapshotReport:
-    service = SnapshotService(session)
-    report = service.get_report(snapshot_id)
-    if report is None:
-        raise HTTPException(404, detail="Snapshot not found")
-    return report
+    try:
+        service = SnapshotService(session)
+        report = service.get_report(snapshot_id)
+        if report is None:
+            raise HTTPException(404, detail="Snapshot not found")
+        return report
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error("Failed to load snapshot %s: %s", snapshot_id, exc, exc_info=True)
+        raise HTTPException(500, detail="Unable to load snapshot report") from exc
