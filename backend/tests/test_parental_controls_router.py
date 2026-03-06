@@ -283,7 +283,7 @@ class TestAddContact:
         )
         assert resp.status_code == 409
 
-    def test_400_empty_phone(self):
+    def test_422_empty_phone(self):
         resp = client.post(
             f"{BASE}/contacts",
             json={
@@ -291,9 +291,9 @@ class TestAddContact:
                 "display_name": "Grandma",
             },
         )
-        assert resp.status_code == 400
+        assert resp.status_code == 422
 
-    def test_400_whitespace_phone(self):
+    def test_422_whitespace_phone(self):
         resp = client.post(
             f"{BASE}/contacts",
             json={
@@ -301,9 +301,9 @@ class TestAddContact:
                 "display_name": "Grandma",
             },
         )
-        assert resp.status_code == 400
+        assert resp.status_code == 422
 
-    def test_400_long_display_name(self):
+    def test_422_long_display_name(self):
         resp = client.post(
             f"{BASE}/contacts",
             json={
@@ -311,7 +311,7 @@ class TestAddContact:
                 "display_name": "x" * 101,
             },
         )
-        assert resp.status_code == 400
+        assert resp.status_code == 422
 
     @patch("app.routers.parental_controls.ParentalControlsService")
     def test_502_voipms_error(self, mock_cls):
@@ -411,14 +411,7 @@ class TestSetSchedule:
         )
         assert resp.status_code == 400
 
-    @patch("app.routers.parental_controls.ParentalControlsService")
-    def test_400_validation_error(self, mock_cls):
-        svc = _mock_service()
-        svc.set_schedules = AsyncMock(
-            side_effect=ValueError("Active hours start must be before end")
-        )
-        mock_cls.return_value = svc
-
+    def test_422_start_after_end(self):
         resp = client.put(
             f"{BASE}/schedule",
             json={
@@ -427,12 +420,11 @@ class TestSetSchedule:
                         "schedule_type": "weekday",
                         "active_start": "20:00",
                         "active_end": "08:00",
-                        "after_hours_action": "voicemail",
                     }
                 ]
             },
         )
-        assert resp.status_code == 400
+        assert resp.status_code == 422
 
     @patch("app.routers.parental_controls.ParentalControlsService")
     def test_502_voipms_error(self, mock_cls):

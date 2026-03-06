@@ -26,6 +26,7 @@ from app.models.diagnostics import (
 from app.models.parental_controls import (
     VoipMsCreateVoicemailResponse,
     VoipMsSetFilteringResponse,
+    VoipMsSetSubAccountResponse,
     VoipMsSetTimeConditionResponse,
 )
 
@@ -194,8 +195,9 @@ class VoipMsClient:
             raise
         return VoipMsForwardingsResponse(**data)
 
-    async def set_sub_account(self, **params: str) -> dict:
-        return await self._call("setSubAccount", **params)
+    async def set_sub_account(self, **params: str) -> VoipMsSetSubAccountResponse:
+        data = await self._call("setSubAccount", **params)
+        return VoipMsSetSubAccountResponse(**data)
 
     async def get_call_huntings(self) -> VoipMsCallHuntingsResponse:
         try:
@@ -288,7 +290,10 @@ class VoipMsClient:
             await self._call("delTimeCondition", timecondition=timecondition)
         except VoipMsError as exc:
             if exc.status == "invalid_timecondition":
-                logger.info("Time condition %s already deleted", timecondition)
+                logger.warning(
+                    "Time condition %s already deleted (possible config drift)",
+                    timecondition,
+                )
                 return
             raise
 

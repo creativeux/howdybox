@@ -3,7 +3,7 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Path
 from sqlmodel import Session
 
 from app.clients.voipms import VoipMsError
@@ -47,7 +47,7 @@ async def parental_controls_service(
     try:
         yield service
     except VoipMsError as exc:
-        logger.error("VoIP.ms API error: %s", exc.status)
+        logger.error("VoIP.ms API error: %s", exc.status, exc_info=True)
         raise HTTPException(
             502, detail="Unable to configure phone restrictions"
         ) from exc
@@ -73,7 +73,7 @@ async def account_service() -> AsyncGenerator[AccountService, None]:
     try:
         yield service
     except VoipMsError as exc:
-        logger.error("VoIP.ms API error: %s", exc.status)
+        logger.error("VoIP.ms API error: %s", exc.status, exc_info=True)
         raise HTTPException(
             502, detail="Unable to retrieve account information"
         ) from exc
@@ -94,7 +94,7 @@ async def account_service() -> AsyncGenerator[AccountService, None]:
 
 @router.get("/controls", response_model=ControlsStatusResponse)
 async def get_controls(
-    did: str,
+    did: str = Path(pattern=r"^\d{10,15}$"),
     session: Session = Depends(get_session),
 ) -> ControlsStatusResponse:
     async with parental_controls_service(session) as service:
@@ -109,7 +109,8 @@ async def get_controls(
     response_model=ControlsStatusResponse,
 )
 async def enable_controls(
-    did: str,
+    did: str = Path(pattern=r"^\d{10,15}$"),
+    *,
     body: EnableControlsRequest,
     session: Session = Depends(get_session),
 ) -> ControlsStatusResponse:
@@ -136,7 +137,7 @@ async def enable_controls(
     response_model=ControlsStatusResponse,
 )
 async def disable_controls(
-    did: str,
+    did: str = Path(pattern=r"^\d{10,15}$"),
     session: Session = Depends(get_session),
 ) -> ControlsStatusResponse:
     async with parental_controls_service(session) as service:
@@ -153,7 +154,8 @@ async def disable_controls(
     response_model=ControlsStatusResponse,
 )
 async def set_after_hours_action(
-    did: str,
+    did: str = Path(pattern=r"^\d{10,15}$"),
+    *,
     body: SetAfterHoursActionRequest,
     session: Session = Depends(get_session),
 ) -> ControlsStatusResponse:
@@ -172,7 +174,8 @@ async def set_after_hours_action(
     response_model=ControlsStatusResponse,
 )
 async def set_allow_all_callers(
-    did: str,
+    did: str = Path(pattern=r"^\d{10,15}$"),
+    *,
     body: SetAllowAllCallersRequest,
     session: Session = Depends(get_session),
 ) -> ControlsStatusResponse:
@@ -191,7 +194,8 @@ async def set_allow_all_callers(
     response_model=ControlsStatusResponse,
 )
 async def set_lock_international(
-    did: str,
+    did: str = Path(pattern=r"^\d{10,15}$"),
+    *,
     body: SetLockInternationalRequest,
     session: Session = Depends(get_session),
 ) -> ControlsStatusResponse:
@@ -207,7 +211,7 @@ async def set_lock_international(
 
 @router.get("/contacts", response_model=ContactListResponse)
 async def get_contacts(
-    did: str,
+    did: str = Path(pattern=r"^\d{10,15}$"),
     session: Session = Depends(get_session),
 ) -> ContactListResponse:
     async with parental_controls_service(session) as service:
@@ -223,18 +227,11 @@ async def get_contacts(
     status_code=201,
 )
 async def add_contact(
-    did: str,
+    did: str = Path(pattern=r"^\d{10,15}$"),
+    *,
     body: AddContactRequest,
     session: Session = Depends(get_session),
 ) -> ContactResponse:
-    if not body.phone_number or not body.phone_number.strip():
-        raise HTTPException(400, detail="A valid phone number is required")
-    if not body.display_name or len(body.display_name) > 100:
-        raise HTTPException(
-            400,
-            detail="Display name must be between 1 and 100 characters",
-        )
-
     async with parental_controls_service(session) as service:
         try:
             return await service.add_contact(
@@ -252,7 +249,8 @@ async def add_contact(
 
 @router.delete("/contacts/{contact_id}", status_code=204)
 async def delete_contact(
-    did: str,
+    did: str = Path(pattern=r"^\d{10,15}$"),
+    *,
     contact_id: str,
     session: Session = Depends(get_session),
 ) -> None:
@@ -270,7 +268,8 @@ async def delete_contact(
     response_model=list[ScheduleResponse],
 )
 async def set_schedule(
-    did: str,
+    did: str = Path(pattern=r"^\d{10,15}$"),
+    *,
     body: SetSchedulesRequest,
     session: Session = Depends(get_session),
 ) -> list[ScheduleResponse]:
@@ -288,7 +287,7 @@ async def set_schedule(
 
 @router.delete("/schedule", status_code=204)
 async def delete_schedule(
-    did: str,
+    did: str = Path(pattern=r"^\d{10,15}$"),
     session: Session = Depends(get_session),
 ) -> None:
     async with parental_controls_service(session) as service:

@@ -746,6 +746,20 @@ class SnapshotRepository:
             flag = check(data)
             if flag is not None:
                 flags.append(flag)
+
+        # If PC context failed to load, flag it and skip PC checks
+        if parental_controls_context and "_error" in parental_controls_context:
+            flags.append(
+                AnomalyFlag(
+                    id="pc_context_load_failure",
+                    section="Parental Controls",
+                    severity=AnomalySeverity.WARNING,
+                    title="Parental Controls Data Unavailable",
+                    detail=str(parental_controls_context["_error"]),
+                )
+            )
+            return flags
+
         for check in _PC_ANOMALY_CHECKS:
             flag = check(data, parental_controls_context)
             if flag is not None:

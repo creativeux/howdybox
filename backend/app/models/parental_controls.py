@@ -3,7 +3,7 @@ import uuid
 from datetime import UTC, datetime, time
 from enum import StrEnum
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, field_validator, model_validator
 from sqlalchemy import UniqueConstraint
 from sqlmodel import Field, SQLModel
 from sqlmodel.sql.sqltypes import AutoString
@@ -104,6 +104,12 @@ class VoipMsSetTimeConditionResponse(BaseModel):
         return str(v)
 
 
+class VoipMsSetSubAccountResponse(BaseModel):
+    """Response from setSubAccount."""
+
+    status: str
+
+
 class VoipMsCreateVoicemailResponse(BaseModel):
     """Response from createVoicemail."""
 
@@ -139,8 +145,15 @@ class EnableControlsRequest(BaseModel):
 class AddContactRequest(BaseModel):
     """Request body for POST /contacts."""
 
-    phone_number: str
-    display_name: str
+    phone_number: str = Field(min_length=1)
+    display_name: str = Field(min_length=1, max_length=100)
+
+    @field_validator("phone_number", "display_name", mode="before")
+    @classmethod
+    def _strip_whitespace(cls, v: str) -> str:
+        if isinstance(v, str):
+            return v.strip()
+        return v
 
 
 class ScheduleInput(BaseModel):
@@ -157,6 +170,15 @@ class ScheduleInput(BaseModel):
             msg = "Time must be in HH:MM format (00:00-23:59)"
             raise ValueError(msg)
         return v
+
+    @model_validator(mode="after")
+    def _validate_start_before_end(self) -> "ScheduleInput":
+        sh, sm = map(int, self.active_start.split(":"))
+        eh, em = map(int, self.active_end.split(":"))
+        if (sh, sm) >= (eh, em):
+            msg = "Active hours start must be before end"
+            raise ValueError(msg)
+        return self
 
 
 class SetSchedulesRequest(BaseModel):

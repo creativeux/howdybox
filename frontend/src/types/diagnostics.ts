@@ -7,7 +7,7 @@ export type RoutingMode =
   | "unreachable";
 
 export interface ScheduleSummary {
-  schedule_type: string;
+  schedule_type: "weekday" | "weekend";
   active_start: string;
   active_end: string;
 }
@@ -17,6 +17,6 @@ export interface ParentalControlsSummary {
   allow_all_callers: boolean;
   contact_count: number;
   schedules: ScheduleSummary[];
-  after_hours_action: string;
+  after_hours_action: "voicemail" | "busy";
   in_active_window: boolean;
 }
