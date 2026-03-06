@@ -5,6 +5,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from pydantic import BaseModel
+from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import Session, select
 
 from app.clients.voipms import VoipMsClient
@@ -83,8 +84,8 @@ class SnapshotService:
                     for s in schedules
                 ],
             }
-        except Exception:
-            logger.warning(
+        except SQLAlchemyError:
+            logger.error(
                 "Failed to load parental controls context for DID %s",
                 did,
                 exc_info=True,

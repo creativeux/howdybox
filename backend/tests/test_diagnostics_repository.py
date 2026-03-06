@@ -1,4 +1,4 @@
-from datetime import time
+from datetime import datetime, time
 
 from app.models.diagnostics import (
     RegistrationStatus,
@@ -634,3 +634,65 @@ class TestToParentalControlsSummary:
         result = repo.to_parental_controls_summary(controls, [], [])
 
         assert result.allow_all_callers is True
+
+
+class TestIsInActiveWindow:
+    def _make_weekday_schedule(self) -> PhoneSchedule:
+        return PhoneSchedule(
+            did="5551234567",
+            schedule_type=ScheduleType.WEEKDAY,
+            active_start=time(8, 0),
+            active_end=time(20, 0),
+            voipms_tc_id="10",
+        )
+
+    def _make_weekend_schedule(self) -> PhoneSchedule:
+        return PhoneSchedule(
+            did="5551234567",
+            schedule_type=ScheduleType.WEEKEND,
+            active_start=time(9, 0),
+            active_end=time(21, 0),
+            voipms_tc_id="11",
+        )
+
+    def test_weekday_match(self):
+        """Wednesday 10:00 should match weekday schedule."""
+        repo = DiagnosticsRepository()
+        schedules = [self._make_weekday_schedule()]
+        # Wednesday = weekday 2
+        now = datetime(2026, 3, 4, 10, 0)
+        assert repo._is_in_active_window(schedules, now) is True
+
+    def test_weekend_match(self):
+        """Saturday 10:00 should match weekend schedule."""
+        repo = DiagnosticsRepository()
+        schedules = [self._make_weekend_schedule()]
+        # Saturday = weekday 5
+        now = datetime(2026, 3, 7, 10, 0)
+        assert repo._is_in_active_window(schedules, now) is True
+
+    def test_boundary_time_start(self):
+        """Exactly at start time should be active."""
+        repo = DiagnosticsRepository()
+        schedules = [self._make_weekday_schedule()]
+        now = datetime(2026, 3, 4, 8, 0)
+        assert repo._is_in_active_window(schedules, now) is True
+
+    def test_boundary_time_end(self):
+        """Exactly at end time should NOT be active (half-open interval)."""
+        repo = DiagnosticsRepository()
+        schedules = [self._make_weekday_schedule()]
+        now = datetime(2026, 3, 4, 20, 0)
+        assert repo._is_in_active_window(schedules, now) is False
+
+    def test_no_schedules(self):
+        """No schedules means always active."""
+        repo = DiagnosticsRepository()
+        assert repo._is_in_active_window([]) is True
+
+    def test_wrong_day_type(self):
+        """Weekday schedule on Saturday should not match."""
+        repo = DiagnosticsRepository()
+        schedules = [self._make_weekday_schedule()]
+        now = datetime(2026, 3, 7, 10, 0)  # Saturday
+        assert repo._is_in_active_window(schedules, now) is False

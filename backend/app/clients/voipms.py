@@ -288,7 +288,8 @@ class VoipMsClient:
             await self._call("delTimeCondition", timecondition=timecondition)
         except VoipMsError as exc:
             if exc.status == "invalid_timecondition":
-                return  # Already deleted
+                logger.info("Time condition %s already deleted", timecondition)
+                return
             raise
 
     async def set_did_routing(self, did: str, routing: str) -> None:

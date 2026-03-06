@@ -691,7 +691,7 @@ function EnableForm({
   const { data: voicemails, isLoading: voicemailsLoading } = useVoicemails();
 
   return (
-    <div className="pc-panel rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9] p-8 shadow-[0_1px_3px_rgba(44,35,22,0.04),0_4px_16px_rgba(44,35,22,0.03)]">
+    <div className={PANEL + " p-8"}>
       <div className="mb-6">
         <h2 className="text-lg font-semibold tracking-tight text-[#2c2316]">
           Set up Parental Controls

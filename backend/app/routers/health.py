@@ -1,9 +1,11 @@
 import logging
 
+import httpx
 from fastapi import APIRouter, Depends
+from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import Session, text
 
-from app.clients.voipms import VoipMsClient
+from app.clients.voipms import VoipMsClient, VoipMsError
 from app.db import get_session
 from app.models.health import HealthResponse
 
@@ -19,15 +21,16 @@ async def health_check(
     try:
         session.exec(text("SELECT 1"))
         db_status = "connected"
-    except Exception:
+    except SQLAlchemyError:
+        logger.warning("Database health check failed", exc_info=True)
         db_status = "unavailable"
 
     client = VoipMsClient()
     try:
         await client.get_servers_info()
         voipms_status = "connected"
-    except Exception:
-        logger.debug("VoIP.ms health check failed", exc_info=True)
+    except (VoipMsError, httpx.HTTPError, httpx.TimeoutException):
+        logger.warning("VoIP.ms health check failed", exc_info=True)
         voipms_status = "unavailable"
     finally:
         await client.close()

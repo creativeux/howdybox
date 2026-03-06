@@ -4,8 +4,7 @@ import type {
   ScheduleInput,
   ScheduleResponse,
 } from "../types/parental-controls";
-
-const controlsKey = (did: string) => ["parentalControls", did];
+import { controlsKey } from "./queryKeys";
 
 export function useSetSchedules(did: string) {
   const queryClient = useQueryClient();

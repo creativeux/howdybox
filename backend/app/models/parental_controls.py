@@ -1,6 +1,6 @@
 import re
 import uuid
-from datetime import datetime, time
+from datetime import UTC, datetime, time
 from enum import StrEnum
 
 from pydantic import BaseModel, field_validator
@@ -39,8 +39,8 @@ class ParentalControls(SQLModel, table=True):
         default=AfterHoursAction.VOICEMAIL, sa_type=AutoString()
     )
     allow_all_callers: bool = Field(default=False)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
 class AllowedContact(SQLModel, table=True):
@@ -56,7 +56,7 @@ class AllowedContact(SQLModel, table=True):
     phone_number: str
     display_name: str
     voipms_filtering_id: str = Field(default="")
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
 class PhoneSchedule(SQLModel, table=True):
@@ -73,8 +73,8 @@ class PhoneSchedule(SQLModel, table=True):
     active_start: time
     active_end: time
     voipms_tc_id: str = Field(default="")
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
 # --- VoIP.ms Write Response Models (Client layer) ---
@@ -150,6 +150,14 @@ class ScheduleInput(BaseModel):
     active_start: str  # HH:MM
     active_end: str  # HH:MM
 
+    @field_validator("active_start", "active_end")
+    @classmethod
+    def _validate_time_format(cls, v: str) -> str:
+        if not re.match(r"^([01]\d|2[0-3]):[0-5]\d$", v):
+            msg = "Time must be in HH:MM format (00:00-23:59)"
+            raise ValueError(msg)
+        return v
+
 
 class SetSchedulesRequest(BaseModel):
     """Request body for PUT /schedule."""
@@ -222,6 +230,9 @@ def normalize_phone_number(raw: str) -> str:
     """Strip all non-digit characters.
 
     Raises ValueError if result contains no digits.
+
+    Note: No length or format validation is performed — the resulting
+    digit string is passed through to VoIP.ms as-is.
     """
     digits = re.sub(r"\D", "", raw)
     if not digits:
@@ -264,7 +275,7 @@ class AlreadyDisabledError(Exception):
 class MultipleVoicemailsError(Exception):
     """Multiple voicemails exist, need to pick one."""
 
-    def __init__(self, voicemails: list[dict[str, str]]) -> None:
+    def __init__(self, voicemails: list[VoicemailOption]) -> None:
         self.voicemails = voicemails
         super().__init__(
             "Multiple voicemail boxes found. Please specify a voicemail_id."

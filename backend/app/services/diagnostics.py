@@ -2,9 +2,10 @@ import asyncio
 import logging
 from datetime import UTC, datetime
 
+import httpx
 from sqlmodel import Session
 
-from app.clients.voipms import VoipMsClient
+from app.clients.voipms import VoipMsClient, VoipMsError
 from app.config import settings
 from app.models.diagnostics import (
     DiagnosticsResponse,
@@ -101,7 +102,7 @@ class DiagnosticsService:
                         pop_map,
                         tc_result.timeconditions,
                     )
-                except Exception:
+                except (VoipMsError, httpx.HTTPError, httpx.TimeoutException):
                     logger.warning(
                         "Time conditions fetch failed; "
                         "routes_to_sub_account may be inaccurate",

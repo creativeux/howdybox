@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, time
+from datetime import UTC, datetime, time
 
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
@@ -46,7 +46,7 @@ class ParentalControlsRepository:
             msg = f"No controls for DID {did}"
             raise ValueError(msg)
         controls.enabled = enabled
-        controls.updated_at = datetime.utcnow()
+        controls.updated_at = datetime.now(UTC)
         self._session.add(controls)
         self._session.flush()
         return controls
@@ -128,7 +128,7 @@ class ParentalControlsRepository:
         if existing is not None:
             existing.active_start = active_start
             existing.active_end = active_end
-            existing.updated_at = datetime.utcnow()
+            existing.updated_at = datetime.now(UTC)
             self._session.add(existing)
             self._session.flush()
             return existing
@@ -151,7 +151,7 @@ class ParentalControlsRepository:
             msg = f"No controls for DID {did}"
             raise ValueError(msg)
         controls.lock_international = lock_international
-        controls.updated_at = datetime.utcnow()
+        controls.updated_at = datetime.now(UTC)
         self._session.add(controls)
         self._session.flush()
         return controls
@@ -164,7 +164,7 @@ class ParentalControlsRepository:
             msg = f"No controls for DID {did}"
             raise ValueError(msg)
         controls.allow_all_callers = allow_all_callers
-        controls.updated_at = datetime.utcnow()
+        controls.updated_at = datetime.now(UTC)
         self._session.add(controls)
         self._session.flush()
         return controls
@@ -177,7 +177,7 @@ class ParentalControlsRepository:
             msg = f"No controls for DID {did}"
             raise ValueError(msg)
         controls.after_hours_action = action
-        controls.updated_at = datetime.utcnow()
+        controls.updated_at = datetime.now(UTC)
         self._session.add(controls)
         self._session.flush()
         return controls

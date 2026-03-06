@@ -1,5 +1,6 @@
 import logging
 import secrets
+import uuid
 from datetime import time
 
 from sqlmodel import Session
@@ -7,6 +8,7 @@ from sqlmodel import Session
 from app.clients.voipms import VoipMsClient
 from app.models.parental_controls import (
     AfterHoursAction,
+    AllowedContact,
     AlreadyDisabledError,
     AlreadyEnabledError,
     ContactListResponse,
@@ -14,9 +16,12 @@ from app.models.parental_controls import (
     ControlsStatusResponse,
     MultipleVoicemailsError,
     NotConfiguredError,
+    ParentalControls,
+    PhoneSchedule,
     ScheduleInput,
     ScheduleResponse,
     ScheduleType,
+    VoicemailOption,
     normalize_phone_number,
 )
 from app.repositories.parental_controls import (
@@ -54,41 +59,46 @@ def _format_time(t: time) -> str:
     return f"{t.hour:02d}:{t.minute:02d}"
 
 
-def _contact_to_response(contact: object) -> ContactResponse:
+def _contact_to_response(contact: AllowedContact) -> ContactResponse:
     return ContactResponse(
-        id=str(contact.id),  # type: ignore[attr-defined]
-        phone_number=contact.phone_number,  # type: ignore[attr-defined]
-        display_name=contact.display_name,  # type: ignore[attr-defined]
-        created_at=contact.created_at.isoformat(),  # type: ignore[attr-defined]
+        id=str(contact.id),
+        phone_number=contact.phone_number,
+        display_name=contact.display_name,
+        created_at=contact.created_at.isoformat(),
     )
 
 
 def _schedule_to_response(
-    schedule: object,
+    schedule: PhoneSchedule,
 ) -> ScheduleResponse:
     return ScheduleResponse(
-        schedule_type=schedule.schedule_type,  # type: ignore[attr-defined]
-        active_start=_format_time(schedule.active_start),  # type: ignore[attr-defined]
-        active_end=_format_time(schedule.active_end),  # type: ignore[attr-defined]
+        schedule_type=schedule.schedule_type,
+        active_start=_format_time(schedule.active_start),
+        active_end=_format_time(schedule.active_end),
     )
 
 
 def _weekday_params(
     schedule_type: ScheduleType,
 ) -> tuple[str, str]:
+    """Return VoIP.ms weekday start/end abbreviations for the schedule type."""
     if schedule_type == ScheduleType.WEEKDAY:
         return WEEKDAY_START_MON, WEEKDAY_END_FRI
     return WEEKEND_START_SAT, WEEKEND_END_SUN
 
 
 def _no_schedule_routing(allow_all: bool, sub_id: str, vm_id: str) -> str:
-    """Default DID routing when no schedules are active."""
+    """DID routing when no schedules are configured.
+
+    Routes to the sub-account if allow_all is True, otherwise to voicemail.
+    """
     if allow_all:
         return f"account:{sub_id}"
     return f"vm:{vm_id}"
 
 
 def _nomatch_routing(action: AfterHoursAction, voicemail_id: str) -> str:
+    """Routing for calls outside active hours (time condition nomatch)."""
     if action == AfterHoursAction.BUSY:
         return "sys:busy"
     return f"vm:{voicemail_id}"
@@ -131,6 +141,13 @@ class ParentalControlsService:
         did: str,
         voicemail_id: str | None = None,
     ) -> ControlsStatusResponse:
+        """Enable parental controls for a DID.
+
+        First-time: creates DB record, resolves sub-account and voicemail,
+        pushes routing and lock_international to VoIP.ms.
+        Re-enable (after disable): reuses existing config (including
+        voicemail_id), sets enabled=True, and re-pushes routing.
+        """
         existing = self._repo.get_controls(did)
         if existing is not None and existing.enabled:
             raise AlreadyEnabledError()
@@ -278,7 +295,7 @@ class ParentalControlsService:
             return voicemails[0].mailbox
 
         raise MultipleVoicemailsError(
-            [{"id": vm.mailbox, "name": vm.name} for vm in voicemails]
+            [VoicemailOption(mailbox=vm.mailbox, name=vm.name) for vm in voicemails]
         )
 
     # --- Contacts ---
@@ -327,12 +344,10 @@ class ParentalControlsService:
         if controls is None:
             raise NotConfiguredError(did)
 
-        import uuid
-
         try:
             parsed_id = uuid.UUID(contact_id)
         except ValueError as exc:
-            raise NotConfiguredError(did) from exc
+            raise ValueError("Invalid contact ID") from exc
 
         contact = self._repo.get_contact_by_id(parsed_id)
         if contact is None or contact.did != did:
@@ -541,8 +556,9 @@ class ParentalControlsService:
     async def sync_config(self, did: str) -> None:
         """Re-push full parental controls configuration to VoIP.ms.
 
-        This re-creates DID routing (direct, TC, or VM), and re-creates
-        any missing CallerIDFiltering rules for contacts.
+        Re-creates DID routing (direct, TC, or VM) and re-creates
+        CallerIDFiltering rules only for contacts with empty
+        filtering IDs (not stale/outdated ones).
         Used by remediation when config drift is detected.
         """
         controls = self._repo.get_controls(did)
@@ -569,24 +585,27 @@ class ParentalControlsService:
         self._session.commit()
 
     async def _update_did_routing_for_schedules(
-        self, did: str, controls: object
+        self, did: str, controls: ParentalControls
     ) -> None:
         """Set DID routing based on active schedules.
 
-        If schedules exist, route to the first time condition.
-        Otherwise route to voicemail.
+        Routing chain:
+        - No schedules: DID → sub-account (allow_all) or voicemail.
+        - One schedule: DID → TC (nomatch → after-hours action).
+        - Two schedules: DID → weekday TC (nomatch → weekend TC,
+          weekend nomatch → after-hours action).
         """
         schedules = self._repo.get_schedules(did)
-        vm_id = controls.voicemail_id  # type: ignore[attr-defined]
-        sub_id = controls.sub_account_id  # type: ignore[attr-defined]
-        allow_all = controls.allow_all_callers  # type: ignore[attr-defined]
+        vm_id = controls.voicemail_id
+        sub_id = controls.sub_account_id
+        allow_all = controls.allow_all_callers
 
         if not schedules:
             routing = _no_schedule_routing(allow_all, sub_id, vm_id)
             await self._client.set_did_routing(did=did, routing=routing)
             return
 
-        after_hours = controls.after_hours_action  # type: ignore[attr-defined]
+        after_hours = controls.after_hours_action
 
         # Single schedule: DID → tc:<id>
         if len(schedules) == 1:

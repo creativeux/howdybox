@@ -1,5 +1,5 @@
 import logging
-from datetime import UTC, datetime
+from datetime import datetime
 
 from app.models.diagnostics import (
     DIDRoutingInfo,
@@ -163,11 +163,18 @@ class DiagnosticsRepository:
         schedules: list[PhoneSchedule],
         now: datetime | None = None,
     ) -> bool:
-        """Check if the current time falls within any schedule window."""
+        """Check if the current time falls within any schedule window.
+
+        Schedule times are naive local times entered by the user, so we
+        compare against server local time.  This assumes the server is
+        colocated with the phone.  For proper support, a per-DID timezone
+        field is needed — timezone should be based on where the phone is
+        physically located, not the server or the user's browser (see CD-006).
+        """
         if not schedules:
             return True  # No schedules = always active
         if now is None:
-            now = datetime.now(UTC)
+            now = datetime.now()
         current_time = now.time()
         weekday = now.weekday()  # 0=Mon, 6=Sun
         is_weekend = weekday >= 5
@@ -194,12 +201,12 @@ class DiagnosticsRepository:
             contact_count=len(contacts),
             schedules=[
                 ScheduleSummary(
-                    schedule_type=str(s.schedule_type),
+                    schedule_type=s.schedule_type,
                     active_start=s.active_start.strftime("%H:%M"),
                     active_end=s.active_end.strftime("%H:%M"),
                 )
                 for s in schedules
             ],
-            after_hours_action=str(controls.after_hours_action),
+            after_hours_action=controls.after_hours_action,
             in_active_window=self._is_in_active_window(schedules),
         )
