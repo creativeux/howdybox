@@ -50,7 +50,7 @@ class SnapshotService:
     async def close(self) -> None:
         await self._client.close()
 
-    def _build_pc_context(self, did: str) -> dict[str, Any] | None:
+    def _build_pc_context(self, did: str | None) -> dict[str, Any] | None:
         """Build parental controls context dict for anomaly checks."""
         if not did:
             return None
@@ -66,7 +66,7 @@ class SnapshotService:
                 "voicemail_id": controls.voicemail_id,
                 "sub_account_id": controls.sub_account_id,
                 "allow_all_callers": controls.allow_all_callers,
-                "after_hours_action": controls.after_hours_action.value,
+                "after_hours_action": str(controls.after_hours_action),
                 "contacts": [
                     {
                         "phone_number": c.phone_number,
@@ -76,7 +76,7 @@ class SnapshotService:
                 ],
                 "schedules": [
                     {
-                        "schedule_type": s.schedule_type.value,
+                        "schedule_type": str(s.schedule_type),
                         "voipms_tc_id": s.voipms_tc_id,
                         "active_start": s.active_start.strftime("%H:%M"),
                         "active_end": s.active_end.strftime("%H:%M"),
@@ -92,13 +92,38 @@ class SnapshotService:
             )
             return {"_error": "Failed to load parental controls from database"}
 
+    @staticmethod
+    def _resolve_sub_account(did_info: Any, did: str | None) -> str | None:
+        """Extract the sub-account from a DID's routing field.
+
+        Returns the sub-account string if routing is ``account:<sub>``,
+        or None if it cannot be determined.
+        """
+        if isinstance(did_info, BaseException) or not hasattr(did_info, "dids"):
+            return None
+        dids = did_info.dids
+        target = None
+        if did:
+            target = next((d for d in dids if d.did == did), None)
+        if target is None and dids:
+            target = dids[0]
+        if target is None:
+            return None
+        routing = target.routing or ""
+        if routing.startswith("account:"):
+            return routing.split(":", 1)[1]
+        # Routing goes through TC/IVR/etc — fall back to None
+        return None
+
     async def capture(
-        self, account: str | None = None
+        self,
+        account: str | None = None,
+        did: str | None = None,
     ) -> AsyncGenerator[SnapshotProgress | SnapshotReport, None]:
-        sub_account = account or settings.voipms_sub_account
+        default_sub = account or settings.voipms_sub_account
 
         snapshot_row = DiagnosticSnapshot(
-            sub_account=sub_account,
+            sub_account=default_sub,
             status=SnapshotStatus.COLLECTING,
         )
         self._session.add(snapshot_row)
@@ -108,26 +133,45 @@ class SnapshotService:
         try:
             raw_data: dict[str, Any] = {}
 
-            # Phase 1: DID & Sub-account
+            # Phase 1a: Fetch DID info first to resolve sub-account
             yield SnapshotProgress(
                 phase=SnapshotPhase.DID_CONFIG,
                 message="Collecting DID configuration...",
                 phase_number=1,
                 total_phases=4,
             )
-            phase1 = await asyncio.gather(
-                self._client.get_dids_info(),
+            did_info_result = await asyncio.gather(
+                self._client.get_dids_info(did=did),
+                return_exceptions=True,
+            )
+            did_info = did_info_result[0]
+            _collect_raw(raw_data, "getDIDsInfo", did_info)
+
+            # Resolve the correct sub-account from DID routing
+            if account is None:
+                resolved = self._resolve_sub_account(did_info, did)
+                sub_account = resolved or default_sub
+            else:
+                sub_account = default_sub
+
+            # Update the snapshot row with the resolved sub-account
+            if sub_account != snapshot_row.sub_account:
+                snapshot_row.sub_account = sub_account
+                self._session.add(snapshot_row)
+                await asyncio.to_thread(self._session.commit)
+
+            # Phase 1b: Sub-account, registration, servers (now with
+            # correct sub-account)
+            phase1b = await asyncio.gather(
                 self._client.get_sub_accounts(account=sub_account),
                 self._client.get_registration_status(account=sub_account),
                 self._client.get_servers_info(),
                 return_exceptions=True,
             )
-            did_info = phase1[0]
-            sub_accounts = phase1[1]
-            registration = phase1[2]
-            servers = phase1[3]
+            sub_accounts = phase1b[0]
+            registration = phase1b[1]
+            servers = phase1b[2]
 
-            _collect_raw(raw_data, "getDIDsInfo", did_info)
             _collect_raw(raw_data, "getSubAccounts", sub_accounts)
             _collect_raw(raw_data, "getRegistrationStatus", registration)
             _collect_raw(raw_data, "getServersInfo", servers)
@@ -237,9 +281,10 @@ class SnapshotService:
                 queues=queues,
                 disas=disas,
                 sip_uris=sip_uris,
+                did=did,
             )
 
-            did = self._repo.extract_did(did_info, sub_account)
+            did = did or self._repo.extract_did(did_info, sub_account)
 
             # Build parental controls context for anomaly checks
             pc_context = self._build_pc_context(did)
@@ -288,10 +333,12 @@ class SnapshotService:
                 )
             raise
 
-    def list_snapshots(self) -> list[SnapshotSummary]:
+    def list_snapshots(self, did: str | None = None) -> list[SnapshotSummary]:
         statement = select(DiagnosticSnapshot).order_by(
             DiagnosticSnapshot.created_at.desc()  # type: ignore[union-attr]
         )
+        if did:
+            statement = statement.where(DiagnosticSnapshot.did == did)
         snapshots = self._session.exec(statement).all()
         return [
             SnapshotSummary(

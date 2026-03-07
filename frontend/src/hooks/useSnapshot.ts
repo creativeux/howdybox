@@ -4,7 +4,7 @@ import type { SnapshotProgress, SnapshotReport } from "../types/snapshot";
 const BASE_URL = import.meta.env.VITE_API_URL ?? "";
 
 interface UseSnapshotReturn {
-  start: (account?: string) => void;
+  start: (did?: string) => void;
   reset: () => void;
   progress: SnapshotProgress | null;
   report: SnapshotReport | null;
@@ -19,7 +19,7 @@ export function useSnapshot(): UseSnapshotReturn {
   const [isCapturing, setIsCapturing] = useState(false);
   const sourceRef = useRef<EventSource | null>(null);
 
-  const start = useCallback((account?: string) => {
+  const start = useCallback((did?: string) => {
     // Clean up any existing connection
     sourceRef.current?.close();
 
@@ -28,7 +28,7 @@ export function useSnapshot(): UseSnapshotReturn {
     setError(null);
     setIsCapturing(true);
 
-    const params = account ? `?account=${encodeURIComponent(account)}` : "";
+    const params = did ? `?did=${encodeURIComponent(did)}` : "";
     const es = new EventSource(`${BASE_URL}/api/diagnostics/snapshot${params}`);
     sourceRef.current = es;
 

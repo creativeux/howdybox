@@ -38,6 +38,15 @@ vi.mock("../hooks/useSnapshots", () => ({
   useSnapshotReport: () => ({ data: null }),
 }));
 
+vi.mock("../hooks/useSelectedPhone", () => ({
+  useSelectedPhone: () => ({
+    dids: [{ did: "5551234567", description: "Test" }],
+    isLoading: false,
+    selectedDid: "5551234567",
+    setSelectedDid: vi.fn(),
+  }),
+}));
+
 vi.mock("../hooks/useRemediation", () => ({
   useRegistrationIntervalStatus: () => ({ data: null, isLoading: false }),
   useFixRegistrationInterval: () => ({

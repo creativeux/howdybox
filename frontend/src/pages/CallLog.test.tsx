@@ -5,6 +5,15 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CallLog } from "./CallLog";
 
+vi.mock("../hooks/useSelectedPhone", () => ({
+  useSelectedPhone: () => ({
+    dids: [{ did: "5551234567", description: "Test" }],
+    isLoading: false,
+    selectedDid: "5551234567",
+    setSelectedDid: vi.fn(),
+  }),
+}));
+
 const mockResponse = {
   calls: [
     {

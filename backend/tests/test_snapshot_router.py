@@ -130,7 +130,7 @@ class TestCaptureSnapshot:
             collection_errors={},
         )
 
-        async def fake_capture(account=None):
+        async def fake_capture(account=None, did=None):
             yield progress
             yield report
 
@@ -149,7 +149,7 @@ class TestCaptureSnapshot:
 
     @patch("app.routers.diagnostics.SnapshotService")
     def test_sse_voipms_error(self, mock_cls, client):
-        async def failing_capture(account=None):
+        async def failing_capture(account=None, did=None):
             raise VoipMsError("invalid_credentials")
             yield  # noqa: RUF028 – makes this an async generator
 
@@ -166,7 +166,7 @@ class TestCaptureSnapshot:
 
     @patch("app.routers.diagnostics.SnapshotService")
     def test_sse_timeout_error(self, mock_cls, client):
-        async def failing_capture(account=None):
+        async def failing_capture(account=None, did=None):
             raise httpx.ReadTimeout("timed out")
             yield  # noqa: RUF028
 
@@ -182,7 +182,7 @@ class TestCaptureSnapshot:
 
     @patch("app.routers.diagnostics.SnapshotService")
     def test_sse_http_error(self, mock_cls, client):
-        async def failing_capture(account=None):
+        async def failing_capture(account=None, did=None):
             raise httpx.ConnectError("connection refused")
             yield  # noqa: RUF028
 
@@ -198,7 +198,7 @@ class TestCaptureSnapshot:
 
     @patch("app.routers.diagnostics.SnapshotService")
     def test_sse_unexpected_error(self, mock_cls, client):
-        async def failing_capture(account=None):
+        async def failing_capture(account=None, did=None):
             raise RuntimeError("something broke")
             yield  # noqa: RUF028
 
