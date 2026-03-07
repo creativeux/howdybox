@@ -46,13 +46,51 @@ class DiagnosticsService:
         schedules = self._pc_repo.get_schedules(did)
         return self._repo.to_parental_controls_summary(controls, contacts, schedules)
 
-    async def run_diagnostics(self, account: str | None = None) -> DiagnosticsResponse:
+    def _extract_sub_account_from_routing(self, routing: str) -> str | None:
+        """Extract sub-account name from a DID routing string."""
+        if routing.startswith("account:"):
+            return routing.removeprefix("account:")
+        return None
+
+    async def _resolve_did_sub_account(self, did: str) -> str | None:
+        """Resolve a DID to its routed sub-account, following time conditions."""
+        try:
+            info = await self._client.get_dids_info(did=did)
+            if not info.dids:
+                return None
+            routing = info.dids[0].routing
+            acct = self._extract_sub_account_from_routing(routing)
+            if acct:
+                return acct
+            # Follow time condition branches
+            if routing.startswith("tc:"):
+                tc_result = await self._client.get_time_conditions()
+                tc_id = routing.removeprefix("tc:")
+                for tc in tc_result.timeconditions or []:
+                    if tc.timecondition == tc_id:
+                        for branch in (tc.routing_match, tc.routing_nomatch):
+                            acct = self._extract_sub_account_from_routing(branch)
+                            if acct:
+                                return acct
+        except Exception:
+            logger.warning("Failed to resolve DID %s to sub-account", did)
+        return None
+
+    async def run_diagnostics(
+        self, account: str | None = None, did: str | None = None
+    ) -> DiagnosticsResponse:
+        # When a DID is specified, resolve it to the correct sub-account first
+        if did and not account:
+            resolved = await self._resolve_did_sub_account(did)
+            if resolved:
+                account = resolved
+
         sub_account = account or settings.voipms_sub_account
 
         results = await asyncio.gather(
             self._client.get_registration_status(sub_account),
             self._client.get_sub_accounts(sub_account),
-            self._client.get_dids_info(),
+            self._client.get_dids_info(did=did),
             self._client.get_servers_info(),
             return_exceptions=True,
         )

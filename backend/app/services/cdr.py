@@ -17,12 +17,34 @@ class CDRService:
     async def close(self) -> None:
         await self._client.close()
 
+    async def _resolve_did_to_account(self, did: str) -> str | None:
+        """Resolve a DID (phone number) to its sub-account name via routing."""
+        try:
+            info = await self._client.get_dids_info(did)
+            if info.dids:
+                routing = info.dids[0].routing
+                if routing.startswith("account:"):
+                    return routing.removeprefix("account:")
+                # Time condition routing — check match/nomatch branches
+                if routing.startswith("tc:"):
+                    tc_result = await self._client.get_time_conditions()
+                    tc_id = routing.removeprefix("tc:")
+                    for tc in tc_result.timeconditions or []:
+                        if tc.timecondition == tc_id:
+                            for branch in (tc.routing_match, tc.routing_nomatch):
+                                if branch.startswith("account:"):
+                                    return branch.removeprefix("account:")
+        except Exception:
+            logger.warning("Failed to resolve DID %s to sub-account", did)
+        return None
+
     async def get_call_log(
         self,
         date_from: str | None = None,
         date_to: str | None = None,
         timezone: int = 0,
         disposition_filter: CallDisposition | None = None,
+        did: str | None = None,
     ) -> CallLogResponse:
         today = date.today()
         if date_from is None:
@@ -30,6 +52,14 @@ class CDRService:
         if date_to is None:
             date_to = today.isoformat()
 
+        # Resolve DID to sub-account for VoIP.ms CDR filtering
+        account: str | None = None
+        if did:
+            account = await self._resolve_did_to_account(did)
+
+        # Incoming calls: VoIP.ms doesn't associate them with a sub-account,
+        # so we fetch all incoming and filter by destination (the DID) in code.
+        # Outgoing calls: filter by sub-account at the API level.
         results = await asyncio.gather(
             self._client.get_cdr(
                 date_from=date_from,
@@ -42,6 +72,7 @@ class CDRService:
                 date_to=date_to,
                 timezone=timezone,
                 calltype="outgoing",
+                account=account,
             ),
             return_exceptions=True,
         )
@@ -53,6 +84,10 @@ class CDRService:
             raise errors[0]
 
         incoming_raw, outgoing_raw = results
+
+        # Filter incoming CDR entries by DID (destination field)
+        if did:
+            incoming_raw.cdr = [e for e in incoming_raw.cdr if e.destination == did]
 
         incoming = self._repo.to_domain(incoming_raw, CallDirection.INCOMING)
         outgoing = self._repo.to_domain(outgoing_raw, CallDirection.OUTGOING)

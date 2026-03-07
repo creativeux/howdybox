@@ -1,11 +1,14 @@
 import { DiagnosticsCard } from "../components/DiagnosticsCard";
+import { PhoneSwitcher } from "../components/PhoneSwitcher";
 import { RecentCallsCard } from "../components/RecentCallsCard";
 import { useBalance } from "../hooks/useBalance";
 import { useHealth } from "../hooks/useHealth";
+import { useSelectedPhone } from "../hooks/useSelectedPhone";
 
 export function Dashboard() {
   const health = useHealth();
   const balance = useBalance();
+  const { selectedDid } = useSelectedPhone();
 
   const allHealthy =
     health.data?.status === "ok" &&
@@ -29,6 +32,8 @@ export function Dashboard() {
                 System overview and recent activity
               </p>
             </div>
+
+            <PhoneSwitcher />
 
             {/* Balance — compact header display */}
             <div className="flex items-center gap-2 text-right">
@@ -137,8 +142,8 @@ export function Dashboard() {
 
         {/* Main content: Phone Status + Recent Calls, front and center */}
         <div className="grid gap-6 sm:grid-cols-2">
-          <DiagnosticsCard />
-          <RecentCallsCard />
+          <DiagnosticsCard did={selectedDid} />
+          <RecentCallsCard did={selectedDid} />
         </div>
       </div>
     </div>

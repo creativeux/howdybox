@@ -2,8 +2,8 @@ import { Link } from "react-router-dom";
 import { useCallLog } from "../hooks/useCallLog";
 import { CallRow } from "./CallRow";
 
-export function RecentCallsCard() {
-  const { data, isLoading, isError, refetch } = useCallLog();
+export function RecentCallsCard({ did }: { did?: string }) {
+  const { data, isLoading, isError, refetch } = useCallLog(did ? { did } : {});
   const recentCalls = data?.calls.slice(0, 5) ?? [];
 
   return (

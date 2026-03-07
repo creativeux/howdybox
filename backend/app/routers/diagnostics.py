@@ -29,6 +29,7 @@ router = APIRouter()
 @router.get("/api/diagnostics", response_model=DiagnosticsResponse)
 async def get_diagnostics(
     account: str | None = None,
+    did: str | None = None,
     session: Session = Depends(get_session),
 ) -> DiagnosticsResponse:
     if account is not None and not account.strip():
@@ -36,7 +37,7 @@ async def get_diagnostics(
 
     service = DiagnosticsService(session=session)
     try:
-        return await service.run_diagnostics(account=account)
+        return await service.run_diagnostics(account=account, did=did)
     except VoipMsError as exc:
         raise HTTPException(502, detail="Unable to retrieve diagnostics") from exc
     except httpx.TimeoutException as exc:

@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "../api/client";
 import type {
   ControlsStatusResponse,
-  DIDOption,
   EnableControlsRequest,
   VoicemailOption,
 } from "../types/parental-controls";
@@ -47,12 +46,7 @@ export function useEnableControls(did: string) {
   };
 }
 
-export function useDIDs() {
-  return useQuery({
-    queryKey: ["account", "dids"],
-    queryFn: () => apiFetch<DIDOption[]>("/api/v1/account/dids"),
-  });
-}
+export { useDIDs } from "./useDIDs";
 
 export function useVoicemails() {
   return useQuery({
