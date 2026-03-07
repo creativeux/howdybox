@@ -1,5 +1,6 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.db import get_session
@@ -16,7 +17,14 @@ from app.models.wizard import (
     WizardStep,
 )
 
-app.dependency_overrides[get_session] = lambda: MagicMock()
+
+@pytest.fixture(autouse=True)
+def _override_session():
+    app.dependency_overrides[get_session] = lambda: MagicMock()
+    yield
+    app.dependency_overrides.pop(get_session, None)
+
+
 client = TestClient(app)
 
 BASE = "/api/v1/wizard"
