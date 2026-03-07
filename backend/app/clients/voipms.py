@@ -29,6 +29,18 @@ from app.models.parental_controls import (
     VoipMsSetSubAccountResponse,
     VoipMsSetTimeConditionResponse,
 )
+from app.models.voipms_wizard import (
+    VoipMsAvailableDIDsResponse,
+    VoipMsCreateSubAccountResponse,
+    VoipMsE911InfoResponse,
+    VoipMsE911ProvisionResponse,
+    VoipMsE911ValidateResponse,
+    VoipMsIPResponse,
+    VoipMsOrderDIDResponse,
+    VoipMsProvincesResponse,
+    VoipMsRateCentersResponse,
+    VoipMsStatesResponse,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -316,6 +328,128 @@ class VoipMsClient:
             params["email"] = email
         data = await self._call("createVoicemail", **params)
         return VoipMsCreateVoicemailResponse(**data)
+
+    # --- Wizard methods ---
+
+    async def get_ip(self) -> VoipMsIPResponse:
+        """Get our server's public IP (no credentials required)."""
+        response = await self._http.get(BASE_URL, params={"method": "getIP"})
+        response.raise_for_status()
+        data = response.json()
+        return VoipMsIPResponse(**data)
+
+    async def get_states(self) -> VoipMsStatesResponse:
+        data = await self._call("getStates")
+        return VoipMsStatesResponse(**data)
+
+    async def get_provinces(self) -> VoipMsProvincesResponse:
+        data = await self._call("getProvinces")
+        return VoipMsProvincesResponse(**data)
+
+    async def get_rate_centers_usa(self, state: str) -> VoipMsRateCentersResponse:
+        data = await self._call("getRateCentersUSA", state=state)
+        return VoipMsRateCentersResponse(**data)
+
+    async def get_rate_centers_can(self, province: str) -> VoipMsRateCentersResponse:
+        data = await self._call("getRateCentersCAN", province=province)
+        return VoipMsRateCentersResponse(**data)
+
+    async def get_dids_usa(
+        self,
+        state: str,
+        ratecenter: str | None = None,
+    ) -> VoipMsAvailableDIDsResponse:
+        params: dict[str, str] = {"state": state}
+        if ratecenter is not None:
+            params["ratecenter"] = ratecenter
+        data = await self._call("getDIDsUSA", **params)
+        return VoipMsAvailableDIDsResponse(**data)
+
+    async def get_dids_can(
+        self,
+        province: str,
+        ratecenter: str | None = None,
+    ) -> VoipMsAvailableDIDsResponse:
+        params: dict[str, str] = {"province": province}
+        if ratecenter is not None:
+            params["ratecenter"] = ratecenter
+        data = await self._call("getDIDsCAN", **params)
+        return VoipMsAvailableDIDsResponse(**data)
+
+    async def order_did(
+        self,
+        did: str,
+        routing: str,
+        pop: str,
+        dialtime: int,
+        cnam: int,
+        billing_type: int,
+        test: bool = False,
+    ) -> VoipMsOrderDIDResponse:
+        params: dict[str, str] = {
+            "did": did,
+            "routing": routing,
+            "pop": pop,
+            "dialtime": str(dialtime),
+            "cnam": str(cnam),
+            "billing_type": str(billing_type),
+        }
+        if test:
+            params["test"] = "1"
+        data = await self._call("orderDID", **params)
+        return VoipMsOrderDIDResponse(**data)
+
+    async def create_sub_account(
+        self,
+        username: str,
+        protocol: str,
+        auth_type: str,
+        password: str,
+        device_type: str,
+        lock_international: str,
+        international_route: str,
+        music_on_hold: str,
+        allowed_codecs: str,
+        dtmf_mode: str,
+        nat: str,
+        canada_routing: str | None = None,
+        description: str | None = None,
+    ) -> VoipMsCreateSubAccountResponse:
+        params: dict[str, str] = {
+            "username": username,
+            "protocol": protocol,
+            "auth_type": auth_type,
+            "password": password,
+            "device_type": device_type,
+            "lock_international": lock_international,
+            "international_route": international_route,
+            "music_on_hold": music_on_hold,
+            "allowed_codecs": allowed_codecs,
+            "dtmf_mode": dtmf_mode,
+            "nat": nat,
+        }
+        if canada_routing is not None:
+            params["canada_routing"] = canada_routing
+        if description is not None:
+            params["description"] = description
+        data = await self._call("createSubAccount", **params)
+        return VoipMsCreateSubAccountResponse(**data)
+
+    async def e911_validate(
+        self, did: str, **address_params: str
+    ) -> VoipMsE911ValidateResponse:
+        data = await self._call("e911Validate", did=did, **address_params)
+        return VoipMsE911ValidateResponse(**data)
+
+    async def e911_provision(
+        self, did: str, **address_params: str
+    ) -> VoipMsE911ProvisionResponse:
+        data = await self._call("e911Provision", did=did, **address_params)
+        return VoipMsE911ProvisionResponse(**data)
+
+    async def e911_info(self, did: str) -> VoipMsE911InfoResponse:
+        data = await self._call("e911Info", did=did)
+        return VoipMsE911InfoResponse(**data)
 
     async def close(self) -> None:
         await self._http.aclose()
