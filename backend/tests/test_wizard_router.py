@@ -1,7 +1,8 @@
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi.testclient import TestClient
 
+from app.db import get_session
 from app.main import app
 from app.models.wizard import (
     AccountConnectionResponse,
@@ -15,6 +16,7 @@ from app.models.wizard import (
     WizardStep,
 )
 
+app.dependency_overrides[get_session] = lambda: MagicMock()
 client = TestClient(app)
 
 BASE = "/api/v1/wizard"
