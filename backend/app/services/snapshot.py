@@ -22,6 +22,7 @@ from app.models.snapshot import (
 )
 from app.repositories.parental_controls import ParentalControlsRepository
 from app.repositories.snapshot import SnapshotRepository
+from app.services.routing import extract_sub_account_from_routing
 
 logger = logging.getLogger(__name__)
 
@@ -110,10 +111,7 @@ class SnapshotService:
         if target is None:
             return None
         routing = target.routing or ""
-        if routing.startswith("account:"):
-            return routing.split(":", 1)[1]
-        # Routing goes through TC/IVR/etc — fall back to None
-        return None
+        return extract_sub_account_from_routing(routing)
 
     async def capture(
         self,

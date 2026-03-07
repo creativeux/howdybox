@@ -3,7 +3,7 @@ import { apiFetch } from "../api/client";
 import type { DiagnosticsResponse } from "../api/generated/models";
 
 export function useDiagnostics(did?: string) {
-  const params = did ? `?did=${did}` : "";
+  const params = did ? `?did=${encodeURIComponent(did)}` : "";
   return useQuery({
     queryKey: ["diagnostics", did],
     queryFn: () => apiFetch<DiagnosticsResponse>(`/api/diagnostics${params}`),

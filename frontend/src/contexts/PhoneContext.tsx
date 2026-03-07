@@ -1,4 +1,10 @@
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import { useDIDs } from "../hooks/useDIDs";
 import { PhoneContext } from "./phone-context-value";
 
@@ -41,10 +47,13 @@ export function PhoneProvider({ children }: { children: ReactNode }) {
     persistDid(did);
   }, []);
 
-  // Persist auto-corrected selection (when fallback kicks in)
-  if (selectedDid && selectedDid !== rawSelectedDid) {
-    persistDid(selectedDid);
-  }
+  // Persist auto-corrected selection to localStorage (when fallback kicks in).
+  // Only writes to localStorage — does not call setState.
+  useEffect(() => {
+    if (selectedDid && selectedDid !== rawSelectedDid) {
+      persistDid(selectedDid);
+    }
+  }, [selectedDid, rawSelectedDid]);
 
   const value = useMemo(
     () => ({
