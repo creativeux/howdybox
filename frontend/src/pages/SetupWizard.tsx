@@ -1,8 +1,12 @@
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ApiError } from "../api/client";
 import { useWizard } from "../hooks/useWizard";
-import type { WizardCompleteResponse, WizardPath } from "../types/wizard";
+import type {
+  WizardCompleteResponse,
+  WizardPath,
+  WizardStep,
+} from "../types/wizard";
 import { AccountStep } from "./wizard/AccountStep";
 import { ATAConfigStep } from "./wizard/ATAConfigStep";
 import { CompletionStep } from "./wizard/CompletionStep";
@@ -16,23 +20,34 @@ import { WizardLayout } from "./wizard/WizardLayout";
 
 export function SetupWizard() {
   const navigate = useNavigate();
-  const { status, isLoading, error, startWizard, isStarting, completeWizard } =
-    useWizard();
+  const {
+    status,
+    isLoading,
+    error,
+    startWizard,
+    isStarting,
+    cancelWizard,
+    isCancelling,
+  } = useWizard();
   const [completionResult, setCompletionResult] =
     useState<WizardCompleteResponse | null>(null);
   const [selectedPath, setSelectedPath] = useState<WizardPath>("full");
 
+  const handleComplete = useCallback((result: WizardCompleteResponse) => {
+    setCompletionResult(result);
+  }, []);
+
+  const CANCELLABLE_STEPS: Set<WizardStep> = new Set([
+    "welcome",
+    "account_connection",
+    "hardware_guide",
+    "sub_account",
+    "did_purchase",
+  ]);
+  const canCancel = !!status && CANCELLABLE_STEPS.has(status.current_step);
+
   const is404 = error instanceof ApiError && error.status === 404;
   const hasNoSession = is404 || (!isLoading && !status && !error);
-
-  // Handle wizard completion — store result and show completion step
-  useEffect(() => {
-    if (status?.current_step === "complete" && !completionResult) {
-      completeWizard().then((result) => {
-        setCompletionResult(result as unknown as WizardCompleteResponse);
-      });
-    }
-  }, [status?.current_step, completionResult, completeWizard]);
 
   if (isLoading) {
     return (
@@ -160,7 +175,13 @@ export function SetupWizard() {
 
   // Active wizard — render current step
   return (
-    <WizardLayout currentStep={status.current_step} path={status.path}>
+    <WizardLayout
+      currentStep={status.current_step}
+      path={status.path}
+      onCancel={() => cancelWizard()}
+      isCancelling={isCancelling}
+      canCancel={canCancel}
+    >
       {status.current_step === "welcome" && <WelcomeStep status={status} />}
       {status.current_step === "account_connection" && <AccountStep />}
       {status.current_step === "hardware_guide" && <HardwareStep />}
@@ -168,7 +189,9 @@ export function SetupWizard() {
       {status.current_step === "sub_account" && <SubAccountStep />}
       {status.current_step === "ata_config" && <ATAConfigStep />}
       {status.current_step === "e911_setup" && <E911Step />}
-      {status.current_step === "test_call" && <TestCallStep status={status} />}
+      {status.current_step === "test_call" && (
+        <TestCallStep status={status} onComplete={handleComplete} />
+      )}
     </WizardLayout>
   );
 }

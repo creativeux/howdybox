@@ -34,6 +34,7 @@ from app.repositories.snapshot import (
     _check_not_registered,
     _check_pop_mismatch,
     _check_routing_to_system,
+    _check_wrong_device_type,
     _check_zero_duration_failures,
 )
 
@@ -556,6 +557,36 @@ def test_flag_zero_duration_failures_small_sample():
         {"disposition": "ANSWERED", "seconds": 90},
     ]
     flag = _check_zero_duration_failures({"cdr_inbound": cdr})
+    assert flag is None
+
+
+# --- Wrong device type ---
+
+
+@pytest.mark.parametrize("device_type", ["1", "3"])
+def test_flag_wrong_device_type(device_type):
+    flag = _check_wrong_device_type(
+        {"sub_account_config": {"device_type": device_type}}
+    )
+    assert flag is not None
+    assert flag.id == "wrong_device_type"
+    assert flag.severity == AnomalySeverity.WARNING
+    assert flag.actionable is True
+    assert "ATA device" in flag.detail
+
+
+def test_flag_wrong_device_type_healthy():
+    flag = _check_wrong_device_type({"sub_account_config": {"device_type": "2"}})
+    assert flag is None
+
+
+def test_flag_wrong_device_type_missing():
+    flag = _check_wrong_device_type({})
+    assert flag is None
+
+
+def test_flag_wrong_device_type_empty():
+    flag = _check_wrong_device_type({"sub_account_config": {"device_type": ""}})
     assert flag is None
 
 

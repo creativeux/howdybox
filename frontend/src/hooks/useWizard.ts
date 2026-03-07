@@ -1,6 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "../api/client";
-import type { WizardPath, WizardStatus } from "../types/wizard";
+import type {
+  WizardCompleteResponse,
+  WizardPath,
+  WizardStatus,
+} from "../types/wizard";
 
 const WIZARD_STATUS_KEY = ["wizard", "status"] as const;
 
@@ -49,7 +53,19 @@ export function useWizard() {
 
   const completeMutation = useMutation({
     mutationFn: () =>
-      apiFetch<WizardStatus>("/api/v1/wizard/complete", { method: "POST" }),
+      apiFetch<WizardCompleteResponse>("/api/v1/wizard/complete", {
+        method: "POST",
+      }),
+  });
+
+  const cancelMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<void>("/api/v1/wizard/cancel", {
+        method: "POST",
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: WIZARD_STATUS_KEY });
+    },
   });
 
   return {
@@ -63,6 +79,8 @@ export function useWizard() {
     markStepComplete: markStepComplete.mutateAsync,
     completeWizard: completeMutation.mutateAsync,
     isCompleting: completeMutation.isPending,
+    cancelWizard: cancelMutation.mutateAsync,
+    isCancelling: cancelMutation.isPending,
     invalidateStatus: () =>
       queryClient.invalidateQueries({ queryKey: WIZARD_STATUS_KEY }),
   };

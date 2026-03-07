@@ -22,25 +22,16 @@ const HAS_HARDWARE_CHECKLIST = [
 ];
 
 export function WelcomeStep({ status }: { status: WizardStatus }) {
-  const { startWizard, isStarting, markStepComplete } = useWizard();
+  const { startWizard, isStarting } = useWizard();
   const [selectedPath, setSelectedPath] = useState<WizardPath>(
     status.path ?? "full",
   );
 
   const checklist =
     selectedPath === "full" ? FULL_CHECKLIST : HAS_HARDWARE_CHECKLIST;
-  const isResuming = status.current_step !== "welcome";
 
   async function handleBegin() {
-    if (isResuming) return;
     await startWizard(selectedPath);
-    await markStepComplete("/api/v1/wizard/start");
-    // The wizard start already creates the session; mark welcome complete
-    // to advance to the next step
-  }
-
-  async function handleContinue() {
-    await markStepComplete("/api/v1/wizard/hardware-complete");
   }
 
   return (
@@ -115,7 +106,7 @@ export function WelcomeStep({ status }: { status: WizardStatus }) {
 
       <button
         type="button"
-        onClick={isResuming ? handleContinue : handleBegin}
+        onClick={handleBegin}
         disabled={isStarting}
         className="w-full rounded-lg bg-[#c27d0e] px-5 py-3 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#a96b0c] active:scale-[0.97] disabled:opacity-50"
       >

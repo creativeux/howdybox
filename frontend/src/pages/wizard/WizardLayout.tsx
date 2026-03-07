@@ -74,10 +74,16 @@ export function WizardLayout({
   currentStep,
   path,
   children,
+  onCancel,
+  isCancelling,
+  canCancel,
 }: {
   currentStep: WizardStep;
   path: "full" | "has_hardware";
   children: React.ReactNode;
+  onCancel?: () => void;
+  isCancelling?: boolean;
+  canCancel?: boolean;
 }) {
   const steps = getStepsForPath(path);
 
@@ -86,17 +92,37 @@ export function WizardLayout({
       <div className="pc-texture pointer-events-none fixed inset-0 opacity-40" />
 
       <div className="relative mx-auto max-w-3xl">
-        <div className="mb-6">
-          <h1 className="text-2xl font-bold tracking-tight text-[#2c2316]">
-            Setup Wizard
-          </h1>
-          <p className="mt-1 text-sm text-[#8c7e6e]">
-            Let&apos;s get your phone up and running
-          </p>
-          <div className="mt-3 flex items-center gap-2">
-            <div className="h-0.5 w-6 rounded-full bg-[#c27d0e]" />
-            <div className="h-px flex-1 bg-[#e0d8ca]" />
+        <div className="mb-6 flex items-start justify-between">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-[#2c2316]">
+              Setup Wizard
+            </h1>
+            <p className="mt-1 text-sm text-[#8c7e6e]">
+              Let&apos;s get your phone up and running
+            </p>
+            <div className="mt-3 flex items-center gap-2">
+              <div className="h-0.5 w-6 rounded-full bg-[#c27d0e]" />
+              <div className="h-px flex-1 bg-[#e0d8ca]" />
+            </div>
           </div>
+          {canCancel && onCancel && (
+            <button
+              type="button"
+              disabled={isCancelling}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    "Cancel setup? Any sub-accounts created during this session will be removed.",
+                  )
+                ) {
+                  onCancel();
+                }
+              }}
+              className="rounded-lg border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9] px-3 py-1.5 text-sm font-medium text-[#8c7e6e] transition-colors hover:border-[#d4a0a0] hover:bg-[#fdf5f0] hover:text-[#b83d2e] disabled:opacity-50"
+            >
+              {isCancelling ? "Cancelling..." : "Cancel Setup"}
+            </button>
+          )}
         </div>
 
         {currentStep !== "complete" && (

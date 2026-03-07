@@ -104,9 +104,9 @@
 - [x] Write `frontend/src/hooks/useWizardRegistration.test.ts`
 
 ### 5.2 Component tests
-- [ ] Write `frontend/src/pages/wizard/WelcomeStep.test.tsx`
-- [ ] Write `frontend/src/pages/wizard/NumberStep.test.tsx`
-- [ ] Write `frontend/src/pages/wizard/TestCallStep.test.tsx`
+- [x] Write `frontend/src/pages/wizard/WelcomeStep.test.tsx`
+- [x] Write `frontend/src/pages/wizard/NumberStep.test.tsx`
+- [x] Write `frontend/src/pages/wizard/TestCallStep.test.tsx`
 
 ### 5.3 Frontend quality gate
 - [x] Run `prettier --check` + `eslint` + `typecheck` + `vitest` — all must pass

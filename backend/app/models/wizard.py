@@ -101,8 +101,8 @@ FULL_STEPS = [
     WizardStep.WELCOME,
     WizardStep.ACCOUNT_CONNECTION,
     WizardStep.HARDWARE_GUIDE,
-    WizardStep.DID_PURCHASE,
     WizardStep.SUB_ACCOUNT,
+    WizardStep.DID_PURCHASE,
     WizardStep.ATA_CONFIG,
     WizardStep.E911_SETUP,
     WizardStep.TEST_CALL,
@@ -112,8 +112,8 @@ FULL_STEPS = [
 HAS_HARDWARE_STEPS = [
     WizardStep.WELCOME,
     WizardStep.ACCOUNT_CONNECTION,
-    WizardStep.DID_PURCHASE,
     WizardStep.SUB_ACCOUNT,
+    WizardStep.DID_PURCHASE,
     WizardStep.ATA_CONFIG,
     WizardStep.E911_SETUP,
     WizardStep.TEST_CALL,
@@ -151,11 +151,16 @@ class CreateSubAccountRequest(BaseModel):
 
 
 class ConfigureE911Request(BaseModel):
+    full_name: str
     street_number: str
     street_name: str
     city: str
     state: str
-    zip: str
+    zip_code: str
+    email: str
+    address_type: str
+    country: str = "US"
+    language: str = "EN"
 
 
 class SkipE911Request(BaseModel):
@@ -172,6 +177,7 @@ class WizardStatusResponse(BaseModel):
     phone_id: str | None = None
     step_data: dict
     account_connected: bool
+    account_username: str | None = None
     existing_phones: list[str]
 
 
@@ -219,6 +225,7 @@ class PurchaseNumberResponse(BaseModel):
 class ServerOption(BaseModel):
     hostname: str
     name: str
+    pop: str
     country: str
     recommended: bool
 
@@ -244,6 +251,15 @@ class ATAConfigResponse(BaseModel):
     stun_server: str
     use_random_sip_port: bool
     use_random_rtp_port: bool
+
+
+class E911AddressType(BaseModel):
+    code: str
+    label: str
+
+
+class E911AddressTypesResponse(BaseModel):
+    address_types: list[E911AddressType]
 
 
 class E911ConfigResponse(BaseModel):
@@ -288,6 +304,13 @@ class InsufficientBalanceError(Exception):
         self.balance = balance
         self.required = required
         super().__init__(f"Insufficient balance: ${balance} (need ${required})")
+
+
+class WizardNotCancellableError(Exception):
+    def __init__(self) -> None:
+        super().__init__(
+            "Cannot cancel wizard after a phone number has been purchased."
+        )
 
 
 class DIDNotAvailableError(Exception):

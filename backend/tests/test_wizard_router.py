@@ -5,9 +5,11 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.models.wizard import (
     AccountConnectionResponse,
+    AccountNotConnectedError,
     NoActiveSessionError,
     PhoneStatus,
     WizardCompleteResponse,
+    WizardNotCancellableError,
     WizardPath,
     WizardStatusResponse,
     WizardStep,
@@ -154,6 +156,70 @@ class TestSkipE911:
         )
         assert resp.status_code == 400
         assert "acknowledge" in resp.json()["detail"]
+
+
+# --- POST /cancel ---
+
+
+class TestCancelWizard:
+    @patch("app.routers.wizard.WizardService")
+    def test_204(self, mock_cls):
+        svc = AsyncMock()
+        svc.cancel_wizard = AsyncMock(return_value=None)
+        mock_cls.return_value = svc
+
+        resp = client.post(f"{BASE}/cancel")
+        assert resp.status_code == 204
+
+    @patch("app.routers.wizard.WizardService")
+    def test_404_no_session(self, mock_cls):
+        svc = AsyncMock()
+        svc.cancel_wizard = AsyncMock(side_effect=NoActiveSessionError())
+        mock_cls.return_value = svc
+
+        resp = client.post(f"{BASE}/cancel")
+        assert resp.status_code == 404
+
+    @patch("app.routers.wizard.WizardService")
+    def test_409_not_cancellable(self, mock_cls):
+        svc = AsyncMock()
+        svc.cancel_wizard = AsyncMock(side_effect=WizardNotCancellableError())
+        mock_cls.return_value = svc
+
+        resp = client.post(f"{BASE}/cancel")
+        assert resp.status_code == 409
+
+
+# --- POST /connect-account/continue ---
+
+
+class TestContinueAccountStep:
+    @patch("app.routers.wizard.WizardService")
+    def test_200(self, mock_cls):
+        svc = AsyncMock()
+        svc.continue_account_step = AsyncMock(return_value=_ok_status())
+        mock_cls.return_value = svc
+
+        resp = client.post(f"{BASE}/connect-account/continue")
+        assert resp.status_code == 200
+
+    @patch("app.routers.wizard.WizardService")
+    def test_404_no_session(self, mock_cls):
+        svc = AsyncMock()
+        svc.continue_account_step = AsyncMock(side_effect=NoActiveSessionError())
+        mock_cls.return_value = svc
+
+        resp = client.post(f"{BASE}/connect-account/continue")
+        assert resp.status_code == 404
+
+    @patch("app.routers.wizard.WizardService")
+    def test_401_not_connected(self, mock_cls):
+        svc = AsyncMock()
+        svc.continue_account_step = AsyncMock(side_effect=AccountNotConnectedError())
+        mock_cls.return_value = svc
+
+        resp = client.post(f"{BASE}/connect-account/continue")
+        assert resp.status_code == 401
 
 
 # --- Service closed ---

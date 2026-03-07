@@ -101,7 +101,7 @@ class TestToLocations:
     def test_maps_states(self):
         raw = VoipMsStatesResponse(
             status="success",
-            states=[VoipMsState(value="CO", description="Colorado")],
+            states=[VoipMsState(state="CO", description="COLORADO")],
         )
         result = repo().to_locations(raw)
         assert result == [{"value": "CO", "label": "Colorado"}]
@@ -109,7 +109,7 @@ class TestToLocations:
     def test_maps_provinces(self):
         raw = VoipMsProvincesResponse(
             status="success",
-            provinces=[VoipMsProvince(value="ON", description="Ontario")],
+            provinces=[VoipMsProvince(province="ON", description="ONTARIO")],
         )
         result = repo().to_locations(raw)
         assert result == [{"value": "ON", "label": "Ontario"}]
@@ -119,7 +119,7 @@ class TestToRateCenters:
     def test_maps_rate_centers(self):
         raw = VoipMsRateCentersResponse(
             status="success",
-            ratecenters=[VoipMsRateCenter(value="DENVER", description="Denver")],
+            ratecenters=[VoipMsRateCenter(ratecenter="DENVER", available="yes")],
         )
         result = repo().to_rate_centers(raw)
         assert result == [{"value": "DENVER", "label": "Denver"}]

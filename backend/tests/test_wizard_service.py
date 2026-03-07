@@ -14,6 +14,7 @@ from app.models.wizard import (
     BillingType,
     NoActiveSessionError,
     PhoneStatus,
+    WizardNotCancellableError,
     WizardPath,
     WizardStep,
 )
@@ -74,7 +75,8 @@ class TestStartWizard:
         service = _make_service(session)
         result = await service.start_wizard(USER_ID, WizardPath.FULL)
         assert result.path == WizardPath.FULL
-        assert result.current_step == WizardStep.WELCOME
+        # start_wizard auto-advances past welcome
+        assert result.current_step == WizardStep.ACCOUNT_CONNECTION
 
     @pytest.mark.asyncio
     async def test_returns_existing_session(self, session):
@@ -86,7 +88,7 @@ class TestStartWizard:
         assert second.path == WizardPath.FULL
 
     @pytest.mark.asyncio
-    async def test_auto_advances_past_account_when_connected(self, session):
+    async def test_stays_on_account_when_connected(self, session):
         service = _make_service(session)
         # Pre-connect account
         from app.encryption import encrypt
@@ -94,11 +96,9 @@ class TestStartWizard:
         service._account_repo.create(USER_ID, "test@example.com", encrypt("pass"))
         session.commit()
 
-        await service.start_wizard(USER_ID, WizardPath.HAS_HARDWARE)
-
-        # Complete welcome step — should auto-advance past account_connection
-        result = await service.mark_step_complete(USER_ID, WizardStep.WELCOME)
-        assert result.current_step == WizardStep.DID_PURCHASE
+        # start_wizard advances past welcome but stays on account_connection
+        result = await service.start_wizard(USER_ID, WizardPath.HAS_HARDWARE)
+        assert result.current_step == WizardStep.ACCOUNT_CONNECTION
         assert result.account_connected is True
 
 
@@ -165,8 +165,19 @@ class TestPurchaseNumber:
         service._account_repo.create(USER_ID, "test@example.com", encrypt("pass"))
         session.commit()
 
-        # Advance to DID_PURCHASE step
+        # Simulate sub-account step completion (now comes before DID purchase)
         ws = service._wizard_repo.get_active_session(USER_ID)
+        service._wizard_repo.advance_step(
+            ws.id,
+            WizardStep.SUB_ACCOUNT,
+            step_data={
+                "sub_account_name": "kitchen_100000",
+                "sub_account_id": "555",
+                "encrypted_sub_account_password": encrypt("subpass"),
+                "pop_server": "atlanta1.voip.ms",
+                "server_pop": "atlanta1",
+            },
+        )
         service._wizard_repo.set_current_step(ws.id, WizardStep.DID_PURCHASE)
         session.commit()
 
@@ -195,10 +206,17 @@ class TestPurchaseNumber:
         assert result.display_number == "+1 (303) 555-1234"
         assert result.phone_id
 
-        # Check phone record
+        # Verify DID was ordered with sub-account routing
+        mock_client.order_did.assert_called_once()
+        call_kwargs = mock_client.order_did.call_args.kwargs
+        assert call_kwargs["routing"] == "account:kitchen_100000"
+
+        # Check phone record has both DID and sub-account info
         phones = service._phone_repo.get_by_user(USER_ID)
         assert len(phones) == 1
         assert phones[0].did == "3035551234"
+        assert phones[0].sub_account_name == "kitchen_100000"
+        assert phones[0].pop_server == "atlanta1.voip.ms"
         assert phones[0].status == PhoneStatus.PROVISIONING
 
 
@@ -241,7 +259,8 @@ class TestGetStatus:
         await service.start_wizard(USER_ID, WizardPath.FULL)
 
         result = await service.get_status(USER_ID)
-        assert result.current_step == WizardStep.WELCOME
+        # start_wizard auto-advances past welcome
+        assert result.current_step == WizardStep.ACCOUNT_CONNECTION
         assert result.account_connected is False
 
 
@@ -253,3 +272,157 @@ class TestRestartWizard:
         second = await service.restart_wizard(USER_ID, WizardPath.HAS_HARDWARE)
         assert first.session_id != second.session_id
         assert second.path == WizardPath.HAS_HARDWARE
+
+
+class TestCancelWizard:
+    @pytest.mark.asyncio
+    async def test_cancel_early_step_deactivates(self, session):
+        service = _make_service(session)
+        await service.start_wizard(USER_ID, WizardPath.FULL)
+
+        await service.cancel_wizard(USER_ID)
+        with pytest.raises(NoActiveSessionError):
+            await service.get_status(USER_ID)
+
+    @pytest.mark.asyncio
+    async def test_cancel_with_sub_account_deletes_it(self, session):
+        service = _make_service(session)
+        await service.start_wizard(USER_ID, WizardPath.HAS_HARDWARE)
+
+        from app.encryption import encrypt
+
+        service._account_repo.create(USER_ID, "test@example.com", encrypt("pass"))
+
+        ws = service._wizard_repo.get_active_session(USER_ID)
+        service._wizard_repo.advance_step(
+            ws.id,
+            WizardStep.SUB_ACCOUNT,
+            step_data={
+                "sub_account_name": "phone1234",
+                "sub_account_id": "999",
+                "encrypted_sub_account_password": encrypt("subpass"),
+                "pop_server": "atlanta1.voip.ms",
+                "server_pop": "atlanta1",
+            },
+        )
+        service._wizard_repo.set_current_step(ws.id, WizardStep.SUB_ACCOUNT)
+        session.commit()
+
+        mock_client = AsyncMock()
+        mock_client.del_sub_account = AsyncMock()
+        mock_client.close = AsyncMock()
+
+        with patch.object(service, "_get_client", return_value=mock_client):
+            await service.cancel_wizard(USER_ID)
+
+        mock_client.del_sub_account.assert_awaited_once_with(id="999")
+        with pytest.raises(NoActiveSessionError):
+            await service.get_status(USER_ID)
+
+    @pytest.mark.asyncio
+    async def test_cancel_on_did_purchase_step_allowed(self, session):
+        service = _make_service(session)
+        await service.start_wizard(USER_ID, WizardPath.HAS_HARDWARE)
+
+        ws = service._wizard_repo.get_active_session(USER_ID)
+        service._wizard_repo.set_current_step(ws.id, WizardStep.DID_PURCHASE)
+        session.commit()
+
+        await service.cancel_wizard(USER_ID)
+        with pytest.raises(NoActiveSessionError):
+            await service.get_status(USER_ID)
+
+    @pytest.mark.asyncio
+    async def test_cancel_after_purchase_complete_raises(self, session):
+        service = _make_service(session)
+        await service.start_wizard(USER_ID, WizardPath.HAS_HARDWARE)
+
+        ws = service._wizard_repo.get_active_session(USER_ID)
+        service._wizard_repo.set_current_step(ws.id, WizardStep.ATA_CONFIG)
+        session.commit()
+
+        with pytest.raises(WizardNotCancellableError):
+            await service.cancel_wizard(USER_ID)
+
+    @pytest.mark.asyncio
+    async def test_cancel_no_session_raises(self, session):
+        service = _make_service(session)
+        with pytest.raises(NoActiveSessionError):
+            await service.cancel_wizard(USER_ID)
+
+    @pytest.mark.asyncio
+    async def test_cancel_still_deactivates_if_delete_fails(self, session):
+        service = _make_service(session)
+        await service.start_wizard(USER_ID, WizardPath.HAS_HARDWARE)
+
+        from app.encryption import encrypt
+
+        service._account_repo.create(USER_ID, "test@example.com", encrypt("pass"))
+
+        ws = service._wizard_repo.get_active_session(USER_ID)
+        service._wizard_repo.advance_step(
+            ws.id,
+            WizardStep.SUB_ACCOUNT,
+            step_data={
+                "sub_account_name": "phone1234",
+                "sub_account_id": "999",
+                "encrypted_sub_account_password": encrypt("subpass"),
+                "pop_server": "atlanta1.voip.ms",
+                "server_pop": "atlanta1",
+            },
+        )
+        service._wizard_repo.set_current_step(ws.id, WizardStep.SUB_ACCOUNT)
+        session.commit()
+
+        mock_client = AsyncMock()
+        mock_client.del_sub_account = AsyncMock(side_effect=Exception("VoIP.ms error"))
+        mock_client.close = AsyncMock()
+
+        with patch.object(service, "_get_client", return_value=mock_client):
+            await service.cancel_wizard(USER_ID)
+
+        # Session should still be deactivated
+        with pytest.raises(NoActiveSessionError):
+            await service.get_status(USER_ID)
+
+
+class TestContinueAccountStep:
+    @pytest.mark.asyncio
+    async def test_advances_past_account_when_connected(self, session):
+        service = _make_service(session)
+        await service.start_wizard(USER_ID, WizardPath.FULL)
+
+        from app.encryption import encrypt
+
+        service._account_repo.create(USER_ID, "test@example.com", encrypt("pass"))
+        session.commit()
+
+        result = await service.continue_account_step(USER_ID)
+        assert result.current_step == WizardStep.HARDWARE_GUIDE
+
+    @pytest.mark.asyncio
+    async def test_raises_when_not_connected(self, session):
+        from app.models.wizard import AccountNotConnectedError
+
+        service = _make_service(session)
+        await service.start_wizard(USER_ID, WizardPath.FULL)
+
+        with pytest.raises(AccountNotConnectedError):
+            await service.continue_account_step(USER_ID)
+
+
+class TestAutoAdvanceRemoved:
+    @pytest.mark.asyncio
+    async def test_account_step_not_auto_advanced(self, session):
+        """Verify that start_wizard no longer auto-advances past account_connection."""
+        service = _make_service(session)
+
+        from app.encryption import encrypt
+
+        service._account_repo.create(USER_ID, "test@example.com", encrypt("pass"))
+        session.commit()
+
+        result = await service.start_wizard(USER_ID, WizardPath.FULL)
+        # Should stay on account_connection, NOT auto-advance
+        assert result.current_step == WizardStep.ACCOUNT_CONNECTION
+        assert result.account_connected is True
