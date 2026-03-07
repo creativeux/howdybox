@@ -21,6 +21,7 @@ from app.models.wizard import (
     DIDNotAvailableError,
     E911AddressTypesResponse,
     E911ConfigResponse,
+    E911ProvisioningError,
     InsufficientBalanceError,
     LocationsResponse,
     NoActiveSessionError,
@@ -28,12 +29,14 @@ from app.models.wizard import (
     PurchaseNumberResponse,
     RateCentersResponse,
     RegistrationStatusResponse,
+    ServerIPResponse,
     ServersResponse,
     SkipE911Request,
     StartWizardRequest,
     SubAccountResponse,
     WizardCompleteResponse,
     WizardNotCancellableError,
+    WizardStateError,
     WizardStatusResponse,
     WizardStep,
 )
@@ -78,12 +81,14 @@ async def wizard_service(
             if exc.message:
                 detail = f"E911 could not be activated: {exc.message}"
             raise HTTPException(422, detail=detail) from exc
-        detail = (
-            f"VoIP.ms error: {exc.message}"
-            if exc.message
-            else "Unable to reach VoIP.ms. Please try again."
-        )
-        raise HTTPException(502, detail=detail) from exc
+        # Do not pass raw VoIP.ms error messages to the user —
+        # they may contain account identifiers or internal codes.
+        if exc.message:
+            logger.error("VoIP.ms error detail: %s", exc.message)
+        raise HTTPException(
+            502,
+            detail="A VoIP.ms error occurred. Please try again.",
+        ) from exc
     except httpx.TimeoutException as exc:
         raise HTTPException(
             504,
@@ -95,6 +100,8 @@ async def wizard_service(
             502,
             detail="Unable to reach VoIP.ms. Please try again later.",
         ) from exc
+    except WizardStateError as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
     finally:
         await service.close()
 
@@ -171,10 +178,10 @@ async def cancel_wizard(
 # --- Step 2: Account Connection ---
 
 
-@router.get("/server-ip")
+@router.get("/server-ip", response_model=ServerIPResponse)
 async def get_server_ip(
     session: Session = Depends(get_session),
-) -> dict:
+) -> ServerIPResponse:
     async with wizard_service(session) as service:
         return await service.get_server_ip()
 
@@ -425,10 +432,15 @@ async def configure_e911(
         try:
             return await service.configure_e911(
                 PLACEHOLDER_USER_ID,
-                body.model_dump(),
+                body,
             )
         except NoActiveSessionError as exc:
             raise HTTPException(404, detail="No active setup wizard") from exc
+        except E911ProvisioningError as exc:
+            raise HTTPException(
+                502,
+                detail=str(exc),
+            ) from exc
 
 
 @router.post(

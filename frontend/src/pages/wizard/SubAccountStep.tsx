@@ -6,10 +6,14 @@ function CopyButton({ text }: { text: string }) {
   return (
     <button
       type="button"
-      onClick={() => {
-        navigator.clipboard.writeText(text);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 2000);
+        } catch {
+          // Clipboard API unavailable (e.g., HTTP context)
+        }
       }}
       className="rounded border border-[#e0d8ca] px-2 py-0.5 text-[11px] font-medium text-[#8c7e6e] hover:bg-[#f0ece4]"
     >
@@ -37,10 +41,14 @@ export function SubAccountStep() {
 
   async function handleCreate() {
     resetCreate();
-    await createSubAccount({
-      username: username || undefined,
-      popServer: selectedServer || undefined,
-    });
+    try {
+      await createSubAccount({
+        username: username || undefined,
+        popServer: selectedServer || undefined,
+      });
+    } catch {
+      // Error state is tracked by TanStack Query via createError
+    }
   }
 
   if (subAccountResult) {

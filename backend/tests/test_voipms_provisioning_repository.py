@@ -14,6 +14,13 @@ from app.models.voipms_wizard import (
     VoipMsState,
     VoipMsStatesResponse,
 )
+from app.models.wizard import (
+    AvailableNumber,
+    LocationOption,
+    RateCenterOption,
+    RegistrationStatusResponse,
+    ServerOption,
+)
 from app.repositories.voipms_provisioning import (
     VoipmsProvisioningRepository,
 )
@@ -45,10 +52,11 @@ class TestToAvailableNumbers:
         result = repo().to_available_numbers(raw)
         assert len(result) == 1
         num = result[0]
-        assert num["did"] == "3035551234"
-        assert num["display_number"] == "+1 (303) 555-1234"
-        assert num["per_minute_monthly"] == "0.85"
-        assert num["sms_capable"] is True
+        assert isinstance(num, AvailableNumber)
+        assert num.did == "3035551234"
+        assert num.display_number == "+1 (303) 555-1234"
+        assert num.per_minute_monthly == "0.85"
+        assert num.sms_capable is True
 
     def test_empty_response(self):
         raw = VoipMsAvailableDIDsResponse(status="success", dids=[])
@@ -72,8 +80,8 @@ class TestToAvailableNumbers:
             ],
         )
         num = repo().to_available_numbers(raw)[0]
-        assert isinstance(num["per_minute_monthly"], str)
-        assert isinstance(num["flat_monthly"], str)
+        assert isinstance(num.per_minute_monthly, str)
+        assert isinstance(num.flat_monthly, str)
 
 
 class TestToServerOptions:
@@ -93,8 +101,9 @@ class TestToServerOptions:
             ],
         )
         result = repo().to_server_options(raw)
-        assert result[0]["hostname"] == "denver.voip.ms"
-        assert result[0]["recommended"] is True
+        assert isinstance(result[0], ServerOption)
+        assert result[0].hostname == "denver.voip.ms"
+        assert result[0].recommended is True
 
 
 class TestToLocations:
@@ -104,7 +113,7 @@ class TestToLocations:
             states=[VoipMsState(state="CO", description="COLORADO")],
         )
         result = repo().to_locations(raw)
-        assert result == [{"value": "CO", "label": "Colorado"}]
+        assert result == [LocationOption(value="CO", label="Colorado")]
 
     def test_maps_provinces(self):
         raw = VoipMsProvincesResponse(
@@ -112,7 +121,7 @@ class TestToLocations:
             provinces=[VoipMsProvince(province="ON", description="ONTARIO")],
         )
         result = repo().to_locations(raw)
-        assert result == [{"value": "ON", "label": "Ontario"}]
+        assert result == [LocationOption(value="ON", label="Ontario")]
 
 
 class TestToRateCenters:
@@ -122,7 +131,7 @@ class TestToRateCenters:
             ratecenters=[VoipMsRateCenter(ratecenter="DENVER", available="yes")],
         )
         result = repo().to_rate_centers(raw)
-        assert result == [{"value": "DENVER", "label": "Denver"}]
+        assert result == [RateCenterOption(value="DENVER", label="Denver")]
 
 
 class TestToRegistrationStatus:
@@ -141,9 +150,10 @@ class TestToRegistrationStatus:
             ],
         )
         result = repo().to_registration_status(raw)
-        assert result["registered"] is True
-        assert result["server"] == "Denver"
-        assert result["register_ip"] == "5.6.7.8"
+        assert isinstance(result, RegistrationStatusResponse)
+        assert result.registered is True
+        assert result.server == "Denver"
+        assert result.register_ip == "5.6.7.8"
 
     def test_not_registered(self):
         raw = VoipMsRegistrationStatusResponse(
@@ -152,5 +162,5 @@ class TestToRegistrationStatus:
             registrations=[],
         )
         result = repo().to_registration_status(raw)
-        assert result["registered"] is False
-        assert "server" not in result
+        assert result.registered is False
+        assert result.server is None

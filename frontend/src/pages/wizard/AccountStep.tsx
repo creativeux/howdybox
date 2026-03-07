@@ -8,10 +8,14 @@ function CopyButton({ text }: { text: string }) {
   return (
     <button
       type="button"
-      onClick={() => {
-        navigator.clipboard.writeText(text);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 2000);
+        } catch {
+          // Clipboard API unavailable (e.g., HTTP context)
+        }
       }}
       className="rounded border border-[#e0d8ca] px-2 py-0.5 text-[11px] font-medium text-[#8c7e6e] transition-colors hover:bg-[#f0ece4]"
     >
@@ -42,7 +46,11 @@ export function AccountStep() {
   async function handleConnect(e: React.FormEvent) {
     e.preventDefault();
     resetConnection();
-    await connectAccount({ username, password });
+    try {
+      await connectAccount({ username, password });
+    } catch {
+      // Error state is tracked by TanStack Query via connectionError
+    }
   }
 
   async function handleContinue() {

@@ -181,6 +181,10 @@ class WizardStatusResponse(BaseModel):
     existing_phones: list[str]
 
 
+class ServerIPResponse(BaseModel):
+    ip: str
+
+
 class AccountConnectionResponse(BaseModel):
     connected: bool
     balance: str
@@ -188,13 +192,23 @@ class AccountConnectionResponse(BaseModel):
     server_ip: str
 
 
+class LocationOption(BaseModel):
+    value: str
+    label: str
+
+
 class LocationsResponse(BaseModel):
     country: str
-    locations: list[dict]
+    locations: list[LocationOption]
+
+
+class RateCenterOption(BaseModel):
+    value: str
+    label: str
 
 
 class RateCentersResponse(BaseModel):
-    rate_centers: list[dict]
+    rate_centers: list[RateCenterOption]
 
 
 class AvailableNumber(BaseModel):
@@ -316,3 +330,13 @@ class WizardNotCancellableError(Exception):
 class DIDNotAvailableError(Exception):
     def __init__(self) -> None:
         super().__init__("That number is no longer available.")
+
+
+class E911ProvisioningError(Exception):
+    def __init__(self, message: str = "") -> None:
+        self.message = message
+        super().__init__(message or "E911 provisioning failed.")
+
+
+class WizardStateError(Exception):
+    """Raised when a wizard operation is attempted out of order."""
