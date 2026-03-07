@@ -500,6 +500,33 @@ def _check_tc_schedule_mismatch(
     return None
 
 
+def _check_wrong_device_type(data: dict[str, Any]) -> AnomalyFlag | None:
+    """Flag when sub-account device type is not set to ATA/IP Phone.
+
+    device_type '2' = 'ATA device, IP Phone or Softphone'.
+    Other values (e.g. '1' = 'Asterisk, IP PBX, Gateway or VoIP Switch')
+    can prevent outbound calls from analog adapters.
+    """
+    config = data.get("sub_account_config", {})
+    if not config:
+        return None
+    device_type = config.get("device_type", "")
+    if device_type and device_type != "2":
+        return AnomalyFlag(
+            id="wrong_device_type",
+            section="Sub-Account Configuration",
+            severity=AnomalySeverity.WARNING,
+            title="Wrong Device Type",
+            detail=(
+                f"Sub-account device type is '{device_type}' but should "
+                f"be '2' (ATA device, IP Phone or Softphone). This can "
+                f"prevent outbound calls from analog phone adapters."
+            ),
+            actionable=True,
+        )
+    return None
+
+
 _ANOMALY_CHECKS = [
     _check_routing_to_system,
     _check_not_registered,
@@ -511,6 +538,7 @@ _ANOMALY_CHECKS = [
     _check_long_registration_interval,
     _check_zero_duration_failures,
     _check_no_inbound_cdr,
+    _check_wrong_device_type,
 ]
 
 _PC_ANOMALY_CHECKS = [

@@ -20,6 +20,7 @@ Each check is a pure function `(raw_data: dict) -> AnomalyFlag | None` registere
 | `long_registration_interval` | WARNING | `sub_account_config.max_expiry > 300` seconds | Registration interval too long for NAT — pinhole may close between re-registrations |
 | `zero_duration_failures` | WARNING | ALL failed inbound calls have `seconds == 0`, with >= 3 failures | Failed calls never connected to the phone at all — network path issue |
 | `no_inbound_cdr` | INFO | No inbound CDR records in last 48 hours | Informational — no inbound call data to analyze |
+| `wrong_device_type` | WARNING | `sub_account_config.device_type != "2"` | Sub-account device type is not "ATA device, IP Phone or Softphone" — can prevent outbound calls from analog adapters |
 
 ## Removed Checks
 
