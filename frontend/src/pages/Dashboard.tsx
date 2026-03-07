@@ -3,167 +3,143 @@ import { RecentCallsCard } from "../components/RecentCallsCard";
 import { useBalance } from "../hooks/useBalance";
 import { useHealth } from "../hooks/useHealth";
 
-function CardShell({
-  accentFrom,
-  accentVia,
-  accentTo,
-  children,
-}: {
-  accentFrom: string;
-  accentVia: string;
-  accentTo: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition-shadow hover:shadow-md">
-      <div
-        className="h-1"
-        style={{
-          background: `linear-gradient(to right, ${accentFrom}, ${accentVia}, ${accentTo})`,
-        }}
-      />
-      <div className="p-6">{children}</div>
-    </div>
-  );
-}
-
 export function Dashboard() {
   const health = useHealth();
   const balance = useBalance();
 
+  const allHealthy =
+    health.data?.status === "ok" &&
+    health.data?.database === "connected" &&
+    health.data?.voipms === "connected";
+
   return (
-    <div className="min-h-screen bg-gray-50 p-8 font-sans">
-      <header className="mb-8">
-        <h1 className="text-2xl font-bold tracking-tight text-gray-900">
-          Dashboard
-        </h1>
-        <p className="mt-1 text-sm text-gray-400">
-          System overview and recent activity
-        </p>
-      </header>
+    <div className="relative font-sans">
+      {/* Dot-grid texture */}
+      <div className="pc-texture pointer-events-none fixed inset-0 opacity-40" />
 
-      <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-        {/* System Health */}
-        <CardShell accentFrom="#34d399" accentVia="#10b981" accentTo="#059669">
-          <h2 className="mb-5 text-xs font-semibold uppercase tracking-[0.12em] text-gray-400">
-            System Health
-          </h2>
+      <div className="relative p-8">
+        {/* Page header: title left, balance right */}
+        <header className="mb-4">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight text-[#2c2316]">
+                Dashboard
+              </h1>
+              <p className="mt-1 text-sm text-[#8c7e6e]">
+                System overview and recent activity
+              </p>
+            </div>
 
+            {/* Balance — compact header display */}
+            <div className="flex items-center gap-2 text-right">
+              {balance.isLoading && (
+                <div className="h-6 w-20 animate-pulse rounded bg-[#ece6da]/60" />
+              )}
+              {balance.isError && (
+                <span className="text-xs font-medium text-[#b83d2e]">
+                  Balance unavailable
+                </span>
+              )}
+              {balance.data && (
+                <>
+                  <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#b0a494]">
+                    Balance
+                  </span>
+                  <span className="rounded-lg border border-[#e0d8ca] bg-[#fdfcf9] px-3 py-1 font-mono text-lg font-bold tabular-nums tracking-tight text-[#2c2316] shadow-sm">
+                    ${balance.data.current_balance}
+                  </span>
+                </>
+              )}
+            </div>
+          </div>
+
+          <div className="mt-3 flex items-center gap-2">
+            <div className="h-0.5 w-6 rounded-full bg-[#c27d0e]" />
+            <div className="h-px flex-1 bg-[#e0d8ca]" />
+          </div>
+        </header>
+
+        {/* System health bar */}
+        <div className="mb-6 flex items-center gap-3 rounded-xl border border-[#e0d8ca]/80 bg-[#fdfcf9]/60 px-4 py-2.5 backdrop-blur-sm">
           {health.isLoading && (
-            <div className="space-y-3">
-              {[...Array(2)].map((_, i) => (
-                <div key={i} className="flex items-center gap-2.5">
-                  <div className="h-2.5 w-2.5 animate-pulse rounded-full bg-gray-200" />
-                  <div className="h-3 w-32 animate-pulse rounded bg-gray-100" />
-                </div>
-              ))}
+            <div className="flex items-center gap-2">
+              <div className="h-2 w-2 animate-pulse rounded-full bg-[#e0d8ca]" />
+              <span className="text-xs text-[#b0a494]">Checking systems…</span>
             </div>
           )}
 
           {health.isError && (
-            <div className="rounded-lg border border-red-100 bg-red-50/60 px-4 py-3">
-              <p className="text-sm font-medium text-red-700">
+            <div className="flex items-center gap-2">
+              <span className="h-2 w-2 rounded-full bg-[#b83d2e]" />
+              <span className="text-xs font-medium text-[#b83d2e]">
                 Unable to reach backend
-              </p>
+              </span>
             </div>
           )}
 
           {health.data && (
-            <div className="space-y-3">
-              <div className="flex items-center gap-2.5">
+            <>
+              <span
+                className={`h-2 w-2 flex-shrink-0 rounded-full ${
+                  allHealthy ? "bg-[#2d7a4f]" : "bg-[#b83d2e]"
+                }`}
+              />
+              <span
+                className={`text-xs font-medium ${
+                  allHealthy ? "text-[#2d7a4f]" : "text-[#b83d2e]"
+                }`}
+              >
+                {allHealthy
+                  ? "All systems operational"
+                  : "System issues detected"}
+              </span>
+
+              <div className="mx-1 h-3 w-px bg-[#e0d8ca]" />
+
+              {/* API status */}
+              <span className="flex items-center gap-1.5 text-xs text-[#8c7e6e]">
                 <span
-                  className={`h-2.5 w-2.5 rounded-full shadow-sm ${
+                  className={`h-1.5 w-1.5 rounded-full ${
                     health.data.status === "ok"
-                      ? "bg-emerald-500"
-                      : "bg-red-500"
+                      ? "bg-[#2d7a4f]"
+                      : "bg-[#b83d2e]"
                   }`}
                 />
-                <span className="text-sm font-medium text-gray-900">API</span>
+                API
+              </span>
+
+              {/* Database status */}
+              <span className="flex items-center gap-1.5 text-xs text-[#8c7e6e]">
                 <span
-                  className={`ml-auto rounded-full px-2 py-0.5 text-[0.65rem] font-medium ${
-                    health.data.status === "ok"
-                      ? "bg-emerald-50 text-emerald-700"
-                      : "bg-red-50 text-red-700"
-                  }`}
-                >
-                  {health.data.status === "ok" ? "Healthy" : health.data.status}
-                </span>
-              </div>
-              <div className="flex items-center gap-2.5">
-                <span
-                  className={`h-2.5 w-2.5 rounded-full shadow-sm ${
+                  className={`h-1.5 w-1.5 rounded-full ${
                     health.data.database === "connected"
-                      ? "bg-emerald-500"
-                      : "bg-red-500"
+                      ? "bg-[#2d7a4f]"
+                      : "bg-[#b83d2e]"
                   }`}
                 />
-                <span className="text-sm font-medium text-gray-900">
-                  Database
-                </span>
+                Database
+              </span>
+
+              {/* VoIP.ms status */}
+              <span className="flex items-center gap-1.5 text-xs text-[#8c7e6e]">
                 <span
-                  className={`ml-auto rounded-full px-2 py-0.5 text-[0.65rem] font-medium ${
-                    health.data.database === "connected"
-                      ? "bg-emerald-50 text-emerald-700"
-                      : "bg-red-50 text-red-700"
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    health.data.voipms === "connected"
+                      ? "bg-[#2d7a4f]"
+                      : "bg-[#b83d2e]"
                   }`}
-                >
-                  {health.data.database === "connected"
-                    ? "Connected"
-                    : health.data.database}
-                </span>
-              </div>
-            </div>
+                />
+                VoIP.ms
+              </span>
+            </>
           )}
-        </CardShell>
+        </div>
 
-        {/* Account Balance */}
-        <CardShell accentFrom="#818cf8" accentVia="#6366f1" accentTo="#4f46e5">
-          <h2 className="mb-5 text-xs font-semibold uppercase tracking-[0.12em] text-gray-400">
-            VoIP.ms Balance
-          </h2>
-
-          {balance.isLoading && (
-            <div className="space-y-3">
-              <div className="h-8 w-28 animate-pulse rounded bg-gray-100" />
-              <div className="h-3 w-40 animate-pulse rounded bg-gray-50" />
-            </div>
-          )}
-
-          {balance.isError && (
-            <div className="rounded-lg border border-red-100 bg-red-50/60 px-4 py-3">
-              <p className="text-sm font-medium text-red-700">
-                Unable to fetch balance
-              </p>
-            </div>
-          )}
-
-          {balance.data && (
-            <div className="space-y-3">
-              <p className="font-mono text-3xl font-bold tabular-nums tracking-tight text-gray-900">
-                ${balance.data.current_balance}
-              </p>
-              <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-500">
-                <span className="inline-flex items-center gap-1">
-                  <span className="h-1 w-1 rounded-full bg-emerald-400" />
-                  {balance.data.calls_in_progress} in progress
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span className="h-1 w-1 rounded-full bg-gray-300" />
-                  {balance.data.calls_total} total
-                </span>
-              </div>
-              <p className="text-xs text-gray-400">
-                Time played: {balance.data.time_played}
-              </p>
-            </div>
-          )}
-        </CardShell>
-
-        {/* Phone Status */}
-        <DiagnosticsCard />
-
-        {/* Recent Calls */}
-        <RecentCallsCard />
+        {/* Main content: Phone Status + Recent Calls, front and center */}
+        <div className="grid gap-6 sm:grid-cols-2">
+          <DiagnosticsCard />
+          <RecentCallsCard />
+        </div>
       </div>
     </div>
   );

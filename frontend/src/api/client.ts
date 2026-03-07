@@ -1,5 +1,14 @@
 const BASE_URL = import.meta.env.VITE_API_URL ?? "";
 
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, detail: string) {
+    super(detail);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
 export async function apiFetch<T>(
   path: string,
   init?: RequestInit,
@@ -16,7 +25,17 @@ export async function apiFetch<T>(
     const body = await response.json().catch(() => ({}));
     const detail =
       (body as Record<string, unknown>).detail ?? `HTTP ${response.status}`;
-    throw new Error(String(detail));
+    const message =
+      typeof detail === "string"
+        ? detail
+        : (detail as Record<string, unknown>).message
+          ? String((detail as Record<string, unknown>).message)
+          : JSON.stringify(detail);
+    throw new ApiError(response.status, message);
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
   }
 
   return response.json() as Promise<T>;

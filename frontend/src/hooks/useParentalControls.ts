@@ -1,0 +1,160 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { apiFetch } from "../api/client";
+import type {
+  ControlsStatusResponse,
+  DIDOption,
+  EnableControlsRequest,
+  VoicemailOption,
+} from "../types/parental-controls";
+import { controlsKey } from "./queryKeys";
+
+export function useParentalControls(did: string) {
+  return useQuery({
+    queryKey: controlsKey(did),
+    queryFn: () =>
+      apiFetch<ControlsStatusResponse>(`/api/v1/phones/${did}/controls`),
+    enabled: !!did,
+  });
+}
+
+export function useEnableControls(did: string) {
+  const queryClient = useQueryClient();
+  const mutation = useMutation<
+    ControlsStatusResponse,
+    Error,
+    EnableControlsRequest
+  >({
+    mutationFn: (body) =>
+      apiFetch<ControlsStatusResponse>(
+        `/api/v1/phones/${did}/controls/enable`,
+        {
+          method: "POST",
+          body: JSON.stringify(body),
+        },
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: controlsKey(did) });
+    },
+  });
+
+  return {
+    enable: mutation.mutate,
+    isPending: mutation.isPending,
+    isSuccess: mutation.isSuccess,
+    error: mutation.error,
+    data: mutation.data,
+    reset: mutation.reset,
+  };
+}
+
+export function useDIDs() {
+  return useQuery({
+    queryKey: ["account", "dids"],
+    queryFn: () => apiFetch<DIDOption[]>("/api/v1/account/dids"),
+  });
+}
+
+export function useVoicemails() {
+  return useQuery({
+    queryKey: ["account", "voicemails"],
+    queryFn: () => apiFetch<VoicemailOption[]>("/api/v1/account/voicemails"),
+  });
+}
+
+export function useSetAfterHoursAction(did: string) {
+  const queryClient = useQueryClient();
+  const mutation = useMutation<
+    ControlsStatusResponse,
+    Error,
+    "voicemail" | "busy"
+  >({
+    mutationFn: (action) =>
+      apiFetch<ControlsStatusResponse>(
+        `/api/v1/phones/${did}/controls/after-hours`,
+        {
+          method: "PUT",
+          body: JSON.stringify({ after_hours_action: action }),
+        },
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: controlsKey(did) });
+    },
+  });
+
+  return {
+    setAfterHoursAction: mutation.mutate,
+    isPending: mutation.isPending,
+    error: mutation.error,
+  };
+}
+
+export function useSetAllowAllCallers(did: string) {
+  const queryClient = useQueryClient();
+  const mutation = useMutation<ControlsStatusResponse, Error, boolean>({
+    mutationFn: (allowAll) =>
+      apiFetch<ControlsStatusResponse>(
+        `/api/v1/phones/${did}/controls/allow-all`,
+        {
+          method: "PUT",
+          body: JSON.stringify({ allow_all_callers: allowAll }),
+        },
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: controlsKey(did) });
+    },
+  });
+
+  return {
+    setAllowAllCallers: mutation.mutate,
+    isPending: mutation.isPending,
+    error: mutation.error,
+  };
+}
+
+export function useSetLockInternational(did: string) {
+  const queryClient = useQueryClient();
+  const mutation = useMutation<ControlsStatusResponse, Error, boolean>({
+    mutationFn: (lockIntl) =>
+      apiFetch<ControlsStatusResponse>(
+        `/api/v1/phones/${did}/controls/lock-international`,
+        {
+          method: "PUT",
+          body: JSON.stringify({ lock_international: lockIntl }),
+        },
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: controlsKey(did) });
+    },
+  });
+
+  return {
+    setLockInternational: mutation.mutate,
+    isPending: mutation.isPending,
+    error: mutation.error,
+  };
+}
+
+export function useDisableControls(did: string) {
+  const queryClient = useQueryClient();
+  const mutation = useMutation<ControlsStatusResponse, Error, void>({
+    mutationFn: () =>
+      apiFetch<ControlsStatusResponse>(
+        `/api/v1/phones/${did}/controls/disable`,
+        {
+          method: "POST",
+        },
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: controlsKey(did) });
+    },
+  });
+
+  return {
+    disable: mutation.mutate,
+    isPending: mutation.isPending,
+    isSuccess: mutation.isSuccess,
+    error: mutation.error,
+    data: mutation.data,
+    reset: mutation.reset,
+  };
+}

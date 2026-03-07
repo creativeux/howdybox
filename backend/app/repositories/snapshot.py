@@ -282,6 +282,224 @@ def _check_no_inbound_cdr(data: dict[str, Any]) -> AnomalyFlag | None:
     return None
 
 
+def _check_routing_config_drift(
+    data: dict[str, Any],
+    pc_context: dict[str, Any] | None = None,
+) -> AnomalyFlag | None:
+    """Check if actual DID routing matches what parental controls DB expects."""
+    if not pc_context or not pc_context.get("enabled"):
+        return None
+    did_config = data.get("did_config")
+    if not did_config:
+        return None
+
+    actual_routing = did_config.get("routing", "")
+    sub_id = pc_context.get("sub_account_id", "")
+    vm_id = pc_context.get("voicemail_id", "")
+    allow_all = pc_context.get("allow_all_callers", False)
+    schedules = pc_context.get("schedules", [])
+
+    if schedules:
+        # Expect TC routing — find the weekday TC or the only TC
+        weekday = [s for s in schedules if s.get("schedule_type") == "weekday"]
+        if weekday:
+            expected_tc_id = weekday[0].get("voipms_tc_id", "")
+        else:
+            expected_tc_id = schedules[0].get("voipms_tc_id", "")
+        if expected_tc_id and actual_routing != f"tc:{expected_tc_id}":
+            return AnomalyFlag(
+                id="routing_config_drift",
+                section="Parental Controls",
+                severity=AnomalySeverity.WARNING,
+                title="Routing Configuration Drift",
+                detail=(
+                    f"DID routing is '{actual_routing}' but parental controls "
+                    f"expects 'tc:{expected_tc_id}'. Configuration may have been "
+                    f"modified outside HowdyBox."
+                ),
+                actionable=True,
+            )
+    elif allow_all:
+        expected = f"account:{sub_id}"
+        if actual_routing != expected:
+            return AnomalyFlag(
+                id="routing_config_drift",
+                section="Parental Controls",
+                severity=AnomalySeverity.WARNING,
+                title="Routing Configuration Drift",
+                detail=(
+                    f"DID routing is '{actual_routing}' but parental controls "
+                    f"expects '{expected}'. Configuration may have been "
+                    f"modified outside HowdyBox."
+                ),
+                actionable=True,
+            )
+    else:
+        expected = f"vm:{vm_id}"
+        if actual_routing != expected:
+            return AnomalyFlag(
+                id="routing_config_drift",
+                section="Parental Controls",
+                severity=AnomalySeverity.WARNING,
+                title="Routing Configuration Drift",
+                detail=(
+                    f"DID routing is '{actual_routing}' but parental controls "
+                    f"expects '{expected}'. Configuration may have been "
+                    f"modified outside HowdyBox."
+                ),
+                actionable=True,
+            )
+    return None
+
+
+def _check_missing_filtering_rules(
+    data: dict[str, Any],
+    pc_context: dict[str, Any] | None = None,
+) -> AnomalyFlag | None:
+    """Check that all DB contacts have matching CallerIDFiltering rules."""
+    if not pc_context or not pc_context.get("enabled"):
+        return None
+    contacts = pc_context.get("contacts", [])
+    if not contacts:
+        return None
+
+    api_filters = data.get("caller_id_filters", [])
+    api_filter_ids = {f.get("filtering", "") for f in api_filters}
+
+    missing = []
+    for contact in contacts:
+        fid = contact.get("voipms_filtering_id", "")
+        if fid and fid not in api_filter_ids:
+            missing.append(contact.get("phone_number", "unknown"))
+
+    if missing:
+        return AnomalyFlag(
+            id="missing_filtering_rules",
+            section="Parental Controls",
+            severity=AnomalySeverity.WARNING,
+            title="Missing Caller ID Filtering Rules",
+            detail=(
+                f"{len(missing)} contact(s) have filtering rules missing from "
+                f"VoIP.ms. Allowlisted callers may not be able to reach the phone."
+            ),
+            actionable=True,
+        )
+    return None
+
+
+def _check_missing_time_conditions(
+    data: dict[str, Any],
+    pc_context: dict[str, Any] | None = None,
+) -> AnomalyFlag | None:
+    """Check that DB schedules reference TC IDs that exist in VoIP.ms."""
+    if not pc_context or not pc_context.get("enabled"):
+        return None
+    schedules = pc_context.get("schedules", [])
+    if not schedules:
+        return None
+
+    api_tcs = data.get("time_conditions", [])
+    api_tc_ids = {t.get("timecondition", "") for t in api_tcs}
+
+    missing = []
+    for sched in schedules:
+        tc_id = sched.get("voipms_tc_id", "")
+        if tc_id and tc_id not in api_tc_ids:
+            missing.append(sched.get("schedule_type", "unknown"))
+
+    if missing:
+        return AnomalyFlag(
+            id="missing_time_conditions",
+            section="Parental Controls",
+            severity=AnomalySeverity.WARNING,
+            title="Missing Time Conditions",
+            detail=(
+                f"Schedule(s) for {', '.join(missing)} reference time condition IDs "
+                f"that don't exist in VoIP.ms. Calls may fail."
+            ),
+            actionable=True,
+        )
+    return None
+
+
+def _check_voicemail_missing(
+    data: dict[str, Any],
+    pc_context: dict[str, Any] | None = None,
+) -> AnomalyFlag | None:
+    """Check that the voicemail box referenced by parental controls exists."""
+    if not pc_context or not pc_context.get("enabled"):
+        return None
+    vm_id = pc_context.get("voicemail_id", "")
+    if not vm_id:
+        return None
+
+    api_vms = data.get("voicemails", [])
+    vm_ids = {v.get("mailbox", "") for v in api_vms}
+
+    if vm_id not in vm_ids:
+        return AnomalyFlag(
+            id="voicemail_missing",
+            section="Parental Controls",
+            severity=AnomalySeverity.WARNING,
+            title="Voicemail Box Missing",
+            detail=(
+                f"Parental controls reference voicemail box {vm_id} which doesn't "
+                f"exist in VoIP.ms. Calls routed to voicemail will fail."
+            ),
+            actionable=True,
+        )
+    return None
+
+
+def _check_tc_schedule_mismatch(
+    data: dict[str, Any],
+    pc_context: dict[str, Any] | None = None,
+) -> AnomalyFlag | None:
+    """Check if TC hours differ from DB schedule configuration."""
+    if not pc_context or not pc_context.get("enabled"):
+        return None
+    schedules = pc_context.get("schedules", [])
+    if not schedules:
+        return None
+
+    api_tcs = data.get("time_conditions", [])
+    tc_map = {t.get("timecondition", ""): t for t in api_tcs}
+
+    mismatches = []
+    for sched in schedules:
+        tc_id = sched.get("voipms_tc_id", "")
+        if not tc_id or tc_id not in tc_map:
+            continue
+        tc = tc_map[tc_id]
+        db_start = sched.get("active_start", "")
+        db_end = sched.get("active_end", "")
+        # Compare start hour:minute
+        sh = tc.get("starthour", "").zfill(2)
+        sm = tc.get("startminute", "").zfill(2)
+        eh = tc.get("endhour", "").zfill(2)
+        em = tc.get("endminute", "").zfill(2)
+        tc_start = f"{sh}:{sm}"
+        tc_end = f"{eh}:{em}"
+        if db_start != tc_start or db_end != tc_end:
+            mismatches.append(
+                f"{sched.get('schedule_type', '?')}: "
+                f"DB={db_start}-{db_end}, VoIP.ms={tc_start}-{tc_end}"
+            )
+
+    if mismatches:
+        return AnomalyFlag(
+            id="tc_schedule_mismatch",
+            section="Parental Controls",
+            severity=AnomalySeverity.INFO,
+            title="Schedule Time Mismatch",
+            detail=(
+                f"Time condition hours differ from DB: {'; '.join(mismatches)}. "
+                f"The time condition may have been modified outside HowdyBox."
+            ),
+        )
+    return None
+
+
 _ANOMALY_CHECKS = [
     _check_routing_to_system,
     _check_not_registered,
@@ -293,6 +511,14 @@ _ANOMALY_CHECKS = [
     _check_long_registration_interval,
     _check_zero_duration_failures,
     _check_no_inbound_cdr,
+]
+
+_PC_ANOMALY_CHECKS = [
+    _check_routing_config_drift,
+    _check_missing_filtering_rules,
+    _check_missing_time_conditions,
+    _check_voicemail_missing,
+    _check_tc_schedule_mismatch,
 ]
 
 
@@ -508,12 +734,34 @@ class SnapshotRepository:
             return did_info.dids[0].did
         return ""
 
-    def compute_anomalies(self, snapshot_data: SnapshotData) -> list[AnomalyFlag]:
+    def compute_anomalies(
+        self,
+        snapshot_data: SnapshotData,
+        parental_controls_context: dict[str, Any] | None = None,
+    ) -> list[AnomalyFlag]:
         """Run all anomaly checks against snapshot data."""
         data = snapshot_data.model_dump()
         flags: list[AnomalyFlag] = []
         for check in _ANOMALY_CHECKS:
             flag = check(data)
+            if flag is not None:
+                flags.append(flag)
+
+        # If PC context failed to load, flag it and skip PC checks
+        if parental_controls_context and "_error" in parental_controls_context:
+            flags.append(
+                AnomalyFlag(
+                    id="pc_context_load_failure",
+                    section="Parental Controls",
+                    severity=AnomalySeverity.WARNING,
+                    title="Parental Controls Data Unavailable",
+                    detail=str(parental_controls_context["_error"]),
+                )
+            )
+            return flags
+
+        for check in _PC_ANOMALY_CHECKS:
+            flag = check(data, parental_controls_context)
             if flag is not None:
                 flags.append(flag)
         return flags

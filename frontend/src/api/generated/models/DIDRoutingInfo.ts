@@ -4,6 +4,7 @@
  * HowdyBox
  * OpenAPI spec version: 0.1.0
  */
+import type { RoutingMode } from "../../../types/diagnostics";
 
 /**
  * Domain model for DID routing check.
@@ -11,6 +12,7 @@
 export interface DIDRoutingInfo {
   did: string;
   routing_target: string;
+  routing_mode?: RoutingMode;
   routes_to_sub_account: boolean;
   pop_server?: string | null;
   failover_busy?: string;
