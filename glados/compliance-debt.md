@@ -48,3 +48,21 @@ Tracks architectural decisions that defer compliance requirements. Each entry mu
 - **Affects**: COPPA (parental deletion rights), FERPA (access/amendment rights), SOC 2 (data lifecycle)
 - **Remediation**: Design retention policies for call logs, contacts, and account data. Implement hard-delete capability for account removal. Add data export endpoint.
 - **Priority**: P2 — must fix before paid users
+
+## CD-006: Phone schedules lack timezone field
+- **Status**: Open
+- **Phase**: Parental controls (v1)
+- **What**: Phone schedules store active_start/active_end as naive times. The `_is_in_active_window` check uses server local time, which assumes the server is colocated with the phone.
+- **Why**: Timezone selection adds UI complexity and requires per-DID storage. Server local time is acceptable for MVP self-hosted deployments.
+- **Affects**: COPPA (accurate parental controls enforcement)
+- **Remediation**: Add a `timezone` field to `ParentalControls` model scoped to the phone's physical location (not the server or the user's browser). Convert schedule times to the DID's timezone before comparison. Expose timezone selector in the frontend.
+- **Priority**: P2 — should fix before multi-timezone user base
+
+## CD-007: Hand-written TypeScript API types not yet generated via orval
+- **Status**: Open
+- **Phase**: Parental controls (v1)
+- **What**: TypeScript types in `frontend/src/types/` are hand-written to match Pydantic models instead of being auto-generated from the OpenAPI spec via orval.
+- **Why**: orval codegen pipeline not yet set up. Hand-written types were faster for initial feature development.
+- **Affects**: Type drift risk between backend and frontend
+- **Remediation**: Configure orval to generate TypeScript types and request functions from FastAPI's OpenAPI spec. Replace hand-written types with generated ones. Add `pnpm run generate-api` to CI.
+- **Priority**: P2 — should fix before adding more API endpoints

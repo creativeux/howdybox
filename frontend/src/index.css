@@ -16,3 +16,215 @@
     transform: translateY(0);
   }
 }
+
+/* ---- Parental Controls: Analog Switchboard ---- */
+
+@keyframes panelReveal {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes pulseGlow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(194, 125, 14, 0);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(194, 125, 14, 0.15);
+  }
+}
+
+@keyframes statusPulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
+  }
+}
+
+.pc-panel {
+  animation: panelReveal 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.pc-panel:nth-child(1) { animation-delay: 0ms; }
+.pc-panel:nth-child(2) { animation-delay: 60ms; }
+.pc-panel:nth-child(3) { animation-delay: 120ms; }
+.pc-panel:nth-child(4) { animation-delay: 180ms; }
+.pc-panel:nth-child(5) { animation-delay: 240ms; }
+.pc-panel:nth-child(6) { animation-delay: 300ms; }
+.pc-panel:nth-child(7) { animation-delay: 360ms; }
+.pc-panel:nth-child(8) { animation-delay: 420ms; }
+.pc-panel:nth-child(9) { animation-delay: 480ms; }
+.pc-panel:nth-child(10) { animation-delay: 540ms; }
+.pc-panel:nth-child(11) { animation-delay: 600ms; }
+.pc-panel:nth-child(12) { animation-delay: 660ms; }
+
+/* Shared card panel reveal (used across all pages) */
+.hb-card {
+  animation: panelReveal 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.hb-card:nth-child(1) { animation-delay: 0ms; }
+.hb-card:nth-child(2) { animation-delay: 60ms; }
+.hb-card:nth-child(3) { animation-delay: 120ms; }
+.hb-card:nth-child(4) { animation-delay: 180ms; }
+.hb-card:nth-child(5) { animation-delay: 240ms; }
+.hb-card:nth-child(6) { animation-delay: 300ms; }
+.hb-card:nth-child(7) { animation-delay: 360ms; }
+.hb-card:nth-child(8) { animation-delay: 420ms; }
+.hb-card:nth-child(9) { animation-delay: 480ms; }
+.hb-card:nth-child(10) { animation-delay: 540ms; }
+.hb-card:nth-child(11) { animation-delay: 600ms; }
+.hb-card:nth-child(12) { animation-delay: 660ms; }
+
+/* Physical rocker toggle */
+.rocker-track {
+  position: relative;
+  width: 52px;
+  height: 28px;
+  border-radius: 14px;
+  background: #d5cec2;
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.12),
+    0 1px 0 rgba(255, 255, 255, 0.6);
+  transition: background 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.rocker-track[data-active="true"] {
+  background: #c27d0e;
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.15),
+    0 0 0 3px rgba(194, 125, 14, 0.15),
+    0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+.rocker-track[data-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.rocker-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 24px;
+  height: 24px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #fff 0%, #f0ece4 100%);
+  box-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.15),
+    0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.rocker-track[data-active="true"] .rocker-thumb {
+  transform: translateX(24px);
+  background: linear-gradient(180deg, #fff 0%, #fdf5e6 100%);
+}
+
+/* Warm dot-grid texture */
+.pc-texture {
+  background-image: radial-gradient(circle, #d5cec2 0.5px, transparent 0.5px);
+  background-size: 16px 16px;
+}
+
+/* Contact card hover lift */
+.contact-card {
+  transition:
+    transform 0.2s cubic-bezier(0.4, 0, 0.2, 1),
+    box-shadow 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.contact-card:hover {
+  transform: translateY(-1px);
+  box-shadow:
+    0 4px 12px rgba(44, 35, 22, 0.08),
+    0 1px 3px rgba(44, 35, 22, 0.06);
+}
+
+/* Time input styling */
+.time-input {
+  appearance: none;
+  -webkit-appearance: none;
+  background: #faf7f2;
+  border: 1.5px solid #e0d8ca;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 14px;
+  color: #2c2316;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.time-input:focus {
+  outline: none;
+  border-color: #c27d0e;
+  box-shadow: 0 0 0 3px rgba(194, 125, 14, 0.12);
+}
+
+/* Schedule bar visual */
+.schedule-bar {
+  background: linear-gradient(90deg, #c27d0e 0%, #d4940a 50%, #c27d0e 100%);
+  border-radius: 4px;
+  height: 6px;
+  position: relative;
+}
+
+.schedule-bar::before,
+.schedule-bar::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #c27d0e;
+  border: 2px solid #faf7f2;
+}
+
+.schedule-bar::before { left: -2px; }
+.schedule-bar::after { right: -2px; }
+
+/* Diagnostics card: status dot pulse for healthy indicators */
+@keyframes dotPulse {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(45, 122, 79, 0.15); }
+  50% { box-shadow: 0 0 0 5px rgba(45, 122, 79, 0.08); }
+}
+
+.status-dot-pulse {
+  animation: dotPulse 3s ease-in-out infinite;
+}
+
+/* Diagnostics card: staggered row entrance */
+.diag-row {
+  animation: fadeSlideIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* International calls globe */
+@keyframes globeSpin {
+  from { transform: rotateY(0deg); }
+  to { transform: rotateY(360deg); }
+}
+
+.intl-globe {
+  perspective: 80px;
+}
+
+.intl-globe-spin {
+  animation: globeSpin 12s linear infinite;
+  transform-style: preserve-3d;
+}
+
+.intl-warning {
+  animation: fadeSlideIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+}

@@ -23,6 +23,12 @@ from app.models.diagnostics import (
     VoipMsTimeConditionsResponse,
     VoipMsVoicemailsResponse,
 )
+from app.models.parental_controls import (
+    VoipMsCreateVoicemailResponse,
+    VoipMsSetFilteringResponse,
+    VoipMsSetSubAccountResponse,
+    VoipMsSetTimeConditionResponse,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -139,9 +145,14 @@ class VoipMsClient:
             raise
         return VoipMsCallerIDFilteringResponse(**data)
 
-    async def get_time_conditions(self, account: str) -> VoipMsTimeConditionsResponse:
+    async def get_time_conditions(
+        self, account: str | None = None
+    ) -> VoipMsTimeConditionsResponse:
+        params: dict[str, str] = {}
+        if account:
+            params["account"] = account
         try:
-            data = await self._call("getTimeConditions", account=account)
+            data = await self._call("getTimeConditions", **params)
         except VoipMsError as exc:
             if exc.status == "no_timecondition":
                 return VoipMsTimeConditionsResponse(status="no_timecondition")
@@ -184,8 +195,9 @@ class VoipMsClient:
             raise
         return VoipMsForwardingsResponse(**data)
 
-    async def set_sub_account(self, **params: str) -> dict:
-        return await self._call("setSubAccount", **params)
+    async def set_sub_account(self, **params: str) -> VoipMsSetSubAccountResponse:
+        data = await self._call("setSubAccount", **params)
+        return VoipMsSetSubAccountResponse(**data)
 
     async def get_call_huntings(self) -> VoipMsCallHuntingsResponse:
         try:
@@ -222,6 +234,88 @@ class VoipMsClient:
                 return VoipMsSIPURIsResponse(status="no_sipuri")
             raise
         return VoipMsSIPURIsResponse(**data)
+
+    # --- Parental controls write methods ---
+
+    async def set_caller_id_filtering(
+        self,
+        callerid: str,
+        did: str,
+        routing: str,
+        note: str = "",
+    ) -> VoipMsSetFilteringResponse:
+        data = await self._call(
+            "setCallerIDFiltering",
+            callerid=callerid,
+            did=did,
+            routing=routing,
+            note=note,
+        )
+        return VoipMsSetFilteringResponse(**data)
+
+    async def del_caller_id_filtering(self, filtering: str) -> None:
+        await self._call("delCallerIDFiltering", filtering=filtering)
+
+    async def set_time_condition(
+        self,
+        name: str,
+        routing_match: str,
+        routing_nomatch: str,
+        starthour: str,
+        startminute: str,
+        endhour: str,
+        endminute: str,
+        weekdaystart: str,
+        weekdayend: str,
+        timecondition: str | None = None,
+    ) -> VoipMsSetTimeConditionResponse:
+        params: dict[str, str] = {
+            "name": name,
+            "routing_match": routing_match,
+            "routing_nomatch": routing_nomatch,
+            "starthour": starthour,
+            "startminute": startminute,
+            "endhour": endhour,
+            "endminute": endminute,
+            "weekdaystart": weekdaystart,
+            "weekdayend": weekdayend,
+        }
+        if timecondition is not None:
+            params["timecondition"] = timecondition
+        data = await self._call("setTimeCondition", **params)
+        return VoipMsSetTimeConditionResponse(**data)
+
+    async def del_time_condition(self, timecondition: str) -> None:
+        try:
+            await self._call("delTimeCondition", timecondition=timecondition)
+        except VoipMsError as exc:
+            if exc.status == "invalid_timecondition":
+                logger.warning(
+                    "Time condition %s already deleted (possible config drift)",
+                    timecondition,
+                )
+                return
+            raise
+
+    async def set_did_routing(self, did: str, routing: str) -> None:
+        await self._call("setDIDRouting", did=did, routing=routing)
+
+    async def create_voicemail(
+        self,
+        digits: str,
+        name: str,
+        password: str,
+        email: str = "",
+    ) -> VoipMsCreateVoicemailResponse:
+        params: dict[str, str] = {
+            "digits": digits,
+            "name": name,
+            "password": password,
+        }
+        if email:
+            params["email"] = email
+        data = await self._call("createVoicemail", **params)
+        return VoipMsCreateVoicemailResponse(**data)
 
     async def close(self) -> None:
         await self._http.aclose()

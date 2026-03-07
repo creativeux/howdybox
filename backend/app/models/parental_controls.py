@@ -1,0 +1,304 @@
+import re
+import uuid
+from datetime import UTC, datetime, time
+from enum import StrEnum
+
+from pydantic import BaseModel, field_validator, model_validator
+from sqlalchemy import UniqueConstraint
+from sqlmodel import Field, SQLModel
+from sqlmodel.sql.sqltypes import AutoString
+
+# --- Enums ---
+
+
+class AfterHoursAction(StrEnum):
+    VOICEMAIL = "voicemail"
+    BUSY = "busy"
+
+
+class ScheduleType(StrEnum):
+    WEEKDAY = "weekday"
+    WEEKEND = "weekend"
+
+
+# --- Database Models (SQLModel — Source of Truth) ---
+
+
+class ParentalControls(SQLModel, table=True):
+    """Per-DID parental controls state."""
+
+    __tablename__ = "parental_controls"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    did: str = Field(unique=True, index=True)
+    sub_account_id: str
+    voicemail_id: str
+    enabled: bool = Field(default=False)
+    lock_international: bool = Field(default=True)
+    after_hours_action: AfterHoursAction = Field(
+        default=AfterHoursAction.VOICEMAIL, sa_type=AutoString()
+    )
+    allow_all_callers: bool = Field(default=False)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class AllowedContact(SQLModel, table=True):
+    """A phone number approved to reach this DID."""
+
+    __tablename__ = "allowed_contact"
+    __table_args__ = (
+        UniqueConstraint("did", "phone_number", name="uq_contact_did_phone"),
+    )
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    did: str = Field(index=True)
+    phone_number: str
+    display_name: str
+    voipms_filtering_id: str = Field(default="")
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class PhoneSchedule(SQLModel, table=True):
+    """Active hours schedule for a DID."""
+
+    __tablename__ = "phone_schedule"
+    __table_args__ = (
+        UniqueConstraint("did", "schedule_type", name="uq_schedule_did_type"),
+    )
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    did: str = Field(index=True)
+    schedule_type: ScheduleType
+    active_start: time
+    active_end: time
+    voipms_tc_id: str = Field(default="")
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+# --- VoIP.ms Write Response Models (Client layer) ---
+
+
+class VoipMsSetFilteringResponse(BaseModel):
+    """Response from setCallerIDFiltering."""
+
+    status: str
+    filtering: str
+
+    @field_validator("filtering", mode="before")
+    @classmethod
+    def _coerce_filtering(cls, v: object) -> str:
+        return str(v)
+
+
+class VoipMsSetTimeConditionResponse(BaseModel):
+    """Response from setTimeCondition."""
+
+    status: str
+    timecondition: str
+
+    @field_validator("timecondition", mode="before")
+    @classmethod
+    def _coerce_timecondition(cls, v: object) -> str:
+        return str(v)
+
+
+class VoipMsSetSubAccountResponse(BaseModel):
+    """Response from setSubAccount."""
+
+    status: str
+
+
+class VoipMsCreateVoicemailResponse(BaseModel):
+    """Response from createVoicemail."""
+
+    status: str
+
+
+# --- Account-Level Option Schemas ---
+
+
+class DIDOption(BaseModel):
+    """A DID available in the VoIP.ms account."""
+
+    did: str
+    description: str
+
+
+class VoicemailOption(BaseModel):
+    """A voicemail box available in the VoIP.ms account."""
+
+    mailbox: str
+    name: str
+
+
+# --- API Request Schemas ---
+
+
+class EnableControlsRequest(BaseModel):
+    """Request body for POST /controls/enable."""
+
+    voicemail_id: str | None = None
+
+
+class AddContactRequest(BaseModel):
+    """Request body for POST /contacts."""
+
+    phone_number: str = Field(min_length=1)
+    display_name: str = Field(min_length=1, max_length=100)
+
+    @field_validator("phone_number", "display_name", mode="before")
+    @classmethod
+    def _strip_whitespace(cls, v: str) -> str:
+        if isinstance(v, str):
+            return v.strip()
+        return v
+
+
+class ScheduleInput(BaseModel):
+    """Single schedule entry in set-schedule request."""
+
+    schedule_type: ScheduleType
+    active_start: str  # HH:MM
+    active_end: str  # HH:MM
+
+    @field_validator("active_start", "active_end")
+    @classmethod
+    def _validate_time_format(cls, v: str) -> str:
+        if not re.match(r"^([01]\d|2[0-3]):[0-5]\d$", v):
+            msg = "Time must be in HH:MM format (00:00-23:59)"
+            raise ValueError(msg)
+        return v
+
+    @model_validator(mode="after")
+    def _validate_start_before_end(self) -> "ScheduleInput":
+        sh, sm = map(int, self.active_start.split(":"))
+        eh, em = map(int, self.active_end.split(":"))
+        if (sh, sm) >= (eh, em):
+            msg = "Active hours start must be before end"
+            raise ValueError(msg)
+        return self
+
+
+class SetSchedulesRequest(BaseModel):
+    """Request body for PUT /schedule."""
+
+    schedules: list[ScheduleInput]
+
+
+class SetAfterHoursActionRequest(BaseModel):
+    """Request body for PUT /controls/after-hours."""
+
+    after_hours_action: AfterHoursAction
+
+
+class SetAllowAllCallersRequest(BaseModel):
+    """Request body for PUT /controls/allow-all."""
+
+    allow_all_callers: bool
+
+
+class SetLockInternationalRequest(BaseModel):
+    """Request body for PUT /controls/lock-international."""
+
+    lock_international: bool
+
+
+# --- API Response Schemas ---
+
+
+class ContactResponse(BaseModel):
+    """Single allowed contact for API responses."""
+
+    id: str
+    phone_number: str
+    display_name: str
+    created_at: str
+
+
+class ScheduleResponse(BaseModel):
+    """Schedule for API responses."""
+
+    schedule_type: ScheduleType
+    active_start: str  # HH:MM
+    active_end: str  # HH:MM
+
+
+class ControlsStatusResponse(BaseModel):
+    """Full parental controls status for a DID."""
+
+    did: str
+    enabled: bool
+    lock_international: bool
+    voicemail_id: str
+    after_hours_action: AfterHoursAction
+    allow_all_callers: bool
+    contacts: list[ContactResponse]
+    schedules: list[ScheduleResponse]
+
+
+class ContactListResponse(BaseModel):
+    """API response for GET /contacts."""
+
+    contacts: list[ContactResponse]
+    total: int
+
+
+# --- Utilities ---
+
+
+def normalize_phone_number(raw: str) -> str:
+    """Strip all non-digit characters.
+
+    Raises ValueError if result contains no digits.
+
+    Note: No length or format validation is performed — the resulting
+    digit string is passed through to VoIP.ms as-is.
+    """
+    digits = re.sub(r"\D", "", raw)
+    if not digits:
+        raise ValueError("Phone number must contain at least one digit")
+    return digits
+
+
+# --- Service Exceptions ---
+
+
+class NotConfiguredError(Exception):
+    """Parental controls not configured for a DID."""
+
+    def __init__(self, did: str):
+        self.did = did
+        super().__init__("Parental controls not configured for this phone")
+
+
+class DuplicateContactError(Exception):
+    """Contact phone number already in allowlist."""
+
+    def __init__(self) -> None:
+        super().__init__("This phone number is already in the allowlist")
+
+
+class AlreadyEnabledError(Exception):
+    """Controls are already enabled."""
+
+    def __init__(self) -> None:
+        super().__init__("Parental controls are already enabled for this phone")
+
+
+class AlreadyDisabledError(Exception):
+    """Controls are already disabled."""
+
+    def __init__(self) -> None:
+        super().__init__("Parental controls are already disabled for this phone")
+
+
+class MultipleVoicemailsError(Exception):
+    """Multiple voicemails exist, need to pick one."""
+
+    def __init__(self, voicemails: list[VoicemailOption]) -> None:
+        self.voicemails = voicemails
+        super().__init__(
+            "Multiple voicemail boxes found. Please specify a voicemail_id."
+        )

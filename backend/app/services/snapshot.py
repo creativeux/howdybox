@@ -5,6 +5,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from pydantic import BaseModel
+from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import Session, select
 
 from app.clients.voipms import VoipMsClient
@@ -19,6 +20,7 @@ from app.models.snapshot import (
     SnapshotStatus,
     SnapshotSummary,
 )
+from app.repositories.parental_controls import ParentalControlsRepository
 from app.repositories.snapshot import SnapshotRepository
 
 logger = logging.getLogger(__name__)
@@ -47,6 +49,48 @@ class SnapshotService:
 
     async def close(self) -> None:
         await self._client.close()
+
+    def _build_pc_context(self, did: str) -> dict[str, Any] | None:
+        """Build parental controls context dict for anomaly checks."""
+        if not did:
+            return None
+        try:
+            pc_repo = ParentalControlsRepository(self._session)
+            controls = pc_repo.get_controls(did)
+            if controls is None or not controls.enabled:
+                return None
+            contacts = pc_repo.get_contacts(did)
+            schedules = pc_repo.get_schedules(did)
+            return {
+                "enabled": controls.enabled,
+                "voicemail_id": controls.voicemail_id,
+                "sub_account_id": controls.sub_account_id,
+                "allow_all_callers": controls.allow_all_callers,
+                "after_hours_action": controls.after_hours_action.value,
+                "contacts": [
+                    {
+                        "phone_number": c.phone_number,
+                        "voipms_filtering_id": c.voipms_filtering_id,
+                    }
+                    for c in contacts
+                ],
+                "schedules": [
+                    {
+                        "schedule_type": s.schedule_type.value,
+                        "voipms_tc_id": s.voipms_tc_id,
+                        "active_start": s.active_start.strftime("%H:%M"),
+                        "active_end": s.active_end.strftime("%H:%M"),
+                    }
+                    for s in schedules
+                ],
+            }
+        except SQLAlchemyError:
+            logger.error(
+                "Failed to load parental controls context for DID %s",
+                did,
+                exc_info=True,
+            )
+            return {"_error": "Failed to load parental controls from database"}
 
     async def capture(
         self, account: str | None = None
@@ -196,7 +240,10 @@ class SnapshotService:
             )
 
             did = self._repo.extract_did(did_info, sub_account)
-            anomalies = self._repo.compute_anomalies(snapshot_data)
+
+            # Build parental controls context for anomaly checks
+            pc_context = self._build_pc_context(did)
+            anomalies = self._repo.compute_anomalies(snapshot_data, pc_context)
 
             # Mark FAILED if all critical sections failed
             if CRITICAL_SECTIONS.issubset(collection_errors.keys()):

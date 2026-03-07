@@ -5,6 +5,7 @@ import logging
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
+from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import Session
 
 from app.clients.voipms import VoipMsError
@@ -28,11 +29,12 @@ router = APIRouter()
 @router.get("/api/diagnostics", response_model=DiagnosticsResponse)
 async def get_diagnostics(
     account: str | None = None,
+    session: Session = Depends(get_session),
 ) -> DiagnosticsResponse:
     if account is not None and not account.strip():
         raise HTTPException(400, detail="Account parameter cannot be empty")
 
-    service = DiagnosticsService()
+    service = DiagnosticsService(session=session)
     try:
         return await service.run_diagnostics(account=account)
     except VoipMsError as exc:
@@ -46,11 +48,6 @@ async def get_diagnostics(
         raise HTTPException(
             502,
             detail="Unable to reach phone service. Please try again later.",
-        ) from exc
-    except Exception as exc:
-        logger.error("Unexpected error fetching diagnostics: %s", exc, exc_info=True)
-        raise HTTPException(
-            500, detail="An unexpected error occurred. Please try again."
         ) from exc
     finally:
         await service.close()
@@ -125,15 +122,6 @@ async def check_registration_interval(
         ) from exc
     except ValueError as exc:
         raise HTTPException(404, detail=str(exc)) from exc
-    except Exception as exc:
-        logger.error(
-            "Unexpected error checking registration interval: %s",
-            exc,
-            exc_info=True,
-        )
-        raise HTTPException(
-            500, detail="An unexpected error occurred. Please try again."
-        ) from exc
     finally:
         await service.close()
 
@@ -166,10 +154,33 @@ async def fix_registration_interval(
         ) from exc
     except ValueError as exc:
         raise HTTPException(404, detail=str(exc)) from exc
-    except Exception as exc:
-        logger.error("Unexpected error during remediation: %s", exc, exc_info=True)
+    finally:
+        await service.close()
+
+
+@router.post(
+    "/api/diagnostics/remediate/parental-controls-sync",
+    response_model=RemediationResult,
+)
+async def sync_parental_controls(
+    did: str,
+    session: Session = Depends(get_session),
+) -> RemediationResult:
+    if not did.strip():
+        raise HTTPException(400, detail="DID parameter cannot be empty")
+
+    service = RemediationService(session=session)
+    try:
+        return await service.sync_parental_controls(did=did)
+    except VoipMsError as exc:
+        raise HTTPException(502, detail="Unable to sync parental controls") from exc
+    except httpx.TimeoutException as exc:
+        raise HTTPException(504, detail="Request timed out. Please try again.") from exc
+    except httpx.HTTPError as exc:
+        logger.error("VoIP.ms connection failure: %s", exc, exc_info=True)
         raise HTTPException(
-            500, detail="An unexpected error occurred. Please try again."
+            502,
+            detail="Unable to reach phone service. Please try again later.",
         ) from exc
     finally:
         await service.close()
@@ -185,7 +196,7 @@ async def list_snapshots(
     try:
         service = SnapshotService(session)
         return service.list_snapshots()
-    except Exception as exc:
+    except SQLAlchemyError as exc:
         logger.error("Failed to list snapshots: %s", exc, exc_info=True)
         raise HTTPException(500, detail="Unable to load snapshot history") from exc
 
@@ -206,6 +217,6 @@ async def get_snapshot(
         return report
     except HTTPException:
         raise
-    except Exception as exc:
+    except SQLAlchemyError as exc:
         logger.error("Failed to load snapshot %s: %s", snapshot_id, exc, exc_info=True)
         raise HTTPException(500, detail="Unable to load snapshot report") from exc

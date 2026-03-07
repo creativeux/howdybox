@@ -14,7 +14,7 @@ export function CallRow({
 
   return (
     <div
-      className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-gray-50/80"
+      className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-[#f0ece4]"
       style={
         animationDelay != null
           ? {
@@ -32,13 +32,13 @@ export function CallRow({
         <div
           className={`flex h-9 w-9 items-center justify-center rounded-full text-sm font-medium ${
             call.direction === "incoming"
-              ? "bg-emerald-50 text-emerald-600"
-              : "bg-blue-50 text-blue-600"
+              ? "bg-[#2d7a4f]/10 text-[#2d7a4f]"
+              : "bg-[#c27d0e]/10 text-[#c27d0e]"
           }`}
         >
           {call.direction === "incoming" ? "\u2199" : "\u2197"}
         </div>
-        <span className="absolute -bottom-1 -right-1.5 rounded-full bg-gray-700 px-1 py-px font-mono text-[0.55rem] font-medium leading-tight text-white shadow-sm">
+        <span className="absolute -bottom-1 -right-1.5 rounded-full bg-[#2c2316] px-1 py-px font-mono text-[0.55rem] font-medium leading-tight text-white shadow-sm">
           {call.duration_seconds > 0 ? call.duration_display : "\u2014"}
         </span>
       </div>
@@ -46,9 +46,9 @@ export function CallRow({
       {/* Caller info */}
       <div className="min-w-0 flex-1">
         {name && (
-          <p className="truncate text-sm font-medium text-gray-900">{name}</p>
+          <p className="truncate text-sm font-medium text-[#2c2316]">{name}</p>
         )}
-        <p className="font-mono text-[0.7rem] tabular-nums tracking-tight text-gray-500">
+        <p className="font-mono text-[0.7rem] tabular-nums tracking-tight text-[#8c7e6e]">
           {formatPhoneNumber(call.phone_number)}
         </p>
       </div>
@@ -61,7 +61,7 @@ export function CallRow({
           <span className={`inline-block h-1 w-1 rounded-full ${dispo.dot}`} />
           {dispo.label}
         </span>
-        <p className="mt-0.5 text-[0.65rem] text-gray-400" title={call.date}>
+        <p className="mt-0.5 text-[0.65rem] text-[#b0a494]" title={call.date}>
           {relativeTime(call.date)}
         </p>
       </div>
