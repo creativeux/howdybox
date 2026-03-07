@@ -26,7 +26,8 @@ It should be updated whenever a significant change occurs in the architecture, r
     -   Exhaustive VoIP.ms state snapshot for a DID + sub-account, rendered as a structured configuration report with anomaly flags. Triggered from phone status card on dashboard + dedicated `/diagnostic` page. Forces VoIP.ms client API coverage. Pluggable analyzers (inbound call failure, etc.) are future work on top of this data.
 
 ### 1. MVP — "First Dial Tone"
--   [ ] **Guided Setup Wizard**: Not started — hardware prep, account connection (self-hosted/hosted fork), DID purchase, sub-account, HT801 config
+-   [ ] **Guided Setup Wizard**: Spec complete, ready for implementation — `specs/2026-03-06_feature_guidedSetupWizard/`
+    -   8-step wizard: welcome → account connection → hardware guide → DID purchase → sub-account → ATA config → E911 → test call. Full VoIP.ms API automation, inline hardware guide, mandatory E911. Self-hosted only for MVP. 18 API endpoints, 3 DB tables (VoipmsAccount, Phone, WizardSession), Fernet encryption for credentials. Depends on codebase boilerplate.
 -   [ ] **Balance & Credit Visibility**: Not started
 -   [ ] **Call Log Dashboard**: Spec complete, ready for implementation — `specs/2026-03-04_feature_callLoggingDashboard/`
 -   *v0.1 "Dial Tone" release point — functional managed home phone*
@@ -63,6 +64,7 @@ Tracked in `glados/compliance-debt.md`. Philosophy: `glados/philosophies/complia
 - Nomorobo API access/pricing needs research before spam protection implementation
 
 ## Recent Changes
+- 2026-03-06: Guided Setup Wizard spec complete — 8-step wizard, 18 API endpoints, 3 DB tables, Fernet encryption, 2 wizard paths (full/has-hardware), auto-advance for returning users, E911 with skip-with-warning. See `specs/2026-03-06_feature_guidedSetupWizard/`
 - 2026-03-05: Parental Controls feature spec complete — allowlist, weekday/weekend schedules, international lock, transactional VoIP.ms push. See `specs/2026-03-05_feature_parentalControls/`
 - 2026-03-05: Manual VoIP.ms diagnostic performed — root cause: NAT binding expiration. Report at `docs/voipms/diagnostic-report-2026-03-05.md`
 - 2026-03-05: VoIP Diagnostic Tool feature planned — `specs/2026-03-05_feature_voipDiagnostic/`

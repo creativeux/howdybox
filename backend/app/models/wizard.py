@@ -1,0 +1,342 @@
+import uuid
+from datetime import UTC, datetime
+from enum import StrEnum
+
+from pydantic import BaseModel
+from sqlalchemy import JSON, Column
+from sqlmodel import Field, SQLModel
+from sqlmodel.sql.sqltypes import AutoString
+
+# --- Enums ---
+
+
+class WizardPath(StrEnum):
+    FULL = "full"
+    HAS_HARDWARE = "has_hardware"
+
+
+class WizardStep(StrEnum):
+    WELCOME = "welcome"
+    ACCOUNT_CONNECTION = "account_connection"
+    HARDWARE_GUIDE = "hardware_guide"
+    DID_PURCHASE = "did_purchase"
+    SUB_ACCOUNT = "sub_account"
+    ATA_CONFIG = "ata_config"
+    E911_SETUP = "e911_setup"
+    TEST_CALL = "test_call"
+    COMPLETE = "complete"
+
+
+class PhoneStatus(StrEnum):
+    PROVISIONING = "provisioning"
+    ACTIVE = "active"
+    ERROR = "error"
+
+
+class BillingType(StrEnum):
+    PER_MINUTE = "per_minute"
+    FLAT = "flat"
+
+
+# --- Database Models (SQLModel — Source of Truth) ---
+
+
+class VoipmsAccount(SQLModel, table=True):
+    """VoIP.ms API credentials for a user. One per user."""
+
+    __tablename__ = "voipms_account"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    user_id: uuid.UUID = Field(index=True, unique=True)
+    api_username: str
+    encrypted_api_password: str
+    voipms_account_id: str = Field(default="")
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class Phone(SQLModel, table=True):
+    """A configured phone line — one DID + one sub-account.
+
+    User -> Phone is 1:many. Each wizard run creates one Phone record.
+    All queries filter by user_id (multi-tenant ready).
+    """
+
+    __tablename__ = "phone"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    user_id: uuid.UUID = Field(index=True)
+    did: str = Field(index=True)
+    friendly_name: str = Field(default="")
+    sub_account_id: str = Field(default="")
+    sub_account_name: str = Field(default="")
+    encrypted_sub_account_password: str = Field(default="")
+    pop_server: str = Field(default="")
+    billing_type: BillingType = Field(sa_type=AutoString())
+    status: PhoneStatus = Field(default=PhoneStatus.PROVISIONING, sa_type=AutoString())
+    e911_configured: bool = Field(default=False)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class WizardSession(SQLModel, table=True):
+    """Tracks wizard progress. One active session per user at a time."""
+
+    __tablename__ = "wizard_session"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    user_id: uuid.UUID = Field(index=True)
+    path: WizardPath = Field(sa_type=AutoString())
+    current_step: WizardStep = Field(default=WizardStep.WELCOME, sa_type=AutoString())
+    phone_id: uuid.UUID | None = Field(default=None)
+    step_data: dict = Field(default_factory=dict, sa_column=Column(JSON))
+    is_active: bool = Field(default=True)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+# --- Step ordering ---
+
+FULL_STEPS = [
+    WizardStep.WELCOME,
+    WizardStep.ACCOUNT_CONNECTION,
+    WizardStep.HARDWARE_GUIDE,
+    WizardStep.SUB_ACCOUNT,
+    WizardStep.DID_PURCHASE,
+    WizardStep.ATA_CONFIG,
+    WizardStep.E911_SETUP,
+    WizardStep.TEST_CALL,
+    WizardStep.COMPLETE,
+]
+
+HAS_HARDWARE_STEPS = [
+    WizardStep.WELCOME,
+    WizardStep.ACCOUNT_CONNECTION,
+    WizardStep.SUB_ACCOUNT,
+    WizardStep.DID_PURCHASE,
+    WizardStep.ATA_CONFIG,
+    WizardStep.E911_SETUP,
+    WizardStep.TEST_CALL,
+    WizardStep.COMPLETE,
+]
+
+
+def get_steps(path: WizardPath) -> list[WizardStep]:
+    if path == WizardPath.FULL:
+        return FULL_STEPS
+    return HAS_HARDWARE_STEPS
+
+
+# --- Request Models ---
+
+
+class StartWizardRequest(BaseModel):
+    path: WizardPath
+
+
+class ConnectAccountRequest(BaseModel):
+    api_username: str
+    api_password: str
+
+
+class PurchaseNumberRequest(BaseModel):
+    did: str
+    billing_type: BillingType
+    friendly_name: str = ""
+
+
+class CreateSubAccountRequest(BaseModel):
+    username: str | None = None
+    pop_server: str | None = None
+
+
+class ConfigureE911Request(BaseModel):
+    full_name: str
+    street_number: str
+    street_name: str
+    city: str
+    state: str
+    zip_code: str
+    email: str
+    address_type: str
+    country: str = "US"
+    language: str = "EN"
+
+
+class SkipE911Request(BaseModel):
+    acknowledged: bool
+
+
+# --- Response Models ---
+
+
+class WizardStatusResponse(BaseModel):
+    session_id: str
+    path: WizardPath
+    current_step: WizardStep
+    phone_id: str | None = None
+    step_data: dict
+    account_connected: bool
+    account_username: str | None = None
+    existing_phones: list[str]
+
+
+class ServerIPResponse(BaseModel):
+    ip: str
+
+
+class AccountConnectionResponse(BaseModel):
+    connected: bool
+    balance: str
+    low_balance_warning: bool
+    server_ip: str
+
+
+class LocationOption(BaseModel):
+    value: str
+    label: str
+
+
+class LocationsResponse(BaseModel):
+    country: str
+    locations: list[LocationOption]
+
+
+class RateCenterOption(BaseModel):
+    value: str
+    label: str
+
+
+class RateCentersResponse(BaseModel):
+    rate_centers: list[RateCenterOption]
+
+
+class AvailableNumber(BaseModel):
+    did: str
+    display_number: str
+    rate_center: str
+    per_minute_monthly: str
+    per_minute_rate: str
+    flat_monthly: str
+    flat_rate: str
+    setup_fee: str
+    sms_capable: bool
+
+
+class AvailableNumbersResponse(BaseModel):
+    numbers: list[AvailableNumber]
+    total: int
+
+
+class PurchaseNumberResponse(BaseModel):
+    did: str
+    display_number: str
+    monthly_cost: str
+    billing_type: BillingType
+    phone_id: str
+
+
+class ServerOption(BaseModel):
+    hostname: str
+    name: str
+    pop: str
+    country: str
+    recommended: bool
+
+
+class ServersResponse(BaseModel):
+    servers: list[ServerOption]
+    default_server: str
+
+
+class SubAccountResponse(BaseModel):
+    sub_account_name: str
+    sip_username: str
+    sip_password: str
+    pop_server: str
+
+
+class ATAConfigResponse(BaseModel):
+    primary_sip_server: str
+    sip_user_id: str
+    authenticate_id: str
+    authenticate_password: str
+    nat_traversal: str
+    stun_server: str
+    use_random_sip_port: bool
+    use_random_rtp_port: bool
+
+
+class E911AddressType(BaseModel):
+    code: str
+    label: str
+
+
+class E911AddressTypesResponse(BaseModel):
+    address_types: list[E911AddressType]
+
+
+class E911ConfigResponse(BaseModel):
+    configured: bool
+    did: str
+    address_summary: str
+
+
+class RegistrationStatusResponse(BaseModel):
+    registered: bool
+    server: str | None = None
+    register_ip: str | None = None
+
+
+class WizardCompleteResponse(BaseModel):
+    phone_id: str
+    did: str
+    display_number: str
+    friendly_name: str
+    pop_server: str
+    e911_configured: bool
+    status: PhoneStatus
+
+
+# --- Service Exceptions ---
+
+
+class AccountNotConnectedError(Exception):
+    def __init__(self) -> None:
+        super().__init__(
+            "VoIP.ms account not connected. Complete the account connection step first."
+        )
+
+
+class NoActiveSessionError(Exception):
+    def __init__(self) -> None:
+        super().__init__("No active setup wizard session.")
+
+
+class InsufficientBalanceError(Exception):
+    def __init__(self, balance: str, required: str) -> None:
+        self.balance = balance
+        self.required = required
+        super().__init__(f"Insufficient balance: ${balance} (need ${required})")
+
+
+class WizardNotCancellableError(Exception):
+    def __init__(self) -> None:
+        super().__init__(
+            "Cannot cancel wizard after a phone number has been purchased."
+        )
+
+
+class DIDNotAvailableError(Exception):
+    def __init__(self) -> None:
+        super().__init__("That number is no longer available.")
+
+
+class E911ProvisioningError(Exception):
+    def __init__(self, message: str = "") -> None:
+        self.message = message
+        super().__init__(message or "E911 provisioning failed.")
+
+
+class WizardStateError(Exception):
+    """Raised when a wizard operation is attempted out of order."""
