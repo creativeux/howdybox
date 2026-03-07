@@ -1,5 +1,4 @@
 import { DiagnosticsCard } from "../components/DiagnosticsCard";
-import { PhoneSwitcher } from "../components/PhoneSwitcher";
 import { RecentCallsCard } from "../components/RecentCallsCard";
 import { useBalance } from "../hooks/useBalance";
 import { useHealth } from "../hooks/useHealth";
@@ -32,8 +31,6 @@ export function Dashboard() {
                 System overview and recent activity
               </p>
             </div>
-
-            <PhoneSwitcher />
 
             {/* Balance — compact header display */}
             <div className="flex items-center gap-2 text-right">

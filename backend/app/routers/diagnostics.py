@@ -57,17 +57,20 @@ async def get_diagnostics(
 @router.get("/api/diagnostics/snapshot")
 async def capture_snapshot(
     account: str | None = None,
+    did: str | None = None,
     session: Session = Depends(get_session),
 ) -> StreamingResponse:
     """SSE endpoint: streams progress events, then the complete report."""
     if account is not None and not account.strip():
         raise HTTPException(400, detail="Account parameter cannot be empty")
+    if did is not None and not did.strip():
+        raise HTTPException(400, detail="DID parameter cannot be empty")
 
     service = SnapshotService(session)
 
     async def event_stream():  # type: ignore[no-untyped-def]
         try:
-            async for event in service.capture(account=account):
+            async for event in service.capture(account=account, did=did):
                 if isinstance(event, SnapshotProgress):
                     yield (f"event: progress\ndata: {event.model_dump_json()}\n\n")
                 else:
@@ -192,11 +195,12 @@ async def sync_parental_controls(
     response_model=list[SnapshotSummary],
 )
 async def list_snapshots(
+    did: str | None = None,
     session: Session = Depends(get_session),
 ) -> list[SnapshotSummary]:
     try:
         service = SnapshotService(session)
-        return service.list_snapshots()
+        return service.list_snapshots(did=did)
     except SQLAlchemyError as exc:
         logger.error("Failed to list snapshots: %s", exc, exc_info=True)
         raise HTTPException(500, detail="Unable to load snapshot history") from exc

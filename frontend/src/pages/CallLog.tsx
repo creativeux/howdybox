@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useCallLog } from "../hooks/useCallLog";
+import { useSelectedPhone } from "../hooks/useSelectedPhone";
 import { CallRow } from "../components/CallRow";
 
 const PAGE_SIZE = 25;
@@ -17,6 +18,7 @@ function today(): string {
 type Filter = "all" | "missed";
 
 export function CallLog() {
+  const { selectedDid } = useSelectedPhone();
   const [dateFrom, setDateFrom] = useState(defaultDateFrom);
   const [dateTo, setDateTo] = useState(today);
   const [filter, setFilter] = useState<Filter>("all");
@@ -27,6 +29,7 @@ export function CallLog() {
     dateFrom,
     dateTo,
     disposition,
+    did: selectedDid,
   });
 
   const visibleCalls = data?.calls.slice(0, visibleCount) ?? [];

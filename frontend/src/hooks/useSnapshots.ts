@@ -2,10 +2,12 @@ import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "../api/client";
 import type { SnapshotReport, SnapshotSummary } from "../types/snapshot";
 
-export function useSnapshots() {
+export function useSnapshots(did?: string) {
+  const params = did ? `?did=${encodeURIComponent(did)}` : "";
   return useQuery({
-    queryKey: ["snapshots"],
-    queryFn: () => apiFetch<SnapshotSummary[]>("/api/diagnostics/snapshots"),
+    queryKey: ["snapshots", did],
+    queryFn: () =>
+      apiFetch<SnapshotSummary[]>(`/api/diagnostics/snapshots${params}`),
   });
 }
 
