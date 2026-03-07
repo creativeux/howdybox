@@ -5,6 +5,7 @@ import pytest
 from cryptography.fernet import Fernet
 from sqlmodel import Session, SQLModel, create_engine
 
+from app.clients.voipms import VoipMsError
 from app.models.balance import VoipMsBalanceResponse
 from app.models.voipms_wizard import (
     VoipMsIPResponse,
@@ -375,7 +376,9 @@ class TestCancelWizard:
         session.commit()
 
         mock_client = AsyncMock()
-        mock_client.del_sub_account = AsyncMock(side_effect=Exception("VoIP.ms error"))
+        mock_client.del_sub_account = AsyncMock(
+            side_effect=VoipMsError("error", "VoIP.ms error")
+        )
         mock_client.close = AsyncMock()
 
         with patch.object(service, "_get_client", return_value=mock_client):

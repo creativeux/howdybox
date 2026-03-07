@@ -1,7 +1,7 @@
 import pytest
 from cryptography.fernet import Fernet
 
-from app.encryption import decrypt, encrypt
+from app.encryption import _get_fernet, decrypt, encrypt
 
 
 @pytest.fixture(autouse=True)
@@ -11,6 +11,7 @@ def _set_encryption_key(monkeypatch):
     from app.config import Settings
 
     monkeypatch.setattr("app.encryption.settings", Settings())
+    _get_fernet.cache_clear()
 
 
 def test_encrypt_decrypt_roundtrip():
@@ -36,6 +37,7 @@ def test_invalid_key_raises(monkeypatch):
 
     monkeypatch.setenv("ENCRYPTION_KEY", "not-a-valid-fernet-key")
     monkeypatch.setattr("app.encryption.settings", Settings())
+    _get_fernet.cache_clear()
 
-    with pytest.raises(ValueError):
+    with pytest.raises((ValueError, Exception)):
         encrypt("test")

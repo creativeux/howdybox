@@ -4,7 +4,9 @@ import secrets
 import string
 import uuid
 from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 
+import httpx
 from sqlmodel import Session
 
 from app.clients.voipms import VoipMsClient, VoipMsError
@@ -13,12 +15,13 @@ from app.models.wizard import (
     AccountConnectionResponse,
     AccountNotConnectedError,
     ATAConfigResponse,
-    AvailableNumber,
     AvailableNumbersResponse,
     BillingType,
+    ConfigureE911Request,
     DIDNotAvailableError,
     E911AddressTypesResponse,
     E911ConfigResponse,
+    E911ProvisioningError,
     InsufficientBalanceError,
     LocationsResponse,
     NoActiveSessionError,
@@ -27,13 +30,14 @@ from app.models.wizard import (
     PurchaseNumberResponse,
     RateCentersResponse,
     RegistrationStatusResponse,
-    ServerOption,
+    ServerIPResponse,
     ServersResponse,
     SubAccountResponse,
     WizardCompleteResponse,
     WizardNotCancellableError,
     WizardPath,
     WizardSession,
+    WizardStateError,
     WizardStatusResponse,
     WizardStep,
     get_steps,
@@ -97,12 +101,13 @@ class WizardService:
 
     def _get_phone(self, ws: WizardSession) -> Phone:
         if ws.phone_id is None:
-            msg = "No phone associated with this wizard session"
-            raise ValueError(msg)
+            raise WizardStateError(
+                "No phone associated with this wizard session. "
+                "Complete the number purchase step first."
+            )
         phone = self._phone_repo.get_by_id(ws.phone_id)
         if phone is None:
-            msg = "Phone record not found"
-            raise ValueError(msg)
+            raise WizardStateError("Phone record not found.")
         return phone
 
     def _next_step(self, ws: WizardSession) -> WizardStep:
@@ -111,6 +116,21 @@ class WizardService:
         if idx + 1 < len(steps):
             return steps[idx + 1]
         return WizardStep.COMPLETE
+
+    # Keys in step_data that must never be sent to the frontend
+    _SENSITIVE_STEP_DATA_KEYS = frozenset({"encrypted_sub_account_password"})
+
+    def _sanitize_step_data(self, raw: dict) -> dict:
+        """Return step_data with sensitive keys stripped."""
+        sensitive = self._SENSITIVE_STEP_DATA_KEYS
+        return {
+            step: (
+                {k: v for k, v in data.items() if k not in sensitive}
+                if isinstance(data, dict)
+                else data
+            )
+            for step, data in raw.items()
+        }
 
     def _build_status(
         self,
@@ -124,7 +144,7 @@ class WizardService:
             path=ws.path,
             current_step=ws.current_step,
             phone_id=str(ws.phone_id) if ws.phone_id else None,
-            step_data=ws.step_data or {},
+            step_data=self._sanitize_step_data(ws.step_data or {}),
             account_connected=account is not None,
             account_username=account.api_username if account else None,
             existing_phones=[p.did for p in phones if p.status == PhoneStatus.ACTIVE],
@@ -217,9 +237,15 @@ class WizardService:
             try:
                 client = self._get_client(user_id)
                 await client.del_sub_account(id=sub_account_id)
-            except Exception:
-                logger.warning(
-                    "Failed to delete sub-account %s during wizard cancel",
+            except (
+                VoipMsError,
+                httpx.HTTPError,
+                httpx.TimeoutException,
+                AccountNotConnectedError,
+            ):
+                logger.error(
+                    "Failed to delete sub-account %s during wizard "
+                    "cancel. Manual cleanup may be required.",
                     sub_account_id,
                     exc_info=True,
                 )
@@ -236,7 +262,7 @@ class WizardService:
         if account is None:
             raise AccountNotConnectedError()
 
-        self._wizard_repo.advance_step(
+        ws = self._wizard_repo.advance_step(
             ws.id,
             WizardStep.ACCOUNT_CONNECTION,
             step_data={"completed_at": datetime.now(UTC).isoformat()},
@@ -248,11 +274,11 @@ class WizardService:
 
     # --- Step 2: Account Connection ---
 
-    async def get_server_ip(self) -> dict:
+    async def get_server_ip(self) -> ServerIPResponse:
         client = VoipMsClient()
         try:
             result = await client.get_ip()
-            return {"ip": result.ip}
+            return ServerIPResponse(ip=result.ip)
         finally:
             await client.close()
 
@@ -283,8 +309,8 @@ class WizardService:
             self._account_repo.create(user_id, api_username, encrypted)
 
         # Advance wizard
-        self._wizard_repo.set_current_step(ws.id, WizardStep.ACCOUNT_CONNECTION)
-        self._wizard_repo.advance_step(
+        ws = self._wizard_repo.set_current_step(ws.id, WizardStep.ACCOUNT_CONNECTION)
+        ws = self._wizard_repo.advance_step(
             ws.id,
             WizardStep.ACCOUNT_CONNECTION,
             step_data={
@@ -293,10 +319,14 @@ class WizardService:
             },
         )
         next_step = self._next_step(ws)
-        self._wizard_repo.set_current_step(ws.id, next_step)
+        ws = self._wizard_repo.set_current_step(ws.id, next_step)
         self._session.commit()
 
-        low_balance = float(balance) < float(MIN_BALANCE_ESTIMATE)
+        try:
+            low_balance = Decimal(balance) < Decimal(MIN_BALANCE_ESTIMATE)
+        except InvalidOperation:
+            logger.warning("Could not parse balance %r, assuming low", balance)
+            low_balance = True
         return AccountConnectionResponse(
             connected=True,
             balance=balance,
@@ -312,7 +342,7 @@ class WizardService:
         step: WizardStep,
     ) -> WizardStatusResponse:
         ws = self._get_active_session(user_id)
-        self._wizard_repo.advance_step(
+        ws = self._wizard_repo.advance_step(
             ws.id,
             step,
             step_data={"completed_at": datetime.now(UTC).isoformat()},
@@ -365,8 +395,7 @@ class WizardService:
         else:
             raw = await client.get_dids_can(location, ratecenter=rate_center)
 
-        numbers_raw = self._provisioning_repo.to_available_numbers(raw)
-        numbers = [AvailableNumber(**n) for n in numbers_raw]
+        numbers = self._provisioning_repo.to_available_numbers(raw)
         return AvailableNumbersResponse(numbers=numbers, total=len(numbers))
 
     async def purchase_number(
@@ -383,13 +412,19 @@ class WizardService:
         sub_data = ws.step_data.get("sub_account", {})
         sub_account_name = sub_data.get("sub_account_name", "")
         if not sub_account_name:
-            msg = "Sub-account must be created before purchasing a number"
-            raise ValueError(msg)
+            raise WizardStateError(
+                "Sub-account must be created before purchasing a number."
+            )
 
         # Check balance
         balance_resp = await client.get_balance()
         balance = balance_resp.balance.get("current_balance", "0.00")
-        if float(balance) < 1.00:
+        try:
+            balance_dec = Decimal(balance)
+        except InvalidOperation as exc:
+            logger.warning("Could not parse balance %r", balance)
+            raise InsufficientBalanceError(balance, "1.00") from exc
+        if balance_dec < Decimal("1.00"):
             raise InsufficientBalanceError(balance, "1.00")
 
         # Order DID — route to sub-account
@@ -408,27 +443,9 @@ class WizardService:
                 raise DIDNotAvailableError() from exc
             raise
 
-        # Set CallerID on sub-account so outbound calls work
-        # setSubAccount requires all mandatory fields even for partial updates
-        sub_account_id = sub_data.get("sub_account_id", "")
-        sub_password = decrypt(sub_data.get("encrypted_sub_account_password", ""))
-        await client.set_sub_account(
-            id=sub_account_id,
-            protocol="3",
-            auth_type="1",
-            password=sub_password,
-            device_type="2",
-            lock_international="1",
-            international_route="1",
-            music_on_hold="default",
-            allowed_codecs="ulaw;g729",
-            dtmf_mode="auto",
-            nat="yes",
-            canada_routing="1",
-            callerid_number=did,
-        )
-
-        # Create phone record with DID + sub-account info
+        # DID purchased — persist immediately so state is recoverable
+        # even if subsequent operations fail
+        monthly_cost = "0.85"  # default per-minute
         phone = self._phone_repo.create(
             user_id=user_id,
             did=did,
@@ -445,10 +462,6 @@ class WizardService:
             pop_server=sub_data.get("pop_server", ""),
         )
         self._wizard_repo.update_phone_id(ws.id, phone.id)
-
-        # Determine monthly cost
-        monthly_cost = "0.85"  # default per-minute
-
         self._wizard_repo.advance_step(
             ws.id,
             WizardStep.DID_PURCHASE,
@@ -460,8 +473,38 @@ class WizardService:
             },
         )
         next_step = self._next_step(ws)
-        self._wizard_repo.set_current_step(ws.id, next_step)
+        ws = self._wizard_repo.set_current_step(ws.id, next_step)
         self._session.commit()
+
+        # Set CallerID on sub-account so outbound calls work.
+        # This is a best-effort post-purchase step — failure here does
+        # not lose the DID since state is already persisted above.
+        sub_account_id = sub_data.get("sub_account_id", "")
+        sub_password = decrypt(sub_data.get("encrypted_sub_account_password", ""))
+        try:
+            await client.set_sub_account(
+                id=sub_account_id,
+                protocol="3",
+                auth_type="1",
+                password=sub_password,
+                device_type="2",
+                lock_international="1",
+                international_route="1",
+                music_on_hold="default",
+                allowed_codecs="ulaw;g729",
+                dtmf_mode="auto",
+                nat="yes",
+                canada_routing="1",
+                callerid_number=did,
+            )
+        except (VoipMsError, httpx.TimeoutException, httpx.HTTPError):
+            logger.error(
+                "Failed to set CallerID on sub-account %s after DID "
+                "purchase %s. CallerID may need manual configuration.",
+                sub_account_id,
+                did,
+                exc_info=True,
+            )
 
         return PurchaseNumberResponse(
             did=did,
@@ -476,8 +519,7 @@ class WizardService:
     async def get_servers(self, user_id: uuid.UUID) -> ServersResponse:
         client = self._get_client(user_id)
         raw = await client.get_servers_info()
-        servers_raw = self._provisioning_repo.to_server_options(raw)
-        servers = [ServerOption(**s) for s in servers_raw]
+        servers = self._provisioning_repo.to_server_options(raw)
 
         default = next(
             (s.hostname for s in servers if s.recommended),
@@ -612,32 +654,50 @@ class WizardService:
     async def configure_e911(
         self,
         user_id: uuid.UUID,
-        address: dict,
+        address: ConfigureE911Request,
     ) -> E911ConfigResponse:
         ws = self._get_active_session(user_id)
         phone = self._get_phone(ws)
         client = self._get_client(user_id)
 
-        # Validate then provision
-        await client.e911_validate(did=phone.did, **address)
-        await client.e911_provision(did=phone.did, **address)
+        addr = address.model_dump()
+
+        # Validate address with VoIP.ms
+        await client.e911_validate(did=phone.did, **addr)
+
+        # Provision — separate handling since validation passed
+        try:
+            await client.e911_provision(did=phone.did, **addr)
+        except (VoipMsError, httpx.TimeoutException, httpx.HTTPError) as exc:
+            logger.error(
+                "E911 provision failed after successful validation "
+                "for DID %s. Address was validated but provisioning "
+                "did not complete.",
+                phone.did,
+                exc_info=True,
+            )
+            raise E911ProvisioningError(
+                "E911 address was validated but provisioning failed. "
+                "Please try again. If the problem persists, contact "
+                "VoIP.ms support."
+            ) from exc
 
         self._phone_repo.update(phone.id, e911_configured=True)
-        self._wizard_repo.advance_step(
+        ws = self._wizard_repo.advance_step(
             ws.id,
             WizardStep.E911_SETUP,
             step_data={"completed_at": datetime.now(UTC).isoformat()},
         )
         next_step = self._next_step(ws)
-        self._wizard_repo.set_current_step(ws.id, next_step)
+        ws = self._wizard_repo.set_current_step(ws.id, next_step)
         self._session.commit()
 
         summary = (
-            f"{address.get('street_number', '')} "
-            f"{address.get('street_name', '')}, "
-            f"{address.get('city', '')}, "
-            f"{address.get('state', '')} "
-            f"{address.get('zip_code', '')}"
+            f"{address.street_number} "
+            f"{address.street_name}, "
+            f"{address.city}, "
+            f"{address.state} "
+            f"{address.zip_code}"
         )
         return E911ConfigResponse(
             configured=True,
@@ -647,7 +707,7 @@ class WizardService:
 
     async def skip_e911(self, user_id: uuid.UUID) -> WizardStatusResponse:
         ws = self._get_active_session(user_id)
-        self._wizard_repo.advance_step(
+        ws = self._wizard_repo.advance_step(
             ws.id,
             WizardStep.E911_SETUP,
             step_data={
@@ -670,8 +730,7 @@ class WizardService:
         client = self._get_client(user_id)
 
         raw = await client.get_registration_status(phone.sub_account_name)
-        result = self._provisioning_repo.to_registration_status(raw)
-        return RegistrationStatusResponse(**result)
+        return self._provisioning_repo.to_registration_status(raw)
 
     # --- Complete ---
 

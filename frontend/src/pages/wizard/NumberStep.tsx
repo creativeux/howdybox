@@ -83,11 +83,15 @@ export function NumberStep() {
   async function handlePurchase() {
     if (!selectedDid) return;
     resetPurchase();
-    await purchaseNumber({
-      did: selectedDid,
-      billingType,
-      friendlyName: friendlyName || undefined,
-    });
+    try {
+      await purchaseNumber({
+        did: selectedDid,
+        billingType,
+        friendlyName: friendlyName || undefined,
+      });
+    } catch {
+      // Error state is tracked by TanStack Query via purchaseError
+    }
   }
 
   return (

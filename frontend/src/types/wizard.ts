@@ -127,8 +127,8 @@ export interface E911ConfigResponse {
 
 export interface RegistrationStatusResponse {
   registered: boolean;
-  server: string;
-  register_ip: string;
+  server: string | null;
+  register_ip: string | null;
 }
 
 export interface WizardCompleteResponse {

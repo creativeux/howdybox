@@ -13,7 +13,14 @@ from app.models.voipms_wizard import (
     VoipMsRateCentersResponse,
     VoipMsStatesResponse,
 )
-from app.models.wizard import E911AddressType
+from app.models.wizard import (
+    AvailableNumber,
+    E911AddressType,
+    LocationOption,
+    RateCenterOption,
+    RegistrationStatusResponse,
+    ServerOption,
+)
 from app.utils.phone import format_phone_number
 
 
@@ -29,59 +36,68 @@ class VoipmsProvisioningRepository:
             for item in raw.types
         ]
 
-    def to_available_numbers(self, raw: VoipMsAvailableDIDsResponse) -> list[dict]:
+    def to_available_numbers(
+        self, raw: VoipMsAvailableDIDsResponse
+    ) -> list[AvailableNumber]:
         return [self._map_did(d) for d in raw.dids]
 
-    def to_server_options(self, raw: VoipMsServersInfoResponse) -> list[dict]:
+    def to_server_options(self, raw: VoipMsServersInfoResponse) -> list[ServerOption]:
         return [self._map_server(s) for s in raw.servers]
 
     def to_locations(
         self, raw: VoipMsStatesResponse | VoipMsProvincesResponse
-    ) -> list[dict]:
+    ) -> list[LocationOption]:
         if isinstance(raw, VoipMsStatesResponse):
             return [
-                {"value": item.state, "label": item.description.title()}
+                LocationOption(value=item.state, label=item.description.title())
                 for item in raw.states
             ]
         return [
-            {"value": item.province, "label": item.description.title()}
+            LocationOption(value=item.province, label=item.description.title())
             for item in raw.provinces
         ]
 
-    def to_rate_centers(self, raw: VoipMsRateCentersResponse) -> list[dict]:
+    def to_rate_centers(self, raw: VoipMsRateCentersResponse) -> list[RateCenterOption]:
         return [
-            {"value": rc.ratecenter, "label": rc.ratecenter.title()}
+            RateCenterOption(value=rc.ratecenter, label=rc.ratecenter.title())
             for rc in raw.ratecenters
             if rc.available == "yes"
         ]
 
-    def to_registration_status(self, raw: VoipMsRegistrationStatusResponse) -> dict:
+    def to_registration_status(
+        self, raw: VoipMsRegistrationStatusResponse
+    ) -> RegistrationStatusResponse:
         registered = raw.registered == "yes"
-        result: dict = {"registered": registered}
+        server = None
+        register_ip = None
         if registered and raw.registrations:
             reg = raw.registrations[0]
-            result["server"] = reg.server_name
-            result["register_ip"] = reg.register_ip
-        return result
+            server = reg.server_name
+            register_ip = reg.register_ip
+        return RegistrationStatusResponse(
+            registered=registered,
+            server=server,
+            register_ip=register_ip,
+        )
 
-    def _map_did(self, d: VoipMsAvailableDID) -> dict:
-        return {
-            "did": d.did,
-            "display_number": format_phone_number(d.did),
-            "rate_center": d.ratecenter,
-            "per_minute_monthly": d.perminute_monthly,
-            "per_minute_rate": d.perminute_minute,
-            "flat_monthly": d.flat_monthly,
-            "flat_rate": d.flat_minute,
-            "setup_fee": d.perminute_setup,
-            "sms_capable": d.sms in ("yes", 1),
-        }
+    def _map_did(self, d: VoipMsAvailableDID) -> AvailableNumber:
+        return AvailableNumber(
+            did=d.did,
+            display_number=format_phone_number(d.did),
+            rate_center=d.ratecenter,
+            per_minute_monthly=d.perminute_monthly,
+            per_minute_rate=d.perminute_minute,
+            flat_monthly=d.flat_monthly,
+            flat_rate=d.flat_minute,
+            setup_fee=d.perminute_setup,
+            sms_capable=d.sms in ("yes", 1),
+        )
 
-    def _map_server(self, s: VoipMsServerInfo) -> dict:
-        return {
-            "hostname": s.server_hostname,
-            "name": s.server_name,
-            "pop": s.server_pop,
-            "country": s.server_country,
-            "recommended": s.server_recommended == "yes",
-        }
+    def _map_server(self, s: VoipMsServerInfo) -> ServerOption:
+        return ServerOption(
+            hostname=s.server_hostname,
+            name=s.server_name,
+            pop=s.server_pop,
+            country=s.server_country,
+            recommended=s.server_recommended == "yes",
+        )
