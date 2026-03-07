@@ -46,8 +46,6 @@ export function useEnableControls(did: string) {
   };
 }
 
-export { useDIDs } from "./useDIDs";
-
 export function useVoicemails() {
   return useQuery({
     queryKey: ["account", "voicemails"],

@@ -3,8 +3,14 @@ import logging
 from datetime import date, timedelta
 
 from app.clients.voipms import VoipMsClient
-from app.models.cdr import CallDirection, CallDisposition, CallLogResponse
+from app.models.cdr import (
+    CallDirection,
+    CallDisposition,
+    CallLogResponse,
+    VoipMsCDRResponse,
+)
 from app.repositories.cdr import CDRRepository
+from app.services.routing import resolve_did_to_sub_account
 
 logger = logging.getLogger(__name__)
 
@@ -16,27 +22,6 @@ class CDRService:
 
     async def close(self) -> None:
         await self._client.close()
-
-    async def _resolve_did_to_account(self, did: str) -> str | None:
-        """Resolve a DID (phone number) to its sub-account name via routing."""
-        try:
-            info = await self._client.get_dids_info(did)
-            if info.dids:
-                routing = info.dids[0].routing
-                if routing.startswith("account:"):
-                    return routing.removeprefix("account:")
-                # Time condition routing — check match/nomatch branches
-                if routing.startswith("tc:"):
-                    tc_result = await self._client.get_time_conditions()
-                    tc_id = routing.removeprefix("tc:")
-                    for tc in tc_result.timeconditions or []:
-                        if tc.timecondition == tc_id:
-                            for branch in (tc.routing_match, tc.routing_nomatch):
-                                if branch.startswith("account:"):
-                                    return branch.removeprefix("account:")
-        except Exception:
-            logger.warning("Failed to resolve DID %s to sub-account", did)
-        return None
 
     async def get_call_log(
         self,
@@ -55,7 +40,7 @@ class CDRService:
         # Resolve DID to sub-account for VoIP.ms CDR filtering
         account: str | None = None
         if did:
-            account = await self._resolve_did_to_account(did)
+            account = await resolve_did_to_sub_account(self._client, did)
 
         # Incoming calls: VoIP.ms doesn't associate them with a sub-account,
         # so we fetch all incoming and filter by destination (the DID) in code.
@@ -87,9 +72,14 @@ class CDRService:
 
         # Filter incoming CDR entries by DID (destination field)
         if did:
-            incoming_raw.cdr = [e for e in incoming_raw.cdr if e.destination == did]
+            incoming_entries = [e for e in incoming_raw.cdr if e.destination == did]
+        else:
+            incoming_entries = incoming_raw.cdr
 
-        incoming = self._repo.to_domain(incoming_raw, CallDirection.INCOMING)
+        incoming = self._repo.to_domain(
+            VoipMsCDRResponse(status=incoming_raw.status, cdr=incoming_entries),
+            CallDirection.INCOMING,
+        )
         outgoing = self._repo.to_domain(outgoing_raw, CallDirection.OUTGOING)
 
         all_calls = sorted(incoming + outgoing, key=lambda c: c.date, reverse=True)

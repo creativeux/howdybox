@@ -690,13 +690,14 @@ class SnapshotRepository:
             ),
         )
 
-        # Phase 2 — filter CDR by selected DID when provided
+        # Phase 2 — filter CDR by selected DID when provided.
+        # For incoming calls, `destination` is the DID that was called.
         def _filter_cdr(
             records: list[Any],
         ) -> list[Any]:
             if not did:
                 return records
-            return [c for c in records if c.description == did]
+            return [c for c in records if c.destination == did]
 
         _process(
             "cdr_inbound",
