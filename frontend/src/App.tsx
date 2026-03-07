@@ -4,6 +4,7 @@ import { Dashboard } from "./pages/Dashboard";
 import { Diagnostic } from "./pages/Diagnostic";
 import { ParentalControls } from "./pages/ParentalControls";
 import { PhonePicker } from "./pages/PhonePicker";
+import { SetupWizard } from "./pages/SetupWizard";
 
 function NavBar() {
   const linkClass = ({ isActive }: { isActive: boolean }) =>
@@ -35,6 +36,9 @@ function NavBar() {
         <NavLink to="/phones" className={linkClass}>
           Controls
         </NavLink>
+        <NavLink to="/setup" className={linkClass}>
+          Setup
+        </NavLink>
       </div>
     </nav>
   );
@@ -52,6 +56,7 @@ export default function App() {
             <Route path="/diagnostic" element={<Diagnostic />} />
             <Route path="/phones" element={<PhonePicker />} />
             <Route path="/phones/:did" element={<ParentalControls />} />
+            <Route path="/setup" element={<SetupWizard />} />
           </Routes>
         </div>
       </div>
