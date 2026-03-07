@@ -99,6 +99,7 @@ class VoipMsClient:
         date_to: str,
         timezone: int,
         calltype: str | None = None,
+        account: str | None = None,
     ) -> VoipMsCDRResponse:
         params: dict[str, str] = {
             "date_from": date_from,
@@ -111,6 +112,8 @@ class VoipMsClient:
         }
         if calltype is not None:
             params["calltype"] = calltype
+        if account is not None:
+            params["account"] = account
         try:
             data = await self._call("getCDR", **params)
         except VoipMsError as exc:

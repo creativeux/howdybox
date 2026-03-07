@@ -3,8 +3,14 @@ import logging
 from datetime import date, timedelta
 
 from app.clients.voipms import VoipMsClient
-from app.models.cdr import CallDirection, CallDisposition, CallLogResponse
+from app.models.cdr import (
+    CallDirection,
+    CallDisposition,
+    CallLogResponse,
+    VoipMsCDRResponse,
+)
 from app.repositories.cdr import CDRRepository
+from app.services.routing import resolve_did_to_sub_account
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +29,7 @@ class CDRService:
         date_to: str | None = None,
         timezone: int = 0,
         disposition_filter: CallDisposition | None = None,
+        did: str | None = None,
     ) -> CallLogResponse:
         today = date.today()
         if date_from is None:
@@ -30,6 +37,14 @@ class CDRService:
         if date_to is None:
             date_to = today.isoformat()
 
+        # Resolve DID to sub-account for VoIP.ms CDR filtering
+        account: str | None = None
+        if did:
+            account = await resolve_did_to_sub_account(self._client, did)
+
+        # Incoming calls: VoIP.ms doesn't associate them with a sub-account,
+        # so we fetch all incoming and filter by destination (the DID) in code.
+        # Outgoing calls: filter by sub-account at the API level.
         results = await asyncio.gather(
             self._client.get_cdr(
                 date_from=date_from,
@@ -42,6 +57,7 @@ class CDRService:
                 date_to=date_to,
                 timezone=timezone,
                 calltype="outgoing",
+                account=account,
             ),
             return_exceptions=True,
         )
@@ -54,7 +70,16 @@ class CDRService:
 
         incoming_raw, outgoing_raw = results
 
-        incoming = self._repo.to_domain(incoming_raw, CallDirection.INCOMING)
+        # Filter incoming CDR entries by DID (destination field)
+        if did:
+            incoming_entries = [e for e in incoming_raw.cdr if e.destination == did]
+        else:
+            incoming_entries = incoming_raw.cdr
+
+        incoming = self._repo.to_domain(
+            VoipMsCDRResponse(status=incoming_raw.status, cdr=incoming_entries),
+            CallDirection.INCOMING,
+        )
         outgoing = self._repo.to_domain(outgoing_raw, CallDirection.OUTGOING)
 
         all_calls = sorted(incoming + outgoing, key=lambda c: c.date, reverse=True)

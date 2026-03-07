@@ -2,6 +2,8 @@ import logging
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+import httpx
+
 from app.models.cdr import VoipMsCDRResponse
 from app.models.diagnostics import (
     VoipMsBalanceAdvancedResponse,
@@ -527,6 +529,43 @@ def _check_wrong_device_type(data: dict[str, Any]) -> AnomalyFlag | None:
     return None
 
 
+def _check_no_voicemail_configured(data: dict[str, Any]) -> AnomalyFlag | None:
+    """Flag when DID routing or failovers reference voicemail but none exist."""
+    did_config = data.get("did_config")
+    if not did_config:
+        return None
+
+    voicemails = data.get("voicemails", [])
+    vm_ids = {v.get("mailbox", "") for v in voicemails}
+
+    # Collect all voicemail references from routing and failovers
+    refs: list[str] = []
+    for field in (
+        "routing",
+        "failover_busy",
+        "failover_unreachable",
+        "failover_noanswer",
+    ):
+        val = did_config.get(field, "")
+        if val.startswith("vm:"):
+            vm_id = val.split(":", 1)[1]
+            if vm_id not in vm_ids:
+                refs.append(field.replace("_", " ").replace("failover ", ""))
+
+    if refs:
+        return AnomalyFlag(
+            id="no_voicemail_configured",
+            section="DID Configuration",
+            severity=AnomalySeverity.WARNING,
+            title="Voicemail Box Not Found",
+            detail=(
+                f"DID references a voicemail box (via {', '.join(refs)}) "
+                f"that doesn't exist. Calls routed to voicemail will fail."
+            ),
+        )
+    return None
+
+
 _ANOMALY_CHECKS = [
     _check_routing_to_system,
     _check_not_registered,
@@ -539,6 +578,7 @@ _ANOMALY_CHECKS = [
     _check_zero_duration_failures,
     _check_no_inbound_cdr,
     _check_wrong_device_type,
+    _check_no_voicemail_configured,
 ]
 
 _PC_ANOMALY_CHECKS = [
@@ -548,6 +588,19 @@ _PC_ANOMALY_CHECKS = [
     _check_voicemail_missing,
     _check_tc_schedule_mismatch,
 ]
+
+
+def _friendly_error(exc: BaseException) -> str:
+    """Turn raw exceptions into user-friendly collection error messages."""
+    if isinstance(exc, httpx.TimeoutException):
+        return "Request timed out while contacting phone service"
+    if isinstance(exc, (httpx.ConnectError, OSError)):
+        return "Could not connect to phone service"
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"Phone service returned HTTP {exc.response.status_code}"
+    if isinstance(exc, httpx.HTTPError):
+        return "Network error while contacting phone service"
+    return str(exc)
 
 
 class SnapshotRepository:
@@ -571,6 +624,7 @@ class SnapshotRepository:
         queues: VoipMsQueuesResponse | BaseException,
         disas: VoipMsDISAsResponse | BaseException,
         sip_uris: VoipMsSIPURIsResponse | BaseException,
+        did: str | None = None,
     ) -> tuple[SnapshotData, dict[str, str]]:
         """Assemble all API results into a SnapshotData model.
 
@@ -583,7 +637,7 @@ class SnapshotRepository:
         def _extract(key: str, result: Any) -> Any | None:
             if isinstance(result, BaseException):
                 logger.warning("Snapshot collection failed for %s: %s", key, result)
-                errors[key] = str(result)
+                errors[key] = _friendly_error(result)
                 return None
             return result
 
@@ -593,7 +647,9 @@ class SnapshotRepository:
             dids = did_resp.dids if hasattr(did_resp, "dids") else []
             raw_data["dids"] = [d.model_dump() for d in dids]
             if dids:
-                raw_data["did_config"] = dids[0].model_dump()
+                # Prefer the DID matching the selected phone
+                matched = next((d for d in dids if d.did == did), None) if did else None
+                raw_data["did_config"] = (matched or dids[0]).model_dump()
 
         sub_resp = _extract("sub_account_config", sub_accounts)
         if sub_resp is not None:
@@ -634,12 +690,21 @@ class SnapshotRepository:
             ),
         )
 
-        # Phase 2
+        # Phase 2 — filter CDR by selected DID when provided.
+        # For incoming calls, `destination` is the DID that was called.
+        def _filter_cdr(
+            records: list[Any],
+        ) -> list[Any]:
+            if not did:
+                return records
+            return [c for c in records if c.destination == did]
+
         _process(
             "cdr_inbound",
             cdr_inbound,
             lambda resp: raw_data.__setitem__(
-                "cdr_inbound", [c.model_dump() for c in resp.cdr]
+                "cdr_inbound",
+                [c.model_dump() for c in _filter_cdr(resp.cdr)],
             ),
         )
 
@@ -647,7 +712,8 @@ class SnapshotRepository:
             "cdr_all",
             cdr_all,
             lambda resp: raw_data.__setitem__(
-                "cdr_all", [c.model_dump() for c in resp.cdr]
+                "cdr_all",
+                [c.model_dump() for c in _filter_cdr(resp.cdr)],
             ),
         )
 

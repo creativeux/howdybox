@@ -3,7 +3,10 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mockSelectedPhone } from "../test/mock-phone-context";
 import { CallLog } from "./CallLog";
+
+vi.mock("../hooks/useSelectedPhone", () => mockSelectedPhone);
 
 const mockResponse = {
   calls: [

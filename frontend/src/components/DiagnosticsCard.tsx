@@ -55,15 +55,7 @@ function sipStatusLabel(status: string): string {
   return "Unknown";
 }
 
-function subAccountDotColor(
-  isActive: boolean,
-  routingMode?: RoutingMode,
-  inActiveWindow?: boolean,
-): DotColor {
-  if (routingMode === "unreachable") return "red";
-  if (routingMode === "time_conditioned")
-    return inActiveWindow === false ? "yellow" : "green";
-  if (routingMode === "filtered_only") return "green";
+function subAccountDotColor(isActive: boolean): DotColor {
   return isActive ? "green" : "red";
 }
 
@@ -117,8 +109,8 @@ function overallHealth(data: {
   return "green";
 }
 
-export function DiagnosticsCard() {
-  const { data, isLoading, isError, refetch } = useDiagnostics();
+export function DiagnosticsCard({ did }: { did?: string }) {
+  const { data, isLoading, isError, refetch } = useDiagnostics(did);
 
   const health: DotColor = data ? overallHealth(data) : "yellow";
 
@@ -215,11 +207,7 @@ export function DiagnosticsCard() {
                 }}
               >
                 <StatusDot
-                  color={subAccountDotColor(
-                    data.sub_account.is_active,
-                    data.did_routing?.routing_mode,
-                    data.parental_controls?.in_active_window,
-                  )}
+                  color={subAccountDotColor(data.sub_account.is_active)}
                 />
                 <div>
                   <p className="text-sm font-medium text-[#2c2316]">

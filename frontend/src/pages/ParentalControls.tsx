@@ -1,5 +1,4 @@
 import { useRef, useState } from "react";
-import { useParams } from "react-router-dom";
 import { ApiError } from "../api/client";
 import {
   useParentalControls,
@@ -16,6 +15,7 @@ import {
   useRemoveContact,
 } from "../hooks/useAllowedContacts";
 import { useSetSchedules, useRemoveSchedules } from "../hooks/usePhoneSchedule";
+import { useSelectedPhone } from "../hooks/useSelectedPhone";
 import { formatPhoneNumber } from "../utils/phone";
 import type {
   ContactResponse,
@@ -763,7 +763,7 @@ function EnableForm({
 /* ------------------------------------------------------------------ */
 
 export function ParentalControls() {
-  const { did = "" } = useParams<{ did: string }>();
+  const { selectedDid: did = "" } = useSelectedPhone();
   const {
     data: controls,
     isLoading,

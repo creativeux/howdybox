@@ -4,6 +4,7 @@ import {
   useFixRegistrationInterval,
   useRegistrationIntervalStatus,
 } from "../hooks/useRemediation";
+import { useSelectedPhone } from "../hooks/useSelectedPhone";
 import { useSnapshot } from "../hooks/useSnapshot";
 import { useSnapshotReport, useSnapshots } from "../hooks/useSnapshots";
 import { PHASE_LABELS } from "../constants/snapshot";
@@ -752,9 +753,10 @@ function HistoryRow({
 /* ------------------------------------------------------------------ */
 
 export function Diagnostic() {
+  const { selectedDid } = useSelectedPhone();
   const [searchParams, setSearchParams] = useSearchParams();
   const capture = useSnapshot();
-  const snapshots = useSnapshots();
+  const snapshots = useSnapshots(selectedDid);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selectedReport = useSnapshotReport(selectedId);
 
@@ -825,7 +827,7 @@ export function Diagnostic() {
                   type="button"
                   onClick={() => {
                     dismissTrigger();
-                    capture.start();
+                    capture.start(selectedDid);
                   }}
                   className="inline-flex items-center gap-2 rounded-xl bg-[#2c2316] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#3d3224] hover:shadow-md active:scale-[0.98]"
                 >
@@ -892,7 +894,7 @@ export function Diagnostic() {
             <p className="mt-1 text-sm text-[#b83d2e]/80">{capture.error}</p>
             <button
               type="button"
-              onClick={() => capture.start()}
+              onClick={() => capture.start(selectedDid)}
               className="mt-3 rounded-lg bg-[#b83d2e]/10 px-4 py-1.5 text-sm font-medium text-[#b83d2e] transition-colors hover:bg-[#b83d2e]/20"
             >
               Try again
@@ -949,7 +951,7 @@ export function Diagnostic() {
             <div className="flex items-center gap-4">
               <button
                 type="button"
-                onClick={() => capture.start()}
+                onClick={() => capture.start(selectedDid)}
                 className="inline-flex items-center gap-2.5 rounded-xl bg-[#2c2316] px-6 py-3 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#3d3224] hover:shadow-md active:scale-[0.98]"
               >
                 <svg
