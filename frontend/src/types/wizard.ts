@@ -24,6 +24,7 @@ export interface WizardStatus {
   phone_id: string | null;
   step_data: Record<string, unknown>;
   account_connected: boolean;
+  account_username: string | null;
   existing_phones: string[];
 }
 
@@ -81,6 +82,7 @@ export interface PurchaseNumberResponse {
 export interface ServerOption {
   hostname: string;
   name: string;
+  pop: string;
   country: string;
   recommended: boolean;
 }
@@ -106,6 +108,15 @@ export interface ATAConfigResponse {
   stun_server: string;
   use_random_sip_port: boolean;
   use_random_rtp_port: boolean;
+}
+
+export interface E911AddressType {
+  code: string;
+  label: string;
+}
+
+export interface E911AddressTypesResponse {
+  address_types: E911AddressType[];
 }
 
 export interface E911ConfigResponse {

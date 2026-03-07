@@ -1,6 +1,6 @@
 """Raw VoIP.ms API response models for wizard-related endpoints."""
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 # --- Account/Auth ---
 
@@ -14,8 +14,8 @@ class VoipMsIPResponse(BaseModel):
 
 
 class VoipMsState(BaseModel):
-    value: str  # e.g., "CO"
-    description: str  # e.g., "Colorado"
+    state: str  # e.g., "CO"
+    description: str  # e.g., "COLORADO"
 
 
 class VoipMsStatesResponse(BaseModel):
@@ -24,8 +24,8 @@ class VoipMsStatesResponse(BaseModel):
 
 
 class VoipMsProvince(BaseModel):
-    value: str
-    description: str
+    province: str  # e.g., "AB"
+    description: str  # e.g., "ALBERTA"
 
 
 class VoipMsProvincesResponse(BaseModel):
@@ -34,8 +34,8 @@ class VoipMsProvincesResponse(BaseModel):
 
 
 class VoipMsRateCenter(BaseModel):
-    value: str
-    description: str
+    ratecenter: str  # e.g., "DENVER"
+    available: str  # "yes"/"no"
 
 
 class VoipMsRateCentersResponse(BaseModel):
@@ -57,7 +57,7 @@ class VoipMsAvailableDID(BaseModel):
     flat_monthly: str
     flat_minute: str
     flat_setup: str
-    sms: str  # "yes"/"no"
+    sms: str | int  # "yes"/"no" or 1/0
 
 
 class VoipMsAvailableDIDsResponse(BaseModel):
@@ -79,11 +79,26 @@ class VoipMsOrderDIDResponse(BaseModel):
 
 class VoipMsCreateSubAccountResponse(BaseModel):
     status: str
-    id: str  # Sub-account numeric ID
+    id: str  # Sub-account numeric ID (API returns int, coerced to str)
     account: str  # e.g., "123456_kids-phone"
 
+    @field_validator("id", mode="before")
+    @classmethod
+    def coerce_id_to_str(cls, v: object) -> str:
+        return str(v)
 
-# --- E911 (parameters TBD) ---
+
+# --- E911 ---
+
+
+class VoipMsE911AddressType(BaseModel):
+    value: str
+    description: str
+
+
+class VoipMsE911AddressTypesResponse(BaseModel):
+    status: str
+    types: list[VoipMsE911AddressType]
 
 
 class VoipMsE911ValidateResponse(BaseModel):

@@ -1,4 +1,5 @@
 import logging
+import re
 import secrets
 import string
 import uuid
@@ -16,6 +17,7 @@ from app.models.wizard import (
     AvailableNumbersResponse,
     BillingType,
     DIDNotAvailableError,
+    E911AddressTypesResponse,
     E911ConfigResponse,
     InsufficientBalanceError,
     LocationsResponse,
@@ -29,6 +31,7 @@ from app.models.wizard import (
     ServersResponse,
     SubAccountResponse,
     WizardCompleteResponse,
+    WizardNotCancellableError,
     WizardPath,
     WizardSession,
     WizardStatusResponse,
@@ -48,12 +51,21 @@ logger = logging.getLogger(__name__)
 # Estimated minimum balance for setup (DID + E911 + buffer)
 MIN_BALANCE_ESTIMATE = "5.00"
 
-PASSWORD_CHARS = string.ascii_letters + string.digits + "!@#$%&*"
+PASSWORD_CHARS = string.ascii_letters + string.digits + "!#$%&*[]_:.,{}+-"
+PASSWORD_SPECIALS = "!#$%&*[]_:.,{}+-"
 PASSWORD_LENGTH = 20
 
 
 def _generate_password() -> str:
-    return "".join(secrets.choice(PASSWORD_CHARS) for _ in range(PASSWORD_LENGTH))
+    """Generate a password satisfying VoIP.ms complexity requirements."""
+    while True:
+        pw = "".join(secrets.choice(PASSWORD_CHARS) for _ in range(PASSWORD_LENGTH))
+        if (
+            any(c in string.ascii_letters for c in pw)
+            and any(c in string.digits for c in pw)
+            and any(c in PASSWORD_SPECIALS for c in pw)
+        ):
+            return pw
 
 
 class WizardService:
@@ -114,6 +126,7 @@ class WizardService:
             phone_id=str(ws.phone_id) if ws.phone_id else None,
             step_data=ws.step_data or {},
             account_connected=account is not None,
+            account_username=account.api_username if account else None,
             existing_phones=[p.did for p in phones if p.status == PhoneStatus.ACTIVE],
         )
 
@@ -122,27 +135,11 @@ class WizardService:
         ws: WizardSession,
         user_id: uuid.UUID,
     ) -> WizardSession:
-        """Skip steps that are already complete."""
-        steps = get_steps(ws.path)
-        idx = steps.index(ws.current_step)
+        """Skip steps that are already complete.
 
-        # Check if the current step can be auto-advanced
-        if ws.current_step == WizardStep.ACCOUNT_CONNECTION:
-            account = self._account_repo.get_by_user(user_id)
-            if account is not None:
-                ws = self._wizard_repo.advance_step(
-                    ws.id,
-                    WizardStep.ACCOUNT_CONNECTION,
-                    step_data={
-                        "completed_at": datetime.now(UTC).isoformat(),
-                        "auto_advanced": True,
-                    },
-                )
-                # Move to the next step
-                if idx + 1 < len(steps):
-                    ws = self._wizard_repo.set_current_step(ws.id, steps[idx + 1])
-                return self._auto_advance(ws, user_id)
-
+        Note: ACCOUNT_CONNECTION is never auto-advanced — users should always
+        see this step so they can verify or change their VoIP.ms credentials.
+        """
         return ws
 
     # --- Wizard lifecycle ---
@@ -157,6 +154,14 @@ class WizardService:
             return self._build_status(existing, user_id)
 
         ws = self._wizard_repo.create_session(user_id, path)
+        # Welcome step is complete once the user picks a path — advance past it
+        ws = self._wizard_repo.advance_step(
+            ws.id,
+            WizardStep.WELCOME,
+            step_data={"completed_at": datetime.now(UTC).isoformat()},
+        )
+        next_step = self._next_step(ws)
+        ws = self._wizard_repo.set_current_step(ws.id, next_step)
         ws = self._auto_advance(ws, user_id)
         self._session.commit()
         return self._build_status(ws, user_id)
@@ -175,7 +180,69 @@ class WizardService:
             self._wizard_repo.deactivate_session(existing.id)
 
         ws = self._wizard_repo.create_session(user_id, path)
+        ws = self._wizard_repo.advance_step(
+            ws.id,
+            WizardStep.WELCOME,
+            step_data={"completed_at": datetime.now(UTC).isoformat()},
+        )
+        next_step = self._next_step(ws)
+        ws = self._wizard_repo.set_current_step(ws.id, next_step)
         ws = self._auto_advance(ws, user_id)
+        self._session.commit()
+        return self._build_status(ws, user_id)
+
+    # --- Cancel ---
+
+    # Steps where cancel is allowed (before DID purchase)
+    _CANCELLABLE_STEPS = frozenset(
+        {
+            WizardStep.WELCOME,
+            WizardStep.ACCOUNT_CONNECTION,
+            WizardStep.HARDWARE_GUIDE,
+            WizardStep.SUB_ACCOUNT,
+            WizardStep.DID_PURCHASE,
+        }
+    )
+
+    async def cancel_wizard(self, user_id: uuid.UUID) -> None:
+        ws = self._get_active_session(user_id)
+
+        if ws.current_step not in self._CANCELLABLE_STEPS:
+            raise WizardNotCancellableError()
+
+        # Clean up VoIP.ms sub-account if one was created
+        sub_data = ws.step_data.get("sub_account", {})
+        sub_account_id = sub_data.get("sub_account_id")
+        if sub_account_id:
+            try:
+                client = self._get_client(user_id)
+                await client.del_sub_account(id=sub_account_id)
+            except Exception:
+                logger.warning(
+                    "Failed to delete sub-account %s during wizard cancel",
+                    sub_account_id,
+                    exc_info=True,
+                )
+
+        self._wizard_repo.deactivate_session(ws.id)
+        self._session.commit()
+
+    # --- Continue account step ---
+
+    async def continue_account_step(self, user_id: uuid.UUID) -> WizardStatusResponse:
+        """Advance past account_connection without re-validating credentials."""
+        ws = self._get_active_session(user_id)
+        account = self._account_repo.get_by_user(user_id)
+        if account is None:
+            raise AccountNotConnectedError()
+
+        self._wizard_repo.advance_step(
+            ws.id,
+            WizardStep.ACCOUNT_CONNECTION,
+            step_data={"completed_at": datetime.now(UTC).isoformat()},
+        )
+        next_step = self._next_step(ws)
+        ws = self._wizard_repo.set_current_step(ws.id, next_step)
         self._session.commit()
         return self._build_status(ws, user_id)
 
@@ -312,19 +379,26 @@ class WizardService:
         ws = self._get_active_session(user_id)
         client = self._get_client(user_id)
 
+        # Read sub-account info from previous step
+        sub_data = ws.step_data.get("sub_account", {})
+        sub_account_name = sub_data.get("sub_account_name", "")
+        if not sub_account_name:
+            msg = "Sub-account must be created before purchasing a number"
+            raise ValueError(msg)
+
         # Check balance
         balance_resp = await client.get_balance()
         balance = balance_resp.balance.get("current_balance", "0.00")
         if float(balance) < 1.00:
             raise InsufficientBalanceError(balance, "1.00")
 
-        # Order DID
+        # Order DID — route to sub-account
         bt_code = 1 if billing_type == BillingType.PER_MINUTE else 2
         try:
             await client.order_did(
                 did=did,
-                routing="none:",
-                pop="",
+                routing=f"account:{sub_account_name}",
+                pop=sub_data.get("server_pop", ""),
                 dialtime=60,
                 cnam=0,
                 billing_type=bt_code,
@@ -334,12 +408,41 @@ class WizardService:
                 raise DIDNotAvailableError() from exc
             raise
 
-        # Create phone record
+        # Set CallerID on sub-account so outbound calls work
+        # setSubAccount requires all mandatory fields even for partial updates
+        sub_account_id = sub_data.get("sub_account_id", "")
+        sub_password = decrypt(sub_data.get("encrypted_sub_account_password", ""))
+        await client.set_sub_account(
+            id=sub_account_id,
+            protocol="3",
+            auth_type="1",
+            password=sub_password,
+            device_type="2",
+            lock_international="1",
+            international_route="1",
+            music_on_hold="default",
+            allowed_codecs="ulaw;g729",
+            dtmf_mode="auto",
+            nat="yes",
+            canada_routing="1",
+            callerid_number=did,
+        )
+
+        # Create phone record with DID + sub-account info
         phone = self._phone_repo.create(
             user_id=user_id,
             did=did,
             billing_type=billing_type,
             friendly_name=friendly_name,
+        )
+        self._phone_repo.update(
+            phone.id,
+            sub_account_id=sub_data.get("sub_account_id", ""),
+            sub_account_name=sub_account_name,
+            encrypted_sub_account_password=sub_data.get(
+                "encrypted_sub_account_password", ""
+            ),
+            pop_server=sub_data.get("pop_server", ""),
         )
         self._wizard_repo.update_phone_id(ws.id, phone.id)
 
@@ -389,75 +492,81 @@ class WizardService:
         pop_server: str | None = None,
     ) -> SubAccountResponse:
         ws = self._get_active_session(user_id)
-        phone = self._get_phone(ws)
         client = self._get_client(user_id)
 
-        # Generate username if not provided
+        # VoIP.ms requires alphanumeric usernames only
+        if username:
+            username = re.sub(r"[^a-zA-Z0-9]", "", username)
         if not username:
-            safe_name = phone.friendly_name.lower().replace(" ", "-").replace("_", "-")
-            username = safe_name or f"phone-{secrets.randbelow(9999):04d}"
+            username = f"phone{secrets.randbelow(9999):04d}"
 
-        # Get POP server
+        # Resolve POP server hostname → pop name for orderDID
+        servers_resp = await self.get_servers(user_id)
         if not pop_server:
-            servers_resp = await self.get_servers(user_id)
             pop_server = servers_resp.default_server
+        server_pop = ""
+        for s in servers_resp.servers:
+            if s.hostname == pop_server:
+                server_pop = s.pop
+                break
 
         password = _generate_password()
 
-        result = await client.create_sub_account(
-            username=username,
+        # Retry with a fresh random name on username collision
+        max_attempts = 3
+        for attempt in range(max_attempts):
+            try:
+                result = await client.create_sub_account(
+                    username=username,
+                    protocol="3",
+                    auth_type="1",
+                    password=password,
+                    device_type="2",
+                    lock_international="1",
+                    international_route="1",
+                    music_on_hold="default",
+                    allowed_codecs="ulaw;g729",
+                    dtmf_mode="auto",
+                    nat="yes",
+                    canada_routing="1",
+                )
+                break
+            except VoipMsError as exc:
+                if "used_username" in exc.status and attempt < max_attempts - 1:
+                    username = f"phone{secrets.randbelow(9999):04d}"
+                    logger.info("Username taken, retrying with %s", username)
+                    continue
+                raise
+
+        # Set max_expiry to 120s so NAT pinhole stays open
+        # setSubAccount requires the same mandatory fields as createSubAccount
+        await client.set_sub_account(
+            id=result.id,
             protocol="3",
             auth_type="1",
             password=password,
-            device_type="1",
+            device_type="2",
             lock_international="1",
             international_route="1",
             music_on_hold="default",
             allowed_codecs="ulaw;g729",
             dtmf_mode="auto",
-            nat="route",
+            nat="yes",
             canada_routing="1",
+            max_expiry="120",
         )
 
-        # Route DID to sub-account
-        try:
-            await client.set_did_routing(
-                did=phone.did,
-                routing=f"account:{result.account}",
-            )
-        except VoipMsError:
-            logger.warning(
-                "DID routing failed for %s after sub-account creation",
-                phone.did,
-                exc_info=True,
-            )
-            # Store what we have — routing can be retried
-            self._phone_repo.update(
-                phone.id,
-                sub_account_id=result.id,
-                sub_account_name=result.account,
-                encrypted_sub_account_password=encrypt(password),
-                pop_server=pop_server,
-            )
-            self._session.commit()
-            raise
-
-        # Update phone record
-        self._phone_repo.update(
-            phone.id,
-            sub_account_id=result.id,
-            sub_account_name=result.account,
-            encrypted_sub_account_password=encrypt(password),
-            pop_server=pop_server,
-        )
-
+        # Store sub-account info in step_data (no phone record yet)
         self._wizard_repo.advance_step(
             ws.id,
             WizardStep.SUB_ACCOUNT,
             step_data={
                 "completed_at": datetime.now(UTC).isoformat(),
                 "sub_account_name": result.account,
+                "sub_account_id": result.id,
+                "encrypted_sub_account_password": encrypt(password),
                 "pop_server": pop_server,
+                "server_pop": server_pop,
             },
         )
         next_step = self._next_step(ws)
@@ -492,6 +601,14 @@ class WizardService:
 
     # --- Step 7: E911 ---
 
+    async def get_e911_address_types(
+        self, user_id: uuid.UUID
+    ) -> E911AddressTypesResponse:
+        client = self._get_client(user_id)
+        raw = await client.e911_address_types()
+        address_types = self._provisioning_repo.to_e911_address_types(raw)
+        return E911AddressTypesResponse(address_types=address_types)
+
     async def configure_e911(
         self,
         user_id: uuid.UUID,
@@ -520,7 +637,7 @@ class WizardService:
             f"{address.get('street_name', '')}, "
             f"{address.get('city', '')}, "
             f"{address.get('state', '')} "
-            f"{address.get('zip', '')}"
+            f"{address.get('zip_code', '')}"
         )
         return E911ConfigResponse(
             configured=True,

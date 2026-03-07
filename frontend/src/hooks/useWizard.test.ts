@@ -11,6 +11,7 @@ const mockStatus = {
   phone_id: null,
   step_data: {},
   account_connected: false,
+  account_username: null,
   existing_phones: [],
 };
 
@@ -99,5 +100,33 @@ describe("useWizard", () => {
     await waitFor(() =>
       expect(result.current.status?.session_id).toBe("new-456"),
     );
+  });
+
+  it("cancels a wizard session", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve(mockStatus),
+      })
+      .mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve(undefined),
+      });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result } = renderHook(() => useWizard(), { wrapper });
+
+    await waitFor(() => expect(result.current.status).toBeDefined());
+
+    await act(async () => {
+      await result.current.cancelWizard();
+    });
+
+    // Verify cancel was called with correct endpoint
+    const cancelCall = (fetchMock.mock.calls as unknown[][]).find(
+      (call) => typeof call[0] === "string" && call[0].includes("/cancel"),
+    );
+    expect(cancelCall).toBeDefined();
   });
 });

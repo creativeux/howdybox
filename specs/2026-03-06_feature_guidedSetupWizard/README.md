@@ -67,6 +67,20 @@
 - Frontend: types, 7 hooks, 10 step pages, orchestrator, routing
 - Frontend quality gate: 62 tests passed, 0 lint/format/type errors
 
+### Session 3 (2026-03-06): Live testing fixes + UX polish
+- Fixed failing useWizardNumbers test (waitFor on mutation result)
+- Applied Alembic migration (005_add_wizard_tables)
+- Added component tests: WelcomeStep (6), NumberStep (5), TestCallStep (7) — 80 total frontend tests
+- Live testing fixes:
+  - WelcomeStep: removed redundant markStepComplete call
+  - Backend: start_wizard/restart_wizard auto-advance past welcome step
+  - VoipMsClient.get_ip() now uses _call() with auth params
+  - Added ENCRYPTION_KEY to .env for Fernet credential encryption
+  - Fixed VoIP.ms API response models (state/province/ratecenter/available fields)
+  - Fixed sms field type (str | int) in VoipMsAvailableDID
+- NumberStep UX rework: selected number expands inline with naming/billing/purchase controls
+- Frontend quality gate: 80 tests passed, 0 lint/format/type errors
+
 ## Modified Files
 
 ### Backend
@@ -117,6 +131,9 @@
 - `frontend/src/hooks/useWizard.test.ts`
 - `frontend/src/hooks/useWizardNumbers.test.ts`
 - `frontend/src/hooks/useWizardRegistration.test.ts`
+- `frontend/src/pages/wizard/WelcomeStep.test.tsx`
+- `frontend/src/pages/wizard/NumberStep.test.tsx`
+- `frontend/src/pages/wizard/TestCallStep.test.tsx`
 
 ## Artifacts
 

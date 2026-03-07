@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { apiFetch } from "../api/client";
 import type { RegistrationStatusResponse } from "../types/wizard";
 
@@ -12,21 +12,22 @@ export function useWizardRegistration() {
       apiFetch<RegistrationStatusResponse>(
         "/api/v1/wizard/registration-status",
       ),
-    refetchInterval: isPolling ? 5_000 : false,
+    refetchInterval: (q) => {
+      if (!isPolling || q.state.data?.registered) return false;
+      return 5_000;
+    },
     enabled: isPolling,
   });
 
-  // Auto-stop polling when registered
-  if (query.data?.registered && isPolling) {
-    setIsPolling(false);
-  }
+  const startPolling = useCallback(() => setIsPolling(true), []);
+  const stopPolling = useCallback(() => setIsPolling(false), []);
 
   return {
     registrationStatus: query.data,
-    isPolling,
+    isPolling: isPolling && !query.data?.registered,
     isLoading: query.isLoading,
-    startPolling: () => setIsPolling(true),
-    stopPolling: () => setIsPolling(false),
+    startPolling,
+    stopPolling,
     refetch: query.refetch,
   };
 }

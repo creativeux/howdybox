@@ -3,6 +3,8 @@ import { useWizardE911 } from "../../hooks/useWizardE911";
 
 export function E911Step() {
   const {
+    addressTypes,
+    isLoadingAddressTypes,
     configureE911,
     isConfiguring,
     configResult,
@@ -12,12 +14,17 @@ export function E911Step() {
     isSkipping,
   } = useWizardE911();
 
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [addressType, setAddressType] = useState("");
   const [address, setAddress] = useState({
     street_number: "",
     street_name: "",
     city: "",
     state: "",
-    zip: "",
+    zip_code: "",
+    email: "",
+    country: "US",
   });
   const [showSkipWarning, setShowSkipWarning] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
@@ -29,7 +36,11 @@ export function E911Step() {
   async function handleConfigure(e: React.FormEvent) {
     e.preventDefault();
     resetConfig();
-    await configureE911(address);
+    await configureE911({
+      full_name: `${firstName} ${lastName}`,
+      address_type: addressType || addressTypes[0]?.code || "1",
+      ...address,
+    });
   }
 
   async function handleSkip() {
@@ -88,6 +99,82 @@ export function E911Step() {
           </div>
 
           <form onSubmit={handleConfigure} className="space-y-3">
+            <div>
+              <label
+                htmlFor="address-type"
+                className="mb-1 block text-xs font-medium text-[#2c2316]"
+              >
+                Address Type
+              </label>
+              <select
+                id="address-type"
+                value={addressType || addressTypes[0]?.code || ""}
+                onChange={(e) => setAddressType(e.target.value)}
+                disabled={isLoadingAddressTypes}
+                required
+                className="w-full rounded-lg border-[1.5px] border-[#e0d8ca] bg-white px-3 py-2 text-sm text-[#2c2316] outline-none focus:border-[#c27d0e]"
+              >
+                {addressTypes.map((t) => (
+                  <option key={t.code} value={t.code}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label
+                  htmlFor="first-name"
+                  className="mb-1 block text-xs font-medium text-[#2c2316]"
+                >
+                  First Name
+                </label>
+                <input
+                  id="first-name"
+                  value={firstName}
+                  onChange={(e) => setFirstName(e.target.value)}
+                  required
+                  placeholder="John"
+                  className="w-full rounded-lg border-[1.5px] border-[#e0d8ca] bg-white px-3 py-2 text-sm text-[#2c2316] placeholder-[#b0a494] outline-none focus:border-[#c27d0e]"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="last-name"
+                  className="mb-1 block text-xs font-medium text-[#2c2316]"
+                >
+                  Last Name
+                </label>
+                <input
+                  id="last-name"
+                  value={lastName}
+                  onChange={(e) => setLastName(e.target.value)}
+                  required
+                  placeholder="Doe"
+                  className="w-full rounded-lg border-[1.5px] border-[#e0d8ca] bg-white px-3 py-2 text-sm text-[#2c2316] placeholder-[#b0a494] outline-none focus:border-[#c27d0e]"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="email"
+                className="mb-1 block text-xs font-medium text-[#2c2316]"
+              >
+                Email
+              </label>
+              <input
+                id="email"
+                type="email"
+                value={address.email}
+                onChange={(e) => updateField("email", e.target.value)}
+                required
+                placeholder="you@example.com"
+                className="w-full rounded-lg border-[1.5px] border-[#e0d8ca] bg-white px-3 py-2 text-sm text-[#2c2316] placeholder-[#b0a494] outline-none focus:border-[#c27d0e]"
+              />
+            </div>
+
             <div className="grid grid-cols-3 gap-3">
               <div>
                 <label
@@ -101,7 +188,8 @@ export function E911Step() {
                   value={address.street_number}
                   onChange={(e) => updateField("street_number", e.target.value)}
                   required
-                  className="w-full rounded-lg border-[1.5px] border-[#e0d8ca] bg-white px-3 py-2 text-sm text-[#2c2316] outline-none focus:border-[#c27d0e]"
+                  placeholder="123"
+                  className="w-full rounded-lg border-[1.5px] border-[#e0d8ca] bg-white px-3 py-2 text-sm text-[#2c2316] placeholder-[#b0a494] outline-none focus:border-[#c27d0e]"
                 />
               </div>
               <div className="col-span-2">
@@ -116,7 +204,8 @@ export function E911Step() {
                   value={address.street_name}
                   onChange={(e) => updateField("street_name", e.target.value)}
                   required
-                  className="w-full rounded-lg border-[1.5px] border-[#e0d8ca] bg-white px-3 py-2 text-sm text-[#2c2316] outline-none focus:border-[#c27d0e]"
+                  placeholder="Main St"
+                  className="w-full rounded-lg border-[1.5px] border-[#e0d8ca] bg-white px-3 py-2 text-sm text-[#2c2316] placeholder-[#b0a494] outline-none focus:border-[#c27d0e]"
                 />
               </div>
             </div>
@@ -134,7 +223,8 @@ export function E911Step() {
                   value={address.city}
                   onChange={(e) => updateField("city", e.target.value)}
                   required
-                  className="w-full rounded-lg border-[1.5px] border-[#e0d8ca] bg-white px-3 py-2 text-sm text-[#2c2316] outline-none focus:border-[#c27d0e]"
+                  placeholder="Anytown"
+                  className="w-full rounded-lg border-[1.5px] border-[#e0d8ca] bg-white px-3 py-2 text-sm text-[#2c2316] placeholder-[#b0a494] outline-none focus:border-[#c27d0e]"
                 />
               </div>
               <div>
@@ -163,10 +253,11 @@ export function E911Step() {
                 </label>
                 <input
                   id="zip"
-                  value={address.zip}
-                  onChange={(e) => updateField("zip", e.target.value)}
+                  value={address.zip_code}
+                  onChange={(e) => updateField("zip_code", e.target.value)}
                   required
-                  className="w-full rounded-lg border-[1.5px] border-[#e0d8ca] bg-white px-3 py-2 text-sm text-[#2c2316] outline-none focus:border-[#c27d0e]"
+                  placeholder="12345"
+                  className="w-full rounded-lg border-[1.5px] border-[#e0d8ca] bg-white px-3 py-2 text-sm text-[#2c2316] placeholder-[#b0a494] outline-none focus:border-[#c27d0e]"
                 />
               </div>
             </div>

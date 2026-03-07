@@ -52,15 +52,15 @@ async def test_get_states_success(client, monkeypatch):
             {
                 "status": "success",
                 "states": [
-                    {"value": "CO", "description": "Colorado"},
-                    {"value": "CA", "description": "California"},
+                    {"state": "CO", "description": "COLORADO"},
+                    {"state": "CA", "description": "CALIFORNIA"},
                 ],
             }
         ),
     )
     result = await client.get_states()
     assert len(result.states) == 2
-    assert result.states[0].value == "CO"
+    assert result.states[0].state == "CO"
 
 
 @pytest.mark.asyncio
@@ -72,14 +72,14 @@ async def test_get_provinces_success(client, monkeypatch):
             {
                 "status": "success",
                 "provinces": [
-                    {"value": "ON", "description": "Ontario"},
+                    {"province": "ON", "description": "ONTARIO"},
                 ],
             }
         ),
     )
     result = await client.get_provinces()
     assert len(result.provinces) == 1
-    assert result.provinces[0].value == "ON"
+    assert result.provinces[0].province == "ON"
 
 
 # --- get_rate_centers ---
@@ -94,13 +94,13 @@ async def test_get_rate_centers_usa(client, monkeypatch):
             {
                 "status": "success",
                 "ratecenters": [
-                    {"value": "DENVER", "description": "Denver"},
+                    {"ratecenter": "DENVER", "available": "yes"},
                 ],
             }
         ),
     )
     result = await client.get_rate_centers_usa("CO")
-    assert result.ratecenters[0].value == "DENVER"
+    assert result.ratecenters[0].ratecenter == "DENVER"
 
 
 @pytest.mark.asyncio
@@ -112,13 +112,13 @@ async def test_get_rate_centers_can(client, monkeypatch):
             {
                 "status": "success",
                 "ratecenters": [
-                    {"value": "TORONTO", "description": "Toronto"},
+                    {"ratecenter": "TORONTO", "available": "yes"},
                 ],
             }
         ),
     )
     result = await client.get_rate_centers_can("ON")
-    assert result.ratecenters[0].value == "TORONTO"
+    assert result.ratecenters[0].ratecenter == "TORONTO"
 
 
 # --- get_dids ---

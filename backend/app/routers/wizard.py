@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlmodel import Session
+from starlette.responses import Response
 
 from app.clients.voipms import VoipMsError
 from app.db import get_session
@@ -18,6 +19,7 @@ from app.models.wizard import (
     ConnectAccountRequest,
     CreateSubAccountRequest,
     DIDNotAvailableError,
+    E911AddressTypesResponse,
     E911ConfigResponse,
     InsufficientBalanceError,
     LocationsResponse,
@@ -31,6 +33,7 @@ from app.models.wizard import (
     StartWizardRequest,
     SubAccountResponse,
     WizardCompleteResponse,
+    WizardNotCancellableError,
     WizardStatusResponse,
     WizardStep,
 )
@@ -70,10 +73,17 @@ async def wizard_service(
                 502,
                 detail=("Your server's IP address is not whitelisted in VoIP.ms."),
             ) from exc
-        raise HTTPException(
-            502,
-            detail="Unable to reach VoIP.ms. Please try again.",
-        ) from exc
+        if exc.status == "no_provision":
+            detail = "E911 could not be activated."
+            if exc.message:
+                detail = f"E911 could not be activated: {exc.message}"
+            raise HTTPException(422, detail=detail) from exc
+        detail = (
+            f"VoIP.ms error: {exc.message}"
+            if exc.message
+            else "Unable to reach VoIP.ms. Please try again."
+        )
+        raise HTTPException(502, detail=detail) from exc
     except httpx.TimeoutException as exc:
         raise HTTPException(
             504,
@@ -138,6 +148,26 @@ async def complete_wizard(
             raise HTTPException(404, detail="No active setup wizard") from exc
 
 
+# --- Cancel ---
+
+
+@router.post("/cancel", status_code=204)
+async def cancel_wizard(
+    session: Session = Depends(get_session),
+) -> Response:
+    async with wizard_service(session) as service:
+        try:
+            await service.cancel_wizard(PLACEHOLDER_USER_ID)
+        except NoActiveSessionError as exc:
+            raise HTTPException(404, detail="No active setup wizard") from exc
+        except WizardNotCancellableError as exc:
+            raise HTTPException(
+                409,
+                detail=str(exc),
+            ) from exc
+    return Response(status_code=204)
+
+
 # --- Step 2: Account Connection ---
 
 
@@ -171,6 +201,22 @@ async def connect_account(
             )
         except NoActiveSessionError as exc:
             raise HTTPException(404, detail="No active setup wizard") from exc
+
+
+@router.post(
+    "/connect-account/continue",
+    response_model=WizardStatusResponse,
+)
+async def continue_account_step(
+    session: Session = Depends(get_session),
+) -> WizardStatusResponse:
+    async with wizard_service(session) as service:
+        try:
+            return await service.continue_account_step(PLACEHOLDER_USER_ID)
+        except NoActiveSessionError as exc:
+            raise HTTPException(404, detail="No active setup wizard") from exc
+        except AccountNotConnectedError as exc:
+            raise HTTPException(401, detail=str(exc)) from exc
 
 
 # --- Step 3: Hardware Guide ---
@@ -354,6 +400,17 @@ async def ata_complete(
 
 
 # --- Step 7: E911 ---
+
+
+@router.get("/e911-address-types", response_model=E911AddressTypesResponse)
+async def get_e911_address_types(
+    session: Session = Depends(get_session),
+) -> E911AddressTypesResponse:
+    async with wizard_service(session) as service:
+        try:
+            return await service.get_e911_address_types(PLACEHOLDER_USER_ID)
+        except AccountNotConnectedError as exc:
+            raise HTTPException(401, detail=str(exc)) from exc
 
 
 @router.post(

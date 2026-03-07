@@ -32,6 +32,7 @@ from app.models.parental_controls import (
 from app.models.voipms_wizard import (
     VoipMsAvailableDIDsResponse,
     VoipMsCreateSubAccountResponse,
+    VoipMsE911AddressTypesResponse,
     VoipMsE911InfoResponse,
     VoipMsE911ProvisionResponse,
     VoipMsE911ValidateResponse,
@@ -75,9 +76,16 @@ class VoipMsClient:
         response.raise_for_status()
         data = response.json()
         if data.get("status") != "success":
+            # VoIP.ms may return error details in message, description, or both
+            parts = [
+                data.get("message", ""),
+                data.get("description", ""),
+            ]
+            message = " — ".join(p for p in parts if p)
+            logger.debug("VoIP.ms error response: %s", data)
             raise VoipMsError(
                 status=data.get("status", "unknown"),
-                message=data.get("message", ""),
+                message=message,
             )
         return data
 
@@ -332,10 +340,8 @@ class VoipMsClient:
     # --- Wizard methods ---
 
     async def get_ip(self) -> VoipMsIPResponse:
-        """Get our server's public IP (no credentials required)."""
-        response = await self._http.get(BASE_URL, params={"method": "getIP"})
-        response.raise_for_status()
-        data = response.json()
+        """Get our server's public IP."""
+        data = await self._call("getIP")
         return VoipMsIPResponse(**data)
 
     async def get_states(self) -> VoipMsStatesResponse:
@@ -434,6 +440,14 @@ class VoipMsClient:
             params["description"] = description
         data = await self._call("createSubAccount", **params)
         return VoipMsCreateSubAccountResponse(**data)
+
+    async def del_sub_account(self, id: str) -> None:
+        """Delete a sub-account by ID."""
+        await self._call("delSubAccount", id=id)
+
+    async def e911_address_types(self) -> VoipMsE911AddressTypesResponse:
+        data = await self._call("e911AddressTypes")
+        return VoipMsE911AddressTypesResponse(**data)
 
     async def e911_validate(
         self, did: str, **address_params: str

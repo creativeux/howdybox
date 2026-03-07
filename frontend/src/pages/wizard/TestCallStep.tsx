@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { useWizard } from "../../hooks/useWizard";
+import { useWizardATA } from "../../hooks/useWizardATA";
 import { useWizardRegistration } from "../../hooks/useWizardRegistration";
-import type { WizardStatus } from "../../types/wizard";
+import type { WizardCompleteResponse, WizardStatus } from "../../types/wizard";
 import { formatPhoneNumber } from "../../utils/phone";
 
 type TestResult = "pending" | "yes" | "no";
@@ -15,10 +16,18 @@ const TROUBLESHOOTING: Record<string, string> = {
     "If outbound works but inbound doesn't ring, check DID routing in VoIP.ms — it should point to your sub-account. For rotary phones, verify the yellow wire is connected.",
 };
 
-export function TestCallStep({ status }: { status: WizardStatus }) {
+export function TestCallStep({
+  status,
+  onComplete,
+}: {
+  status: WizardStatus;
+  onComplete: (result: WizardCompleteResponse) => void;
+}) {
   const { completeWizard, isCompleting } = useWizard();
+  const { config: ataConfig } = useWizardATA();
   const { registrationStatus, isPolling, startPolling } =
     useWizardRegistration();
+  const [showAtaSettings, setShowAtaSettings] = useState(false);
 
   const [tests, setTests] = useState<{
     dialTone: TestResult;
@@ -68,7 +77,8 @@ export function TestCallStep({ status }: { status: WizardStatus }) {
   }
 
   async function handleComplete() {
-    await completeWizard();
+    const result = await completeWizard();
+    onComplete(result);
   }
 
   return (
@@ -81,13 +91,66 @@ export function TestCallStep({ status }: { status: WizardStatus }) {
             Phone Registration
           </h3>
           {!registrationStatus?.registered ? (
-            <div className="flex items-center gap-3">
-              {isPolling && (
-                <div className="h-4 w-4 animate-spin rounded-full border-2 border-[#c27d0e] border-t-transparent" />
+            <div>
+              <div className="flex items-center gap-3">
+                {isPolling && (
+                  <div className="h-4 w-4 animate-spin rounded-full border-2 border-[#c27d0e] border-t-transparent" />
+                )}
+                <p className="text-sm text-[#8c7e6e]">
+                  Waiting for your phone to connect...
+                </p>
+              </div>
+
+              {ataConfig && (
+                <div className="mt-4">
+                  <button
+                    type="button"
+                    onClick={() => setShowAtaSettings((v) => !v)}
+                    className="flex items-center gap-1 text-xs font-medium text-[#8c7e6e] hover:text-[#2c2316]"
+                  >
+                    <svg
+                      className={`h-3 w-3 transition-transform ${showAtaSettings ? "rotate-90" : ""}`}
+                      viewBox="0 0 20 20"
+                      fill="currentColor"
+                    >
+                      <path
+                        fillRule="evenodd"
+                        d="M7.21 14.77a.75.75 0 01.02-1.06L11.168 10 7.23 6.29a.75.75 0 111.04-1.08l4.5 4.25a.75.75 0 010 1.08l-4.5 4.25a.75.75 0 01-1.06-.02z"
+                        clipRule="evenodd"
+                      />
+                    </svg>
+                    ATA Settings Reference
+                  </button>
+                  {showAtaSettings && (
+                    <div className="mt-2 space-y-1 rounded-lg bg-[#f5f1ea] px-3 py-2 font-mono text-xs text-[#2c2316]">
+                      <div className="flex justify-between">
+                        <span className="text-[#8c7e6e]">SIP Server</span>
+                        <span>{ataConfig.primary_sip_server}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-[#8c7e6e]">SIP User ID</span>
+                        <span>{ataConfig.sip_user_id}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-[#8c7e6e]">Auth ID</span>
+                        <span>{ataConfig.authenticate_id}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-[#8c7e6e]">Auth Password</span>
+                        <span>{ataConfig.authenticate_password}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-[#8c7e6e]">NAT</span>
+                        <span>{ataConfig.nat_traversal}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-[#8c7e6e]">STUN Server</span>
+                        <span>{ataConfig.stun_server}</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
               )}
-              <p className="text-sm text-[#8c7e6e]">
-                Waiting for your phone to connect...
-              </p>
             </div>
           ) : (
             <div className="flex items-center gap-2">
