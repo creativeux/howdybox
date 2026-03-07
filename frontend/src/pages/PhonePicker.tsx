@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { useDIDs } from "../hooks/useParentalControls";
+import { useDIDs } from "../hooks/useDIDs";
 import { formatPhoneNumber } from "../utils/phone";
 
 export function PhonePicker() {

@@ -1,4 +1,5 @@
 import { BrowserRouter, NavLink, Route, Routes } from "react-router-dom";
+import { PhoneProvider } from "./contexts/PhoneContext";
 import { CallLog } from "./pages/CallLog";
 import { Dashboard } from "./pages/Dashboard";
 import { Diagnostic } from "./pages/Diagnostic";
@@ -47,19 +48,21 @@ function NavBar() {
 export default function App() {
   return (
     <BrowserRouter>
-      <div className="flex min-h-screen flex-col">
-        <NavBar />
-        <div className="flex-1 bg-[#f5f2ec]">
-          <Routes>
-            <Route path="/" element={<Dashboard />} />
-            <Route path="/calls" element={<CallLog />} />
-            <Route path="/diagnostic" element={<Diagnostic />} />
-            <Route path="/phones" element={<PhonePicker />} />
-            <Route path="/phones/:did" element={<ParentalControls />} />
-            <Route path="/setup" element={<SetupWizard />} />
-          </Routes>
+      <PhoneProvider>
+        <div className="flex min-h-screen flex-col">
+          <NavBar />
+          <div className="flex-1 bg-[#f5f2ec]">
+            <Routes>
+              <Route path="/" element={<Dashboard />} />
+              <Route path="/calls" element={<CallLog />} />
+              <Route path="/diagnostic" element={<Diagnostic />} />
+              <Route path="/phones" element={<PhonePicker />} />
+              <Route path="/phones/:did" element={<ParentalControls />} />
+              <Route path="/setup" element={<SetupWizard />} />
+            </Routes>
+          </div>
         </div>
-      </div>
+      </PhoneProvider>
     </BrowserRouter>
   );
 }

@@ -9,6 +9,7 @@ export interface UseCallLogParams {
   dateTo?: string;
   timezone?: number;
   disposition?: string;
+  did?: string;
 }
 
 function getTimezoneOffset(): number {
@@ -23,6 +24,7 @@ export function useCallLog(params: UseCallLogParams = {}) {
   if (params.dateTo) searchParams.set("date_to", params.dateTo);
   searchParams.set("timezone", String(tz));
   if (params.disposition) searchParams.set("disposition", params.disposition);
+  if (params.did) searchParams.set("did", params.did);
 
   const queryString = searchParams.toString();
 
@@ -33,6 +35,7 @@ export function useCallLog(params: UseCallLogParams = {}) {
       params.dateTo,
       tz,
       params.disposition,
+      params.did,
     ],
     queryFn: () => apiFetch<CallLogResponse>(`/api/calls?${queryString}`),
     staleTime: 60_000,
