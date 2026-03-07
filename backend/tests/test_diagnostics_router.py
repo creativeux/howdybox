@@ -48,7 +48,9 @@ class TestGetDiagnosticsSuccess:
 
         response = client.get("/api/diagnostics", params={"account": "100000_VoIP"})
         assert response.status_code == 200
-        mock_service.run_diagnostics.assert_awaited_once_with(account="100000_VoIP")
+        mock_service.run_diagnostics.assert_awaited_once_with(
+            account="100000_VoIP", did=None
+        )
 
 
 class TestGetDiagnosticsValidation:

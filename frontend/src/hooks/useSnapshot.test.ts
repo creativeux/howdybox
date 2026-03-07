@@ -71,14 +71,14 @@ describe("useSnapshot", () => {
     );
   });
 
-  it('start("my_account") includes ?account=my_account', () => {
+  it('start("5551234567") includes ?did=5551234567', () => {
     const { result } = renderHook(() => useSnapshot());
 
     act(() => {
-      result.current.start("my_account");
+      result.current.start("5551234567");
     });
 
-    expect(mockES.url).toContain("?account=my_account");
+    expect(mockES.url).toContain("?did=5551234567");
   });
 
   it("isCapturing is true after start", () => {

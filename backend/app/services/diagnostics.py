@@ -18,6 +18,7 @@ from app.models.diagnostics import (
 )
 from app.repositories.diagnostics import DiagnosticsRepository, build_pop_map
 from app.repositories.parental_controls import ParentalControlsRepository
+from app.services.routing import resolve_did_to_sub_account
 
 logger = logging.getLogger(__name__)
 
@@ -46,13 +47,21 @@ class DiagnosticsService:
         schedules = self._pc_repo.get_schedules(did)
         return self._repo.to_parental_controls_summary(controls, contacts, schedules)
 
-    async def run_diagnostics(self, account: str | None = None) -> DiagnosticsResponse:
+    async def run_diagnostics(
+        self, account: str | None = None, did: str | None = None
+    ) -> DiagnosticsResponse:
+        # When a DID is specified, resolve it to the correct sub-account first
+        if did and not account:
+            resolved = await resolve_did_to_sub_account(self._client, did)
+            if resolved:
+                account = resolved
+
         sub_account = account or settings.voipms_sub_account
 
         results = await asyncio.gather(
             self._client.get_registration_status(sub_account),
             self._client.get_sub_accounts(sub_account),
-            self._client.get_dids_info(),
+            self._client.get_dids_info(did=did),
             self._client.get_servers_info(),
             return_exceptions=True,
         )

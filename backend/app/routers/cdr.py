@@ -31,6 +31,7 @@ async def get_calls(
     date_to: str | None = None,
     timezone: int = 0,
     disposition: CallDisposition | None = None,
+    did: str | None = None,
 ) -> CallLogResponse:
     if date_from is not None:
         _validate_date(date_from, "date_from")
@@ -50,6 +51,7 @@ async def get_calls(
             date_to=date_to,
             timezone=timezone,
             disposition_filter=disposition,
+            did=did,
         )
     except VoipMsError as exc:
         raise HTTPException(502, detail="Unable to retrieve call history") from exc

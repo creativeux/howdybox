@@ -2,10 +2,12 @@ import { DiagnosticsCard } from "../components/DiagnosticsCard";
 import { RecentCallsCard } from "../components/RecentCallsCard";
 import { useBalance } from "../hooks/useBalance";
 import { useHealth } from "../hooks/useHealth";
+import { useSelectedPhone } from "../hooks/useSelectedPhone";
 
 export function Dashboard() {
   const health = useHealth();
   const balance = useBalance();
+  const { selectedDid } = useSelectedPhone();
 
   const allHealthy =
     health.data?.status === "ok" &&
@@ -137,8 +139,8 @@ export function Dashboard() {
 
         {/* Main content: Phone Status + Recent Calls, front and center */}
         <div className="grid gap-6 sm:grid-cols-2">
-          <DiagnosticsCard />
-          <RecentCallsCard />
+          <DiagnosticsCard did={selectedDid} />
+          <RecentCallsCard did={selectedDid} />
         </div>
       </div>
     </div>

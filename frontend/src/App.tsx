@@ -1,9 +1,10 @@
 import { BrowserRouter, NavLink, Route, Routes } from "react-router-dom";
+import { PhoneSwitcher } from "./components/PhoneSwitcher";
+import { PhoneProvider } from "./contexts/PhoneContext";
 import { CallLog } from "./pages/CallLog";
 import { Dashboard } from "./pages/Dashboard";
 import { Diagnostic } from "./pages/Diagnostic";
 import { ParentalControls } from "./pages/ParentalControls";
-import { PhonePicker } from "./pages/PhonePicker";
 import { SetupWizard } from "./pages/SetupWizard";
 
 function NavBar() {
@@ -33,12 +34,15 @@ function NavBar() {
         <NavLink to="/diagnostic" className={linkClass}>
           Diagnostic
         </NavLink>
-        <NavLink to="/phones" className={linkClass}>
+        <NavLink to="/controls" className={linkClass}>
           Controls
         </NavLink>
         <NavLink to="/setup" className={linkClass}>
           Setup
         </NavLink>
+        <div className="ml-auto">
+          <PhoneSwitcher />
+        </div>
       </div>
     </nav>
   );
@@ -47,19 +51,20 @@ function NavBar() {
 export default function App() {
   return (
     <BrowserRouter>
-      <div className="flex min-h-screen flex-col">
-        <NavBar />
-        <div className="flex-1 bg-[#f5f2ec]">
-          <Routes>
-            <Route path="/" element={<Dashboard />} />
-            <Route path="/calls" element={<CallLog />} />
-            <Route path="/diagnostic" element={<Diagnostic />} />
-            <Route path="/phones" element={<PhonePicker />} />
-            <Route path="/phones/:did" element={<ParentalControls />} />
-            <Route path="/setup" element={<SetupWizard />} />
-          </Routes>
+      <PhoneProvider>
+        <div className="flex min-h-screen flex-col">
+          <NavBar />
+          <div className="flex-1 bg-[#f5f2ec]">
+            <Routes>
+              <Route path="/" element={<Dashboard />} />
+              <Route path="/calls" element={<CallLog />} />
+              <Route path="/diagnostic" element={<Diagnostic />} />
+              <Route path="/controls" element={<ParentalControls />} />
+              <Route path="/setup" element={<SetupWizard />} />
+            </Routes>
+          </div>
         </div>
-      </div>
+      </PhoneProvider>
     </BrowserRouter>
   );
 }

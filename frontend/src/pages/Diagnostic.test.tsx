@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mockSelectedPhone } from "../test/mock-phone-context";
 import type { SnapshotReport, SnapshotSummary } from "../types/snapshot";
 import { Diagnostic } from "./Diagnostic";
 
@@ -37,6 +38,8 @@ vi.mock("../hooks/useSnapshots", () => ({
   useSnapshots: () => snapshotsState,
   useSnapshotReport: () => ({ data: null }),
 }));
+
+vi.mock("../hooks/useSelectedPhone", () => mockSelectedPhone);
 
 vi.mock("../hooks/useRemediation", () => ({
   useRegistrationIntervalStatus: () => ({ data: null, isLoading: false }),
