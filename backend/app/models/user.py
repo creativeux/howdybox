@@ -11,6 +11,7 @@ from sqlmodel.sql.sqltypes import AutoString
 # --- Enums ---
 
 AUTH_CODE_TTL_SECONDS = 60
+REFRESH_TOKEN_EXPIRE_DAYS = 7
 
 
 class UserRole(StrEnum):
@@ -78,6 +79,21 @@ class AuthCode(SQLModel, table=True):
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
+class RefreshToken(SQLModel, table=True):
+    __tablename__ = "refresh_token"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    user_id: uuid.UUID = Field(foreign_key="user.id", index=True)
+    token_hash: str = Field(unique=True, index=True)
+    expires_at: datetime = Field(
+        default_factory=lambda: (
+            datetime.now(UTC) + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
+        ),
+    )
+    revoked: bool = Field(default=False)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
 # --- Request/Response Models ---
 
 
@@ -106,7 +122,7 @@ class LoginRequest(BaseModel):
 
 class RegisterRequest(BaseModel):
     email: EmailStr
-    password: str = Field(min_length=8)
+    password: str = Field(min_length=8, max_length=72)
     name: str = ""
 
     @field_validator("password")

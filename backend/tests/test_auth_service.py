@@ -167,3 +167,44 @@ class TestAuthenticatePassword:
         session.commit()
         with pytest.raises(InvalidCredentialsError):
             auth_service.authenticate_password("alice@example.com", "any")
+
+
+class TestOrphanedOAuthAccount:
+    def test_orphaned_oauth_raises_runtime(self, auth_service, session):
+        """Orphaned OAuth account (user deleted) raises RuntimeError."""
+        user = auth_service.authenticate(
+            OAuthProvider.GOOGLE, "g-123", "alice@example.com", "Alice", ""
+        )
+        session.commit()
+        # Simulate orphan by deleting user
+        session.delete(user)
+        session.commit()
+        with pytest.raises(RuntimeError, match="Orphaned"):
+            auth_service.authenticate(
+                OAuthProvider.GOOGLE, "g-123", "alice@example.com", "Alice", ""
+            )
+
+
+class TestDeletedUserDuringCodeExchange:
+    def test_deleted_user_during_exchange(self, auth_service, session):
+        """If user is deleted between code creation and exchange."""
+        user = _create_user(session)
+        code = auth_service.create_auth_code(user.id)
+        session.commit()
+        session.delete(user)
+        session.commit()
+        with pytest.raises(InvalidAuthCodeError):
+            auth_service.exchange_auth_code(code)
+
+
+class TestEmailNormalization:
+    def test_register_normalizes_email(self, auth_service, session):
+        user = auth_service.register("  ALICE@Example.COM  ", "pass123", "Alice")
+        session.commit()
+        assert user.email == "alice@example.com"
+
+    def test_login_normalizes_email(self, auth_service, session):
+        auth_service.register("alice@example.com", "secret123", "Alice")
+        session.commit()
+        user = auth_service.authenticate_password("  Alice@Example.COM  ", "secret123")
+        assert user.email == "alice@example.com"

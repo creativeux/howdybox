@@ -25,7 +25,7 @@ class Settings(BaseSettings):
         "http://localhost:3000",
     ]
     password_auth_enabled: bool = True
-    secure_cookies: bool = False
+    secure_cookies: bool = True
 
     # Set to True in tests to skip secret validation
     testing: bool = False

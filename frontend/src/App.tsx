@@ -1,4 +1,10 @@
-import { BrowserRouter, NavLink, Route, Routes } from "react-router-dom";
+import {
+  BrowserRouter,
+  NavLink,
+  Route,
+  Routes,
+  useLocation,
+} from "react-router-dom";
 import { PhoneSwitcher } from "./components/PhoneSwitcher";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { UserMenu } from "./components/UserMenu";
@@ -14,6 +20,9 @@ import { RegisterPage } from "./pages/RegisterPage";
 import { SetupWizard } from "./pages/SetupWizard";
 
 function NavBar() {
+  const location = useLocation();
+  const isWizard = location.pathname.startsWith("/setup");
+
   const linkClass = ({ isActive }: { isActive: boolean }) =>
     `px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
       isActive
@@ -41,7 +50,7 @@ function NavBar() {
           Controls
         </NavLink>
         <div className="ml-auto flex items-center gap-3">
-          <PhoneSwitcher />
+          {!isWizard && <PhoneSwitcher />}
           <UserMenu />
         </div>
       </div>

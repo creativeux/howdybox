@@ -1,6 +1,8 @@
 import logging
 import uuid
 
+import httpx
+from authlib.integrations.base_client.errors import OAuthError
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from sqlmodel import Session
@@ -8,10 +10,16 @@ from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
 from app.config import settings
-from app.cookie import clear_auth_cookie, set_auth_cookie
+from app.cookie import (
+    REFRESH_COOKIE_NAME,
+    clear_auth_cookie,
+    clear_refresh_cookie,
+    set_auth_cookie,
+    set_refresh_cookie,
+)
 from app.db import get_session
 from app.dependencies import get_current_user_id
-from app.jwt import ACCESS_TOKEN_EXPIRE_HOURS, create_access_token
+from app.jwt import ACCESS_TOKEN_EXPIRE_MINUTES, create_access_token
 from app.models.user import (
     AuthConfigResponse,
     EmailAlreadyRegisteredError,
@@ -26,6 +34,7 @@ from app.models.user import (
     UserResponse,
 )
 from app.oauth import oauth
+from app.rate_limit import limiter
 from app.services.auth import AuthService
 
 logger = logging.getLogger(__name__)
@@ -47,11 +56,13 @@ def _get_oauth_client(provider: OAuthProvider):  # type: ignore[no-untyped-def]
     return client
 
 
-def _token_response(token: str) -> JSONResponse:
-    """Build a JSON response with the token set as an httpOnly cookie."""
-    body = TokenResponse(expires_in=ACCESS_TOKEN_EXPIRE_HOURS * 3600)
+def _token_response(token: str, refresh_token: str | None = None) -> JSONResponse:
+    """Build a JSON response with tokens set as httpOnly cookies."""
+    body = TokenResponse(expires_in=ACCESS_TOKEN_EXPIRE_MINUTES * 60)
     response = JSONResponse(content=body.model_dump())
     set_auth_cookie(response, token)
+    if refresh_token:
+        set_refresh_cookie(response, refresh_token)
     return response
 
 
@@ -74,7 +85,7 @@ async def callback(
 
     try:
         token = await client.authorize_access_token(request)
-    except Exception:
+    except (OAuthError, httpx.HTTPError):
         logger.exception("OAuth token exchange failed for %s", provider)
         return RedirectResponse(f"{settings.frontend_url}/login?error=oauth_denied")
 
@@ -131,38 +142,52 @@ async def auth_config() -> AuthConfigResponse:
 
 
 @router.post("/register", response_model=TokenResponse)
+@limiter.limit("5/minute")
 async def register(
+    request: Request,
     body: RegisterRequest,
     session: Session = Depends(get_session),
 ) -> JSONResponse:
+    if not settings.password_auth_enabled:
+        raise HTTPException(403, detail="Password authentication is disabled")
     auth_service = AuthService(session)
     try:
         user = auth_service.register(body.email, body.password, body.name)
     except EmailAlreadyRegisteredError as exc:
         raise HTTPException(409, detail="Email already registered") from exc
+    refresh_raw = auth_service.create_refresh_token(user.id)
     session.commit()
 
     access_token = create_access_token(user.id)
-    return _token_response(access_token)
+    return _token_response(access_token, refresh_raw)
 
 
 @router.post("/login", response_model=TokenResponse)
+@limiter.limit("5/minute")
 async def login_password(
+    request: Request,
     body: LoginRequest,
     session: Session = Depends(get_session),
 ) -> JSONResponse:
+    if not settings.password_auth_enabled:
+        raise HTTPException(403, detail="Password authentication is disabled")
     auth_service = AuthService(session)
     try:
         user = auth_service.authenticate_password(body.email, body.password)
     except InvalidCredentialsError as exc:
         raise HTTPException(401, detail="Invalid email or password") from exc
 
+    refresh_raw = auth_service.create_refresh_token(user.id)
+    session.commit()
+
     access_token = create_access_token(user.id)
-    return _token_response(access_token)
+    return _token_response(access_token, refresh_raw)
 
 
 @router.post("/token", response_model=TokenResponse)
+@limiter.limit("10/minute")
 async def exchange_token(
+    request: Request,
     body: TokenExchangeRequest,
     session: Session = Depends(get_session),
 ) -> JSONResponse:
@@ -173,10 +198,33 @@ async def exchange_token(
         raise HTTPException(
             400, detail="Invalid or expired authorization code"
         ) from exc
+
+    refresh_raw = auth_service.create_refresh_token(user.id)
+    # Cleanup expired codes as a background task (out of hot path)
+    auth_service.cleanup_expired_codes()
     session.commit()
 
     access_token = create_access_token(user.id)
-    return _token_response(access_token)
+    return _token_response(access_token, refresh_raw)
+
+
+@router.post("/refresh", response_model=TokenResponse)
+async def refresh_token(
+    request: Request,
+    session: Session = Depends(get_session),
+) -> JSONResponse:
+    raw_token = request.cookies.get(REFRESH_COOKIE_NAME)
+    if not raw_token:
+        raise HTTPException(401, detail="No refresh token")
+    auth_service = AuthService(session)
+    try:
+        user, new_raw = auth_service.rotate_refresh_token(raw_token)
+    except InvalidAuthCodeError as exc:
+        raise HTTPException(401, detail="Invalid or expired refresh token") from exc
+    session.commit()
+
+    access_token = create_access_token(user.id)
+    return _token_response(access_token, new_raw)
 
 
 @router.get("/me", response_model=UserResponse)
@@ -195,7 +243,25 @@ async def get_me(
 
 
 @router.post("/logout", status_code=204)
-async def logout() -> Response:
+async def logout(
+    request: Request,
+    session: Session = Depends(get_session),
+) -> Response:
     response = Response(status_code=204)
     clear_auth_cookie(response)
+    clear_refresh_cookie(response)
+
+    # Best-effort: revoke all refresh tokens if user is authenticated
+    token = request.cookies.get("access_token")
+    if token:
+        try:
+            from app.jwt import decode_access_token
+
+            payload = decode_access_token(token)
+            user_id = uuid.UUID(payload["sub"])
+            auth_service = AuthService(session)
+            auth_service.revoke_user_refresh_tokens(user_id)
+            session.commit()
+        except Exception:
+            pass  # Best-effort — clear cookies regardless
     return response
