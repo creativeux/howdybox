@@ -97,20 +97,11 @@ class TestFixRegistrationInterval:
         service._client.set_sub_account.assert_not_awaited()
 
     @pytest.mark.asyncio
-    async def test_uses_empty_default_when_no_sub_account(self):
+    async def test_raises_when_no_sub_account(self):
         service = _make_service()
-        updated_sub = VoipMsSubAccount(
-            **{
-                k: v
-                for k, v in {**_SAMPLE_FIELDS, "max_expiry": "120"}.items()
-                if k in VoipMsSubAccount.model_fields
-            }
-        )
-        _setup_client(service, verified_sub=updated_sub)
 
-        result = await service.fix_registration_interval()
-
-        assert result.success is True
+        with pytest.raises(ValueError, match="Sub-account is required"):
+            await service.fix_registration_interval()
 
     @pytest.mark.asyncio
     async def test_propagates_api_errors(self):

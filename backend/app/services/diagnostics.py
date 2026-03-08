@@ -55,6 +55,9 @@ class DiagnosticsService:
             if resolved:
                 account = resolved
 
+        # Empty string fetches all sub-accounts from VoIP.ms — acceptable
+        # degraded behavior when neither account param nor DID resolution
+        # provides a specific sub-account.
         sub_account = account or ""
 
         results = await asyncio.gather(

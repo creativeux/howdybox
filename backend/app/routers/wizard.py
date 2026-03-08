@@ -1,5 +1,4 @@
 import logging
-import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
@@ -10,6 +9,7 @@ from starlette.responses import Response
 
 from app.clients.voipms import VoipMsError
 from app.db import get_session
+from app.dependencies import PLACEHOLDER_USER_ID
 from app.models.wizard import (
     AccountConnectionResponse,
     AccountNotConnectedError,
@@ -45,9 +45,6 @@ from app.services.wizard import WizardService
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/wizard")
-
-# Placeholder user_id until auth is implemented (CD-001)
-PLACEHOLDER_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
 
 
 @asynccontextmanager

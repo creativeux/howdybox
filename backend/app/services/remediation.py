@@ -27,9 +27,10 @@ class RemediationService:
         self, sub_account: str | None = None
     ) -> RemediationResult:
         """Set max_expiry to 120s for NAT stability."""
-        account = sub_account or ""
+        if not sub_account:
+            raise ValueError("Sub-account is required for registration interval fix")
 
-        config = await self._repo.get_sub_account_config(self._client, account)
+        config = await self._repo.get_sub_account_config(self._client, sub_account)
 
         current = str(config.get("max_expiry", ""))
         if current == TARGET_MAX_EXPIRY:
@@ -49,8 +50,9 @@ class RemediationService:
         self, sub_account: str | None = None
     ) -> RegistrationIntervalStatus:
         """Check current max_expiry without modifying anything."""
-        account = sub_account or ""
-        config = await self._repo.get_sub_account_config(self._client, account)
+        if not sub_account:
+            raise ValueError("Sub-account is required for registration interval check")
+        config = await self._repo.get_sub_account_config(self._client, sub_account)
         current = str(config.get("max_expiry", ""))
         return RegistrationIntervalStatus(
             current_value=current,

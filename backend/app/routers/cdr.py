@@ -1,6 +1,5 @@
 import logging
 import re
-import uuid
 from datetime import date
 
 import httpx
@@ -9,16 +8,13 @@ from sqlmodel import Session
 
 from app.clients.voipms import VoipMsError
 from app.db import get_session
-from app.dependencies import get_voipms_client
+from app.dependencies import PLACEHOLDER_USER_ID, get_voipms_client
 from app.models.cdr import CallDisposition, CallLogResponse
 from app.services.cdr import CDRService
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
-
-# Placeholder user_id until auth is implemented (CD-001)
-PLACEHOLDER_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
 
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
