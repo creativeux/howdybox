@@ -2,19 +2,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 from fastapi.testclient import TestClient
-from sqlmodel import Session
 
-from app.db import get_session
 from app.main import app
 
-
-def get_mock_session():
-    session = MagicMock(spec=Session)
-    session.exec.return_value = None
-    yield session
-
-
-app.dependency_overrides[get_session] = get_mock_session
 client = TestClient(app)
 
 
