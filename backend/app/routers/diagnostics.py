@@ -76,7 +76,9 @@ async def capture_snapshot(
 
     async def event_stream():  # type: ignore[no-untyped-def]
         try:
-            async for event in service.capture(account=account, did=did):
+            async for event in service.capture(
+                account=account, did=did, user_id=user_id
+            ):
                 if isinstance(event, SnapshotProgress):
                     yield (f"event: progress\ndata: {event.model_dump_json()}\n\n")
                 else:
@@ -215,7 +217,7 @@ async def list_snapshots(
 ) -> list[SnapshotSummary]:
     try:
         service = SnapshotService(session)
-        return service.list_snapshots(did=did)
+        return service.list_snapshots(did=did, user_id=user_id)
     except SQLAlchemyError as exc:
         logger.error("Failed to list snapshots: %s", exc, exc_info=True)
         raise HTTPException(500, detail="Unable to load snapshot history") from exc
@@ -226,13 +228,13 @@ async def list_snapshots(
     response_model=SnapshotReport,
 )
 async def get_snapshot(
-    snapshot_id: str,
+    snapshot_id: uuid.UUID,
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
 ) -> SnapshotReport:
     try:
         service = SnapshotService(session)
-        report = service.get_report(snapshot_id)
+        report = service.get_report(str(snapshot_id), user_id=user_id)
         if report is None:
             raise HTTPException(404, detail="Snapshot not found")
         return report

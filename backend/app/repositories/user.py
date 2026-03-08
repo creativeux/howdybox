@@ -1,9 +1,22 @@
+import hashlib
+import secrets
 import uuid
 from datetime import UTC, datetime
 
+from sqlalchemy import delete, update
 from sqlmodel import Session, select
 
-from app.models.user import AuthCode, OAuthAccount, OAuthProvider, User
+from app.models.user import (
+    AuthCode,
+    OAuthAccount,
+    OAuthProvider,
+    RefreshToken,
+    User,
+)
+
+
+def _normalize_email(email: str) -> str:
+    return email.strip().lower()
 
 
 class UserRepository:
@@ -14,17 +27,21 @@ class UserRepository:
         return self._session.get(User, user_id)
 
     def get_by_email(self, email: str) -> User | None:
-        stmt = select(User).where(User.email == email)
+        stmt = select(User).where(User.email == _normalize_email(email))
         return self._session.exec(stmt).first()
 
     def create(self, email: str, name: str, avatar_url: str) -> User:
-        user = User(email=email, name=name, avatar_url=avatar_url)
+        user = User(email=_normalize_email(email), name=name, avatar_url=avatar_url)
         self._session.add(user)
         self._session.flush()
         return user
 
     def create_with_password(self, email: str, name: str, password_hash: str) -> User:
-        user = User(email=email, name=name, password_hash=password_hash)
+        user = User(
+            email=_normalize_email(email),
+            name=name,
+            password_hash=password_hash,
+        )
         self._session.add(user)
         self._session.flush()
         return user
@@ -51,7 +68,7 @@ class UserRepository:
             user_id=user_id,
             provider=provider,
             provider_account_id=provider_account_id,
-            email=email,
+            email=_normalize_email(email),
         )
         self._session.add(account)
         self._session.flush()
@@ -63,23 +80,72 @@ class UserRepository:
         self._session.flush()
         return auth_code
 
-    def get_auth_code(self, code: str) -> AuthCode | None:
-        stmt = select(AuthCode).where(AuthCode.code == code)
-        return self._session.exec(stmt).first()
+    def consume_auth_code(self, code: str) -> AuthCode | None:
+        """Atomically consume an auth code (TOCTOU-safe).
 
-    def mark_auth_code_used(self, auth_code: AuthCode) -> None:
-        auth_code.used = True
-        self._session.add(auth_code)
-        self._session.flush()
+        Returns the auth code if valid and successfully consumed,
+        None otherwise.
+        """
+        now = datetime.now(UTC).replace(tzinfo=None)
+        stmt = (
+            update(AuthCode)
+            .where(
+                AuthCode.code == code,
+                AuthCode.used.is_(False),  # type: ignore[union-attr]
+                AuthCode.expires_at > now,
+            )
+            .values(used=True)
+            .returning(AuthCode)  # type: ignore[arg-type]
+        )
+        result = self._session.execute(stmt)
+        row = result.first()
+        if row is None:
+            return None
+        return row[0] if hasattr(row, "__getitem__") else row  # type: ignore[return-value]
 
     def cleanup_expired_codes(self) -> int:
-        """Delete expired auth codes. Returns count of deleted rows."""
-        now = datetime.now(UTC)
-        stmt = select(AuthCode).where(
+        """Delete expired/used auth codes in bulk."""
+        now = datetime.now(UTC).replace(tzinfo=None)
+        stmt = delete(AuthCode).where(
             (AuthCode.expires_at < now) | (AuthCode.used.is_(True))  # type: ignore[union-attr]
         )
-        codes = self._session.exec(stmt).all()
-        for code in codes:
-            self._session.delete(code)
+        result = self._session.execute(stmt)
         self._session.flush()
-        return len(codes)
+        return result.rowcount  # type: ignore[return-value]
+
+    # --- Refresh Tokens ---
+
+    def create_refresh_token(self, user_id: uuid.UUID) -> str:
+        """Create a refresh token, store its hash.
+
+        Returns the raw token.
+        """
+        raw_token = secrets.token_urlsafe(64)
+        token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+        rt = RefreshToken(user_id=user_id, token_hash=token_hash)
+        self._session.add(rt)
+        self._session.flush()
+        return raw_token
+
+    def get_refresh_token_by_hash(self, token_hash: str) -> RefreshToken | None:
+        stmt = select(RefreshToken).where(RefreshToken.token_hash == token_hash)
+        return self._session.exec(stmt).first()
+
+    def revoke_refresh_token(self, rt: RefreshToken) -> None:
+        rt.revoked = True
+        self._session.add(rt)
+        self._session.flush()
+
+    def revoke_user_refresh_tokens(self, user_id: uuid.UUID) -> int:
+        """Revoke all refresh tokens for a user. Returns count."""
+        stmt = (
+            update(RefreshToken)
+            .where(
+                RefreshToken.user_id == user_id,
+                RefreshToken.revoked.is_(False),  # type: ignore[union-attr]
+            )
+            .values(revoked=True)
+        )
+        result = self._session.execute(stmt)
+        self._session.flush()
+        return result.rowcount  # type: ignore[return-value]

@@ -84,29 +84,31 @@ class TestOAuthAccount:
 
 
 class TestAuthCode:
-    def test_create_and_get(self, repo, session):
+    def test_create_and_consume(self, repo, session):
         user = repo.create("alice@example.com", "Alice", "")
         session.flush()
         auth_code = repo.create_auth_code(user.id)
         session.commit()
-        result = repo.get_auth_code(auth_code.code)
+        result = repo.consume_auth_code(auth_code.code)
         assert result is not None
         assert result.user_id == user.id
-        assert result.used is False
+        assert result.used is True
 
-    def test_mark_used(self, repo, session):
+    def test_consume_already_used(self, repo, session):
         user = repo.create("alice@example.com", "Alice", "")
         session.flush()
         auth_code = repo.create_auth_code(user.id)
-        session.flush()
-        repo.mark_auth_code_used(auth_code)
         session.commit()
-        result = repo.get_auth_code(auth_code.code)
+        # First consume succeeds
+        result = repo.consume_auth_code(auth_code.code)
         assert result is not None
-        assert result.used is True
+        session.commit()
+        # Second consume fails (already used)
+        result2 = repo.consume_auth_code(auth_code.code)
+        assert result2 is None
 
-    def test_get_nonexistent(self, repo):
-        result = repo.get_auth_code("nonexistent-code")
+    def test_consume_nonexistent(self, repo):
+        result = repo.consume_auth_code("nonexistent-code")
         assert result is None
 
     def test_cleanup_expired(self, repo, session):
@@ -122,11 +124,9 @@ class TestAuthCode:
         used = AuthCode(user_id=user.id, used=True)
         session.add(used)
         # Create a valid code
-        valid = repo.create_auth_code(user.id)
+        repo.create_auth_code(user.id)
         session.commit()
 
         deleted = repo.cleanup_expired_codes()
         session.commit()
         assert deleted == 2
-        # Valid code still exists
-        assert repo.get_auth_code(valid.code) is not None

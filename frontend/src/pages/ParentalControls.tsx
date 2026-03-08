@@ -1,5 +1,4 @@
 import { useRef, useState } from "react";
-import { ApiError } from "../api/client";
 import { SetupRequired } from "../components/SetupRequired";
 import { useAuth } from "../hooks/useAuth";
 import {
@@ -746,6 +745,7 @@ export function ParentalControls() {
     isLoading,
     isError,
     error,
+    isNotConfigured,
   } = useParentalControls(did);
   const {
     enable,
@@ -892,7 +892,7 @@ export function ParentalControls() {
         )}
 
         {/* Error — not configured (404) → show enable form */}
-        {isError && error instanceof ApiError && error.status === 404 && (
+        {isNotConfigured && (
           <EnableForm
             did={did}
             voicemailId={voicemailId}
@@ -904,7 +904,7 @@ export function ParentalControls() {
         )}
 
         {/* Error — other */}
-        {isError && !(error instanceof ApiError && error.status === 404) && (
+        {isError && !isNotConfigured && (
           <div className="pc-panel rounded-2xl border-[1.5px] border-[#e8c8b8] bg-[#fdf5f0] p-6">
             <p className="text-sm font-medium text-[#b83d2e]">
               Unable to load parental controls

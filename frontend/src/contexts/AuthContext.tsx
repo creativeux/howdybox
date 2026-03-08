@@ -9,13 +9,11 @@ import {
   loginWithPassword as apiLoginWithPassword,
   registerWithPassword as apiRegister,
 } from "../api/auth";
-import { apiFetch } from "../api/client";
+import { apiFetch, BASE_URL } from "../api/client";
 import { AuthContext, type AuthUser } from "./auth-context-value";
 
 export type { AuthContextValue, AuthUser } from "./auth-context-value";
 export { AuthContext } from "./auth-context-value";
-
-const BASE_URL = import.meta.env.VITE_API_URL ?? "";
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);

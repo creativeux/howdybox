@@ -1,4 +1,4 @@
-const BASE_URL = import.meta.env.VITE_API_URL ?? "";
+export const BASE_URL = import.meta.env.VITE_API_URL ?? "";
 
 export class ApiError extends Error {
   status: number;
@@ -37,6 +37,7 @@ export async function apiFetch<T>(
     // Redirect to login on auth failure (expired token, etc.)
     if (response.status === 401 && !path.startsWith("/auth/")) {
       window.location.href = "/login";
+      return undefined as T;
     }
     throw new ApiError(response.status, message);
   }

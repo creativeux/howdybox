@@ -16,6 +16,14 @@ export function RegisterPage() {
     e.preventDefault();
     setFormError("");
 
+    if (password.length < 8) {
+      setFormError("Password must be at least 8 characters.");
+      return;
+    }
+    if (new Set(password).size < 3) {
+      setFormError("Password must contain at least 3 distinct characters.");
+      return;
+    }
     if (password !== confirmPassword) {
       setFormError("Passwords do not match.");
       return;
@@ -64,14 +72,21 @@ export function RegisterPage() {
             onChange={(e) => setName(e.target.value)}
             className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm focus:border-gray-500 focus:outline-none"
           />
-          <input
-            type="password"
-            placeholder="Password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-            className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm focus:border-gray-500 focus:outline-none"
-          />
+          <div>
+            <input
+              type="password"
+              placeholder="Password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              minLength={8}
+              maxLength={72}
+              className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm focus:border-gray-500 focus:outline-none"
+            />
+            <p className="mt-1 text-xs text-gray-400">
+              At least 8 characters with 3 distinct characters
+            </p>
+          </div>
           <input
             type="password"
             placeholder="Confirm password"

@@ -1,6 +1,8 @@
+import hashlib
 import uuid
 from datetime import UTC, datetime
 
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
 from app.models.user import (
@@ -13,7 +15,7 @@ from app.models.user import (
     UserResponse,
 )
 from app.password import hash_password, verify_password
-from app.repositories.user import UserRepository
+from app.repositories.user import UserRepository, _normalize_email
 from app.repositories.voipms_account import VoipmsAccountRepository
 
 
@@ -31,6 +33,8 @@ class AuthService:
         avatar_url: str,
     ) -> User:
         """Find or create user from OAuth profile."""
+        email = _normalize_email(email)
+
         # 1. Check OAuthAccount by (provider, provider_account_id)
         oauth_account = self.repo.get_oauth_account(provider, provider_account_id)
         if oauth_account:
@@ -41,31 +45,41 @@ class AuthService:
             return user
 
         # 2. Check User by email — only auto-link to OAuth-created accounts.
-        #    If the user registered with email/password, creating an OAuth link
-        #    by email alone would be an account takeover vector.
+        #    If the user registered with email/password, creating an OAuth
+        #    link by email alone would be an account takeover vector.
         user = self.repo.get_by_email(email)
         if user and user.password_hash:
-            # Password-protected account — do NOT auto-link. Create a new
-            # OAuth-only account instead (will fail on unique email constraint,
-            # so the user must link accounts explicitly after logging in).
             raise EmailAlreadyRegisteredError()
         if not user:
-            user = self.repo.create(email, name, avatar_url)
+            try:
+                user = self.repo.create(email, name, avatar_url)
+            except IntegrityError as exc:
+                raise EmailAlreadyRegisteredError() from exc
 
         # 3. Link OAuth account to user
-        self.repo.create_oauth_account(user.id, provider, provider_account_id, email)
+        try:
+            self.repo.create_oauth_account(
+                user.id, provider, provider_account_id, email
+            )
+        except IntegrityError as exc:
+            raise EmailAlreadyRegisteredError() from exc
         return user
 
     def register(self, email: str, password: str, name: str) -> User:
         """Register a new user with email/password."""
+        email = _normalize_email(email)
         existing = self.repo.get_by_email(email)
         if existing:
             raise EmailAlreadyRegisteredError()
         pw_hash = hash_password(password)
-        return self.repo.create_with_password(email, name, pw_hash)
+        try:
+            return self.repo.create_with_password(email, name, pw_hash)
+        except IntegrityError as exc:
+            raise EmailAlreadyRegisteredError() from exc
 
     def authenticate_password(self, email: str, password: str) -> User:
         """Validate email/password credentials."""
+        email = _normalize_email(email)
         user = self.repo.get_by_email(email)
         if not user or not user.password_hash:
             raise InvalidCredentialsError()
@@ -80,17 +94,45 @@ class AuthService:
 
     def exchange_auth_code(self, code: str) -> User:
         """Validate and consume auth code, return user."""
-        auth_code = self.repo.get_auth_code(code)
-        now = datetime.now(UTC).replace(tzinfo=None)
-        if not auth_code or auth_code.used or auth_code.expires_at < now:
+        auth_code = self.repo.consume_auth_code(code)
+        if not auth_code:
             raise InvalidAuthCodeError()
-        self.repo.mark_auth_code_used(auth_code)
-        # Opportunistically clean up expired/used codes
-        self.repo.cleanup_expired_codes()
         user = self.repo.get_by_id(auth_code.user_id)
         if user is None:
             raise InvalidAuthCodeError()
         return user
+
+    def cleanup_expired_codes(self) -> int:
+        """Cleanup expired/used auth codes. Call from background task."""
+        return self.repo.cleanup_expired_codes()
+
+    # --- Refresh Tokens ---
+
+    def create_refresh_token(self, user_id: uuid.UUID) -> str:
+        """Create a refresh token. Returns the raw token."""
+        return self.repo.create_refresh_token(user_id)
+
+    def rotate_refresh_token(self, raw_token: str) -> tuple[User, str]:
+        """Validate refresh token, revoke old, issue new.
+
+        Returns (user, new_raw_token).
+        """
+        token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+        rt = self.repo.get_refresh_token_by_hash(token_hash)
+        if not rt or rt.revoked:
+            raise InvalidAuthCodeError()
+        if rt.expires_at.replace(tzinfo=None) < datetime.now(UTC).replace(tzinfo=None):
+            raise InvalidAuthCodeError()
+        self.repo.revoke_refresh_token(rt)
+        user = self.repo.get_by_id(rt.user_id)
+        if user is None:
+            raise InvalidAuthCodeError()
+        new_raw = self.repo.create_refresh_token(rt.user_id)
+        return user, new_raw
+
+    def revoke_user_refresh_tokens(self, user_id: uuid.UUID) -> int:
+        """Revoke all refresh tokens for a user (on logout)."""
+        return self.repo.revoke_user_refresh_tokens(user_id)
 
     def get_user_profile(self, user_id: uuid.UUID) -> UserResponse:
         """Return user profile with VoIP.ms credential status."""

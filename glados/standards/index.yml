@@ -11,3 +11,9 @@ standards:
   - file: quality-gate.md
     scope: [all]
     severity: must
+  - file: auth-strategy.md
+    scope: [backend, frontend, api]
+    severity: must
+  - file: timezone-strategy.md
+    scope: [backend]
+    severity: must

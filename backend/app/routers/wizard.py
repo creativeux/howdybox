@@ -184,6 +184,7 @@ async def cancel_wizard(
 @router.get("/server-ip", response_model=ServerIPResponse)
 async def get_server_ip(
     session: Session = Depends(get_session),
+    user_id: uuid.UUID = Depends(get_current_user_id),
 ) -> ServerIPResponse:
     async with wizard_service(session) as service:
         return await service.get_server_ip()

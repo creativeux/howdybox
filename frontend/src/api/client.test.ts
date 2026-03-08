@@ -59,7 +59,47 @@ describe("apiFetch", () => {
       }),
     );
 
-    await expect(apiFetch("/api/balance")).rejects.toThrow(ApiError);
+    const result = await apiFetch("/api/balance");
+    expect(result).toBeUndefined();
     expect(window.location.href).toBe("/login");
+  });
+
+  it("does not redirect on 401 for auth paths", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 401,
+        json: () => Promise.resolve({ detail: "Unauthorized" }),
+      }),
+    );
+
+    await expect(apiFetch("/auth/me")).rejects.toThrow(ApiError);
+  });
+
+  it("returns undefined for 204 No Content", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 204,
+      }),
+    );
+
+    const result = await apiFetch("/auth/logout");
+    expect(result).toBeUndefined();
+  });
+
+  it("handles JSON parse failure gracefully", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 500,
+        json: () => Promise.reject(new Error("Invalid JSON")),
+      }),
+    );
+
+    await expect(apiFetch("/test")).rejects.toThrow(ApiError);
   });
 });

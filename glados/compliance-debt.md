@@ -71,23 +71,18 @@ Tracks architectural decisions that defer compliance requirements. Each entry mu
 - **Resolution**: `PLACEHOLDER_USER_ID` replaced with `get_current_user_id` dependency that extracts user ID from JWT token. All routers now use the authenticated user's identity.
 
 ## CD-009: No token revocation mechanism
-- **Status**: Open
-- **Phase**: Auth & User Management (PR #8)
-- **What**: JWTs are valid for 24 hours with no server-side revocation mechanism. If a token is extracted before logout, it remains valid until expiration.
-- **Why**: Token revocation adds infrastructure complexity (Redis blacklist or DB-backed sessions). Acceptable for MVP with short user base.
-- **Partial progress**: Token moved to httpOnly cookie (CD-011) and `/auth/logout` now clears the cookie server-side, which reduces but does not eliminate the window of exposure.
-- **Affects**: SOC 2 (session management), NIST (AC-12), COPPA (access control)
-- **Remediation**: Implement refresh token rotation with short-lived access tokens (15 min) and longer-lived refresh tokens. Add server-side token blacklist for logout/revocation.
-- **Priority**: P1 — must fix before any deployment with real user data
+- **Status**: Resolved
+- **Phase**: Auth & User Management (PR #8) → PR #8 review fixes
+- **What**: JWTs were valid for 24 hours with no server-side revocation mechanism.
+- **Resolution**: Access tokens reduced to 60 minutes. Refresh token rotation implemented (7-day, SHA-256 hashed in DB, rotated on each use). Logout revokes all refresh tokens for the user. See `glados/standards/auth-strategy.md`.
+- **Remaining**: Access tokens are still stateless (no server-side blacklist). The 60-minute window is acceptable for MVP. For stricter revocation, a Redis-backed token blacklist could be added later.
 
 ## CD-010: No rate limiting on authentication endpoints
-- **Status**: Open
-- **Phase**: Auth & User Management (PR #8)
-- **What**: `/auth/login`, `/auth/register`, and `/auth/token` have no rate limiting. Enables brute-force password attacks and account enumeration.
-- **Why**: Rate limiting requires infrastructure (Redis, or middleware like slowapi). Deferred for MVP.
-- **Affects**: SOC 2 (access control), NIST (AC-7 unsuccessful logon attempts), COPPA (unauthorized access prevention)
-- **Remediation**: Add rate limiting middleware (slowapi or custom) with per-IP and per-email limits on auth endpoints. Return 429 after threshold.
-- **Priority**: P1 — must fix before any deployment with real user data
+- **Status**: Resolved
+- **Phase**: Auth & User Management (PR #8) → PR #8 review fixes
+- **What**: Auth endpoints had no rate limiting.
+- **Resolution**: slowapi (in-memory store) applied: `/auth/login` 5/min, `/auth/register` 5/min, `/auth/token` 10/min per IP. Returns 429 after threshold.
+- **Remaining**: In-memory store resets on server restart and doesn't share state across workers. For hosted deployment, switch to Redis-backed store.
 
 ## CD-011: JWT stored in localStorage (XSS exposure)
 - **Status**: Resolved

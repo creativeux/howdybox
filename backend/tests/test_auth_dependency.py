@@ -80,3 +80,34 @@ class TestGetCurrentUserId:
         with pytest.raises(HTTPException) as exc_info:
             get_current_user_id(request)
         assert exc_info.value.status_code == 401
+
+    def test_expired_token(self, _set_jwt_secret):
+        """Expired token should raise 401."""
+        from fastapi import HTTPException
+
+        from app.config import settings
+
+        payload = {
+            "sub": str(uuid.uuid4()),
+            "exp": datetime.now(UTC) - timedelta(hours=1),
+            "iat": datetime.now(UTC) - timedelta(hours=2),
+        }
+        token = pyjwt.encode(payload, settings.jwt_secret, algorithm="HS256")
+        request = _make_request(cookies={"access_token": token})
+        with pytest.raises(HTTPException) as exc_info:
+            get_current_user_id(request)
+        assert exc_info.value.status_code == 401
+
+    def test_wrong_secret_token(self, _set_jwt_secret):
+        """Token signed with wrong secret should raise 401."""
+        from fastapi import HTTPException
+
+        payload = {
+            "sub": str(uuid.uuid4()),
+            "exp": datetime.now(UTC) + timedelta(hours=1),
+        }
+        token = pyjwt.encode(payload, "wrong-secret" * 3, algorithm="HS256")
+        request = _make_request(cookies={"access_token": token})
+        with pytest.raises(HTTPException) as exc_info:
+            get_current_user_id(request)
+        assert exc_info.value.status_code == 401
