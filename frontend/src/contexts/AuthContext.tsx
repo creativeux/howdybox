@@ -6,8 +6,6 @@ import {
   type ReactNode,
 } from "react";
 import {
-  clearToken,
-  getToken,
   loginWithPassword as apiLoginWithPassword,
   registerWithPassword as apiRegister,
 } from "../api/auth";
@@ -20,20 +18,17 @@ export { AuthContext } from "./auth-context-value";
 const BASE_URL = import.meta.env.VITE_API_URL ?? "";
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const hasToken = getToken() !== null;
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [isLoading, setIsLoading] = useState(hasToken);
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    if (!hasToken) return;
-
     let cancelled = false;
     apiFetch<AuthUser>("/auth/me")
       .then((u) => {
         if (!cancelled) setUser(u);
       })
       .catch(() => {
-        clearToken();
+        // No valid session — stay unauthenticated
       })
       .finally(() => {
         if (!cancelled) setIsLoading(false);
@@ -42,7 +37,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [hasToken]);
+  }, []);
 
   const login = useCallback((provider: "google" | "facebook") => {
     window.location.href = `${BASE_URL}/auth/login/${provider}`;
@@ -64,8 +59,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const logout = useCallback(() => {
-    clearToken();
+  const logout = useCallback(async () => {
+    await apiFetch("/auth/logout", { method: "POST" }).catch(() => {
+      // Best-effort — clear local state regardless
+    });
     try {
       localStorage.removeItem("howdybox:selectedDid");
     } catch {

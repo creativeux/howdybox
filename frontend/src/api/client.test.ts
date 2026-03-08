@@ -1,14 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Mock the auth module before importing client
-vi.mock("./auth", () => ({
-  getToken: vi.fn(() => null),
-}));
-
-import { getToken } from "./auth";
 import { ApiError, apiFetch } from "./client";
-
-const mockedGetToken = vi.mocked(getToken);
 
 describe("apiFetch", () => {
   beforeEach(() => {
@@ -26,15 +18,13 @@ describe("apiFetch", () => {
     vi.restoreAllMocks();
   });
 
-  it("includes Authorization header when token exists", async () => {
-    mockedGetToken.mockReturnValue("my-jwt-token");
+  it("includes credentials: include on every request", async () => {
     await apiFetch("/test");
     const [, init] = (fetch as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(init.headers["Authorization"]).toBe("Bearer my-jwt-token");
+    expect(init.credentials).toBe("include");
   });
 
-  it("omits Authorization header when no token", async () => {
-    mockedGetToken.mockReturnValue(null);
+  it("does not set Authorization header", async () => {
     await apiFetch("/test");
     const [, init] = (fetch as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(init.headers["Authorization"]).toBeUndefined();

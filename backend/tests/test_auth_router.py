@@ -13,6 +13,7 @@ from app.models.user import (
     InvalidAuthCodeError,
     InvalidCredentialsError,
     User,
+    UserNotFoundError,
     UserResponse,
 )
 
@@ -26,6 +27,15 @@ def _override_session():
     app.dependency_overrides[get_session] = lambda: MagicMock(spec=Session)
     yield
     app.dependency_overrides.pop(get_session, None)
+
+
+def _assert_auth_cookie(resp, expected_token):
+    """Assert that the response sets an httpOnly auth cookie."""
+    cookie_header = resp.headers.get("set-cookie", "")
+    assert f"access_token={expected_token}" in cookie_header
+    assert "httponly" in cookie_header.lower()
+    assert "samesite=lax" in cookie_header.lower()
+    assert "path=/" in cookie_header.lower()
 
 
 # --- GET /auth/login/{provider} ---
@@ -76,9 +86,9 @@ class TestTokenExchange:
         resp = client.post("/auth/token", json={"code": "valid-code"})
         assert resp.status_code == 200
         data = resp.json()
-        assert data["access_token"] == "jwt-token-here"
-        assert data["token_type"] == "bearer"
+        assert "access_token" not in data
         assert data["expires_in"] > 0
+        _assert_auth_cookie(resp, "jwt-token-here")
 
     @patch("app.routers.auth.AuthService")
     def test_400_invalid_code(self, mock_cls):
@@ -120,7 +130,7 @@ class TestGetMe:
         assert data["has_voipms_credentials"] is False
 
     def test_401_no_token(self):
-        """Without auth override, missing token returns 401."""
+        """Without auth override, missing cookie returns 401."""
         app.dependency_overrides.pop(get_current_user_id, None)
         try:
             resp = client.get("/auth/me")
@@ -130,6 +140,17 @@ class TestGetMe:
 
 
 # --- POST /auth/logout ---
+
+
+class TestLogout:
+    def test_204_clears_cookie(self):
+        resp = client.post("/auth/logout")
+        assert resp.status_code == 204
+        cookie_header = resp.headers.get("set-cookie", "")
+        assert "access_token=" in cookie_header
+        # Cookie is being deleted (max-age=0 or expires in past)
+        lower = cookie_header.lower()
+        assert "max-age=0" in lower or "expires=" in lower
 
 
 # --- GET /auth/config ---
@@ -170,10 +191,11 @@ class TestRegister:
 
         resp = client.post(
             "/auth/register",
-            json={"email": "new@example.com", "password": "pass123", "name": "New"},
+            json={"email": "new@example.com", "password": "pass1234", "name": "New"},
         )
         assert resp.status_code == 200
-        assert resp.json()["access_token"] == "jwt-token"
+        assert "access_token" not in resp.json()
+        _assert_auth_cookie(resp, "jwt-token")
 
     @patch("app.routers.auth.AuthService")
     def test_409_duplicate_email(self, mock_cls):
@@ -183,7 +205,7 @@ class TestRegister:
 
         resp = client.post(
             "/auth/register",
-            json={"email": "dup@example.com", "password": "pass123"},
+            json={"email": "dup@example.com", "password": "pass1234"},
         )
         assert resp.status_code == 409
 
@@ -208,7 +230,8 @@ class TestLoginPassword:
             json={"email": "alice@example.com", "password": "secret"},
         )
         assert resp.status_code == 200
-        assert resp.json()["access_token"] == "jwt-token"
+        assert "access_token" not in resp.json()
+        _assert_auth_cookie(resp, "jwt-token")
 
     @patch("app.routers.auth.AuthService")
     def test_401_invalid_credentials(self, mock_cls):
@@ -224,10 +247,128 @@ class TestLoginPassword:
         assert "Invalid email or password" in resp.json()["detail"]
 
 
-# --- POST /auth/logout ---
+# --- GET /auth/callback/{provider} ---
 
 
-class TestLogout:
-    def test_204(self):
-        resp = client.post("/auth/logout")
-        assert resp.status_code == 204
+class TestOAuthCallback:
+    @patch("app.routers.auth.AuthService")
+    @patch("app.routers.auth.oauth")
+    def test_google_callback_success(self, mock_oauth, mock_auth_cls):
+        mock_client = AsyncMock()
+        mock_client.authorize_access_token = AsyncMock(
+            return_value={
+                "userinfo": {
+                    "email": "alice@example.com",
+                    "name": "Alice",
+                    "picture": "https://img/a.png",
+                    "sub": "google-123",
+                }
+            }
+        )
+        mock_oauth.create_client.return_value = mock_client
+
+        mock_service = MagicMock()
+        mock_user = MagicMock(spec=User)
+        mock_user.id = TEST_USER_ID
+        mock_service.authenticate.return_value = mock_user
+        mock_service.create_auth_code.return_value = "test-auth-code"
+        mock_auth_cls.return_value = mock_service
+
+        resp = client.get("/auth/callback/google", follow_redirects=False)
+        assert resp.status_code == 307
+        assert "code=test-auth-code" in resp.headers["location"]
+
+    @patch("app.routers.auth.oauth")
+    def test_callback_oauth_denied(self, mock_oauth):
+        mock_client = AsyncMock()
+        mock_client.authorize_access_token = AsyncMock(
+            side_effect=Exception("OAuth denied")
+        )
+        mock_oauth.create_client.return_value = mock_client
+
+        resp = client.get("/auth/callback/google", follow_redirects=False)
+        assert resp.status_code == 307
+        assert "error=oauth_denied" in resp.headers["location"]
+
+    @patch("app.routers.auth.oauth")
+    def test_callback_missing_email(self, mock_oauth):
+        mock_client = AsyncMock()
+        mock_client.authorize_access_token = AsyncMock(
+            return_value={"userinfo": {"name": "No Email", "sub": "g-456"}}
+        )
+        mock_oauth.create_client.return_value = mock_client
+
+        resp = client.get("/auth/callback/google", follow_redirects=False)
+        assert resp.status_code == 307
+        assert "error=email_required" in resp.headers["location"]
+
+    @patch("app.routers.auth.AuthService")
+    @patch("app.routers.auth.oauth")
+    def test_callback_email_taken(self, mock_oauth, mock_auth_cls):
+        mock_client = AsyncMock()
+        mock_client.authorize_access_token = AsyncMock(
+            return_value={
+                "userinfo": {
+                    "email": "taken@example.com",
+                    "name": "Taken",
+                    "sub": "g-789",
+                }
+            }
+        )
+        mock_oauth.create_client.return_value = mock_client
+
+        mock_service = MagicMock()
+        mock_service.authenticate.side_effect = EmailAlreadyRegisteredError()
+        mock_auth_cls.return_value = mock_service
+
+        resp = client.get("/auth/callback/google", follow_redirects=False)
+        assert resp.status_code == 307
+        assert "error=email_taken" in resp.headers["location"]
+
+    def test_callback_unsupported_provider(self):
+        resp = client.get("/auth/callback/twitter", follow_redirects=False)
+        assert resp.status_code == 422
+
+
+# --- GET /auth/me (UserNotFoundError) ---
+
+
+class TestGetMeUserNotFound:
+    @patch("app.routers.auth.AuthService")
+    def test_401_deleted_user(self, mock_cls):
+        mock_service = MagicMock()
+        mock_service.get_user_profile.side_effect = UserNotFoundError()
+        mock_cls.return_value = mock_service
+
+        resp = client.get("/auth/me")
+        assert resp.status_code == 401
+        assert "no longer exists" in resp.json()["detail"]
+
+
+# --- Validation ---
+
+
+class TestValidation:
+    @patch("app.routers.auth.AuthService")
+    def test_register_short_password_rejected(self, mock_cls):
+        resp = client.post(
+            "/auth/register",
+            json={"email": "test@example.com", "password": "short"},
+        )
+        assert resp.status_code == 422
+
+    @patch("app.routers.auth.AuthService")
+    def test_register_invalid_email_rejected(self, mock_cls):
+        resp = client.post(
+            "/auth/register",
+            json={"email": "not-an-email", "password": "longpassword123"},
+        )
+        assert resp.status_code == 422
+
+    @patch("app.routers.auth.AuthService")
+    def test_register_low_complexity_password_rejected(self, mock_cls):
+        resp = client.post(
+            "/auth/register",
+            json={"email": "test@example.com", "password": "aaaaaaaa"},
+        )
+        assert resp.status_code == 422

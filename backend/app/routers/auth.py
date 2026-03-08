@@ -2,11 +2,13 @@ import logging
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import JSONResponse
 from sqlmodel import Session
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
 from app.config import settings
+from app.cookie import clear_auth_cookie, set_auth_cookie
 from app.db import get_session
 from app.dependencies import get_current_user_id
 from app.jwt import ACCESS_TOKEN_EXPIRE_HOURS, create_access_token
@@ -20,6 +22,7 @@ from app.models.user import (
     RegisterRequest,
     TokenExchangeRequest,
     TokenResponse,
+    UserNotFoundError,
     UserResponse,
 )
 from app.oauth import oauth
@@ -42,6 +45,14 @@ def _get_oauth_client(provider: OAuthProvider):  # type: ignore[no-untyped-def]
     if client is None:
         raise HTTPException(503, detail="Authentication provider not configured")
     return client
+
+
+def _token_response(token: str) -> JSONResponse:
+    """Build a JSON response with the token set as an httpOnly cookie."""
+    body = TokenResponse(expires_in=ACCESS_TOKEN_EXPIRE_HOURS * 3600)
+    response = JSONResponse(content=body.model_dump())
+    set_auth_cookie(response, token)
+    return response
 
 
 @router.get("/login/{provider}")
@@ -89,14 +100,16 @@ async def callback(
         return RedirectResponse(f"{settings.frontend_url}/login?error=email_required")
 
     auth_service = AuthService(session)
-    user = auth_service.authenticate(
-        provider=oauth_provider,
-        provider_account_id=provider_account_id,
-        email=email,
-        name=name,
-        avatar_url=avatar_url,
-    )
-    session.commit()
+    try:
+        user = auth_service.authenticate(
+            provider=oauth_provider,
+            provider_account_id=provider_account_id,
+            email=email,
+            name=name,
+            avatar_url=avatar_url,
+        )
+    except EmailAlreadyRegisteredError:
+        return RedirectResponse(f"{settings.frontend_url}/login?error=email_taken")
 
     code = auth_service.create_auth_code(user.id)
     session.commit()
@@ -112,7 +125,7 @@ async def auth_config() -> AuthConfigResponse:
     if settings.facebook_client_id:
         providers.append("facebook")
     return AuthConfigResponse(
-        password_auth_enabled=True,
+        password_auth_enabled=settings.password_auth_enabled,
         oauth_providers=providers,
     )
 
@@ -121,7 +134,7 @@ async def auth_config() -> AuthConfigResponse:
 async def register(
     body: RegisterRequest,
     session: Session = Depends(get_session),
-) -> TokenResponse:
+) -> JSONResponse:
     auth_service = AuthService(session)
     try:
         user = auth_service.register(body.email, body.password, body.name)
@@ -129,36 +142,30 @@ async def register(
         raise HTTPException(409, detail="Email already registered") from exc
     session.commit()
 
-    access_token = create_access_token(user.id, user.email)
-    return TokenResponse(
-        access_token=access_token,
-        expires_in=ACCESS_TOKEN_EXPIRE_HOURS * 3600,
-    )
+    access_token = create_access_token(user.id)
+    return _token_response(access_token)
 
 
 @router.post("/login", response_model=TokenResponse)
 async def login_password(
     body: LoginRequest,
     session: Session = Depends(get_session),
-) -> TokenResponse:
+) -> JSONResponse:
     auth_service = AuthService(session)
     try:
         user = auth_service.authenticate_password(body.email, body.password)
     except InvalidCredentialsError as exc:
         raise HTTPException(401, detail="Invalid email or password") from exc
 
-    access_token = create_access_token(user.id, user.email)
-    return TokenResponse(
-        access_token=access_token,
-        expires_in=ACCESS_TOKEN_EXPIRE_HOURS * 3600,
-    )
+    access_token = create_access_token(user.id)
+    return _token_response(access_token)
 
 
 @router.post("/token", response_model=TokenResponse)
 async def exchange_token(
     body: TokenExchangeRequest,
     session: Session = Depends(get_session),
-) -> TokenResponse:
+) -> JSONResponse:
     auth_service = AuthService(session)
     try:
         user = auth_service.exchange_auth_code(body.code)
@@ -168,11 +175,8 @@ async def exchange_token(
         ) from exc
     session.commit()
 
-    access_token = create_access_token(user.id, user.email)
-    return TokenResponse(
-        access_token=access_token,
-        expires_in=ACCESS_TOKEN_EXPIRE_HOURS * 3600,
-    )
+    access_token = create_access_token(user.id)
+    return _token_response(access_token)
 
 
 @router.get("/me", response_model=UserResponse)
@@ -181,9 +185,17 @@ async def get_me(
     user_id: uuid.UUID = Depends(get_current_user_id),
 ) -> UserResponse:
     auth_service = AuthService(session)
-    return auth_service.get_user_profile(user_id)
+    try:
+        return auth_service.get_user_profile(user_id)
+    except UserNotFoundError as exc:
+        raise HTTPException(
+            status_code=401,
+            detail="User account no longer exists",
+        ) from exc
 
 
 @router.post("/logout", status_code=204)
 async def logout() -> Response:
-    return Response(status_code=204)
+    response = Response(status_code=204)
+    clear_auth_cookie(response)
+    return response

@@ -5,13 +5,10 @@ Tracks architectural decisions that defer compliance requirements. Each entry mu
 ---
 
 ## CD-001: No authentication on API endpoints
-- **Status**: Open
-- **Phase**: Boilerplate scaffold
+- **Status**: Resolved
+- **Phase**: Boilerplate scaffold → Auth & User Management (PR #8)
 - **What**: API endpoints are unauthenticated during initial scaffold. No RBAC, no session management.
-- **Why**: Auth is out of scope for boilerplate — need to validate the stack first.
-- **Affects**: SOC 2 (access control), NIST (AC family), COPPA (parental verification)
-- **Remediation**: Implement auth (Auth.js or FastAPI authlib) before any real user data flows through the system. Design RBAC with at least parent/admin roles from the start.
-- **Priority**: P1 — must fix before any deployment with real data
+- **Resolution**: JWT-based auth implemented with FastAPI authlib. All API endpoints now require authentication via Bearer token. User model includes role field (owner/member). OAuth (Google, Facebook) and email/password registration supported.
 
 ## CD-002: VoIP.ms credentials in plaintext .env
 - **Status**: Partially resolved
@@ -68,10 +65,40 @@ Tracks architectural decisions that defer compliance requirements. Each entry mu
 - **Priority**: P2 — should fix before adding more API endpoints
 
 ## CD-008: Hardcoded placeholder user identity for credential lookup
+- **Status**: Resolved
+- **Phase**: Env var removal chore → Auth & User Management (PR #8)
+- **What**: All routers use `PLACEHOLDER_USER_ID` (a hardcoded UUID) to look up VoIP.ms credentials from the DB.
+- **Resolution**: `PLACEHOLDER_USER_ID` replaced with `get_current_user_id` dependency that extracts user ID from JWT token. All routers now use the authenticated user's identity.
+
+## CD-009: No token revocation mechanism
 - **Status**: Open
-- **Phase**: Env var removal chore
-- **What**: All routers use `PLACEHOLDER_USER_ID` (a hardcoded UUID) to look up VoIP.ms credentials from the DB. This means every API request implicitly assumes a single user identity, with no actual authentication.
-- **Why**: Auth (CD-001) is not yet implemented. The env var removal required per-user credential lookup, so a placeholder was introduced as a bridge.
-- **Affects**: SOC 2 (access control, identity), NIST (AC/IA families), COPPA (parental verification)
-- **Remediation**: When auth is implemented (CD-001), replace `PLACEHOLDER_USER_ID` with the authenticated user's ID from the session/token. Remove the constant from `dependencies.py`.
-- **Priority**: P1 — must fix before any deployment with real data (blocked by CD-001)
+- **Phase**: Auth & User Management (PR #8)
+- **What**: JWTs are valid for 24 hours with no server-side revocation mechanism. The `/auth/logout` endpoint only clears the client-side token. If a token is compromised, it remains valid until expiration.
+- **Why**: Token revocation adds infrastructure complexity (Redis blacklist or DB-backed sessions). Acceptable for MVP with short user base.
+- **Affects**: SOC 2 (session management), NIST (AC-12), COPPA (access control)
+- **Remediation**: Implement refresh token rotation with short-lived access tokens (15 min) and longer-lived refresh tokens. Add server-side token blacklist for logout/revocation. Consider httpOnly cookies instead of localStorage.
+- **Priority**: P1 — must fix before any deployment with real user data
+
+## CD-010: No rate limiting on authentication endpoints
+- **Status**: Open
+- **Phase**: Auth & User Management (PR #8)
+- **What**: `/auth/login`, `/auth/register`, and `/auth/token` have no rate limiting. Enables brute-force password attacks and account enumeration.
+- **Why**: Rate limiting requires infrastructure (Redis, or middleware like slowapi). Deferred for MVP.
+- **Affects**: SOC 2 (access control), NIST (AC-7 unsuccessful logon attempts), COPPA (unauthorized access prevention)
+- **Remediation**: Add rate limiting middleware (slowapi or custom) with per-IP and per-email limits on auth endpoints. Return 429 after threshold.
+- **Priority**: P1 — must fix before any deployment with real user data
+
+## CD-011: JWT stored in localStorage (XSS exposure)
+- **Status**: Resolved
+- **Phase**: Auth & User Management (PR #8) → httpOnly cookie migration
+- **What**: JWT tokens were stored in `localStorage`, which is accessible to any JavaScript on the page.
+- **Resolution**: JWT is now stored in an httpOnly, SameSite=Lax cookie set by the backend. The frontend never sees or manages the token. `Secure` flag is controlled by `SECURE_COOKIES` env var (enabled in production). CSRF is mitigated by SameSite=Lax (blocks cross-origin POST from third-party sites).
+
+## CD-012: No audit logging for authentication events
+- **Status**: Open
+- **Phase**: Auth & User Management (PR #8)
+- **What**: Login attempts (successful and failed), account creation, OAuth linking, and logout generate no audit trail. Related to CD-003 but specifically for auth events.
+- **Why**: Structured logging (CD-003) not yet implemented.
+- **Affects**: SOC 2 (monitoring), NIST (AU family), FERPA (access records), COPPA (access monitoring)
+- **Remediation**: When structured logging (CD-003) is implemented, add explicit auth event logging: login success/failure (without credentials), registration, OAuth linking, token refresh, logout.
+- **Priority**: P1 — must fix before any deployment with real user data

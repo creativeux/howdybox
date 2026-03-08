@@ -1,5 +1,3 @@
-import { getToken } from "./auth";
-
 const BASE_URL = import.meta.env.VITE_API_URL ?? "";
 
 export class ApiError extends Error {
@@ -19,14 +17,11 @@ export async function apiFetch<T>(
     "Content-Type": "application/json",
     ...(init?.headers as Record<string, string>),
   };
-  const token = getToken();
-  if (token) {
-    headers["Authorization"] = `Bearer ${token}`;
-  }
 
   const response = await fetch(`${BASE_URL}${path}`, {
     ...init,
     headers,
+    credentials: "include",
   });
 
   if (!response.ok) {
@@ -41,7 +36,6 @@ export async function apiFetch<T>(
           : JSON.stringify(detail);
     // Redirect to login on auth failure (expired token, etc.)
     if (response.status === 401 && !path.startsWith("/auth/")) {
-      localStorage.removeItem("howdybox:token");
       window.location.href = "/login";
     }
     throw new ApiError(response.status, message);

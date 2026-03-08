@@ -41,7 +41,7 @@ async def account_not_connected_handler(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://localhost:3000"],
+    allow_origins=settings.cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -51,7 +51,7 @@ app.add_middleware(
 # It is NOT used for user sessions — those use JWT.
 app.add_middleware(
     SessionMiddleware,
-    secret_key=settings.session_secret or "dev-session-secret",
+    secret_key=settings.session_secret,
 )
 
 app.include_router(auth.router)

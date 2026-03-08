@@ -9,12 +9,12 @@ ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_HOURS = 24
 
 
-def create_access_token(user_id: uuid.UUID, email: str) -> str:
+def create_access_token(user_id: uuid.UUID) -> str:
+    now = datetime.now(UTC)
     payload = {
         "sub": str(user_id),
-        "email": email,
-        "exp": datetime.now(UTC) + timedelta(hours=ACCESS_TOKEN_EXPIRE_HOURS),
-        "iat": datetime.now(UTC),
+        "exp": now + timedelta(hours=ACCESS_TOKEN_EXPIRE_HOURS),
+        "iat": now,
     }
     return jwt.encode(payload, settings.jwt_secret, algorithm=ALGORITHM)
 

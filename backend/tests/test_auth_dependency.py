@@ -1,6 +1,9 @@
 import uuid
+from datetime import UTC, datetime, timedelta
 
+import jwt as pyjwt
 import pytest
+from starlette.requests import Request
 
 from app.dependencies import get_current_user_id
 from app.jwt import create_access_token
@@ -16,50 +19,64 @@ def _no_auth_override():
 
 @pytest.fixture
 def _set_jwt_secret(monkeypatch):
-    monkeypatch.setenv("JWT_SECRET", "test-secret-key-that-is-long-enough")
+    secret = "x" * 48
+    monkeypatch.setenv("JWT_SECRET", secret)
+    monkeypatch.setenv("SESSION_SECRET", secret)
     from app.config import Settings
 
     monkeypatch.setattr("app.jwt.settings", Settings())
 
 
+def _make_request(cookies: dict[str, str] | None = None) -> Request:
+    """Build a minimal ASGI Request with optional cookies."""
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/",
+        "headers": [],
+    }
+    if cookies:
+        cookie_str = "; ".join(f"{k}={v}" for k, v in cookies.items())
+        scope["headers"] = [(b"cookie", cookie_str.encode())]
+    return Request(scope)
+
+
 class TestGetCurrentUserId:
     def test_valid_token(self, _set_jwt_secret):
-        from fastapi.security import HTTPAuthorizationCredentials
-
         user_id = uuid.uuid4()
-        token = create_access_token(user_id, "alice@example.com")
-        creds = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
-        result = get_current_user_id(creds)
+        token = create_access_token(user_id)
+        request = _make_request(cookies={"access_token": token})
+        result = get_current_user_id(request)
         assert result == user_id
+
+    def test_missing_cookie(self, _set_jwt_secret):
+        from fastapi import HTTPException
+
+        request = _make_request()
+        with pytest.raises(HTTPException) as exc_info:
+            get_current_user_id(request)
+        assert exc_info.value.status_code == 401
 
     def test_invalid_token(self, _set_jwt_secret):
         from fastapi import HTTPException
-        from fastapi.security import HTTPAuthorizationCredentials
 
-        creds = HTTPAuthorizationCredentials(
-            scheme="Bearer", credentials="invalid-token"
-        )
+        request = _make_request(cookies={"access_token": "invalid-token"})
         with pytest.raises(HTTPException) as exc_info:
-            get_current_user_id(creds)
+            get_current_user_id(request)
         assert exc_info.value.status_code == 401
 
     def test_malformed_sub(self, _set_jwt_secret):
         """Token with non-UUID sub should raise 401."""
-        from datetime import UTC, datetime, timedelta
-
-        import jwt as pyjwt
         from fastapi import HTTPException
-        from fastapi.security import HTTPAuthorizationCredentials
 
         from app.config import settings
 
         payload = {
             "sub": "not-a-uuid",
-            "email": "test@example.com",
             "exp": datetime.now(UTC) + timedelta(hours=1),
         }
         token = pyjwt.encode(payload, settings.jwt_secret, algorithm="HS256")
-        creds = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
+        request = _make_request(cookies={"access_token": token})
         with pytest.raises(HTTPException) as exc_info:
-            get_current_user_id(creds)
+            get_current_user_id(request)
         assert exc_info.value.status_code == 401
