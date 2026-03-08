@@ -3,8 +3,29 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  AuthContext,
+  type AuthContextValue,
+} from "../contexts/auth-context-value";
 import { mockSelectedPhone } from "../test/mock-phone-context";
 import { CallLog } from "./CallLog";
+
+const mockAuth: AuthContextValue = {
+  user: {
+    id: "1",
+    email: "a@b.com",
+    name: "A",
+    avatar_url: "",
+    role: "owner",
+    has_voipms_credentials: true,
+  },
+  isLoading: false,
+  isAuthenticated: true,
+  login: () => {},
+  loginWithPassword: async () => {},
+  register: async () => {},
+  logout: () => {},
+};
 
 vi.mock("../hooks/useSelectedPhone", () => mockSelectedPhone);
 
@@ -51,9 +72,11 @@ function renderCallLog() {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>
-        <CallLog />
-      </MemoryRouter>
+      <AuthContext.Provider value={mockAuth}>
+        <MemoryRouter>
+          <CallLog />
+        </MemoryRouter>
+      </AuthContext.Provider>
     </QueryClientProvider>,
   );
 }

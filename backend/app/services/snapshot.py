@@ -337,11 +337,15 @@ class SnapshotService:
             raise
 
     def list_snapshots(self, did: str | None = None) -> list[SnapshotSummary]:
-        statement = select(DiagnosticSnapshot).order_by(
-            DiagnosticSnapshot.created_at.desc()  # type: ignore[union-attr]
+        if not did:
+            return []
+        statement = (
+            select(DiagnosticSnapshot)
+            .where(DiagnosticSnapshot.did == did)
+            .order_by(
+                DiagnosticSnapshot.created_at.desc()  # type: ignore[union-attr]
+            )
         )
-        if did:
-            statement = statement.where(DiagnosticSnapshot.did == did)
         snapshots = self._session.exec(statement).all()
         return [
             SnapshotSummary(

@@ -1,0 +1,132 @@
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlmodel import Session, create_engine
+
+from app.models.user import AuthCode, OAuthProvider, SQLModel
+from app.repositories.user import UserRepository
+
+USER_ID = uuid.uuid4()
+
+
+@pytest.fixture
+def session():
+    engine = create_engine("sqlite://", echo=False)
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as s:
+        yield s
+
+
+@pytest.fixture
+def repo(session):
+    return UserRepository(session)
+
+
+class TestUserCRUD:
+    def test_create_and_get_by_id(self, repo, session):
+        user = repo.create("alice@example.com", "Alice", "https://img/a.png")
+        session.commit()
+        result = repo.get_by_id(user.id)
+        assert result is not None
+        assert result.email == "alice@example.com"
+        assert result.name == "Alice"
+
+    def test_get_by_email(self, repo, session):
+        repo.create("bob@example.com", "Bob", "")
+        session.commit()
+        result = repo.get_by_email("bob@example.com")
+        assert result is not None
+        assert result.name == "Bob"
+
+    def test_get_by_email_not_found(self, repo):
+        result = repo.get_by_email("nobody@example.com")
+        assert result is None
+
+    def test_get_by_id_not_found(self, repo):
+        result = repo.get_by_id(uuid.uuid4())
+        assert result is None
+
+
+class TestCreateWithPassword:
+    def test_create_with_password(self, repo, session):
+        user = repo.create_with_password("pw@example.com", "PW User", "$2b$12$fakehash")
+        session.commit()
+        result = repo.get_by_id(user.id)
+        assert result is not None
+        assert result.email == "pw@example.com"
+        assert result.password_hash == "$2b$12$fakehash"
+
+    def test_create_with_password_get_by_email(self, repo, session):
+        repo.create_with_password("pw@example.com", "PW User", "$2b$12$hash")
+        session.commit()
+        result = repo.get_by_email("pw@example.com")
+        assert result is not None
+        assert result.password_hash is not None
+
+
+class TestOAuthAccount:
+    def test_create_and_get(self, repo, session):
+        user = repo.create("alice@example.com", "Alice", "")
+        session.flush()
+        oauth = repo.create_oauth_account(
+            user.id, OAuthProvider.GOOGLE, "google-123", "alice@example.com"
+        )
+        session.commit()
+        result = repo.get_oauth_account(OAuthProvider.GOOGLE, "google-123")
+        assert result is not None
+        assert result.id == oauth.id
+        assert result.user_id == user.id
+
+    def test_get_nonexistent(self, repo):
+        result = repo.get_oauth_account(OAuthProvider.GOOGLE, "nope")
+        assert result is None
+
+
+class TestAuthCode:
+    def test_create_and_get(self, repo, session):
+        user = repo.create("alice@example.com", "Alice", "")
+        session.flush()
+        auth_code = repo.create_auth_code(user.id)
+        session.commit()
+        result = repo.get_auth_code(auth_code.code)
+        assert result is not None
+        assert result.user_id == user.id
+        assert result.used is False
+
+    def test_mark_used(self, repo, session):
+        user = repo.create("alice@example.com", "Alice", "")
+        session.flush()
+        auth_code = repo.create_auth_code(user.id)
+        session.flush()
+        repo.mark_auth_code_used(auth_code)
+        session.commit()
+        result = repo.get_auth_code(auth_code.code)
+        assert result is not None
+        assert result.used is True
+
+    def test_get_nonexistent(self, repo):
+        result = repo.get_auth_code("nonexistent-code")
+        assert result is None
+
+    def test_cleanup_expired(self, repo, session):
+        user = repo.create("alice@example.com", "Alice", "")
+        session.flush()
+        # Create an expired code
+        expired = AuthCode(
+            user_id=user.id,
+            expires_at=datetime.now(UTC) - timedelta(minutes=5),
+        )
+        session.add(expired)
+        # Create a used code
+        used = AuthCode(user_id=user.id, used=True)
+        session.add(used)
+        # Create a valid code
+        valid = repo.create_auth_code(user.id)
+        session.commit()
+
+        deleted = repo.cleanup_expired_codes()
+        session.commit()
+        assert deleted == 2
+        # Valid code still exists
+        assert repo.get_auth_code(valid.code) is not None

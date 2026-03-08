@@ -1,0 +1,159 @@
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlmodel import Session, create_engine
+
+from app.models.user import (
+    AuthCode,
+    EmailAlreadyRegisteredError,
+    InvalidAuthCodeError,
+    InvalidCredentialsError,
+    OAuthProvider,
+    SQLModel,
+    User,
+    UserNotFoundError,
+)
+from app.repositories.user import UserRepository
+from app.services.auth import AuthService
+
+
+@pytest.fixture
+def session():
+    engine = create_engine("sqlite://", echo=False)
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as s:
+        yield s
+
+
+@pytest.fixture
+def auth_service(session):
+    return AuthService(session)
+
+
+def _create_user(session: Session, email: str = "alice@example.com") -> User:
+    repo = UserRepository(session)
+    user = repo.create(email, "Alice", "https://img/a.png")
+    session.flush()
+    return user
+
+
+class TestAuthenticate:
+    def test_new_user_created(self, auth_service, session):
+        user = auth_service.authenticate(
+            OAuthProvider.GOOGLE, "g-123", "alice@example.com", "Alice", ""
+        )
+        session.commit()
+        assert user.email == "alice@example.com"
+        assert user.name == "Alice"
+
+    def test_existing_oauth_account_returns_user(self, auth_service, session):
+        user1 = auth_service.authenticate(
+            OAuthProvider.GOOGLE, "g-123", "alice@example.com", "Alice", ""
+        )
+        session.commit()
+        user2 = auth_service.authenticate(
+            OAuthProvider.GOOGLE, "g-123", "alice@example.com", "Alice", ""
+        )
+        session.commit()
+        assert user1.id == user2.id
+
+    def test_cross_provider_linking(self, auth_service, session):
+        user1 = auth_service.authenticate(
+            OAuthProvider.GOOGLE, "g-123", "alice@example.com", "Alice", ""
+        )
+        session.commit()
+        user2 = auth_service.authenticate(
+            OAuthProvider.FACEBOOK, "fb-456", "alice@example.com", "Alice", ""
+        )
+        session.commit()
+        assert user1.id == user2.id
+
+
+class TestAuthCodeExchange:
+    def test_valid_exchange(self, auth_service, session):
+        user = _create_user(session)
+        code = auth_service.create_auth_code(user.id)
+        session.commit()
+        result = auth_service.exchange_auth_code(code)
+        session.commit()
+        assert result.id == user.id
+
+    def test_expired_code_raises(self, auth_service, session):
+        user = _create_user(session)
+        expired = AuthCode(
+            user_id=user.id,
+            expires_at=datetime.now(UTC) - timedelta(minutes=1),
+        )
+        session.add(expired)
+        session.commit()
+        with pytest.raises(InvalidAuthCodeError):
+            auth_service.exchange_auth_code(expired.code)
+
+    def test_used_code_raises(self, auth_service, session):
+        user = _create_user(session)
+        code_str = auth_service.create_auth_code(user.id)
+        session.commit()
+        # First exchange succeeds
+        auth_service.exchange_auth_code(code_str)
+        session.commit()
+        # Second exchange fails
+        with pytest.raises(InvalidAuthCodeError):
+            auth_service.exchange_auth_code(code_str)
+
+    def test_nonexistent_code_raises(self, auth_service):
+        with pytest.raises(InvalidAuthCodeError):
+            auth_service.exchange_auth_code("fake-code")
+
+
+class TestGetUserProfile:
+    def test_returns_profile(self, auth_service, session):
+        user = _create_user(session)
+        session.commit()
+        profile = auth_service.get_user_profile(user.id)
+        assert profile.email == "alice@example.com"
+        assert profile.has_voipms_credentials is False
+
+    def test_user_not_found_raises(self, auth_service):
+        with pytest.raises(UserNotFoundError):
+            auth_service.get_user_profile(uuid.uuid4())
+
+
+class TestRegister:
+    def test_creates_user_with_password(self, auth_service, session):
+        user = auth_service.register("new@example.com", "pass123", "New User")
+        session.commit()
+        assert user.email == "new@example.com"
+        assert user.name == "New User"
+        assert user.password_hash is not None
+
+    def test_duplicate_email_raises(self, auth_service, session):
+        auth_service.register("dup@example.com", "pass123", "First")
+        session.commit()
+        with pytest.raises(EmailAlreadyRegisteredError):
+            auth_service.register("dup@example.com", "pass456", "Second")
+
+
+class TestAuthenticatePassword:
+    def test_valid_credentials(self, auth_service, session):
+        auth_service.register("login@example.com", "secret", "Login User")
+        session.commit()
+        user = auth_service.authenticate_password("login@example.com", "secret")
+        assert user.email == "login@example.com"
+
+    def test_wrong_password_raises(self, auth_service, session):
+        auth_service.register("login@example.com", "secret", "Login User")
+        session.commit()
+        with pytest.raises(InvalidCredentialsError):
+            auth_service.authenticate_password("login@example.com", "wrong")
+
+    def test_nonexistent_user_raises(self, auth_service):
+        with pytest.raises(InvalidCredentialsError):
+            auth_service.authenticate_password("nobody@example.com", "any")
+
+    def test_oauth_only_user_raises(self, auth_service, session):
+        """User created via OAuth (no password_hash) cannot password-login."""
+        _create_user(session)  # creates user without password_hash
+        session.commit()
+        with pytest.raises(InvalidCredentialsError):
+            auth_service.authenticate_password("alice@example.com", "any")

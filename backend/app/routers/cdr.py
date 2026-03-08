@@ -1,5 +1,6 @@
 import logging
 import re
+import uuid
 from datetime import date
 
 import httpx
@@ -8,7 +9,7 @@ from sqlmodel import Session
 
 from app.clients.voipms import VoipMsError
 from app.db import get_session
-from app.dependencies import PLACEHOLDER_USER_ID, get_voipms_client
+from app.dependencies import get_current_user_id, get_voipms_client
 from app.models.cdr import CallDisposition, CallLogResponse
 from app.services.cdr import CDRService
 
@@ -36,6 +37,7 @@ async def get_calls(
     disposition: CallDisposition | None = None,
     did: str | None = None,
     session: Session = Depends(get_session),
+    user_id: uuid.UUID = Depends(get_current_user_id),
 ) -> CallLogResponse:
     if date_from is not None:
         _validate_date(date_from, "date_from")
@@ -48,7 +50,7 @@ async def get_calls(
     if not (-12 <= timezone <= 13):
         raise HTTPException(400, detail="Timezone offset must be between -12 and 13")
 
-    client = get_voipms_client(session, PLACEHOLDER_USER_ID)
+    client = get_voipms_client(session, user_id)
     service = CDRService(client)
     try:
         return await service.get_call_log(

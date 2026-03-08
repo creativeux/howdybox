@@ -1,0 +1,132 @@
+import secrets
+import uuid
+from datetime import UTC, datetime, timedelta
+from enum import StrEnum
+
+from pydantic import BaseModel
+from sqlalchemy import UniqueConstraint
+from sqlmodel import Field, SQLModel
+from sqlmodel.sql.sqltypes import AutoString
+
+# --- Enums ---
+
+AUTH_CODE_TTL_SECONDS = 60
+
+
+class UserRole(StrEnum):
+    OWNER = "owner"
+    MEMBER = "member"
+
+
+class OAuthProvider(StrEnum):
+    GOOGLE = "google"
+    FACEBOOK = "facebook"
+
+
+# --- Database Models ---
+
+
+class User(SQLModel, table=True):
+    __tablename__ = "user"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    email: str = Field(unique=True, index=True)
+    name: str = Field(default="")
+    avatar_url: str = Field(default="")
+    password_hash: str | None = Field(default=None)
+    role: UserRole = Field(default=UserRole.OWNER, sa_type=AutoString())
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class OAuthAccount(SQLModel, table=True):
+    __tablename__ = "oauth_account"
+    __table_args__ = (UniqueConstraint("provider", "provider_account_id"),)
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    user_id: uuid.UUID = Field(foreign_key="user.id", index=True)
+    provider: OAuthProvider = Field(sa_type=AutoString())
+    provider_account_id: str
+    email: str = Field(default="")
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class AuthCode(SQLModel, table=True):
+    __tablename__ = "auth_code"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    user_id: uuid.UUID = Field(foreign_key="user.id", index=True)
+    code: str = Field(
+        default_factory=lambda: secrets.token_urlsafe(32),
+        unique=True,
+        index=True,
+    )
+    expires_at: datetime = Field(
+        default_factory=lambda: (
+            datetime.now(UTC) + timedelta(seconds=AUTH_CODE_TTL_SECONDS)
+        ),
+    )
+    used: bool = Field(default=False)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+# --- Request/Response Models ---
+
+
+class TokenExchangeRequest(BaseModel):
+    code: str
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
+
+
+class UserResponse(BaseModel):
+    id: str
+    email: str
+    name: str
+    avatar_url: str
+    role: UserRole
+    has_voipms_credentials: bool
+    created_at: str
+
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class RegisterRequest(BaseModel):
+    email: str
+    password: str
+    name: str = ""
+
+
+class AuthConfigResponse(BaseModel):
+    password_auth_enabled: bool
+    oauth_providers: list[str]
+
+
+# --- Exceptions ---
+
+
+class InvalidAuthCodeError(Exception):
+    def __init__(self) -> None:
+        super().__init__("Invalid or expired authorization code")
+
+
+class UserNotFoundError(Exception):
+    def __init__(self) -> None:
+        super().__init__("User not found")
+
+
+class EmailAlreadyRegisteredError(Exception):
+    def __init__(self) -> None:
+        super().__init__("Email already registered")
+
+
+class InvalidCredentialsError(Exception):
+    def __init__(self) -> None:
+        super().__init__("Invalid email or password")
