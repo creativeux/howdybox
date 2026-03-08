@@ -60,6 +60,7 @@ export function RegisterPage() {
           <input
             type="email"
             placeholder="Email"
+            autoComplete="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
@@ -68,6 +69,7 @@ export function RegisterPage() {
           <input
             type="text"
             placeholder="Name (optional)"
+            autoComplete="name"
             value={name}
             onChange={(e) => setName(e.target.value)}
             className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm focus:border-gray-500 focus:outline-none"
@@ -76,6 +78,7 @@ export function RegisterPage() {
             <input
               type="password"
               placeholder="Password"
+              autoComplete="new-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
@@ -90,6 +93,7 @@ export function RegisterPage() {
           <input
             type="password"
             placeholder="Confirm password"
+            autoComplete="new-password"
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
             required
