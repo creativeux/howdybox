@@ -64,6 +64,7 @@ Tracked in `glados/compliance-debt.md`. Philosophy: `glados/philosophies/complia
 - Nomorobo API access/pricing needs research before spam protection implementation
 
 ## Recent Changes
+- 2026-03-07: Removed VoIP.ms environment variable credentials — all API calls now use per-user DB-stored credentials via `get_voipms_client()`. Health check uses unauthenticated reachability. See `specs/2026-03-07_chore_removeEnvVarCredentials/`
 - 2026-03-06: Guided Setup Wizard spec complete — 8-step wizard, 18 API endpoints, 3 DB tables, Fernet encryption, 2 wizard paths (full/has-hardware), auto-advance for returning users, E911 with skip-with-warning. See `specs/2026-03-06_feature_guidedSetupWizard/`
 - 2026-03-05: Parental Controls feature spec complete — allowlist, weekday/weekend schedules, international lock, transactional VoIP.ms push. See `specs/2026-03-05_feature_parentalControls/`
 - 2026-03-05: Manual VoIP.ms diagnostic performed — root cause: NAT binding expiration. Report at `docs/voipms/diagnostic-report-2026-03-05.md`
