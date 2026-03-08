@@ -98,3 +98,12 @@ Tracks architectural decisions that defer compliance requirements. Each entry mu
 - **Affects**: SOC 2 (monitoring), NIST (AU family), FERPA (access records), COPPA (access monitoring)
 - **Remediation**: When structured logging (CD-003) is implemented, add explicit auth event logging: login success/failure (without credentials), registration, OAuth linking, token refresh, logout.
 - **Priority**: P1 — must fix before any deployment with real user data
+
+## CD-013: No password reset or change flow
+- **Status**: Open
+- **Phase**: Auth & User Management (PR #8)
+- **What**: Users who register with email/password have no way to reset a forgotten password or change their current password. There is no "forgot password" email flow and no authenticated password change endpoint.
+- **Why**: Not in scope for initial auth implementation. OAuth users are unaffected.
+- **Affects**: NIST (IA family — credential management), SOC 2 (access control)
+- **Remediation**: Add a `/auth/forgot-password` endpoint that sends a time-limited reset token via email (requires email sending infrastructure). Add an authenticated `/auth/change-password` endpoint for logged-in users. Both endpoints must be rate-limited.
+- **Priority**: P2 — must fix before public launch with password auth enabled

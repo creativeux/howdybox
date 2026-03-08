@@ -74,7 +74,8 @@ def upgrade() -> None:
             'INSERT INTO "user" '
             "(id, email, name, avatar_url, role, created_at, updated_at) "
             "VALUES ('00000000-0000-0000-0000-000000000001', "
-            "'setup@localhost', 'Setup User', '', 'owner', NOW(), NOW()) "
+            "'noreply+setup@invalid.howdybox.internal', "
+            "'Setup User', '', 'owner', NOW(), NOW()) "
             "ON CONFLICT (id) DO NOTHING"
         )
     )

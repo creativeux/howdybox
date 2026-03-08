@@ -10,6 +10,8 @@ from app.main import app
 
 TEST_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
 
+CSRF_HEADERS: dict[str, str] = {"X-Requested-With": "XMLHttpRequest"}
+
 
 def _mock_session():
     session = MagicMock(spec=Session)

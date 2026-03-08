@@ -15,6 +15,7 @@ export async function apiFetch<T>(
 ): Promise<T> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
+    "X-Requested-With": "XMLHttpRequest",
     ...(init?.headers as Record<string, string>),
   };
 
@@ -34,11 +35,6 @@ export async function apiFetch<T>(
         : (detail as Record<string, unknown>).message
           ? String((detail as Record<string, unknown>).message)
           : JSON.stringify(detail);
-    // Redirect to login on auth failure (expired token, etc.)
-    if (response.status === 401 && !path.startsWith("/auth/")) {
-      window.location.href = "/login";
-      throw new ApiError(401, "Session expired");
-    }
     throw new ApiError(response.status, message);
   }
 
