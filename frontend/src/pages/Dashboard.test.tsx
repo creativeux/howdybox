@@ -2,8 +2,29 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  AuthContext,
+  type AuthContextValue,
+} from "../contexts/auth-context-value";
 import { PhoneProvider } from "../contexts/PhoneContext";
 import { Dashboard } from "./Dashboard";
+
+const mockAuth: AuthContextValue = {
+  user: {
+    id: "1",
+    email: "a@b.com",
+    name: "A",
+    avatar_url: "",
+    role: "owner",
+    has_voipms_credentials: true,
+  },
+  isLoading: false,
+  isAuthenticated: true,
+  login: () => {},
+  loginWithPassword: async () => {},
+  register: async () => {},
+  logout: () => {},
+};
 
 const mockCallLogResponse = {
   calls: [
@@ -37,11 +58,13 @@ function renderDashboard() {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>
-        <PhoneProvider>
-          <Dashboard />
-        </PhoneProvider>
-      </MemoryRouter>
+      <AuthContext.Provider value={mockAuth}>
+        <MemoryRouter>
+          <PhoneProvider>
+            <Dashboard />
+          </PhoneProvider>
+        </MemoryRouter>
+      </AuthContext.Provider>
     </QueryClientProvider>,
   );
 }

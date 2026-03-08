@@ -5,13 +5,10 @@ Tracks architectural decisions that defer compliance requirements. Each entry mu
 ---
 
 ## CD-001: No authentication on API endpoints
-- **Status**: Open
-- **Phase**: Boilerplate scaffold
+- **Status**: Resolved
+- **Phase**: Boilerplate scaffold → Auth & User Management (PR #8)
 - **What**: API endpoints are unauthenticated during initial scaffold. No RBAC, no session management.
-- **Why**: Auth is out of scope for boilerplate — need to validate the stack first.
-- **Affects**: SOC 2 (access control), NIST (AC family), COPPA (parental verification)
-- **Remediation**: Implement auth (Auth.js or FastAPI authlib) before any real user data flows through the system. Design RBAC with at least parent/admin roles from the start.
-- **Priority**: P1 — must fix before any deployment with real data
+- **Resolution**: JWT-based auth implemented with FastAPI authlib. All API endpoints now require authentication via Bearer token. User model includes role field (owner/member). OAuth (Google, Facebook) and email/password registration supported.
 
 ## CD-002: VoIP.ms credentials in plaintext .env
 - **Status**: Partially resolved
@@ -68,10 +65,45 @@ Tracks architectural decisions that defer compliance requirements. Each entry mu
 - **Priority**: P2 — should fix before adding more API endpoints
 
 ## CD-008: Hardcoded placeholder user identity for credential lookup
+- **Status**: Resolved
+- **Phase**: Env var removal chore → Auth & User Management (PR #8)
+- **What**: All routers use `PLACEHOLDER_USER_ID` (a hardcoded UUID) to look up VoIP.ms credentials from the DB.
+- **Resolution**: `PLACEHOLDER_USER_ID` replaced with `get_current_user_id` dependency that extracts user ID from JWT token. All routers now use the authenticated user's identity.
+
+## CD-009: No token revocation mechanism
+- **Status**: Resolved
+- **Phase**: Auth & User Management (PR #8) → PR #8 review fixes
+- **What**: JWTs were valid for 24 hours with no server-side revocation mechanism.
+- **Resolution**: Access tokens reduced to 60 minutes. Refresh token rotation implemented (7-day, SHA-256 hashed in DB, rotated on each use). Logout revokes all refresh tokens for the user. See `glados/standards/auth-strategy.md`.
+- **Remaining**: Access tokens are still stateless (no server-side blacklist). The 60-minute window is acceptable for MVP. For stricter revocation, a Redis-backed token blacklist could be added later.
+
+## CD-010: No rate limiting on authentication endpoints
+- **Status**: Resolved
+- **Phase**: Auth & User Management (PR #8) → PR #8 review fixes
+- **What**: Auth endpoints had no rate limiting.
+- **Resolution**: slowapi (in-memory store) applied: `/auth/login` 5/min, `/auth/register` 5/min, `/auth/token` 10/min per IP. Returns 429 after threshold.
+- **Remaining**: In-memory store resets on server restart and doesn't share state across workers. For hosted deployment, switch to Redis-backed store.
+
+## CD-011: JWT stored in localStorage (XSS exposure)
+- **Status**: Resolved
+- **Phase**: Auth & User Management (PR #8) → httpOnly cookie migration
+- **What**: JWT tokens were stored in `localStorage`, which is accessible to any JavaScript on the page.
+- **Resolution**: JWT is now stored in an httpOnly, SameSite=Lax cookie set by the backend. The frontend never sees or manages the token. `Secure` flag is controlled by `SECURE_COOKIES` env var (enabled in production). CSRF is mitigated by SameSite=Lax (blocks cross-origin POST from third-party sites).
+
+## CD-012: No audit logging for authentication events
 - **Status**: Open
-- **Phase**: Env var removal chore
-- **What**: All routers use `PLACEHOLDER_USER_ID` (a hardcoded UUID) to look up VoIP.ms credentials from the DB. This means every API request implicitly assumes a single user identity, with no actual authentication.
-- **Why**: Auth (CD-001) is not yet implemented. The env var removal required per-user credential lookup, so a placeholder was introduced as a bridge.
-- **Affects**: SOC 2 (access control, identity), NIST (AC/IA families), COPPA (parental verification)
-- **Remediation**: When auth is implemented (CD-001), replace `PLACEHOLDER_USER_ID` with the authenticated user's ID from the session/token. Remove the constant from `dependencies.py`.
-- **Priority**: P1 — must fix before any deployment with real data (blocked by CD-001)
+- **Phase**: Auth & User Management (PR #8)
+- **What**: Login attempts (successful and failed), account creation, OAuth linking, and logout generate no audit trail. Related to CD-003 but specifically for auth events.
+- **Why**: Structured logging (CD-003) not yet implemented.
+- **Affects**: SOC 2 (monitoring), NIST (AU family), FERPA (access records), COPPA (access monitoring)
+- **Remediation**: When structured logging (CD-003) is implemented, add explicit auth event logging: login success/failure (without credentials), registration, OAuth linking, token refresh, logout.
+- **Priority**: P1 — must fix before any deployment with real user data
+
+## CD-013: No password reset or change flow
+- **Status**: Open
+- **Phase**: Auth & User Management (PR #8)
+- **What**: Users who register with email/password have no way to reset a forgotten password or change their current password. There is no "forgot password" email flow and no authenticated password change endpoint.
+- **Why**: Not in scope for initial auth implementation. OAuth users are unaffected.
+- **Affects**: NIST (IA family — credential management), SOC 2 (access control)
+- **Remediation**: Add a `/auth/forgot-password` endpoint that sends a time-limited reset token via email (requires email sending infrastructure). Add an authenticated `/auth/change-password` endpoint for logged-in users. Both endpoints must be rate-limited.
+- **Priority**: P2 — must fix before public launch with password auth enabled

@@ -1,0 +1,93 @@
+---
+scope: [backend, frontend, api]
+severity: must
+keywords: [auth, jwt, oauth, cookie, refresh, token, login, session, password, rate-limit]
+---
+# Authentication Strategy
+
+## Standard
+
+HowdyBox uses a dual-token cookie-based authentication system with OAuth and email/password login. All tokens are stored in httpOnly cookies — the frontend never handles raw tokens.
+
+## Token Architecture
+
+### Access Token (JWT)
+- **Lifetime**: 60 minutes
+- **Algorithm**: HS256 (single shared secret via `JWT_SECRET`)
+- **Storage**: httpOnly cookie (`access_token`), path `/`, SameSite=Lax
+- **Payload**: `sub` (user UUID), `exp`, `iat`
+- **Validation**: `get_current_user_id` FastAPI dependency reads from cookie, returns `uuid.UUID`
+
+### Refresh Token
+- **Lifetime**: 7 days
+- **Format**: `secrets.token_urlsafe(64)` — raw token in cookie, SHA-256 hash in DB
+- **Storage**: httpOnly cookie (`refresh_token`), path `/auth`, SameSite=Lax
+- **Rotation**: Every use — old token revoked, new token issued
+- **Revocation**: Logout revokes all refresh tokens for the user
+
+The path restriction on the refresh cookie (`/auth`) ensures it is only sent with auth-related requests, not every API call.
+
+## Login Flows
+
+### OAuth (Google, Facebook)
+1. `GET /auth/login/{provider}` → redirect to provider
+2. Provider callback → `GET /auth/callback/{provider}` → find-or-create user
+3. Backend generates a short-lived auth code (URL-safe, 5-minute TTL)
+4. Redirect to `{frontend_url}/auth/callback?code={code}`
+5. Frontend exchanges code → `POST /auth/token` → access + refresh cookies set
+
+OAuth auto-linking only applies to OAuth-created accounts. If a user registered with email/password, a new OAuth login with the same email is rejected (account takeover prevention).
+
+### Email/Password
+1. `POST /auth/register` — creates user, returns access + refresh cookies
+2. `POST /auth/login` — validates credentials, returns access + refresh cookies
+
+Gated by `password_auth_enabled` setting (403 if disabled).
+
+### Token Refresh
+- `POST /auth/refresh` — reads refresh cookie, rotates token pair, returns new cookies
+
+## Security Controls
+
+### Rate Limiting
+- `/auth/login`: 5 requests/minute per IP (slowapi, in-memory)
+- `/auth/register`: 5 requests/minute per IP
+- `/auth/token`: 10 requests/minute per IP
+
+### Auth Code Exchange (TOCTOU-safe)
+Auth codes are consumed atomically via `UPDATE ... WHERE used = false AND expires_at > now RETURNING *`. No separate read-then-write.
+
+### Password Rules
+- Minimum 8 characters, at least 3 distinct characters
+- Maximum 72 bytes (bcrypt limit enforced via Pydantic `max_length=72`)
+- Hashed with bcrypt via `passlib`
+
+### Email Normalization
+All email comparisons use `email.strip().lower()` applied at the repository layer.
+
+### Cookie Security
+- `httponly`: Always true (prevents XSS token theft)
+- `samesite`: Lax (CSRF protection — blocks cross-origin POST)
+- `secure`: Defaults to `True`; set `SECURE_COOKIES=false` for local dev (HTTP)
+
+## Rules
+
+- The frontend must never read, store, or transmit raw tokens — cookies are managed entirely by the browser and backend
+- All authenticated endpoints must use `get_current_user_id` dependency
+- Resource queries must filter by `user_id` to prevent IDOR (e.g., snapshots, credentials)
+- OAuth exception handling must be specific (`OAuthError`, `httpx.HTTPError`) — never bare `except Exception`
+- `IntegrityError` on user creation must raise `EmailAlreadyRegisteredError`, not propagate as 500
+
+## File Map
+
+| File | Responsibility |
+|------|----------------|
+| `app/jwt.py` | Access token create/decode |
+| `app/cookie.py` | Cookie set/clear helpers |
+| `app/dependencies.py` | `get_current_user_id` dependency |
+| `app/oauth.py` | authlib OAuth client setup |
+| `app/rate_limit.py` | slowapi limiter instance |
+| `app/models/user.py` | `User`, `AuthCode`, `RefreshToken`, `OAuthAccount` models |
+| `app/repositories/user.py` | DB operations, email normalization, atomic auth code consumption |
+| `app/services/auth.py` | Business logic orchestration |
+| `app/routers/auth.py` | HTTP endpoints |

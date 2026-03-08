@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import uuid
 from collections.abc import AsyncGenerator
 from datetime import date, timedelta
 from typing import Any
@@ -117,6 +118,7 @@ class SnapshotService:
         self,
         account: str | None = None,
         did: str | None = None,
+        user_id: uuid.UUID | None = None,
     ) -> AsyncGenerator[SnapshotProgress | SnapshotReport, None]:
         if self._client is None:
             raise RuntimeError("VoipMsClient required for capture()")
@@ -126,6 +128,7 @@ class SnapshotService:
         default_sub = account or ""
 
         snapshot_row = DiagnosticSnapshot(
+            user_id=user_id,
             sub_account=default_sub,
             status=SnapshotStatus.COLLECTING,
         )
@@ -336,12 +339,19 @@ class SnapshotService:
                 )
             raise
 
-    def list_snapshots(self, did: str | None = None) -> list[SnapshotSummary]:
-        statement = select(DiagnosticSnapshot).order_by(
+    def list_snapshots(
+        self,
+        did: str | None = None,
+        user_id: uuid.UUID | None = None,
+    ) -> list[SnapshotSummary]:
+        if not did:
+            return []
+        statement = select(DiagnosticSnapshot).where(DiagnosticSnapshot.did == did)
+        if user_id is not None:
+            statement = statement.where(DiagnosticSnapshot.user_id == user_id)
+        statement = statement.order_by(
             DiagnosticSnapshot.created_at.desc()  # type: ignore[union-attr]
         )
-        if did:
-            statement = statement.where(DiagnosticSnapshot.did == did)
         snapshots = self._session.exec(statement).all()
         return [
             SnapshotSummary(
@@ -356,9 +366,15 @@ class SnapshotService:
             for s in snapshots
         ]
 
-    def get_report(self, snapshot_id: str) -> SnapshotReport | None:
+    def get_report(
+        self,
+        snapshot_id: str,
+        user_id: uuid.UUID | None = None,
+    ) -> SnapshotReport | None:
         snapshot = self._session.get(DiagnosticSnapshot, snapshot_id)
         if snapshot is None:
+            return None
+        if user_id is not None and snapshot.user_id != user_id:
             return None
         return SnapshotReport(
             id=snapshot.id,

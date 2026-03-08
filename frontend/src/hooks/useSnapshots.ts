@@ -3,11 +3,13 @@ import { apiFetch } from "../api/client";
 import type { SnapshotReport, SnapshotSummary } from "../types/snapshot";
 
 export function useSnapshots(did?: string) {
-  const params = did ? `?did=${encodeURIComponent(did)}` : "";
   return useQuery({
     queryKey: ["snapshots", did],
     queryFn: () =>
-      apiFetch<SnapshotSummary[]>(`/api/diagnostics/snapshots${params}`),
+      apiFetch<SnapshotSummary[]>(
+        `/api/diagnostics/snapshots?did=${encodeURIComponent(did!)}`,
+      ),
+    enabled: !!did,
   });
 }
 

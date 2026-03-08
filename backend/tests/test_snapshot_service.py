@@ -223,8 +223,14 @@ def test_list_snapshots(db_session):
     db_session.commit()
 
     service = SnapshotService(db_session, _mock_client())
-    summaries = service.list_snapshots()
-    assert len(summaries) == 2
+
+    # No DID returns empty
+    assert service.list_snapshots() == []
+
+    # Filtering by DID returns only matching snapshots
+    summaries = service.list_snapshots(did="5551111111")
+    assert len(summaries) == 1
+    assert summaries[0].did == "5551111111"
 
 
 def test_get_report_found(db_session):

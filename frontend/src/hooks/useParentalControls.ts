@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiFetch } from "../api/client";
+import { ApiError, apiFetch } from "../api/client";
 import type {
   ControlsStatusResponse,
   EnableControlsRequest,
@@ -8,12 +8,19 @@ import type {
 import { controlsKey } from "./queryKeys";
 
 export function useParentalControls(did: string) {
-  return useQuery({
+  const query = useQuery({
     queryKey: controlsKey(did),
     queryFn: () =>
       apiFetch<ControlsStatusResponse>(`/api/v1/phones/${did}/controls`),
     enabled: !!did,
   });
+
+  const isNotConfigured =
+    query.isError &&
+    query.error instanceof ApiError &&
+    query.error.status === 404;
+
+  return { ...query, isNotConfigured };
 }
 
 export function useEnableControls(did: string) {
