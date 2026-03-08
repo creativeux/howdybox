@@ -73,10 +73,11 @@ Tracks architectural decisions that defer compliance requirements. Each entry mu
 ## CD-009: No token revocation mechanism
 - **Status**: Open
 - **Phase**: Auth & User Management (PR #8)
-- **What**: JWTs are valid for 24 hours with no server-side revocation mechanism. The `/auth/logout` endpoint only clears the client-side token. If a token is compromised, it remains valid until expiration.
+- **What**: JWTs are valid for 24 hours with no server-side revocation mechanism. If a token is extracted before logout, it remains valid until expiration.
 - **Why**: Token revocation adds infrastructure complexity (Redis blacklist or DB-backed sessions). Acceptable for MVP with short user base.
+- **Partial progress**: Token moved to httpOnly cookie (CD-011) and `/auth/logout` now clears the cookie server-side, which reduces but does not eliminate the window of exposure.
 - **Affects**: SOC 2 (session management), NIST (AC-12), COPPA (access control)
-- **Remediation**: Implement refresh token rotation with short-lived access tokens (15 min) and longer-lived refresh tokens. Add server-side token blacklist for logout/revocation. Consider httpOnly cookies instead of localStorage.
+- **Remediation**: Implement refresh token rotation with short-lived access tokens (15 min) and longer-lived refresh tokens. Add server-side token blacklist for logout/revocation.
 - **Priority**: P1 — must fix before any deployment with real user data
 
 ## CD-010: No rate limiting on authentication endpoints
