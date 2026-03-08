@@ -1,0 +1,29 @@
+import uuid
+from unittest.mock import MagicMock
+
+import pytest
+from sqlmodel import Session
+
+from app.db import get_session
+from app.dependencies import get_current_user_id
+from app.main import app
+
+TEST_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
+
+CSRF_HEADERS: dict[str, str] = {"X-Requested-With": "XMLHttpRequest"}
+
+
+def _mock_session():
+    session = MagicMock(spec=Session)
+    session.exec.return_value = None
+    yield session
+
+
+@pytest.fixture(autouse=True)
+def _override_dependencies():
+    """Override auth and DB session for all tests."""
+    app.dependency_overrides[get_current_user_id] = lambda: TEST_USER_ID
+    app.dependency_overrides[get_session] = _mock_session
+    yield
+    app.dependency_overrides.pop(get_current_user_id, None)
+    app.dependency_overrides.pop(get_session, None)

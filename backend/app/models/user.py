@@ -1,0 +1,167 @@
+import secrets
+import uuid
+from datetime import UTC, datetime, timedelta
+from enum import StrEnum
+
+from pydantic import BaseModel, EmailStr, field_validator
+from sqlalchemy import Column, DateTime, UniqueConstraint
+from sqlmodel import Field, SQLModel
+from sqlmodel.sql.sqltypes import AutoString
+
+# --- Enums ---
+
+AUTH_CODE_TTL_SECONDS = 60
+REFRESH_TOKEN_EXPIRE_DAYS = 7
+
+
+class UserRole(StrEnum):
+    OWNER = "owner"
+    MEMBER = "member"
+
+
+class OAuthProvider(StrEnum):
+    GOOGLE = "google"
+    FACEBOOK = "facebook"
+
+
+# --- Database Models ---
+
+
+class User(SQLModel, table=True):
+    __tablename__ = "user"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    email: str = Field(unique=True, index=True)
+    name: str = Field(default="")
+    avatar_url: str = Field(default="")
+    password_hash: str | None = Field(default=None)
+    role: UserRole = Field(default=UserRole.OWNER, sa_type=AutoString())
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = Field(
+        default_factory=lambda: datetime.now(UTC),
+        sa_column=Column(
+            DateTime,
+            default=lambda: datetime.now(UTC),
+            onupdate=lambda: datetime.now(UTC),
+            nullable=False,
+        ),
+    )
+
+
+class OAuthAccount(SQLModel, table=True):
+    __tablename__ = "oauth_account"
+    __table_args__ = (UniqueConstraint("provider", "provider_account_id"),)
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    user_id: uuid.UUID = Field(foreign_key="user.id", index=True)
+    provider: OAuthProvider = Field(sa_type=AutoString())
+    provider_account_id: str
+    email: str = Field(default="")
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class AuthCode(SQLModel, table=True):
+    __tablename__ = "auth_code"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    user_id: uuid.UUID = Field(foreign_key="user.id", index=True)
+    code: str = Field(
+        default_factory=lambda: secrets.token_urlsafe(32),
+        unique=True,
+        index=True,
+    )
+    expires_at: datetime = Field(
+        default_factory=lambda: (
+            datetime.now(UTC) + timedelta(seconds=AUTH_CODE_TTL_SECONDS)
+        ),
+    )
+    used: bool = Field(default=False)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class RefreshToken(SQLModel, table=True):
+    __tablename__ = "refresh_token"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    user_id: uuid.UUID = Field(foreign_key="user.id", index=True)
+    token_hash: str = Field(unique=True, index=True)
+    expires_at: datetime = Field(
+        default_factory=lambda: (
+            datetime.now(UTC) + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
+        ),
+    )
+    revoked: bool = Field(default=False)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+# --- Request/Response Models ---
+
+
+class TokenExchangeRequest(BaseModel):
+    code: str
+
+
+class TokenResponse(BaseModel):
+    expires_in: int
+
+
+class UserResponse(BaseModel):
+    id: str
+    email: str
+    name: str
+    avatar_url: str
+    role: UserRole
+    has_voipms_credentials: bool
+    created_at: str
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class RegisterRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=72)
+    name: str = ""
+
+    @field_validator("password")
+    @classmethod
+    def password_not_all_same(cls, v: str) -> str:
+        if len(set(v)) < 3:
+            msg = "Password must contain at least 3 distinct characters"
+            raise ValueError(msg)
+        return v
+
+
+class AuthConfigResponse(BaseModel):
+    password_auth_enabled: bool
+    oauth_providers: list[str]
+
+
+# --- Exceptions ---
+
+
+class InvalidAuthCodeError(Exception):
+    def __init__(self) -> None:
+        super().__init__("Invalid or expired authorization code")
+
+
+class UserNotFoundError(Exception):
+    def __init__(self) -> None:
+        super().__init__("User not found")
+
+
+class EmailAlreadyRegisteredError(Exception):
+    def __init__(self) -> None:
+        super().__init__("Email already registered")
+
+
+class InvalidRefreshTokenError(Exception):
+    def __init__(self) -> None:
+        super().__init__("Invalid or expired refresh token")
+
+
+class InvalidCredentialsError(Exception):
+    def __init__(self) -> None:
+        super().__init__("Invalid email or password")

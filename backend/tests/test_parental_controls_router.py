@@ -19,6 +19,7 @@ from app.models.parental_controls import (
     ScheduleResponse,
     VoicemailOption,
 )
+from tests.conftest import CSRF_HEADERS
 
 client = TestClient(app)
 
@@ -121,6 +122,7 @@ class TestEnableControls:
             json={
                 "voicemail_id": "101",
             },
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 200
         assert resp.json()["enabled"] is True
@@ -134,6 +136,7 @@ class TestEnableControls:
         resp = client.post(
             f"{BASE}/controls/enable",
             json={},
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 409
 
@@ -153,6 +156,7 @@ class TestEnableControls:
         resp = client.post(
             f"{BASE}/controls/enable",
             json={},
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 400
         assert "voicemails" in resp.json()["detail"]
@@ -166,6 +170,7 @@ class TestEnableControls:
         resp = client.post(
             f"{BASE}/controls/enable",
             json={},
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 502
 
@@ -178,6 +183,7 @@ class TestEnableControls:
         resp = client.post(
             f"{BASE}/controls/enable",
             json={},
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 504
 
@@ -192,6 +198,7 @@ class TestEnableControls:
         resp = client.post(
             f"{BASE}/controls/enable",
             json={},
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 502
 
@@ -208,7 +215,7 @@ class TestDisableControls:
         svc.disable_controls = AsyncMock(return_value=status)
         mock_cls.return_value = svc
 
-        resp = client.post(f"{BASE}/controls/disable")
+        resp = client.post(f"{BASE}/controls/disable", headers=CSRF_HEADERS)
         assert resp.status_code == 200
         assert resp.json()["enabled"] is False
 
@@ -218,7 +225,7 @@ class TestDisableControls:
         svc.disable_controls = AsyncMock(side_effect=NotConfiguredError(DID))
         mock_cls.return_value = svc
 
-        resp = client.post(f"{BASE}/controls/disable")
+        resp = client.post(f"{BASE}/controls/disable", headers=CSRF_HEADERS)
         assert resp.status_code == 404
 
     @patch("app.routers.parental_controls.ParentalControlsService")
@@ -227,7 +234,7 @@ class TestDisableControls:
         svc.disable_controls = AsyncMock(side_effect=AlreadyDisabledError())
         mock_cls.return_value = svc
 
-        resp = client.post(f"{BASE}/controls/disable")
+        resp = client.post(f"{BASE}/controls/disable", headers=CSRF_HEADERS)
         assert resp.status_code == 409
 
 
@@ -271,6 +278,7 @@ class TestAddContact:
                 "phone_number": "5559876543",
                 "display_name": "Grandma",
             },
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 201
         assert resp.json()["display_name"] == "Grandma"
@@ -287,6 +295,7 @@ class TestAddContact:
                 "phone_number": "5559876543",
                 "display_name": "Grandma",
             },
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 409
 
@@ -297,6 +306,7 @@ class TestAddContact:
                 "phone_number": "",
                 "display_name": "Grandma",
             },
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 422
 
@@ -307,6 +317,7 @@ class TestAddContact:
                 "phone_number": "   ",
                 "display_name": "Grandma",
             },
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 422
 
@@ -317,6 +328,7 @@ class TestAddContact:
                 "phone_number": "5559876543",
                 "display_name": "x" * 101,
             },
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 422
 
@@ -332,6 +344,7 @@ class TestAddContact:
                 "phone_number": "5559876543",
                 "display_name": "Grandma",
             },
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 502
 
@@ -346,7 +359,7 @@ class TestDeleteContact:
         svc.remove_contact = AsyncMock()
         mock_cls.return_value = svc
 
-        resp = client.delete(f"{BASE}/contacts/abc-123")
+        resp = client.delete(f"{BASE}/contacts/abc-123", headers=CSRF_HEADERS)
         assert resp.status_code == 204
 
     @patch("app.routers.parental_controls.ParentalControlsService")
@@ -355,7 +368,7 @@ class TestDeleteContact:
         svc.remove_contact = AsyncMock(side_effect=ValueError("Contact not found"))
         mock_cls.return_value = svc
 
-        resp = client.delete(f"{BASE}/contacts/abc-123")
+        resp = client.delete(f"{BASE}/contacts/abc-123", headers=CSRF_HEADERS)
         assert resp.status_code == 404
 
     @patch("app.routers.parental_controls.ParentalControlsService")
@@ -364,7 +377,7 @@ class TestDeleteContact:
         svc.remove_contact = AsyncMock(side_effect=VoipMsError(status="api_error"))
         mock_cls.return_value = svc
 
-        client.delete(f"{BASE}/contacts/abc-123")
+        client.delete(f"{BASE}/contacts/abc-123", headers=CSRF_HEADERS)
         svc.close.assert_awaited_once()
 
 
@@ -389,6 +402,7 @@ class TestSetSchedule:
                     }
                 ]
             },
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 200
         assert len(resp.json()) == 1
@@ -415,6 +429,7 @@ class TestSetSchedule:
                     },
                 ]
             },
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 400
 
@@ -430,6 +445,7 @@ class TestSetSchedule:
                     }
                 ]
             },
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 422
 
@@ -450,6 +466,7 @@ class TestSetSchedule:
                     }
                 ]
             },
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 502
 
@@ -464,7 +481,7 @@ class TestDeleteSchedule:
         svc.remove_schedules = AsyncMock()
         mock_cls.return_value = svc
 
-        resp = client.delete(f"{BASE}/schedule")
+        resp = client.delete(f"{BASE}/schedule", headers=CSRF_HEADERS)
         assert resp.status_code == 204
 
     @patch("app.routers.parental_controls.ParentalControlsService")
@@ -473,7 +490,7 @@ class TestDeleteSchedule:
         svc.remove_schedules = AsyncMock(side_effect=NotConfiguredError(DID))
         mock_cls.return_value = svc
 
-        resp = client.delete(f"{BASE}/schedule")
+        resp = client.delete(f"{BASE}/schedule", headers=CSRF_HEADERS)
         assert resp.status_code == 404
 
     @patch("app.routers.parental_controls.ParentalControlsService")
@@ -482,7 +499,7 @@ class TestDeleteSchedule:
         svc.remove_schedules = AsyncMock()
         mock_cls.return_value = svc
 
-        client.delete(f"{BASE}/schedule")
+        client.delete(f"{BASE}/schedule", headers=CSRF_HEADERS)
         svc.close.assert_awaited_once()
 
 
@@ -501,6 +518,7 @@ class TestSetAfterHoursAction:
         resp = client.put(
             f"{BASE}/controls/after-hours",
             json={"after_hours_action": "busy"},
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 200
         assert resp.json()["after_hours_action"] == "busy"
@@ -514,6 +532,7 @@ class TestSetAfterHoursAction:
         resp = client.put(
             f"{BASE}/controls/after-hours",
             json={"after_hours_action": "busy"},
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 404
 
@@ -533,6 +552,7 @@ class TestSetAllowAllCallers:
         resp = client.put(
             f"{BASE}/controls/allow-all",
             json={"allow_all_callers": True},
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 200
         assert resp.json()["allow_all_callers"] is True
@@ -546,6 +566,7 @@ class TestSetAllowAllCallers:
         resp = client.put(
             f"{BASE}/controls/allow-all",
             json={"allow_all_callers": True},
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 404
 
@@ -560,5 +581,6 @@ class TestSetAllowAllCallers:
         resp = client.put(
             f"{BASE}/controls/allow-all",
             json={"allow_all_callers": True},
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 502

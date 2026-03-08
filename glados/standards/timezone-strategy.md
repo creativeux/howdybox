@@ -1,0 +1,48 @@
+---
+scope: [backend]
+severity: must
+keywords: [timezone, datetime, utc, naive, aware, timestamp, date, time]
+---
+# Timezone Strategy
+
+## Standard
+
+All datetimes in the backend are stored and compared as **naive UTC**. The application must never mix timezone-aware and timezone-naive datetimes in the same operation.
+
+## Rules
+
+### Storage
+- Database columns use `sa.DateTime()` without timezone info — PostgreSQL stores these as `timestamp without time zone`
+- All stored datetimes represent UTC, even though the column type carries no timezone marker
+- SQLModel `default_factory` functions use `datetime.now(UTC)` for generation, which produces tz-aware objects; the DB driver strips the tzinfo on write
+
+### Comparison
+- When comparing application-generated datetimes against DB-stored values (e.g., in `WHERE` clauses or Python-side checks), strip tzinfo first:
+  ```python
+  now = datetime.now(UTC).replace(tzinfo=None)
+  ```
+- This prevents `TypeError: can't compare offset-naive and offset-aware datetimes` which occurs when SQLAlchemy evaluates expressions in-process (e.g., with SQLite in tests, or with the ORM evaluator)
+
+### Why Naive UTC (Not Aware UTC)
+
+PostgreSQL's `timestamp without time zone` is the default for SQLModel/SQLAlchemy `DateTime()` columns. Using `timestamp with time zone` would require explicit column type configuration and introduces complexity with no benefit when the entire system is UTC-only. Naive-UTC is the simpler, more portable choice:
+
+- Works identically across PostgreSQL and SQLite (used in tests)
+- Avoids driver-level timezone conversion surprises
+- Matches the common Python ORM convention
+
+### Pattern
+
+```python
+# Generating timestamps for DB writes (default_factory handles conversion)
+created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+# Comparing against DB values in queries or application logic
+now = datetime.now(UTC).replace(tzinfo=None)
+stmt = update(Model).where(Model.expires_at > now)
+```
+
+### What This Standard Does NOT Cover
+
+- **User-facing display**: Timezone conversion for display is a frontend concern (not yet implemented)
+- **Phone schedules**: Schedule times (`active_start`, `active_end`) are stored as naive local times relative to the phone's physical location. This is a known limitation tracked in `compliance-debt.md` (CD-006). The resolution is to add a per-DID timezone field.

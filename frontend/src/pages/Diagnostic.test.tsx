@@ -2,6 +2,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  AuthContext,
+  type AuthContextValue,
+} from "../contexts/auth-context-value";
 import { mockSelectedPhone } from "../test/mock-phone-context";
 import type { SnapshotReport, SnapshotSummary } from "../types/snapshot";
 import { Diagnostic } from "./Diagnostic";
@@ -53,15 +57,34 @@ vi.mock("../hooks/useRemediation", () => ({
   }),
 }));
 
+const mockAuth: AuthContextValue = {
+  user: {
+    id: "1",
+    email: "a@b.com",
+    name: "A",
+    avatar_url: "",
+    role: "owner",
+    has_voipms_credentials: true,
+  },
+  isLoading: false,
+  isAuthenticated: true,
+  login: () => {},
+  loginWithPassword: async () => {},
+  register: async () => {},
+  logout: () => {},
+};
+
 function renderDiagnostic() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>
-        <Diagnostic />
-      </MemoryRouter>
+      <AuthContext.Provider value={mockAuth}>
+        <MemoryRouter>
+          <Diagnostic />
+        </MemoryRouter>
+      </AuthContext.Provider>
     </QueryClientProvider>,
   );
 }

@@ -1,5 +1,7 @@
 import { useCallback, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { SetupRequired } from "../components/SetupRequired";
+import { useAuth } from "../hooks/useAuth";
 import {
   useFixRegistrationInterval,
   useRegistrationIntervalStatus,
@@ -753,6 +755,8 @@ function HistoryRow({
 /* ------------------------------------------------------------------ */
 
 export function Diagnostic() {
+  const { user } = useAuth();
+  const hasCredentials = user?.has_voipms_credentials ?? false;
   const { selectedDid } = useSelectedPhone();
   const [searchParams, setSearchParams] = useSearchParams();
   const capture = useSnapshot();
@@ -795,237 +799,250 @@ export function Diagnostic() {
           </div>
         </header>
 
-        {/* --- Trigger prompt from dashboard link --- */}
-        {showTriggerPrompt && !capture.isCapturing && !showingReport && (
-          <div className="mb-8 overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9] shadow-sm">
-            <div className="h-1 bg-[#c27d0e]" />
-            <div className="p-6 text-center">
-              <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-[#c27d0e]/10">
-                <svg
-                  className="h-5 w-5 text-[#c27d0e]"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  strokeWidth={2}
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"
-                  />
-                </svg>
-              </div>
-              <h3 className="text-sm font-semibold text-[#2c2316]">
-                Run a full diagnostic?
-              </h3>
-              <p className="mx-auto mt-1 max-w-sm text-xs text-[#8c7e6e]">
-                This will scan your VoIP.ms configuration across 18+ API
-                endpoints and check for anomalies. Takes about 10 seconds.
-              </p>
-              <div className="mt-4 flex items-center justify-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    dismissTrigger();
-                    capture.start(selectedDid);
-                  }}
-                  className="inline-flex items-center gap-2 rounded-xl bg-[#2c2316] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#3d3224] hover:shadow-md active:scale-[0.98]"
-                >
-                  <svg
-                    className="h-4 w-4"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth={2}
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"
-                    />
-                  </svg>
-                  Start Diagnostic
-                </button>
-                <button
-                  type="button"
-                  onClick={dismissTrigger}
-                  className="rounded-xl px-4 py-2.5 text-sm font-medium text-[#8c7e6e] transition-colors hover:bg-[#f0ece4] hover:text-[#2c2316]"
-                >
-                  Not now
-                </button>
-              </div>
-            </div>
-          </div>
+        {!hasCredentials && (
+          <SetupRequired description="Connect your VoIP.ms account to run diagnostics." />
         )}
 
-        {/* --- Capturing state --- */}
-        {capture.isCapturing && capture.progress && (
-          <CaptureProgress
-            phaseNumber={capture.progress.phase_number}
-            totalPhases={capture.progress.total_phases}
-            message={capture.progress.message}
-          />
-        )}
-
-        {/* Capturing but no progress yet (connecting) */}
-        {capture.isCapturing && !capture.progress && (
-          <div className="mx-auto max-w-xl">
-            <div className="overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9] shadow-sm">
-              <div className="h-1 animate-pulse bg-[#c27d0e]" />
-              <div className="flex items-center justify-center gap-3 p-12">
-                <span className="relative flex h-3 w-3">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#c27d0e] opacity-75" />
-                  <span className="relative inline-flex h-3 w-3 rounded-full bg-[#c27d0e]" />
-                </span>
-                <p className="text-sm font-medium text-[#8c7e6e]">
-                  Connecting to diagnostic service...
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* --- Error state (capture) --- */}
-        {capture.error && !capture.isCapturing && !showingReport && (
-          <div className="mb-8 rounded-2xl border-[1.5px] border-[#e8c8b8] bg-[#fdf5f0] px-6 py-5">
-            <p className="text-sm font-semibold text-[#b83d2e]">
-              Diagnostic capture failed
-            </p>
-            <p className="mt-1 text-sm text-[#b83d2e]/80">{capture.error}</p>
-            <button
-              type="button"
-              onClick={() => capture.start(selectedDid)}
-              className="mt-3 rounded-lg bg-[#b83d2e]/10 px-4 py-1.5 text-sm font-medium text-[#b83d2e] transition-colors hover:bg-[#b83d2e]/20"
-            >
-              Try again
-            </button>
-          </div>
-        )}
-
-        {/* --- Error state (loading historical snapshot) --- */}
-        {selectedReport.isError && !capture.isCapturing && !showingReport && (
-          <div className="mb-8 rounded-2xl border-[1.5px] border-[#e8c8b8] bg-[#fdf5f0] px-6 py-5">
-            <p className="text-sm font-semibold text-[#b83d2e]">
-              Unable to load snapshot report
-            </p>
-            <p className="mt-1 text-sm text-[#b83d2e]/80">
-              {selectedReport.error?.message ?? "An unexpected error occurred"}
-            </p>
-            <button
-              type="button"
-              onClick={handleBack}
-              className="mt-3 rounded-lg bg-[#b83d2e]/10 px-4 py-1.5 text-sm font-medium text-[#b83d2e] transition-colors hover:bg-[#b83d2e]/20"
-            >
-              Back to list
-            </button>
-          </div>
-        )}
-
-        {/* --- Loading state (historical snapshot) --- */}
-        {selectedReport.isLoading && !capture.isCapturing && (
-          <div className="mx-auto max-w-xl">
-            <div className="overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9] shadow-sm">
-              <div className="h-1 animate-pulse bg-[#c27d0e]" />
-              <div className="flex items-center justify-center gap-3 p-12">
-                <span className="relative flex h-3 w-3">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#c27d0e] opacity-75" />
-                  <span className="relative inline-flex h-3 w-3 rounded-full bg-[#c27d0e]" />
-                </span>
-                <p className="text-sm font-medium text-[#8c7e6e]">
-                  Loading snapshot report...
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* --- Report view --- */}
-        {showingReport && activeReport && (
-          <ReportView report={activeReport} onBack={handleBack} />
-        )}
-
-        {/* --- Idle state --- */}
-        {!capture.isCapturing && !showingReport && (
-          <div className="space-y-8">
-            {/* Run button */}
-            <div className="flex items-center gap-4">
-              <button
-                type="button"
-                onClick={() => capture.start(selectedDid)}
-                className="inline-flex items-center gap-2.5 rounded-xl bg-[#2c2316] px-6 py-3 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#3d3224] hover:shadow-md active:scale-[0.98]"
-              >
-                <svg
-                  className="h-4 w-4"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  strokeWidth={2}
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"
-                  />
-                </svg>
-                Run Full Diagnostic
-              </button>
-              <p className="text-xs text-[#b0a494]">
-                Captures 18+ API endpoints &middot; ~10 seconds
-              </p>
-            </div>
-
-            {/* History */}
-            <section>
-              <h2 className="mb-4 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#8c7e6e]">
-                Previous Snapshots
-              </h2>
-
-              {snapshots.isLoading && (
-                <div className="overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9] shadow-sm">
-                  {[...Array(3)].map((_, i) => (
-                    <div
-                      key={i}
-                      className="flex items-center gap-4 border-b border-[#e0d8ca]/60 px-5 py-3.5 last:border-b-0"
+        {hasCredentials && (
+          <>
+            {/* --- Trigger prompt from dashboard link --- */}
+            {showTriggerPrompt && !capture.isCapturing && !showingReport && (
+              <div className="mb-8 overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9] shadow-sm">
+                <div className="h-1 bg-[#c27d0e]" />
+                <div className="p-6 text-center">
+                  <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-[#c27d0e]/10">
+                    <svg
+                      className="h-5 w-5 text-[#c27d0e]"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                      strokeWidth={2}
                     >
-                      <div className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#e0d8ca]" />
-                      <div className="flex-1 space-y-1.5">
-                        <div className="h-3 w-40 animate-pulse rounded bg-[#ece6da]/60" />
-                        <div className="h-2.5 w-20 animate-pulse rounded bg-[#ece6da]/40" />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {snapshots.data && snapshots.data.length === 0 && (
-                <div className="rounded-2xl border-[1.5px] border-dashed border-[#e0d8ca] bg-[#fdfcf9] py-10 text-center shadow-sm">
-                  <p className="text-sm text-[#b0a494]">
-                    No snapshots yet. Run your first diagnostic above.
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"
+                      />
+                    </svg>
+                  </div>
+                  <h3 className="text-sm font-semibold text-[#2c2316]">
+                    Run a full diagnostic?
+                  </h3>
+                  <p className="mx-auto mt-1 max-w-sm text-xs text-[#8c7e6e]">
+                    This will scan your VoIP.ms configuration across 18+ API
+                    endpoints and check for anomalies. Takes about 10 seconds.
                   </p>
+                  <div className="mt-4 flex items-center justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        dismissTrigger();
+                        capture.start(selectedDid);
+                      }}
+                      className="inline-flex items-center gap-2 rounded-xl bg-[#2c2316] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#3d3224] hover:shadow-md active:scale-[0.98]"
+                    >
+                      <svg
+                        className="h-4 w-4"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                        strokeWidth={2}
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"
+                        />
+                      </svg>
+                      Start Diagnostic
+                    </button>
+                    <button
+                      type="button"
+                      onClick={dismissTrigger}
+                      className="rounded-xl px-4 py-2.5 text-sm font-medium text-[#8c7e6e] transition-colors hover:bg-[#f0ece4] hover:text-[#2c2316]"
+                    >
+                      Not now
+                    </button>
+                  </div>
                 </div>
-              )}
+              </div>
+            )}
 
-              {snapshots.data && snapshots.data.length > 0 && (
+            {/* --- Capturing state --- */}
+            {capture.isCapturing && capture.progress && (
+              <CaptureProgress
+                phaseNumber={capture.progress.phase_number}
+                totalPhases={capture.progress.total_phases}
+                message={capture.progress.message}
+              />
+            )}
+
+            {/* Capturing but no progress yet (connecting) */}
+            {capture.isCapturing && !capture.progress && (
+              <div className="mx-auto max-w-xl">
                 <div className="overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9] shadow-sm">
-                  {snapshots.data.map((s) => (
-                    <HistoryRow
-                      key={s.id}
-                      snapshot={s}
-                      onSelect={() => setSelectedId(s.id)}
-                    />
-                  ))}
+                  <div className="h-1 animate-pulse bg-[#c27d0e]" />
+                  <div className="flex items-center justify-center gap-3 p-12">
+                    <span className="relative flex h-3 w-3">
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#c27d0e] opacity-75" />
+                      <span className="relative inline-flex h-3 w-3 rounded-full bg-[#c27d0e]" />
+                    </span>
+                    <p className="text-sm font-medium text-[#8c7e6e]">
+                      Connecting to diagnostic service...
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* --- Error state (capture) --- */}
+            {capture.error && !capture.isCapturing && !showingReport && (
+              <div className="mb-8 rounded-2xl border-[1.5px] border-[#e8c8b8] bg-[#fdf5f0] px-6 py-5">
+                <p className="text-sm font-semibold text-[#b83d2e]">
+                  Diagnostic capture failed
+                </p>
+                <p className="mt-1 text-sm text-[#b83d2e]/80">
+                  {capture.error}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => capture.start(selectedDid)}
+                  className="mt-3 rounded-lg bg-[#b83d2e]/10 px-4 py-1.5 text-sm font-medium text-[#b83d2e] transition-colors hover:bg-[#b83d2e]/20"
+                >
+                  Try again
+                </button>
+              </div>
+            )}
+
+            {/* --- Error state (loading historical snapshot) --- */}
+            {selectedReport.isError &&
+              !capture.isCapturing &&
+              !showingReport && (
+                <div className="mb-8 rounded-2xl border-[1.5px] border-[#e8c8b8] bg-[#fdf5f0] px-6 py-5">
+                  <p className="text-sm font-semibold text-[#b83d2e]">
+                    Unable to load snapshot report
+                  </p>
+                  <p className="mt-1 text-sm text-[#b83d2e]/80">
+                    {selectedReport.error?.message ??
+                      "An unexpected error occurred"}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleBack}
+                    className="mt-3 rounded-lg bg-[#b83d2e]/10 px-4 py-1.5 text-sm font-medium text-[#b83d2e] transition-colors hover:bg-[#b83d2e]/20"
+                  >
+                    Back to list
+                  </button>
                 </div>
               )}
 
-              {snapshots.isError && (
-                <div className="rounded-2xl border-[1.5px] border-[#e8c8b8] bg-[#fdf5f0] px-5 py-4">
-                  <p className="text-sm font-medium text-[#b83d2e]">
-                    Unable to load snapshot history
+            {/* --- Loading state (historical snapshot) --- */}
+            {selectedReport.isLoading && !capture.isCapturing && (
+              <div className="mx-auto max-w-xl">
+                <div className="overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9] shadow-sm">
+                  <div className="h-1 animate-pulse bg-[#c27d0e]" />
+                  <div className="flex items-center justify-center gap-3 p-12">
+                    <span className="relative flex h-3 w-3">
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#c27d0e] opacity-75" />
+                      <span className="relative inline-flex h-3 w-3 rounded-full bg-[#c27d0e]" />
+                    </span>
+                    <p className="text-sm font-medium text-[#8c7e6e]">
+                      Loading snapshot report...
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* --- Report view --- */}
+            {showingReport && activeReport && (
+              <ReportView report={activeReport} onBack={handleBack} />
+            )}
+
+            {/* --- Idle state --- */}
+            {!capture.isCapturing && !showingReport && (
+              <div className="space-y-8">
+                {/* Run button */}
+                <div className="flex items-center gap-4">
+                  <button
+                    type="button"
+                    onClick={() => capture.start(selectedDid)}
+                    className="inline-flex items-center gap-2.5 rounded-xl bg-[#2c2316] px-6 py-3 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#3d3224] hover:shadow-md active:scale-[0.98]"
+                  >
+                    <svg
+                      className="h-4 w-4"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                      strokeWidth={2}
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"
+                      />
+                    </svg>
+                    Run Full Diagnostic
+                  </button>
+                  <p className="text-xs text-[#b0a494]">
+                    Captures 18+ API endpoints &middot; ~10 seconds
                   </p>
                 </div>
-              )}
-            </section>
-          </div>
+
+                {/* History */}
+                <section>
+                  <h2 className="mb-4 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#8c7e6e]">
+                    Previous Snapshots
+                  </h2>
+
+                  {snapshots.isLoading && (
+                    <div className="overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9] shadow-sm">
+                      {[...Array(3)].map((_, i) => (
+                        <div
+                          key={i}
+                          className="flex items-center gap-4 border-b border-[#e0d8ca]/60 px-5 py-3.5 last:border-b-0"
+                        >
+                          <div className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#e0d8ca]" />
+                          <div className="flex-1 space-y-1.5">
+                            <div className="h-3 w-40 animate-pulse rounded bg-[#ece6da]/60" />
+                            <div className="h-2.5 w-20 animate-pulse rounded bg-[#ece6da]/40" />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {snapshots.data && snapshots.data.length === 0 && (
+                    <div className="rounded-2xl border-[1.5px] border-dashed border-[#e0d8ca] bg-[#fdfcf9] py-10 text-center shadow-sm">
+                      <p className="text-sm text-[#b0a494]">
+                        No snapshots yet. Run your first diagnostic above.
+                      </p>
+                    </div>
+                  )}
+
+                  {snapshots.data && snapshots.data.length > 0 && (
+                    <div className="overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9] shadow-sm">
+                      {snapshots.data.map((s) => (
+                        <HistoryRow
+                          key={s.id}
+                          snapshot={s}
+                          onSelect={() => setSelectedId(s.id)}
+                        />
+                      ))}
+                    </div>
+                  )}
+
+                  {snapshots.isError && (
+                    <div className="rounded-2xl border-[1.5px] border-[#e8c8b8] bg-[#fdf5f0] px-5 py-4">
+                      <p className="text-sm font-medium text-[#b83d2e]">
+                        Unable to load snapshot history
+                      </p>
+                    </div>
+                  )}
+                </section>
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>

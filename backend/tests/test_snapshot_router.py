@@ -1,3 +1,4 @@
+import uuid
 from unittest.mock import AsyncMock, patch
 
 import httpx
@@ -8,6 +9,7 @@ from sqlmodel import Session, SQLModel, create_engine
 
 from app.clients.voipms import VoipMsError
 from app.db import get_session
+from app.dependencies import get_current_user_id
 from app.main import app
 from app.models.snapshot import (
     DiagnosticSnapshot,
@@ -28,9 +30,13 @@ def db_session():
         yield session
 
 
+TEST_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000099")
+
+
 @pytest.fixture
 def client(db_session):
     app.dependency_overrides[get_session] = lambda: db_session
+    app.dependency_overrides[get_current_user_id] = lambda: TEST_USER_ID
     yield TestClient(app)
     app.dependency_overrides.clear()
 
@@ -50,6 +56,7 @@ def _seed_snapshot(session, **kwargs):
         "raw_data": {"getDIDsInfo": {"dids": [{"did": "5551234567"}]}},
         "anomaly_flags": [],
         "collection_errors": {},
+        "user_id": TEST_USER_ID,
     }
     defaults.update(kwargs)
     row = DiagnosticSnapshot(**defaults)
@@ -61,6 +68,12 @@ def _seed_snapshot(session, **kwargs):
 
 class TestListSnapshots:
     def test_empty(self, client):
+        resp = client.get("/api/diagnostics/snapshots?did=5551234567")
+        assert resp.status_code == 200
+        assert resp.json() == []
+
+    def test_no_did_returns_empty(self, client, db_session):
+        _seed_snapshot(db_session)
         resp = client.get("/api/diagnostics/snapshots")
         assert resp.status_code == 200
         assert resp.json() == []
@@ -68,11 +81,11 @@ class TestListSnapshots:
     def test_returns_summaries(self, client, db_session):
         _seed_snapshot(db_session)
         _seed_snapshot(db_session, did="5559999999")
-        resp = client.get("/api/diagnostics/snapshots")
+        resp = client.get("/api/diagnostics/snapshots?did=5551234567")
         assert resp.status_code == 200
         data = resp.json()
-        assert len(data) == 2
-        assert "id" in data[0]
+        assert len(data) == 1
+        assert data[0]["did"] == "5551234567"
         assert "anomaly_count" in data[0]
 
 
@@ -97,7 +110,8 @@ class TestGetSnapshot:
         assert len(data["anomalies"]) == 1
 
     def test_not_found(self, client):
-        resp = client.get("/api/diagnostics/snapshots/nonexistent-id")
+        fake_id = uuid.uuid4()
+        resp = client.get(f"/api/diagnostics/snapshots/{fake_id}")
         assert resp.status_code == 404
 
 
@@ -136,7 +150,7 @@ class TestCaptureSnapshot:
             collection_errors={},
         )
 
-        async def fake_capture(account=None, did=None):
+        async def fake_capture(account=None, did=None, user_id=None):
             yield progress
             yield report
 
@@ -155,7 +169,7 @@ class TestCaptureSnapshot:
 
     @patch("app.routers.diagnostics.SnapshotService")
     def test_sse_voipms_error(self, mock_cls, client):
-        async def failing_capture(account=None, did=None):
+        async def failing_capture(account=None, did=None, user_id=None):
             raise VoipMsError("invalid_credentials")
             yield  # noqa: RUF028 – makes this an async generator
 
@@ -172,7 +186,7 @@ class TestCaptureSnapshot:
 
     @patch("app.routers.diagnostics.SnapshotService")
     def test_sse_timeout_error(self, mock_cls, client):
-        async def failing_capture(account=None, did=None):
+        async def failing_capture(account=None, did=None, user_id=None):
             raise httpx.ReadTimeout("timed out")
             yield  # noqa: RUF028
 
@@ -188,7 +202,7 @@ class TestCaptureSnapshot:
 
     @patch("app.routers.diagnostics.SnapshotService")
     def test_sse_http_error(self, mock_cls, client):
-        async def failing_capture(account=None, did=None):
+        async def failing_capture(account=None, did=None, user_id=None):
             raise httpx.ConnectError("connection refused")
             yield  # noqa: RUF028
 
@@ -204,7 +218,7 @@ class TestCaptureSnapshot:
 
     @patch("app.routers.diagnostics.SnapshotService")
     def test_sse_unexpected_error(self, mock_cls, client):
-        async def failing_capture(account=None, did=None):
+        async def failing_capture(account=None, did=None, user_id=None):
             raise RuntimeError("something broke")
             yield  # noqa: RUF028
 

@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from app.clients.voipms import VoipMsError
 from app.main import app
 from app.models.remediation import RegistrationIntervalStatus, RemediationResult
+from tests.conftest import CSRF_HEADERS
 
 client = TestClient(app)
 
@@ -88,7 +89,10 @@ class TestFixRegistrationIntervalEndpoint:
         mock_service.fix_registration_interval = AsyncMock(return_value=_SUCCESS_RESULT)
         mock_cls.return_value = mock_service
 
-        response = client.post("/api/diagnostics/remediate/registration-interval")
+        response = client.post(
+            "/api/diagnostics/remediate/registration-interval",
+            headers=CSRF_HEADERS,
+        )
 
         assert response.status_code == 200
         body = response.json()
@@ -107,6 +111,7 @@ class TestFixRegistrationIntervalEndpoint:
         response = client.post(
             "/api/diagnostics/remediate/registration-interval",
             params={"account": "my_sub"},
+            headers=CSRF_HEADERS,
         )
 
         assert response.status_code == 200
@@ -118,6 +123,7 @@ class TestFixRegistrationIntervalEndpoint:
         response = client.post(
             "/api/diagnostics/remediate/registration-interval",
             params={"account": "  "},
+            headers=CSRF_HEADERS,
         )
         assert response.status_code == 400
         assert "empty" in response.json()["detail"]
@@ -130,7 +136,10 @@ class TestFixRegistrationIntervalEndpoint:
         )
         mock_cls.return_value = mock_service
 
-        response = client.post("/api/diagnostics/remediate/registration-interval")
+        response = client.post(
+            "/api/diagnostics/remediate/registration-interval",
+            headers=CSRF_HEADERS,
+        )
 
         assert response.status_code == 502
         assert "Unable to update" in response.json()["detail"]
@@ -144,7 +153,10 @@ class TestFixRegistrationIntervalEndpoint:
         )
         mock_cls.return_value = mock_service
 
-        response = client.post("/api/diagnostics/remediate/registration-interval")
+        response = client.post(
+            "/api/diagnostics/remediate/registration-interval",
+            headers=CSRF_HEADERS,
+        )
 
         assert response.status_code == 504
         assert "timed out" in response.json()["detail"].lower()
@@ -158,7 +170,10 @@ class TestFixRegistrationIntervalEndpoint:
         )
         mock_cls.return_value = mock_service
 
-        response = client.post("/api/diagnostics/remediate/registration-interval")
+        response = client.post(
+            "/api/diagnostics/remediate/registration-interval",
+            headers=CSRF_HEADERS,
+        )
 
         assert response.status_code == 404
         assert "not found" in response.json()["detail"]
