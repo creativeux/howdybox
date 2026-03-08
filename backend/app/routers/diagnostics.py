@@ -1,7 +1,6 @@
 import asyncio
 import json
 import logging
-import uuid
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
@@ -11,7 +10,7 @@ from sqlmodel import Session
 
 from app.clients.voipms import VoipMsError
 from app.db import get_session
-from app.dependencies import get_voipms_client
+from app.dependencies import PLACEHOLDER_USER_ID, get_voipms_client
 from app.models.diagnostics import DiagnosticsResponse
 from app.models.remediation import RegistrationIntervalStatus, RemediationResult
 from app.models.snapshot import (
@@ -26,9 +25,6 @@ from app.services.snapshot import SnapshotService
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
-
-# Placeholder user_id until auth is implemented (CD-001)
-PLACEHOLDER_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
 
 
 @router.get("/api/diagnostics", response_model=DiagnosticsResponse)
@@ -211,8 +207,7 @@ async def list_snapshots(
     session: Session = Depends(get_session),
 ) -> list[SnapshotSummary]:
     try:
-        client = get_voipms_client(session, PLACEHOLDER_USER_ID)
-        service = SnapshotService(session, client)
+        service = SnapshotService(session)
         return service.list_snapshots(did=did)
     except SQLAlchemyError as exc:
         logger.error("Failed to list snapshots: %s", exc, exc_info=True)
@@ -228,8 +223,7 @@ async def get_snapshot(
     session: Session = Depends(get_session),
 ) -> SnapshotReport:
     try:
-        client = get_voipms_client(session, PLACEHOLDER_USER_ID)
-        service = SnapshotService(session, client)
+        service = SnapshotService(session)
         report = service.get_report(snapshot_id)
         if report is None:
             raise HTTPException(404, detail="Snapshot not found")

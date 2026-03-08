@@ -1,5 +1,4 @@
 import logging
-import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
@@ -9,7 +8,7 @@ from sqlmodel import Session
 
 from app.clients.voipms import VoipMsError
 from app.db import get_session
-from app.dependencies import get_voipms_client
+from app.dependencies import PLACEHOLDER_USER_ID, get_voipms_client
 from app.models.parental_controls import (
     AddContactRequest,
     AlreadyDisabledError,
@@ -38,9 +37,6 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/phones/{did}")
 account_router = APIRouter(prefix="/api/v1/account")
-
-# Placeholder user_id until auth is implemented (CD-001)
-PLACEHOLDER_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
 
 
 @asynccontextmanager
