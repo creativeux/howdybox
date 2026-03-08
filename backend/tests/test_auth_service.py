@@ -58,7 +58,8 @@ class TestAuthenticate:
         session.commit()
         assert user1.id == user2.id
 
-    def test_cross_provider_linking(self, auth_service, session):
+    def test_cross_provider_linking_oauth_only(self, auth_service, session):
+        """OAuth-only accounts can be linked across providers by email."""
         user1 = auth_service.authenticate(
             OAuthProvider.GOOGLE, "g-123", "alice@example.com", "Alice", ""
         )
@@ -68,6 +69,15 @@ class TestAuthenticate:
         )
         session.commit()
         assert user1.id == user2.id
+
+    def test_cross_provider_blocked_for_password_user(self, auth_service, session):
+        """OAuth cannot auto-link to a password-registered account."""
+        auth_service.register("alice@example.com", "securepassword1", "Alice")
+        session.commit()
+        with pytest.raises(EmailAlreadyRegisteredError):
+            auth_service.authenticate(
+                OAuthProvider.GOOGLE, "g-999", "alice@example.com", "Alice", ""
+            )
 
 
 class TestAuthCodeExchange:

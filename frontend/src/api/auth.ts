@@ -1,41 +1,14 @@
 import { apiFetch } from "./client";
 
-const TOKEN_KEY = "howdybox:token";
-
-export function getToken(): string | null {
-  try {
-    return localStorage.getItem(TOKEN_KEY);
-  } catch {
-    return null;
-  }
-}
-
-export function storeToken(token: string) {
-  try {
-    localStorage.setItem(TOKEN_KEY, token);
-  } catch {
-    // localStorage unavailable
-  }
-}
-
-export function clearToken() {
-  try {
-    localStorage.removeItem(TOKEN_KEY);
-  } catch {
-    // localStorage unavailable
-  }
-}
-
 /**
- * Exchange an auth code for a JWT token and store it.
+ * Exchange an auth code for a session cookie.
  * Called from the AuthCallbackPage after OAuth redirect.
  */
 export async function exchangeCodeForToken(code: string): Promise<void> {
-  const response = await apiFetch<{ access_token: string }>("/auth/token", {
+  await apiFetch("/auth/token", {
     method: "POST",
     body: JSON.stringify({ code }),
   });
-  storeToken(response.access_token);
 }
 
 export interface AuthConfig {
@@ -51,11 +24,10 @@ export async function loginWithPassword(
   email: string,
   password: string,
 ): Promise<void> {
-  const response = await apiFetch<{ access_token: string }>("/auth/login", {
+  await apiFetch("/auth/login", {
     method: "POST",
     body: JSON.stringify({ email, password }),
   });
-  storeToken(response.access_token);
 }
 
 export async function registerWithPassword(
@@ -63,9 +35,8 @@ export async function registerWithPassword(
   password: string,
   name: string,
 ): Promise<void> {
-  const response = await apiFetch<{ access_token: string }>("/auth/register", {
+  await apiFetch("/auth/register", {
     method: "POST",
     body: JSON.stringify({ email, password, name }),
   });
-  storeToken(response.access_token);
 }

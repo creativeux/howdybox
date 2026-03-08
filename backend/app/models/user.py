@@ -3,8 +3,8 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
-from pydantic import BaseModel
-from sqlalchemy import UniqueConstraint
+from pydantic import BaseModel, EmailStr, field_validator
+from sqlalchemy import Column, DateTime, UniqueConstraint
 from sqlmodel import Field, SQLModel
 from sqlmodel.sql.sqltypes import AutoString
 
@@ -36,7 +36,15 @@ class User(SQLModel, table=True):
     password_hash: str | None = Field(default=None)
     role: UserRole = Field(default=UserRole.OWNER, sa_type=AutoString())
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
-    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = Field(
+        default_factory=lambda: datetime.now(UTC),
+        sa_column=Column(
+            DateTime,
+            default=lambda: datetime.now(UTC),
+            onupdate=lambda: datetime.now(UTC),
+            nullable=False,
+        ),
+    )
 
 
 class OAuthAccount(SQLModel, table=True):
@@ -78,8 +86,6 @@ class TokenExchangeRequest(BaseModel):
 
 
 class TokenResponse(BaseModel):
-    access_token: str
-    token_type: str = "bearer"
     expires_in: int
 
 
@@ -94,14 +100,22 @@ class UserResponse(BaseModel):
 
 
 class LoginRequest(BaseModel):
-    email: str
+    email: EmailStr
     password: str
 
 
 class RegisterRequest(BaseModel):
-    email: str
-    password: str
+    email: EmailStr
+    password: str = Field(min_length=8)
     name: str = ""
+
+    @field_validator("password")
+    @classmethod
+    def password_not_all_same(cls, v: str) -> str:
+        if len(set(v)) < 3:
+            msg = "Password must contain at least 3 distinct characters"
+            raise ValueError(msg)
+        return v
 
 
 class AuthConfigResponse(BaseModel):

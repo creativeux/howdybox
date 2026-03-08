@@ -1,9 +1,9 @@
 import uuid
 
 import jwt as pyjwt
-from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi import HTTPException, status
 from sqlmodel import Session
+from starlette.requests import Request
 
 from app.clients.voipms import VoipMsClient
 from app.encryption import decrypt
@@ -11,15 +11,17 @@ from app.jwt import decode_access_token
 from app.models.wizard import AccountNotConnectedError
 from app.repositories.voipms_account import VoipmsAccountRepository
 
-security = HTTPBearer()
 
-
-def get_current_user_id(
-    credentials: HTTPAuthorizationCredentials = Depends(security),  # noqa: B008
-) -> uuid.UUID:
-    """Extract user_id from JWT. Replaces the old PLACEHOLDER_USER_ID."""
+def get_current_user_id(request: Request) -> uuid.UUID:
+    """Extract user_id from JWT stored in httpOnly cookie."""
+    token = request.cookies.get("access_token")
+    if not token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Not authenticated",
+        )
     try:
-        payload = decode_access_token(credentials.credentials)
+        payload = decode_access_token(token)
         return uuid.UUID(payload["sub"])
     except (
         pyjwt.ExpiredSignatureError,
@@ -30,7 +32,6 @@ def get_current_user_id(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired token",
-            headers={"WWW-Authenticate": "Bearer"},
         ) from None
 
 

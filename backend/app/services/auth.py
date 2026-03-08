@@ -40,8 +40,15 @@ class AuthService:
                 raise RuntimeError(msg)
             return user
 
-        # 2. Check User by email (cross-provider linking)
+        # 2. Check User by email — only auto-link to OAuth-created accounts.
+        #    If the user registered with email/password, creating an OAuth link
+        #    by email alone would be an account takeover vector.
         user = self.repo.get_by_email(email)
+        if user and user.password_hash:
+            # Password-protected account — do NOT auto-link. Create a new
+            # OAuth-only account instead (will fail on unique email constraint,
+            # so the user must link accounts explicitly after logging in).
+            raise EmailAlreadyRegisteredError()
         if not user:
             user = self.repo.create(email, name, avatar_url)
 
@@ -78,6 +85,8 @@ class AuthService:
         if not auth_code or auth_code.used or auth_code.expires_at < now:
             raise InvalidAuthCodeError()
         self.repo.mark_auth_code_used(auth_code)
+        # Opportunistically clean up expired/used codes
+        self.repo.cleanup_expired_codes()
         user = self.repo.get_by_id(auth_code.user_id)
         if user is None:
             raise InvalidAuthCodeError()
