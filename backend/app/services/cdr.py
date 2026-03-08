@@ -16,8 +16,8 @@ logger = logging.getLogger(__name__)
 
 
 class CDRService:
-    def __init__(self) -> None:
-        self._client = VoipMsClient()
+    def __init__(self, client: VoipMsClient) -> None:
+        self._client = client
         self._repo = CDRRepository()
 
     async def close(self) -> None:

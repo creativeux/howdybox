@@ -1,7 +1,8 @@
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock
 
 import pytest
 
+from app.clients.voipms import VoipMsClient
 from app.models.diagnostics import VoipMsSubAccount, VoipMsSubAccountsResponse
 from app.services.remediation import RemediationService
 
@@ -25,13 +26,8 @@ _SAMPLE_SUB_ACCOUNT = VoipMsSubAccount(
 
 
 def _make_service() -> RemediationService:
-    with patch.object(RemediationService, "__init__", lambda self: None):
-        service = RemediationService()
-        service._client = AsyncMock()
-        from app.repositories.remediation import RemediationRepository
-
-        service._repo = RemediationRepository()
-        return service
+    client = AsyncMock(spec=VoipMsClient)
+    return RemediationService(client)
 
 
 def _setup_client(
@@ -101,22 +97,11 @@ class TestFixRegistrationInterval:
         service._client.set_sub_account.assert_not_awaited()
 
     @pytest.mark.asyncio
-    async def test_uses_default_sub_account(self):
+    async def test_raises_when_no_sub_account(self):
         service = _make_service()
-        updated_sub = VoipMsSubAccount(
-            **{
-                k: v
-                for k, v in {**_SAMPLE_FIELDS, "max_expiry": "120"}.items()
-                if k in VoipMsSubAccount.model_fields
-            }
-        )
-        _setup_client(service, verified_sub=updated_sub)
 
-        with patch("app.services.remediation.settings") as mock_settings:
-            mock_settings.voipms_sub_account = "default_sub"
-            result = await service.fix_registration_interval()
-
-        assert result.success is True
+        with pytest.raises(ValueError, match="Sub-account is required"):
+            await service.fix_registration_interval()
 
     @pytest.mark.asyncio
     async def test_propagates_api_errors(self):

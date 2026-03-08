@@ -105,9 +105,9 @@ def _nomatch_routing(action: AfterHoursAction, voicemail_id: str) -> str:
 
 
 class ParentalControlsService:
-    def __init__(self, session: Session):
+    def __init__(self, session: Session, client: VoipMsClient) -> None:
         self._repo = ParentalControlsRepository(session)
-        self._client = VoipMsClient()
+        self._client = client
         self._session = session
 
     async def close(self) -> None:

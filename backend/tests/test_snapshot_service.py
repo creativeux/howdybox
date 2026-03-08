@@ -124,8 +124,7 @@ def _mock_client():
 
 @pytest.mark.asyncio
 async def test_capture_creates_complete_snapshot(db_session):
-    service = SnapshotService(db_session)
-    service._client = _mock_client()
+    service = SnapshotService(db_session, _mock_client())
 
     events = []
     async for event in service.capture(account="test_sub"):
@@ -153,8 +152,7 @@ async def test_capture_creates_complete_snapshot(db_session):
 @pytest.mark.asyncio
 async def test_capture_stores_raw_data_separately(db_session):
     """raw_data contains API method keys, snapshot_data contains processed."""
-    service = SnapshotService(db_session)
-    service._client = _mock_client()
+    service = SnapshotService(db_session, _mock_client())
 
     events = []
     async for event in service.capture(account="test_sub"):
@@ -173,13 +171,12 @@ async def test_capture_stores_raw_data_separately(db_session):
 @pytest.mark.asyncio
 async def test_capture_marks_failed_on_all_critical_errors(db_session):
     """When all critical sections fail, snapshot status should be FAILED."""
-    service = SnapshotService(db_session)
     mock_client = _mock_client()
     # Make all critical-section methods raise
     mock_client.get_dids_info.side_effect = RuntimeError("API down")
     mock_client.get_sub_accounts.side_effect = RuntimeError("API down")
     mock_client.get_registration_status.side_effect = RuntimeError("API down")
-    service._client = mock_client
+    service = SnapshotService(db_session, mock_client)
 
     events = []
     async for event in service.capture(account="test_sub"):
@@ -193,11 +190,10 @@ async def test_capture_marks_failed_on_all_critical_errors(db_session):
 @pytest.mark.asyncio
 async def test_capture_partial_errors_still_complete(db_session):
     """When only some endpoints fail, snapshot should still be COMPLETE."""
-    service = SnapshotService(db_session)
     mock_client = _mock_client()
     # Only one non-critical method fails
     mock_client.get_servers_info.side_effect = RuntimeError("timeout")
-    service._client = mock_client
+    service = SnapshotService(db_session, mock_client)
 
     events = []
     async for event in service.capture(account="test_sub"):
@@ -226,7 +222,7 @@ def test_list_snapshots(db_session):
     db_session.add(s2)
     db_session.commit()
 
-    service = SnapshotService(db_session)
+    service = SnapshotService(db_session, _mock_client())
     summaries = service.list_snapshots()
     assert len(summaries) == 2
 
@@ -252,7 +248,7 @@ def test_get_report_found(db_session):
     db_session.commit()
     db_session.refresh(row)
 
-    service = SnapshotService(db_session)
+    service = SnapshotService(db_session, _mock_client())
     report = service.get_report(row.id)
     assert report is not None
     assert report.did == "5551234567"
@@ -264,5 +260,5 @@ def test_get_report_found(db_session):
 
 
 def test_get_report_not_found(db_session):
-    service = SnapshotService(db_session)
+    service = SnapshotService(db_session, _mock_client())
     assert service.get_report("nonexistent") is None

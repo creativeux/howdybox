@@ -1,9 +1,9 @@
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlmodel import Session, SQLModel, create_engine
 
-from app.clients.voipms import VoipMsError
+from app.clients.voipms import VoipMsClient, VoipMsError
 from app.models.diagnostics import (
     VoipMsDIDInfo,
     VoipMsDIDsInfoResponse,
@@ -38,20 +38,8 @@ def session():
 def _make_service(
     session: Session,
 ) -> ParentalControlsService:
-    with patch.object(
-        ParentalControlsService,
-        "__init__",
-        lambda self: None,
-    ):
-        service = ParentalControlsService()
-        service._client = AsyncMock()
-        from app.repositories.parental_controls import (
-            ParentalControlsRepository,
-        )
-
-        service._repo = ParentalControlsRepository(session)
-        service._session = session
-        return service
+    client = AsyncMock(spec=VoipMsClient)
+    return ParentalControlsService(session, client)
 
 
 def _mock_voicemails(

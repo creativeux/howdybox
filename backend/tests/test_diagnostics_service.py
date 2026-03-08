@@ -1,8 +1,8 @@
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.clients.voipms import VoipMsError
+from app.clients.voipms import VoipMsClient, VoipMsError
 from app.models.diagnostics import (
     RegistrationStatus,
     RoutingMode,
@@ -76,14 +76,9 @@ def _mock_servers() -> VoipMsServersInfoResponse:
 
 
 def _make_service() -> DiagnosticsService:
-    with patch.object(DiagnosticsService, "__init__", lambda self: None):
-        service = DiagnosticsService()
-        service._client = AsyncMock()
-        from app.repositories.diagnostics import DiagnosticsRepository
-
-        service._repo = DiagnosticsRepository()
-        service._pc_repo = None
-        return service
+    client = AsyncMock(spec=VoipMsClient)
+    service = DiagnosticsService(client)
+    return service
 
 
 @pytest.mark.asyncio

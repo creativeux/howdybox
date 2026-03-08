@@ -1,6 +1,7 @@
 from unittest.mock import AsyncMock, patch
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from app.clients.voipms import VoipMsError
@@ -8,6 +9,13 @@ from app.main import app
 from app.models.remediation import RegistrationIntervalStatus, RemediationResult
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def _mock_get_client():
+    with patch("app.routers.diagnostics.get_voipms_client"):
+        yield
+
 
 _SUCCESS_RESULT = RemediationResult(
     action="fix_registration_interval",

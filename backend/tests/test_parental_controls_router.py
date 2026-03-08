@@ -1,6 +1,7 @@
 from unittest.mock import AsyncMock, patch
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from app.clients.voipms import VoipMsError
@@ -23,6 +24,12 @@ client = TestClient(app)
 
 DID = "5551234567"
 BASE = f"/api/v1/phones/{DID}"
+
+
+@pytest.fixture(autouse=True)
+def _mock_get_client():
+    with patch("app.routers.parental_controls.get_voipms_client"):
+        yield
 
 
 def _ok_status() -> ControlsStatusResponse:
