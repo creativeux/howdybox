@@ -1,0 +1,22 @@
+import { createContext } from "react";
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  name: string;
+  avatar_url: string;
+  role: string;
+  has_voipms_credentials: boolean;
+}
+
+export interface AuthContextValue {
+  user: AuthUser | null;
+  isLoading: boolean;
+  isAuthenticated: boolean;
+  login: (provider: "google" | "facebook") => void;
+  loginWithPassword: (email: string, password: string) => Promise<void>;
+  register: (email: string, password: string, name: string) => Promise<void>;
+  logout: () => void;
+}
+
+export const AuthContext = createContext<AuthContextValue | null>(null);

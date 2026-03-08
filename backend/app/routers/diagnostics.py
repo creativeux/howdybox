@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import uuid
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
@@ -10,7 +11,7 @@ from sqlmodel import Session
 
 from app.clients.voipms import VoipMsError
 from app.db import get_session
-from app.dependencies import PLACEHOLDER_USER_ID, get_voipms_client
+from app.dependencies import get_current_user_id, get_voipms_client
 from app.models.diagnostics import DiagnosticsResponse
 from app.models.remediation import RegistrationIntervalStatus, RemediationResult
 from app.models.snapshot import (
@@ -32,11 +33,12 @@ async def get_diagnostics(
     account: str | None = None,
     did: str | None = None,
     session: Session = Depends(get_session),
+    user_id: uuid.UUID = Depends(get_current_user_id),
 ) -> DiagnosticsResponse:
     if account is not None and not account.strip():
         raise HTTPException(400, detail="Account parameter cannot be empty")
 
-    client = get_voipms_client(session, PLACEHOLDER_USER_ID)
+    client = get_voipms_client(session, user_id)
     service = DiagnosticsService(client, session=session)
     try:
         return await service.run_diagnostics(account=account, did=did)
@@ -61,6 +63,7 @@ async def capture_snapshot(
     account: str | None = None,
     did: str | None = None,
     session: Session = Depends(get_session),
+    user_id: uuid.UUID = Depends(get_current_user_id),
 ) -> StreamingResponse:
     """SSE endpoint: streams progress events, then the complete report."""
     if account is not None and not account.strip():
@@ -68,7 +71,7 @@ async def capture_snapshot(
     if did is not None and not did.strip():
         raise HTTPException(400, detail="DID parameter cannot be empty")
 
-    client = get_voipms_client(session, PLACEHOLDER_USER_ID)
+    client = get_voipms_client(session, user_id)
     service = SnapshotService(session, client)
 
     async def event_stream():  # type: ignore[no-untyped-def]
@@ -109,11 +112,12 @@ async def capture_snapshot(
 async def check_registration_interval(
     account: str | None = None,
     session: Session = Depends(get_session),
+    user_id: uuid.UUID = Depends(get_current_user_id),
 ) -> RegistrationIntervalStatus:
     if account is not None and not account.strip():
         raise HTTPException(400, detail="Account parameter cannot be empty")
 
-    client = get_voipms_client(session, PLACEHOLDER_USER_ID)
+    client = get_voipms_client(session, user_id)
     service = RemediationService(client)
     try:
         return await service.check_registration_interval(sub_account=account)
@@ -142,11 +146,12 @@ async def check_registration_interval(
 async def fix_registration_interval(
     account: str | None = None,
     session: Session = Depends(get_session),
+    user_id: uuid.UUID = Depends(get_current_user_id),
 ) -> RemediationResult:
     if account is not None and not account.strip():
         raise HTTPException(400, detail="Account parameter cannot be empty")
 
-    client = get_voipms_client(session, PLACEHOLDER_USER_ID)
+    client = get_voipms_client(session, user_id)
     service = RemediationService(client)
     try:
         return await service.fix_registration_interval(sub_account=account)
@@ -176,11 +181,12 @@ async def fix_registration_interval(
 async def sync_parental_controls(
     did: str,
     session: Session = Depends(get_session),
+    user_id: uuid.UUID = Depends(get_current_user_id),
 ) -> RemediationResult:
     if not did.strip():
         raise HTTPException(400, detail="DID parameter cannot be empty")
 
-    client = get_voipms_client(session, PLACEHOLDER_USER_ID)
+    client = get_voipms_client(session, user_id)
     service = RemediationService(client, session=session)
     try:
         return await service.sync_parental_controls(did=did)
@@ -205,6 +211,7 @@ async def sync_parental_controls(
 async def list_snapshots(
     did: str | None = None,
     session: Session = Depends(get_session),
+    user_id: uuid.UUID = Depends(get_current_user_id),
 ) -> list[SnapshotSummary]:
     try:
         service = SnapshotService(session)
@@ -221,6 +228,7 @@ async def list_snapshots(
 async def get_snapshot(
     snapshot_id: str,
     session: Session = Depends(get_session),
+    user_id: uuid.UUID = Depends(get_current_user_id),
 ) -> SnapshotReport:
     try:
         service = SnapshotService(session)

@@ -1,3 +1,4 @@
+import uuid
 from unittest.mock import AsyncMock, patch
 
 import httpx
@@ -8,6 +9,7 @@ from sqlmodel import Session, SQLModel, create_engine
 
 from app.clients.voipms import VoipMsError
 from app.db import get_session
+from app.dependencies import get_current_user_id
 from app.main import app
 from app.models.snapshot import (
     DiagnosticSnapshot,
@@ -31,6 +33,7 @@ def db_session():
 @pytest.fixture
 def client(db_session):
     app.dependency_overrides[get_session] = lambda: db_session
+    app.dependency_overrides[get_current_user_id] = lambda: uuid.uuid4()
     yield TestClient(app)
     app.dependency_overrides.clear()
 
@@ -61,6 +64,12 @@ def _seed_snapshot(session, **kwargs):
 
 class TestListSnapshots:
     def test_empty(self, client):
+        resp = client.get("/api/diagnostics/snapshots?did=5551234567")
+        assert resp.status_code == 200
+        assert resp.json() == []
+
+    def test_no_did_returns_empty(self, client, db_session):
+        _seed_snapshot(db_session)
         resp = client.get("/api/diagnostics/snapshots")
         assert resp.status_code == 200
         assert resp.json() == []
@@ -68,11 +77,11 @@ class TestListSnapshots:
     def test_returns_summaries(self, client, db_session):
         _seed_snapshot(db_session)
         _seed_snapshot(db_session, did="5559999999")
-        resp = client.get("/api/diagnostics/snapshots")
+        resp = client.get("/api/diagnostics/snapshots?did=5551234567")
         assert resp.status_code == 200
         data = resp.json()
-        assert len(data) == 2
-        assert "id" in data[0]
+        assert len(data) == 1
+        assert data[0]["did"] == "5551234567"
         assert "anomaly_count" in data[0]
 
 

@@ -1,5 +1,7 @@
 import { useRef, useState } from "react";
 import { ApiError } from "../api/client";
+import { SetupRequired } from "../components/SetupRequired";
+import { useAuth } from "../hooks/useAuth";
 import {
   useParentalControls,
   useEnableControls,
@@ -73,35 +75,6 @@ function SectionLabel({ label, sub }: { label: string; sub?: string }) {
   );
 }
 
-function StatusIndicator({ active }: { active: boolean }) {
-  return (
-    <div className="flex items-center gap-2.5">
-      <div className="relative flex items-center justify-center">
-        <span
-          className={`block h-3 w-3 rounded-full ${
-            active ? "bg-[#2d7a4f]" : "bg-[#c4baa8]"
-          }`}
-          style={
-            active
-              ? { animation: "statusPulse 2.5s ease-in-out infinite" }
-              : undefined
-          }
-        />
-        {active && (
-          <span className="absolute h-3 w-3 animate-ping rounded-full bg-[#2d7a4f] opacity-20" />
-        )}
-      </div>
-      <span
-        className={`text-sm font-semibold tracking-tight ${
-          active ? "text-[#2d7a4f]" : "text-[#a09484]"
-        }`}
-      >
-        {active ? "Protected" : "Inactive"}
-      </span>
-    </div>
-  );
-}
-
 function ErrorNote({ message }: { message: string }) {
   return (
     <div className="mt-3 flex items-start gap-2 rounded-lg border border-[#e8c8b8] bg-[#fdf5f0] px-3 py-2.5">
@@ -111,43 +84,7 @@ function ErrorNote({ message }: { message: string }) {
   );
 }
 
-/* ---- Allow All Callers ---- */
-
-function AllowAllCallersToggle({
-  did,
-  allowAll,
-}: {
-  did: string;
-  allowAll: boolean;
-}) {
-  const { setAllowAllCallers, isPending, error } = useSetAllowAllCallers(did);
-
-  return (
-    <div className={PANEL + " p-6"}>
-      <div className="flex items-center justify-between">
-        <SectionLabel
-          label="Caller Bypass"
-          sub="Allow all callers through (not just contacts)"
-        />
-        <RockerToggle
-          checked={allowAll}
-          onChange={(val) => setAllowAllCallers(val)}
-          disabled={isPending}
-        />
-      </div>
-      {allowAll && (
-        <div className="mt-4 flex items-center gap-2 rounded-lg border border-[#e0d4b8] bg-[#fdf8ee] px-3 py-2">
-          <span className="text-xs text-[#9b6411]">
-            All callers will ring through. Time schedules still apply.
-          </span>
-        </div>
-      )}
-      {error && <ErrorNote message={error.message} />}
-    </div>
-  );
-}
-
-/* ---- Lock International ---- */
+/* ---- International Calls ---- */
 
 function GlobeIcon({ locked }: { locked: boolean }) {
   return (
@@ -188,7 +125,7 @@ function GlobeIcon({ locked }: { locked: boolean }) {
   );
 }
 
-function LockInternationalToggle({
+function InternationalCallsCard({
   did,
   lockIntl,
 }: {
@@ -262,7 +199,7 @@ function LockInternationalToggle({
   );
 }
 
-/* ---- Contacts ---- */
+/* ---- Contacts + Caller Bypass ---- */
 
 function ContactRow({
   contact,
@@ -358,7 +295,7 @@ function AddContactForm({
   );
 }
 
-function AllowedContactsList({ did }: { did: string }) {
+function ContactsCard({ did, allowAll }: { did: string; allowAll: boolean }) {
   const { data, isLoading, isError } = useAllowedContacts(did);
   const {
     addContact,
@@ -370,70 +307,106 @@ function AllowedContactsList({ did }: { did: string }) {
     isPending: isRemoving,
     error: removeError,
   } = useRemoveContact(did);
+  const {
+    setAllowAllCallers,
+    isPending: allowPending,
+    error: allowError,
+  } = useSetAllowAllCallers(did);
 
   return (
-    <div className={PANEL + " p-6"}>
-      <div className="mb-5 flex items-center justify-between">
-        <SectionLabel label="Allowed Contacts" />
-        {data && (
-          <span className="rounded-full bg-[#f0ece4] px-2.5 py-0.5 font-mono text-[10px] font-medium text-[#8c7e6e]">
-            {data.total}
-          </span>
+    <div className={PANEL}>
+      {/* Caller Bypass */}
+      <div className="p-6">
+        <div className="flex items-center justify-between">
+          <SectionLabel
+            label="Caller Bypass"
+            sub="Allow all callers through (not just contacts)"
+          />
+          <RockerToggle
+            checked={allowAll}
+            onChange={(val) => setAllowAllCallers(val)}
+            disabled={allowPending}
+          />
+        </div>
+        {allowAll && (
+          <div className="mt-4 flex items-center gap-2 rounded-lg border border-[#e0d4b8] bg-[#fdf8ee] px-3 py-2">
+            <span className="text-xs text-[#9b6411]">
+              All callers will ring through. Time schedules still apply.
+            </span>
+          </div>
         )}
+        {allowError && <ErrorNote message={allowError.message} />}
       </div>
 
-      <AddContactForm
-        onSubmit={(phone, name, onSuccess) =>
-          addContact({ phone_number: phone, display_name: name }, { onSuccess })
-        }
-        isPending={isAdding}
-        error={addError}
-      />
+      <div className="mx-6 border-t border-[#e0d8ca]/60" />
 
-      {isLoading && (
-        <div className="mt-4 space-y-2">
-          {[...Array(2)].map((_, i) => (
-            <div
-              key={i}
-              className="h-14 animate-pulse rounded-xl bg-[#f0ece4]"
-            />
-          ))}
+      {/* Allowed Contacts */}
+      <div className="p-6">
+        <div className="mb-5 flex items-center justify-between">
+          <SectionLabel label="Allowed Contacts" />
+          {data && (
+            <span className="rounded-full bg-[#f0ece4] px-2.5 py-0.5 font-mono text-[10px] font-medium text-[#8c7e6e]">
+              {data.total}
+            </span>
+          )}
         </div>
-      )}
 
-      {isError && (
-        <div className="mt-4">
-          <ErrorNote message="Unable to load contacts" />
-        </div>
-      )}
+        <AddContactForm
+          onSubmit={(phone, name, onSuccess) =>
+            addContact(
+              { phone_number: phone, display_name: name },
+              { onSuccess },
+            )
+          }
+          isPending={isAdding}
+          error={addError}
+        />
 
-      {data && data.contacts.length === 0 && (
-        <div className="mt-5 rounded-xl border border-dashed border-[#d5cec2] px-4 py-6 text-center">
-          <p className="text-xs text-[#b0a494]">
-            No contacts yet. Add a phone number to allow incoming calls.
-          </p>
-        </div>
-      )}
+        {isLoading && (
+          <div className="mt-4 space-y-2">
+            {[...Array(2)].map((_, i) => (
+              <div
+                key={i}
+                className="h-14 animate-pulse rounded-xl bg-[#f0ece4]"
+              />
+            ))}
+          </div>
+        )}
 
-      {data && data.contacts.length > 0 && (
-        <div className="mt-4 space-y-2">
-          {data.contacts.map((contact) => (
-            <ContactRow
-              key={contact.id}
-              contact={contact}
-              onRemove={removeContact}
-              isRemoving={isRemoving}
-            />
-          ))}
-        </div>
-      )}
+        {isError && (
+          <div className="mt-4">
+            <ErrorNote message="Unable to load contacts" />
+          </div>
+        )}
 
-      {removeError && <ErrorNote message={removeError.message} />}
+        {data && data.contacts.length === 0 && (
+          <div className="mt-5 rounded-xl border border-dashed border-[#d5cec2] px-4 py-6 text-center">
+            <p className="text-xs text-[#b0a494]">
+              No contacts yet. Add a phone number to allow incoming calls.
+            </p>
+          </div>
+        )}
+
+        {data && data.contacts.length > 0 && (
+          <div className="mt-4 space-y-2">
+            {data.contacts.map((contact) => (
+              <ContactRow
+                key={contact.id}
+                contact={contact}
+                onRemove={removeContact}
+                isRemoving={isRemoving}
+              />
+            ))}
+          </div>
+        )}
+
+        {removeError && <ErrorNote message={removeError.message} />}
+      </div>
     </div>
   );
 }
 
-/* ---- Schedule ---- */
+/* ---- Schedule + After Hours ---- */
 
 const EMPTY_WEEKDAY: ScheduleInput = {
   schedule_type: "weekday",
@@ -524,12 +497,14 @@ function ScheduleRow({
   );
 }
 
-function ScheduleEditor({
+function ScheduleCard({
   did,
   currentSchedules,
+  afterHoursAction,
 }: {
   did: string;
   currentSchedules: ScheduleResponse[];
+  afterHoursAction: "voicemail" | "busy";
 }) {
   const [weekday, setWeekday] = useState<ScheduleInput | null>(() => {
     const existing = currentSchedules.find(
@@ -550,6 +525,11 @@ function ScheduleEditor({
     isPending: isRemoving,
     error: removeError,
   } = useRemoveSchedules(did);
+  const {
+    setAfterHoursAction,
+    isPending: afterPending,
+    error: afterError,
+  } = useSetAfterHoursAction(did);
 
   function handleSave() {
     const schedules: ScheduleInput[] = [];
@@ -570,122 +550,117 @@ function ScheduleEditor({
   }
 
   return (
-    <div className={PANEL + " p-6"}>
-      <div className="mb-5 flex items-center justify-between">
-        <SectionLabel label="Active Hours" sub="When the phone accepts calls" />
-      </div>
-
-      <div className="mb-4 flex gap-2">
-        {!weekday && (
-          <button
-            type="button"
-            onClick={() => setWeekday(EMPTY_WEEKDAY)}
-            className="rounded-lg border-[1.5px] border-dashed border-[#d5cec2] px-3.5 py-2 text-xs font-medium text-[#8c7e6e] transition-all hover:border-[#c27d0e] hover:text-[#9b6411]"
-          >
-            + Weekday
-          </button>
-        )}
-        {!weekend && (
-          <button
-            type="button"
-            onClick={() => setWeekend(EMPTY_WEEKEND)}
-            className="rounded-lg border-[1.5px] border-dashed border-[#d5cec2] px-3.5 py-2 text-xs font-medium text-[#8c7e6e] transition-all hover:border-[#c27d0e] hover:text-[#9b6411]"
-          >
-            + Weekend
-          </button>
-        )}
-      </div>
-
-      <div className="space-y-3">
-        {weekday && (
-          <ScheduleRow
-            schedule={weekday}
-            onChange={setWeekday}
-            onRemove={() => setWeekday(null)}
+    <div className={PANEL}>
+      {/* Active Hours */}
+      <div className="p-6">
+        <div className="mb-5 flex items-center justify-between">
+          <SectionLabel
+            label="Active Hours"
+            sub="When the phone accepts calls"
           />
+        </div>
+
+        <div className="mb-4 flex gap-2">
+          {!weekday && (
+            <button
+              type="button"
+              onClick={() => setWeekday(EMPTY_WEEKDAY)}
+              className="rounded-lg border-[1.5px] border-dashed border-[#d5cec2] px-3.5 py-2 text-xs font-medium text-[#8c7e6e] transition-all hover:border-[#c27d0e] hover:text-[#9b6411]"
+            >
+              + Weekday
+            </button>
+          )}
+          {!weekend && (
+            <button
+              type="button"
+              onClick={() => setWeekend(EMPTY_WEEKEND)}
+              className="rounded-lg border-[1.5px] border-dashed border-[#d5cec2] px-3.5 py-2 text-xs font-medium text-[#8c7e6e] transition-all hover:border-[#c27d0e] hover:text-[#9b6411]"
+            >
+              + Weekend
+            </button>
+          )}
+        </div>
+
+        <div className="space-y-3">
+          {weekday && (
+            <ScheduleRow
+              schedule={weekday}
+              onChange={setWeekday}
+              onRemove={() => setWeekday(null)}
+            />
+          )}
+          {weekend && (
+            <ScheduleRow
+              schedule={weekend}
+              onChange={setWeekend}
+              onRemove={() => setWeekend(null)}
+            />
+          )}
+        </div>
+
+        {(weekday || weekend) && (
+          <div className="mt-5 flex gap-2.5">
+            <button
+              type="button"
+              onClick={handleSave}
+              disabled={isPending}
+              className="rounded-lg bg-[#2c2316] px-4 py-2 text-sm font-medium text-[#f0ece4] shadow-sm transition-all hover:bg-[#3d3226] active:scale-[0.97] disabled:opacity-40"
+            >
+              {isPending ? "Saving..." : "Save Schedule"}
+            </button>
+            <button
+              type="button"
+              onClick={handleClear}
+              disabled={isRemoving}
+              className="rounded-lg border-[1.5px] border-[#e0d8ca] px-4 py-2 text-sm font-medium text-[#8c7e6e] transition-colors hover:bg-[#f0ece4] disabled:opacity-40"
+            >
+              {isRemoving ? "Clearing..." : "Clear All"}
+            </button>
+          </div>
         )}
-        {weekend && (
-          <ScheduleRow
-            schedule={weekend}
-            onChange={setWeekend}
-            onRemove={() => setWeekend(null)}
+
+        {error && <ErrorNote message={error.message} />}
+        {removeError && <ErrorNote message={removeError.message} />}
+      </div>
+
+      <div className="mx-6 border-t border-[#e0d8ca]/60" />
+
+      {/* After Hours */}
+      <div className="p-6">
+        <div className="flex items-center justify-between">
+          <SectionLabel
+            label="After Hours"
+            sub="Response for calls outside active hours"
           />
-        )}
-      </div>
-
-      {(weekday || weekend) && (
-        <div className="mt-5 flex gap-2.5">
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={isPending}
-            className="rounded-lg bg-[#2c2316] px-4 py-2 text-sm font-medium text-[#f0ece4] shadow-sm transition-all hover:bg-[#3d3226] active:scale-[0.97] disabled:opacity-40"
-          >
-            {isPending ? "Saving..." : "Save Schedule"}
-          </button>
-          <button
-            type="button"
-            onClick={handleClear}
-            disabled={isRemoving}
-            className="rounded-lg border-[1.5px] border-[#e0d8ca] px-4 py-2 text-sm font-medium text-[#8c7e6e] transition-colors hover:bg-[#f0ece4] disabled:opacity-40"
-          >
-            {isRemoving ? "Clearing..." : "Clear All"}
-          </button>
+          <div className="flex overflow-hidden rounded-lg border-[1.5px] border-[#e0d8ca]">
+            <button
+              type="button"
+              onClick={() => setAfterHoursAction("voicemail")}
+              disabled={afterPending}
+              className={`px-3.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 ${
+                afterHoursAction === "voicemail"
+                  ? "bg-[#2c2316] text-[#f0ece4]"
+                  : "bg-[#faf7f2] text-[#8c7e6e] hover:bg-[#f0ece4]"
+              }`}
+            >
+              Voicemail
+            </button>
+            <button
+              type="button"
+              onClick={() => setAfterHoursAction("busy")}
+              disabled={afterPending}
+              className={`border-l-[1.5px] border-[#e0d8ca] px-3.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 ${
+                afterHoursAction === "busy"
+                  ? "bg-[#2c2316] text-[#f0ece4]"
+                  : "bg-[#faf7f2] text-[#8c7e6e] hover:bg-[#f0ece4]"
+              }`}
+            >
+              Busy Signal
+            </button>
+          </div>
         </div>
-      )}
-
-      {error && <ErrorNote message={error.message} />}
-      {removeError && <ErrorNote message={removeError.message} />}
-    </div>
-  );
-}
-
-/* ---- After Hours ---- */
-
-function AfterHoursSelector({
-  did,
-  currentAction,
-}: {
-  did: string;
-  currentAction: "voicemail" | "busy";
-}) {
-  const { setAfterHoursAction, isPending, error } = useSetAfterHoursAction(did);
-
-  return (
-    <div className={PANEL + " p-6"}>
-      <div className="flex items-center justify-between">
-        <SectionLabel
-          label="After Hours"
-          sub="Response for calls outside active hours"
-        />
-        <div className="flex overflow-hidden rounded-lg border-[1.5px] border-[#e0d8ca]">
-          <button
-            type="button"
-            onClick={() => setAfterHoursAction("voicemail")}
-            disabled={isPending}
-            className={`px-3.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 ${
-              currentAction === "voicemail"
-                ? "bg-[#2c2316] text-[#f0ece4]"
-                : "bg-[#faf7f2] text-[#8c7e6e] hover:bg-[#f0ece4]"
-            }`}
-          >
-            Voicemail
-          </button>
-          <button
-            type="button"
-            onClick={() => setAfterHoursAction("busy")}
-            disabled={isPending}
-            className={`border-l-[1.5px] border-[#e0d8ca] px-3.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 ${
-              currentAction === "busy"
-                ? "bg-[#2c2316] text-[#f0ece4]"
-                : "bg-[#faf7f2] text-[#8c7e6e] hover:bg-[#f0ece4]"
-            }`}
-          >
-            Busy Signal
-          </button>
-        </div>
+        {afterError && <ErrorNote message={afterError.message} />}
       </div>
-      {error && <ErrorNote message={error.message} />}
     </div>
   );
 }
@@ -763,6 +738,8 @@ function EnableForm({
 /* ------------------------------------------------------------------ */
 
 export function ParentalControls() {
+  const { user } = useAuth();
+  const hasCredentials = user?.has_voipms_credentials ?? false;
   const { selectedDid: did = "" } = useSelectedPhone();
   const {
     data: controls,
@@ -783,6 +760,29 @@ export function ParentalControls() {
 
   const [voicemailId, setVoicemailId] = useState("");
 
+  if (!hasCredentials) {
+    return (
+      <div className="relative min-h-screen bg-[#f5f2ec] p-8 font-sans">
+        <div className="pc-texture pointer-events-none fixed inset-0 opacity-40" />
+        <div className="relative">
+          <div className="mb-6">
+            <h1 className="text-2xl font-bold tracking-tight text-[#2c2316]">
+              Parental Controls
+            </h1>
+            <p className="mt-1 text-sm text-[#8c7e6e]">
+              Manage allowed contacts, schedules, and call rules
+            </p>
+            <div className="mt-3 flex items-center gap-2">
+              <div className="h-0.5 w-6 rounded-full bg-[#c27d0e]" />
+              <div className="h-px flex-1 bg-[#e0d8ca]" />
+            </div>
+          </div>
+          <SetupRequired description="Connect your VoIP.ms account to manage parental controls." />
+        </div>
+      </div>
+    );
+  }
+
   if (!did) {
     return (
       <div className="min-h-screen bg-[#f5f2ec] p-8 font-sans">
@@ -792,39 +792,99 @@ export function ParentalControls() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f5f2ec] font-sans">
+    <div className="relative min-h-screen bg-[#f5f2ec] font-sans">
       {/* Subtle texture overlay */}
       <div className="pc-texture pointer-events-none fixed inset-0 opacity-30" />
 
-      <div className="relative mx-auto max-w-2xl px-8 py-10">
-        {/* Header */}
-        <div className="mb-10">
-          <div className="flex items-start justify-between">
+      <div className="relative p-8">
+        {/* Header with master switch */}
+        <header className="mb-6">
+          <div className="flex items-start justify-between gap-4">
             <div>
-              <h1 className="text-[22px] font-bold tracking-tight text-[#2c2316]">
+              <h1 className="text-2xl font-bold tracking-tight text-[#2c2316]">
                 Parental Controls
               </h1>
-              <p className="mt-1.5 font-mono text-[13px] tracking-wide text-[#b0a494]">
-                {formatPhoneNumber(did)}
+              <p className="mt-1 text-sm text-[#8c7e6e]">
+                Manage restrictions for{" "}
+                <span className="font-mono text-[13px] text-[#b0a494]">
+                  {formatPhoneNumber(did)}
+                </span>
               </p>
             </div>
-            {controls && <StatusIndicator active={controls.enabled} />}
+
+            {/* Master switch in header */}
+            {controls && (
+              <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2">
+                  <div className="relative flex items-center justify-center">
+                    <span
+                      className={`block h-2.5 w-2.5 rounded-full ${
+                        controls.enabled ? "bg-[#2d7a4f]" : "bg-[#c4baa8]"
+                      }`}
+                      style={
+                        controls.enabled
+                          ? {
+                              animation:
+                                "statusPulse 2.5s ease-in-out infinite",
+                            }
+                          : undefined
+                      }
+                    />
+                    {controls.enabled && (
+                      <span className="absolute h-2.5 w-2.5 animate-ping rounded-full bg-[#2d7a4f] opacity-20" />
+                    )}
+                  </div>
+                  <span
+                    className={`text-sm font-semibold tracking-tight ${
+                      controls.enabled ? "text-[#2d7a4f]" : "text-[#a09484]"
+                    }`}
+                  >
+                    {controls.enabled ? "Protected" : "Inactive"}
+                  </span>
+                </div>
+
+                {controls.enabled ? (
+                  <button
+                    type="button"
+                    onClick={() => disable()}
+                    disabled={isDisabling}
+                    className="rounded-lg border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9] px-3 py-1.5 text-xs font-medium text-[#8c7e6e] transition-all hover:border-[#b83d2e]/30 hover:text-[#b83d2e] active:scale-[0.97] disabled:opacity-40"
+                  >
+                    {isDisabling ? "..." : "Disable"}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => enable({})}
+                    disabled={isEnabling}
+                    className="rounded-lg bg-[#c27d0e] px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition-all hover:bg-[#a96b0c] active:scale-[0.97] disabled:opacity-40"
+                  >
+                    {isEnabling ? "..." : "Enable"}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
-          {/* Divider with accent */}
-          <div className="mt-6 flex items-center gap-3">
-            <div className="h-[2px] w-8 rounded-full bg-[#c27d0e]" />
+          {disableError && (
+            <div className="mt-2">
+              <ErrorNote message={disableError.message} />
+            </div>
+          )}
+
+          <div className="mt-3 flex items-center gap-2">
+            <div className="h-0.5 w-6 rounded-full bg-[#c27d0e]" />
             <div className="h-px flex-1 bg-[#e0d8ca]" />
           </div>
-        </div>
+        </header>
 
         {/* Loading */}
         {isLoading && (
-          <div className="space-y-5">
-            {[...Array(4)].map((_, i) => (
+          <div className="grid gap-5 lg:grid-cols-2">
+            {[...Array(2)].map((_, i) => (
               <div
                 key={i}
-                className="h-24 animate-pulse rounded-2xl bg-[#ece6da]/60"
+                className="h-48 animate-pulse rounded-2xl bg-[#ece6da]/60"
                 style={{ animationDelay: `${i * 100}ms` }}
               />
             ))}
@@ -856,85 +916,22 @@ export function ParentalControls() {
         {/* Controls loaded */}
         {controls && (
           <div className="space-y-5">
-            {/* Master switch */}
-            <div className={PANEL + " p-6"}>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-4">
-                  <div
-                    className={`flex h-10 w-10 items-center justify-center rounded-xl ${
-                      controls.enabled
-                        ? "bg-[#2d7a4f]/10 text-[#2d7a4f]"
-                        : "bg-[#e8e0d4] text-[#a09484]"
-                    }`}
-                  >
-                    <svg
-                      width="18"
-                      height="18"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      {controls.enabled ? (
-                        <>
-                          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                          <path d="m9 12 2 2 4-4" />
-                        </>
-                      ) : (
-                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                      )}
-                    </svg>
-                  </div>
-                  <SectionLabel label="Master Control" />
-                </div>
+            <div className="grid gap-5 lg:grid-cols-2">
+              {/* Column 1: Schedule + After Hours */}
+              <ScheduleCard
+                did={did}
+                currentSchedules={controls.schedules}
+                afterHoursAction={controls.after_hours_action}
+              />
 
-                {controls.enabled ? (
-                  <button
-                    type="button"
-                    onClick={() => disable()}
-                    disabled={isDisabling}
-                    className="rounded-lg border-[1.5px] border-[#e0d8ca] bg-[#faf7f2] px-4 py-2 text-xs font-medium text-[#8c7e6e] transition-all hover:border-[#b83d2e]/30 hover:text-[#b83d2e] active:scale-[0.97] disabled:opacity-40"
-                  >
-                    {isDisabling ? "Disabling..." : "Disable"}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => enable({})}
-                    disabled={isEnabling}
-                    className="rounded-lg bg-[#c27d0e] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-all hover:bg-[#a96b0c] active:scale-[0.97] disabled:opacity-40"
-                  >
-                    {isEnabling ? "Enabling..." : "Re-enable"}
-                  </button>
-                )}
-              </div>
-              {disableError && <ErrorNote message={disableError.message} />}
+              {/* Column 2: Caller Bypass + Contacts */}
+              <ContactsCard did={did} allowAll={controls.allow_all_callers} />
             </div>
 
-            {/* Allow All Callers */}
-            <AllowAllCallersToggle
-              did={did}
-              allowAll={controls.allow_all_callers}
-            />
-
-            {/* International Calling */}
-            <LockInternationalToggle
+            {/* International Calls — full width below */}
+            <InternationalCallsCard
               did={did}
               lockIntl={controls.lock_international}
-            />
-
-            {/* Contacts */}
-            <AllowedContactsList did={did} />
-
-            {/* Schedule */}
-            <ScheduleEditor did={did} currentSchedules={controls.schedules} />
-
-            {/* After Hours */}
-            <AfterHoursSelector
-              did={did}
-              currentAction={controls.after_hours_action}
             />
           </div>
         )}

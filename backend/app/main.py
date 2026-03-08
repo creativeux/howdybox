@@ -4,9 +4,19 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.middleware.sessions import SessionMiddleware
 
+from app.config import settings
 from app.models.wizard import AccountNotConnectedError
-from app.routers import balance, cdr, diagnostics, health, parental_controls, wizard
+from app.routers import (
+    auth,
+    balance,
+    cdr,
+    diagnostics,
+    health,
+    parental_controls,
+    wizard,
+)
 
 logging.basicConfig(
     level=getattr(logging, os.environ.get("LOG_LEVEL", "INFO").upper(), logging.INFO),
@@ -37,6 +47,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# SessionMiddleware is required by authlib for OAuth state (CSRF protection).
+# It is NOT used for user sessions — those use JWT.
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=settings.session_secret or "dev-session-secret",
+)
+
+app.include_router(auth.router)
 app.include_router(health.router)
 app.include_router(balance.router)
 app.include_router(cdr.router)

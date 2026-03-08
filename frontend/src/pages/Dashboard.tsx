@@ -1,15 +1,20 @@
 import { DiagnosticsCard } from "../components/DiagnosticsCard";
 import { RecentCallsCard } from "../components/RecentCallsCard";
+import { SetupRequired } from "../components/SetupRequired";
+import { useAuth } from "../hooks/useAuth";
 import { useBalance } from "../hooks/useBalance";
 import { useHealth } from "../hooks/useHealth";
 import { useSelectedPhone } from "../hooks/useSelectedPhone";
 
 export function Dashboard() {
+  const { user } = useAuth();
+  const hasCredentials = user?.has_voipms_credentials ?? false;
   const health = useHealth();
-  const balance = useBalance();
+  const balance = useBalance(hasCredentials);
   const { selectedDid } = useSelectedPhone();
 
   const allHealthy =
+    hasCredentials &&
     health.data?.status === "ok" &&
     health.data?.database === "connected" &&
     health.data?.voipms === "reachable";
@@ -32,27 +37,29 @@ export function Dashboard() {
               </p>
             </div>
 
-            {/* Balance — compact header display */}
-            <div className="flex items-center gap-2 text-right">
-              {balance.isLoading && (
-                <div className="h-6 w-20 animate-pulse rounded bg-[#ece6da]/60" />
-              )}
-              {balance.isError && (
-                <span className="text-xs font-medium text-[#b83d2e]">
-                  Balance unavailable
-                </span>
-              )}
-              {balance.data && (
-                <>
-                  <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#b0a494]">
-                    Balance
+            {/* Balance — compact header display (only when account connected) */}
+            {hasCredentials && (
+              <div className="flex items-center gap-2 text-right">
+                {balance.isLoading && (
+                  <div className="h-6 w-20 animate-pulse rounded bg-[#ece6da]/60" />
+                )}
+                {balance.isError && (
+                  <span className="text-xs font-medium text-[#b83d2e]">
+                    Balance unavailable
                   </span>
-                  <span className="rounded-lg border border-[#e0d8ca] bg-[#fdfcf9] px-3 py-1 font-mono text-lg font-bold tabular-nums tracking-tight text-[#2c2316] shadow-sm">
-                    ${balance.data.current_balance}
-                  </span>
-                </>
-              )}
-            </div>
+                )}
+                {balance.data && (
+                  <>
+                    <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-[#b0a494]">
+                      Balance
+                    </span>
+                    <span className="rounded-lg border border-[#e0d8ca] bg-[#fdfcf9] px-3 py-1 font-mono text-lg font-bold tabular-nums tracking-tight text-[#2c2316] shadow-sm">
+                      ${balance.data.current_balance}
+                    </span>
+                  </>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="mt-3 flex items-center gap-2">
@@ -126,7 +133,7 @@ export function Dashboard() {
               <span className="flex items-center gap-1.5 text-xs text-[#8c7e6e]">
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
-                    health.data.voipms === "reachable"
+                    hasCredentials && health.data.voipms === "reachable"
                       ? "bg-[#2d7a4f]"
                       : "bg-[#b83d2e]"
                   }`}
@@ -137,11 +144,15 @@ export function Dashboard() {
           )}
         </div>
 
-        {/* Main content: Phone Status + Recent Calls, front and center */}
-        <div className="grid gap-6 sm:grid-cols-2">
-          <DiagnosticsCard did={selectedDid} />
-          <RecentCallsCard did={selectedDid} />
-        </div>
+        {/* Main content */}
+        {hasCredentials ? (
+          <div className="grid gap-6 sm:grid-cols-2">
+            <DiagnosticsCard did={selectedDid} />
+            <RecentCallsCard did={selectedDid} />
+          </div>
+        ) : (
+          <SetupRequired />
+        )}
       </div>
     </div>
   );
