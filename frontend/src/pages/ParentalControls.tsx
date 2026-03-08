@@ -314,34 +314,9 @@ function ContactsCard({ did, allowAll }: { did: string; allowAll: boolean }) {
   } = useSetAllowAllCallers(did);
 
   return (
-    <div className={PANEL}>
-      {/* Caller Bypass */}
-      <div className="p-6">
-        <div className="flex items-center justify-between">
-          <SectionLabel
-            label="Caller Bypass"
-            sub="Allow all callers through (not just contacts)"
-          />
-          <RockerToggle
-            checked={allowAll}
-            onChange={(val) => setAllowAllCallers(val)}
-            disabled={allowPending}
-          />
-        </div>
-        {allowAll && (
-          <div className="mt-4 flex items-center gap-2 rounded-lg border border-[#e0d4b8] bg-[#fdf8ee] px-3 py-2">
-            <span className="text-xs text-[#9b6411]">
-              All callers will ring through. Time schedules still apply.
-            </span>
-          </div>
-        )}
-        {allowError && <ErrorNote message={allowError.message} />}
-      </div>
-
-      <div className="mx-6 border-t border-[#e0d8ca]/60" />
-
+    <div className={PANEL + " flex h-full flex-col"}>
       {/* Allowed Contacts */}
-      <div className="p-6">
+      <div className="flex-1 p-6">
         <div className="mb-5 flex items-center justify-between">
           <SectionLabel label="Allowed Contacts" />
           {data && (
@@ -401,6 +376,31 @@ function ContactsCard({ did, allowAll }: { did: string; allowAll: boolean }) {
         )}
 
         {removeError && <ErrorNote message={removeError.message} />}
+      </div>
+
+      <div className="mx-6 border-t border-[#e0d8ca]/60" />
+
+      {/* Caller Bypass */}
+      <div className="p-6">
+        <div className="flex items-center justify-between">
+          <SectionLabel
+            label="Caller Bypass"
+            sub="Allow all callers through (not just contacts)"
+          />
+          <RockerToggle
+            checked={allowAll}
+            onChange={(val) => setAllowAllCallers(val)}
+            disabled={allowPending}
+          />
+        </div>
+        {allowAll && (
+          <div className="mt-4 flex items-center gap-2 rounded-lg border border-[#e0d4b8] bg-[#fdf8ee] px-3 py-2">
+            <span className="text-xs text-[#9b6411]">
+              All callers will ring through. Time schedules still apply.
+            </span>
+          </div>
+        )}
+        {allowError && <ErrorNote message={allowError.message} />}
       </div>
     </div>
   );
@@ -915,24 +915,26 @@ export function ParentalControls() {
 
         {/* Controls loaded */}
         {controls && (
-          <div className="space-y-5">
-            <div className="grid gap-5 lg:grid-cols-2">
-              {/* Column 1: Schedule + After Hours */}
+          <div className="grid gap-5 lg:grid-cols-2">
+            {/* Column 1: Schedule + International */}
+            <div className="space-y-5">
               <ScheduleCard
                 did={did}
                 currentSchedules={controls.schedules}
                 afterHoursAction={controls.after_hours_action}
               />
-
-              {/* Column 2: Caller Bypass + Contacts */}
-              <ContactsCard did={did} allowAll={controls.allow_all_callers} />
+              <InternationalCallsCard
+                did={did}
+                lockIntl={controls.lock_international}
+              />
             </div>
 
-            {/* International Calls — full width below */}
-            <InternationalCallsCard
-              did={did}
-              lockIntl={controls.lock_international}
-            />
+            {/* Column 2: Contacts + Caller Bypass (full height) */}
+            <div className="flex flex-col">
+              <div className="flex-1">
+                <ContactsCard did={did} allowAll={controls.allow_all_callers} />
+              </div>
+            </div>
           </div>
         )}
       </div>
