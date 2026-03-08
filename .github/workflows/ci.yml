@@ -37,6 +37,8 @@ jobs:
           ruff format --check app/ tests/
 
       - name: Test
+        env:
+          TESTING: "true"
         run: |
           source .venv/bin/activate
           pytest tests/ -v
