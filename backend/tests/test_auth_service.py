@@ -1,3 +1,4 @@
+import hashlib
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -9,6 +10,7 @@ from app.models.user import (
     EmailAlreadyRegisteredError,
     InvalidAuthCodeError,
     InvalidCredentialsError,
+    InvalidRefreshTokenError,
     OAuthProvider,
     SQLModel,
     User,
@@ -208,3 +210,94 @@ class TestEmailNormalization:
         session.commit()
         user = auth_service.authenticate_password("  Alice@Example.COM  ", "secret123")
         assert user.email == "alice@example.com"
+
+
+class TestCreateRefreshToken:
+    def test_returns_raw_token(self, auth_service, session):
+        user = _create_user(session)
+        session.commit()
+        raw = auth_service.create_refresh_token(user.id)
+        assert isinstance(raw, str)
+        assert len(raw) > 32
+
+
+class TestRotateRefreshToken:
+    def test_valid_rotation(self, auth_service, session):
+        user = _create_user(session)
+        session.commit()
+        raw = auth_service.create_refresh_token(user.id)
+        session.commit()
+
+        returned_user, new_raw = auth_service.rotate_refresh_token(raw)
+        session.commit()
+
+        assert returned_user.id == user.id
+        assert new_raw != raw
+
+        # Old token should be revoked
+        old_hash = hashlib.sha256(raw.encode()).hexdigest()
+        repo = UserRepository(session)
+        old_rt = repo.get_refresh_token_by_hash(old_hash)
+        assert old_rt is not None
+        assert old_rt.revoked is True
+
+    def test_revoked_token_raises(self, auth_service, session):
+        user = _create_user(session)
+        session.commit()
+        raw = auth_service.create_refresh_token(user.id)
+        session.commit()
+
+        # Rotate once (revokes old)
+        auth_service.rotate_refresh_token(raw)
+        session.commit()
+
+        # Try to reuse the old token
+        with pytest.raises(InvalidRefreshTokenError):
+            auth_service.rotate_refresh_token(raw)
+
+    def test_expired_token_raises(self, auth_service, session):
+        user = _create_user(session)
+        session.commit()
+        raw = auth_service.create_refresh_token(user.id)
+        session.commit()
+
+        # Manually expire the token
+        token_hash = hashlib.sha256(raw.encode()).hexdigest()
+        repo = UserRepository(session)
+        rt = repo.get_refresh_token_by_hash(token_hash)
+        rt.expires_at = datetime.now(UTC) - timedelta(days=1)
+        session.add(rt)
+        session.commit()
+
+        with pytest.raises(InvalidRefreshTokenError):
+            auth_service.rotate_refresh_token(raw)
+
+    def test_nonexistent_token_raises(self, auth_service):
+        with pytest.raises(InvalidRefreshTokenError):
+            auth_service.rotate_refresh_token("fake-token-that-does-not-exist")
+
+    def test_deleted_user_raises(self, auth_service, session):
+        user = _create_user(session)
+        session.commit()
+        raw = auth_service.create_refresh_token(user.id)
+        session.commit()
+
+        # Delete the user
+        session.delete(user)
+        session.commit()
+
+        with pytest.raises(InvalidRefreshTokenError):
+            auth_service.rotate_refresh_token(raw)
+
+
+class TestRevokeUserRefreshTokens:
+    def test_revokes_all(self, auth_service, session):
+        user = _create_user(session)
+        session.commit()
+        auth_service.create_refresh_token(user.id)
+        auth_service.create_refresh_token(user.id)
+        session.commit()
+
+        count = auth_service.revoke_user_refresh_tokens(user.id)
+        session.commit()
+        assert count == 2

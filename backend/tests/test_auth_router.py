@@ -13,6 +13,7 @@ from app.models.user import (
     EmailAlreadyRegisteredError,
     InvalidAuthCodeError,
     InvalidCredentialsError,
+    InvalidRefreshTokenError,
     User,
     UserNotFoundError,
     UserResponse,
@@ -414,3 +415,69 @@ class TestValidation:
             json={"email": "test@example.com", "password": "aaaaaaaa"},
         )
         assert resp.status_code == 422
+
+
+# --- POST /auth/refresh ---
+
+
+class TestRefreshToken:
+    @patch("app.routers.auth.create_access_token")
+    @patch("app.routers.auth.AuthService")
+    def test_200_valid_refresh(self, mock_cls, mock_create_token):
+        mock_service = MagicMock()
+        mock_user = MagicMock(spec=User)
+        mock_user.id = TEST_USER_ID
+        mock_service.rotate_refresh_token.return_value = (mock_user, "new-raw-token")
+        mock_cls.return_value = mock_service
+        mock_create_token.return_value = "new-jwt-token"
+
+        resp = client.post(
+            "/auth/refresh",
+            cookies={"refresh_token": "old-raw-token"},
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["expires_in"] > 0
+        _assert_auth_cookie(resp, "new-jwt-token")
+        mock_service.rotate_refresh_token.assert_called_once_with("old-raw-token")
+
+    def test_401_missing_cookie(self):
+        # Use a fresh client to avoid cookie leakage from other tests
+        from fastapi.testclient import TestClient as TC
+
+        fresh_client = TC(app)
+        resp = fresh_client.post("/auth/refresh")
+        assert resp.status_code == 401
+        assert "No refresh token" in resp.json()["detail"]
+
+    @patch("app.routers.auth.AuthService")
+    def test_401_invalid_token(self, mock_cls):
+        mock_service = MagicMock()
+        mock_service.rotate_refresh_token.side_effect = InvalidRefreshTokenError()
+        mock_cls.return_value = mock_service
+
+        resp = client.post(
+            "/auth/refresh",
+            cookies={"refresh_token": "bad-token"},
+        )
+        assert resp.status_code == 401
+        assert "Invalid or expired" in resp.json()["detail"]
+
+
+# --- POST /auth/logout (refresh token revocation) ---
+
+
+class TestLogoutRevocation:
+    @patch("app.routers.auth.AuthService")
+    @patch("app.routers.auth.decode_access_token")
+    def test_logout_revokes_refresh_tokens(self, mock_decode, mock_cls):
+        mock_decode.return_value = {"sub": str(TEST_USER_ID)}
+        mock_service = MagicMock()
+        mock_cls.return_value = mock_service
+
+        resp = client.post(
+            "/auth/logout",
+            cookies={"access_token": "valid-jwt"},
+        )
+        assert resp.status_code == 204
+        mock_service.revoke_user_refresh_tokens.assert_called_once_with(TEST_USER_ID)

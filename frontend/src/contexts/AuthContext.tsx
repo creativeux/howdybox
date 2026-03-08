@@ -9,7 +9,7 @@ import {
   loginWithPassword as apiLoginWithPassword,
   registerWithPassword as apiRegister,
 } from "../api/auth";
-import { apiFetch, BASE_URL } from "../api/client";
+import { ApiError, apiFetch, BASE_URL } from "../api/client";
 import { AuthContext, type AuthUser } from "./auth-context-value";
 
 export type { AuthContextValue, AuthUser } from "./auth-context-value";
@@ -25,8 +25,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .then((u) => {
         if (!cancelled) setUser(u);
       })
-      .catch(() => {
-        // No valid session — stay unauthenticated
+      .catch((err) => {
+        if (err instanceof ApiError && err.status === 401) {
+          return; // Expected: no valid session
+        }
+        console.error("Failed to load user session:", err);
       })
       .finally(() => {
         if (!cancelled) setIsLoading(false);
@@ -58,13 +61,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(async () => {
-    await apiFetch("/auth/logout", { method: "POST" }).catch(() => {
-      // Best-effort — clear local state regardless
+    await apiFetch("/auth/logout", { method: "POST" }).catch((err) => {
+      console.error("Logout API call failed:", err);
     });
     try {
       localStorage.removeItem("howdybox:selectedDid");
-    } catch {
-      // localStorage unavailable
+    } catch (err) {
+      console.warn("Could not clear localStorage:", err);
     }
     setUser(null);
     window.location.href = "/login";

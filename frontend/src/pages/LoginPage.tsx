@@ -7,6 +7,9 @@ const ERROR_MESSAGES: Record<string, string> = {
   oauth_denied: "Authentication was cancelled or denied.",
   email_required:
     "Your account does not have an email address. Please use a different account.",
+  email_taken:
+    "An account with this email already exists. Try signing in instead.",
+  missing_code: "Authentication failed. Please try again.",
 };
 
 export function LoginPage() {
@@ -34,7 +37,9 @@ export function LoginPage() {
     }
   }
 
-  const displayError = formError || (error ? ERROR_MESSAGES[error] : null);
+  const displayError =
+    formError ||
+    (error ? (ERROR_MESSAGES[error] ?? "An unexpected error occurred.") : null);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-[#f5f2ec]">
@@ -52,31 +57,33 @@ export function LoginPage() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="flex flex-col gap-3">
-          <input
-            type="email"
-            placeholder="Email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-            className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm focus:border-gray-500 focus:outline-none"
-          />
-          <input
-            type="password"
-            placeholder="Password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-            className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm focus:border-gray-500 focus:outline-none"
-          />
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full rounded-lg bg-gray-900 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-gray-800 disabled:opacity-50"
-          >
-            {submitting ? "Signing in..." : "Sign in"}
-          </button>
-        </form>
+        {(!config || config.password_auth_enabled) && (
+          <form onSubmit={handleSubmit} className="flex flex-col gap-3">
+            <input
+              type="email"
+              placeholder="Email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+              className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm focus:border-gray-500 focus:outline-none"
+            />
+            <input
+              type="password"
+              placeholder="Password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm focus:border-gray-500 focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full rounded-lg bg-gray-900 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-gray-800 disabled:opacity-50"
+            >
+              {submitting ? "Signing in..." : "Sign in"}
+            </button>
+          </form>
+        )}
 
         {config && config.oauth_providers.length > 0 && (
           <>

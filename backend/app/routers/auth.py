@@ -2,6 +2,7 @@ import logging
 import uuid
 
 import httpx
+import jwt as pyjwt
 from authlib.integrations.base_client.errors import OAuthError
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
@@ -19,12 +20,17 @@ from app.cookie import (
 )
 from app.db import get_session
 from app.dependencies import get_current_user_id
-from app.jwt import ACCESS_TOKEN_EXPIRE_MINUTES, create_access_token
+from app.jwt import (
+    ACCESS_TOKEN_EXPIRE_MINUTES,
+    create_access_token,
+    decode_access_token,
+)
 from app.models.user import (
     AuthConfigResponse,
     EmailAlreadyRegisteredError,
     InvalidAuthCodeError,
     InvalidCredentialsError,
+    InvalidRefreshTokenError,
     LoginRequest,
     OAuthProvider,
     RegisterRequest,
@@ -90,24 +96,28 @@ async def callback(
         return RedirectResponse(f"{settings.frontend_url}/login?error=oauth_denied")
 
     # Extract user info
-    if oauth_provider == OAuthProvider.GOOGLE:
-        userinfo = token.get("userinfo", {})
-        email = userinfo.get("email")
-        name = userinfo.get("name", "")
-        avatar_url = userinfo.get("picture", "")
-        provider_account_id = userinfo.get("sub", "")
-    else:
-        # Facebook: fetch user profile from Graph API
-        resp = await client.get(
-            "me", params={"fields": "id,name,email,picture.type(large)"}
-        )
-        profile = resp.json()
-        email = profile.get("email")
-        name = profile.get("name", "")
-        avatar_url = profile.get("picture", {}).get("data", {}).get("url", "")
-        provider_account_id = profile.get("id", "")
+    try:
+        if oauth_provider == OAuthProvider.GOOGLE:
+            userinfo = token.get("userinfo", {})
+            email = userinfo.get("email")
+            name = userinfo.get("name", "")
+            avatar_url = userinfo.get("picture", "")
+            provider_account_id = userinfo.get("sub", "")
+        else:
+            # Facebook: fetch user profile from Graph API
+            resp = await client.get(
+                "me", params={"fields": "id,name,email,picture.type(large)"}
+            )
+            profile = resp.json()
+            email = profile.get("email")
+            name = profile.get("name", "")
+            avatar_url = profile.get("picture", {}).get("data", {}).get("url", "")
+            provider_account_id = profile.get("id", "")
+    except (httpx.HTTPError, KeyError, ValueError):
+        logger.exception("Failed to fetch user profile from %s", provider)
+        return RedirectResponse(f"{settings.frontend_url}/login?error=oauth_denied")
 
-    if not email:
+    if not email or not provider_account_id:
         return RedirectResponse(f"{settings.frontend_url}/login?error=email_required")
 
     auth_service = AuthService(session)
@@ -209,6 +219,7 @@ async def exchange_token(
 
 
 @router.post("/refresh", response_model=TokenResponse)
+@limiter.limit("30/minute")
 async def refresh_token(
     request: Request,
     session: Session = Depends(get_session),
@@ -219,7 +230,7 @@ async def refresh_token(
     auth_service = AuthService(session)
     try:
         user, new_raw = auth_service.rotate_refresh_token(raw_token)
-    except InvalidAuthCodeError as exc:
+    except InvalidRefreshTokenError as exc:
         raise HTTPException(401, detail="Invalid or expired refresh token") from exc
     session.commit()
 
@@ -255,13 +266,16 @@ async def logout(
     token = request.cookies.get("access_token")
     if token:
         try:
-            from app.jwt import decode_access_token
-
             payload = decode_access_token(token)
             user_id = uuid.UUID(payload["sub"])
             auth_service = AuthService(session)
             auth_service.revoke_user_refresh_tokens(user_id)
             session.commit()
+        except (pyjwt.InvalidTokenError, KeyError, ValueError):
+            pass  # Token already invalid — nothing to revoke
         except Exception:
-            pass  # Best-effort — clear cookies regardless
+            logger.warning(
+                "Failed to revoke refresh tokens during logout",
+                exc_info=True,
+            )
     return response

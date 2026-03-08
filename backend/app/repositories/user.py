@@ -13,10 +13,7 @@ from app.models.user import (
     RefreshToken,
     User,
 )
-
-
-def _normalize_email(email: str) -> str:
-    return email.strip().lower()
+from app.utils.email import normalize_email
 
 
 class UserRepository:
@@ -27,18 +24,18 @@ class UserRepository:
         return self._session.get(User, user_id)
 
     def get_by_email(self, email: str) -> User | None:
-        stmt = select(User).where(User.email == _normalize_email(email))
+        stmt = select(User).where(User.email == normalize_email(email))
         return self._session.exec(stmt).first()
 
     def create(self, email: str, name: str, avatar_url: str) -> User:
-        user = User(email=_normalize_email(email), name=name, avatar_url=avatar_url)
+        user = User(email=normalize_email(email), name=name, avatar_url=avatar_url)
         self._session.add(user)
         self._session.flush()
         return user
 
     def create_with_password(self, email: str, name: str, password_hash: str) -> User:
         user = User(
-            email=_normalize_email(email),
+            email=normalize_email(email),
             name=name,
             password_hash=password_hash,
         )
@@ -68,7 +65,7 @@ class UserRepository:
             user_id=user_id,
             provider=provider,
             provider_account_id=provider_account_id,
-            email=_normalize_email(email),
+            email=normalize_email(email),
         )
         self._session.add(account)
         self._session.flush()
