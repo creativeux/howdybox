@@ -6,7 +6,6 @@ import httpx
 from sqlmodel import Session
 
 from app.clients.voipms import VoipMsClient, VoipMsError
-from app.config import settings
 from app.models.diagnostics import (
     DiagnosticsResponse,
     DIDRoutingInfo,
@@ -24,8 +23,8 @@ logger = logging.getLogger(__name__)
 
 
 class DiagnosticsService:
-    def __init__(self, session: Session | None = None) -> None:
-        self._client = VoipMsClient()
+    def __init__(self, client: VoipMsClient, session: Session | None = None) -> None:
+        self._client = client
         self._repo = DiagnosticsRepository()
         self._pc_repo = ParentalControlsRepository(session) if session else None
 
@@ -56,7 +55,7 @@ class DiagnosticsService:
             if resolved:
                 account = resolved
 
-        sub_account = account or settings.voipms_sub_account
+        sub_account = account or ""
 
         results = await asyncio.gather(
             self._client.get_registration_status(sub_account),

@@ -4,7 +4,6 @@ import httpx
 from sqlmodel import Session
 
 from app.clients.voipms import VoipMsClient, VoipMsError
-from app.config import settings
 from app.models.parental_controls import NotConfiguredError
 from app.models.remediation import RegistrationIntervalStatus, RemediationResult
 from app.repositories.remediation import RemediationRepository
@@ -16,8 +15,8 @@ TARGET_MAX_EXPIRY = "120"
 
 
 class RemediationService:
-    def __init__(self, session: Session | None = None) -> None:
-        self._client = VoipMsClient()
+    def __init__(self, client: VoipMsClient, session: Session | None = None) -> None:
+        self._client = client
         self._repo = RemediationRepository()
         self._session = session
 
@@ -28,7 +27,7 @@ class RemediationService:
         self, sub_account: str | None = None
     ) -> RemediationResult:
         """Set max_expiry to 120s for NAT stability."""
-        account = sub_account or settings.voipms_sub_account
+        account = sub_account or ""
 
         config = await self._repo.get_sub_account_config(self._client, account)
 
@@ -50,7 +49,7 @@ class RemediationService:
         self, sub_account: str | None = None
     ) -> RegistrationIntervalStatus:
         """Check current max_expiry without modifying anything."""
-        account = sub_account or settings.voipms_sub_account
+        account = sub_account or ""
         config = await self._repo.get_sub_account_config(self._client, account)
         current = str(config.get("max_expiry", ""))
         return RegistrationIntervalStatus(
@@ -66,7 +65,7 @@ class RemediationService:
                 success=False,
                 detail="Database session required for parental controls sync",
             )
-        pc_service = ParentalControlsService(self._session)
+        pc_service = ParentalControlsService(self._session, self._client)
         try:
             await pc_service.sync_config(did)
             return RemediationResult(

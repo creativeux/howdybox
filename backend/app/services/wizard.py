@@ -10,6 +10,7 @@ import httpx
 from sqlmodel import Session
 
 from app.clients.voipms import VoipMsClient, VoipMsError
+from app.dependencies import get_voipms_client
 from app.encryption import decrypt, encrypt
 from app.models.wizard import (
     AccountConnectionResponse,
@@ -86,11 +87,7 @@ class WizardService:
             await self._client.close()
 
     def _get_client(self, user_id: uuid.UUID) -> VoipMsClient:
-        account = self._account_repo.get_by_user(user_id)
-        if account is None:
-            raise AccountNotConnectedError()
-        password = decrypt(account.encrypted_api_password)
-        self._client = VoipMsClient(account.api_username, password)
+        self._client = get_voipms_client(self._session, user_id)
         return self._client
 
     def _get_active_session(self, user_id: uuid.UUID) -> WizardSession:
@@ -275,12 +272,10 @@ class WizardService:
     # --- Step 2: Account Connection ---
 
     async def get_server_ip(self) -> ServerIPResponse:
-        client = VoipMsClient()
-        try:
-            result = await client.get_ip()
-            return ServerIPResponse(ip=result.ip)
-        finally:
-            await client.close()
+        async with httpx.AsyncClient(timeout=10.0) as http:
+            resp = await http.get("https://api.ipify.org?format=json")
+            resp.raise_for_status()
+            return ServerIPResponse(ip=resp.json()["ip"])
 
     async def connect_account(
         self,

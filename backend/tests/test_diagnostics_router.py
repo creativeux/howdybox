@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from unittest.mock import AsyncMock, patch
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from app.clients.voipms import VoipMsError
@@ -13,6 +14,12 @@ from app.models.diagnostics import (
 )
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def _mock_get_client():
+    with patch("app.routers.diagnostics.get_voipms_client"):
+        yield
 
 
 def _ok_response() -> DiagnosticsResponse:

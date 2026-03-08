@@ -9,7 +9,6 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import Session, select
 
 from app.clients.voipms import VoipMsClient
-from app.config import settings
 from app.models.snapshot import (
     AnomalyFlag,
     DiagnosticSnapshot,
@@ -43,9 +42,9 @@ def _collect_raw(
 
 
 class SnapshotService:
-    def __init__(self, session: Session) -> None:
+    def __init__(self, session: Session, client: VoipMsClient) -> None:
         self._session = session
-        self._client = VoipMsClient()
+        self._client = client
         self._repo = SnapshotRepository()
 
     async def close(self) -> None:
@@ -118,7 +117,7 @@ class SnapshotService:
         account: str | None = None,
         did: str | None = None,
     ) -> AsyncGenerator[SnapshotProgress | SnapshotReport, None]:
-        default_sub = account or settings.voipms_sub_account
+        default_sub = account or ""
 
         snapshot_row = DiagnosticSnapshot(
             sub_account=default_sub,
