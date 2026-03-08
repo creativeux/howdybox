@@ -42,7 +42,7 @@ def _create_user(session: Session, email: str = "alice@example.com") -> User:
 
 class TestAuthenticate:
     def test_new_user_created(self, auth_service, session):
-        user = auth_service.authenticate(
+        user = auth_service._authenticate(
             OAuthProvider.GOOGLE, "g-123", "alice@example.com", "Alice", ""
         )
         session.commit()
@@ -50,11 +50,11 @@ class TestAuthenticate:
         assert user.name == "Alice"
 
     def test_existing_oauth_account_returns_user(self, auth_service, session):
-        user1 = auth_service.authenticate(
+        user1 = auth_service._authenticate(
             OAuthProvider.GOOGLE, "g-123", "alice@example.com", "Alice", ""
         )
         session.commit()
-        user2 = auth_service.authenticate(
+        user2 = auth_service._authenticate(
             OAuthProvider.GOOGLE, "g-123", "alice@example.com", "Alice", ""
         )
         session.commit()
@@ -62,32 +62,40 @@ class TestAuthenticate:
 
     def test_cross_provider_linking_oauth_only(self, auth_service, session):
         """OAuth-only accounts can be linked across providers by email."""
-        user1 = auth_service.authenticate(
+        user1 = auth_service._authenticate(
             OAuthProvider.GOOGLE, "g-123", "alice@example.com", "Alice", ""
         )
         session.commit()
-        user2 = auth_service.authenticate(
-            OAuthProvider.FACEBOOK, "fb-456", "alice@example.com", "Alice", ""
+        user2 = auth_service._authenticate(
+            OAuthProvider.FACEBOOK,
+            "fb-456",
+            "alice@example.com",
+            "Alice",
+            "",
         )
         session.commit()
         assert user1.id == user2.id
 
     def test_cross_provider_blocked_for_password_user(self, auth_service, session):
         """OAuth cannot auto-link to a password-registered account."""
-        auth_service.register("alice@example.com", "securepassword1", "Alice")
+        auth_service._register("alice@example.com", "securepassword1", "Alice")
         session.commit()
         with pytest.raises(EmailAlreadyRegisteredError):
-            auth_service.authenticate(
-                OAuthProvider.GOOGLE, "g-999", "alice@example.com", "Alice", ""
+            auth_service._authenticate(
+                OAuthProvider.GOOGLE,
+                "g-999",
+                "alice@example.com",
+                "Alice",
+                "",
             )
 
 
 class TestAuthCodeExchange:
     def test_valid_exchange(self, auth_service, session):
         user = _create_user(session)
-        code = auth_service.create_auth_code(user.id)
+        code = auth_service._create_auth_code(user.id)
         session.commit()
-        result = auth_service.exchange_auth_code(code)
+        result = auth_service._exchange_auth_code(code)
         session.commit()
         assert result.id == user.id
 
@@ -100,22 +108,22 @@ class TestAuthCodeExchange:
         session.add(expired)
         session.commit()
         with pytest.raises(InvalidAuthCodeError):
-            auth_service.exchange_auth_code(expired.code)
+            auth_service._exchange_auth_code(expired.code)
 
     def test_used_code_raises(self, auth_service, session):
         user = _create_user(session)
-        code_str = auth_service.create_auth_code(user.id)
+        code_str = auth_service._create_auth_code(user.id)
         session.commit()
         # First exchange succeeds
-        auth_service.exchange_auth_code(code_str)
+        auth_service._exchange_auth_code(code_str)
         session.commit()
         # Second exchange fails
         with pytest.raises(InvalidAuthCodeError):
-            auth_service.exchange_auth_code(code_str)
+            auth_service._exchange_auth_code(code_str)
 
     def test_nonexistent_code_raises(self, auth_service):
         with pytest.raises(InvalidAuthCodeError):
-            auth_service.exchange_auth_code("fake-code")
+            auth_service._exchange_auth_code("fake-code")
 
 
 class TestGetUserProfile:
@@ -133,48 +141,48 @@ class TestGetUserProfile:
 
 class TestRegister:
     def test_creates_user_with_password(self, auth_service, session):
-        user = auth_service.register("new@example.com", "pass123", "New User")
+        user = auth_service._register("new@example.com", "pass123", "New User")
         session.commit()
         assert user.email == "new@example.com"
         assert user.name == "New User"
         assert user.password_hash is not None
 
     def test_duplicate_email_raises(self, auth_service, session):
-        auth_service.register("dup@example.com", "pass123", "First")
+        auth_service._register("dup@example.com", "pass123", "First")
         session.commit()
         with pytest.raises(EmailAlreadyRegisteredError):
-            auth_service.register("dup@example.com", "pass456", "Second")
+            auth_service._register("dup@example.com", "pass456", "Second")
 
 
 class TestAuthenticatePassword:
     def test_valid_credentials(self, auth_service, session):
-        auth_service.register("login@example.com", "secret", "Login User")
+        auth_service._register("login@example.com", "secret", "Login User")
         session.commit()
-        user = auth_service.authenticate_password("login@example.com", "secret")
+        user = auth_service._authenticate_password("login@example.com", "secret")
         assert user.email == "login@example.com"
 
     def test_wrong_password_raises(self, auth_service, session):
-        auth_service.register("login@example.com", "secret", "Login User")
+        auth_service._register("login@example.com", "secret", "Login User")
         session.commit()
         with pytest.raises(InvalidCredentialsError):
-            auth_service.authenticate_password("login@example.com", "wrong")
+            auth_service._authenticate_password("login@example.com", "wrong")
 
     def test_nonexistent_user_raises(self, auth_service):
         with pytest.raises(InvalidCredentialsError):
-            auth_service.authenticate_password("nobody@example.com", "any")
+            auth_service._authenticate_password("nobody@example.com", "any")
 
     def test_oauth_only_user_raises(self, auth_service, session):
         """User created via OAuth (no password_hash) cannot password-login."""
         _create_user(session)  # creates user without password_hash
         session.commit()
         with pytest.raises(InvalidCredentialsError):
-            auth_service.authenticate_password("alice@example.com", "any")
+            auth_service._authenticate_password("alice@example.com", "any")
 
 
 class TestOrphanedOAuthAccount:
     def test_orphaned_oauth_raises_runtime(self, auth_service, session):
         """Orphaned OAuth account (user deleted) raises RuntimeError."""
-        user = auth_service.authenticate(
+        user = auth_service._authenticate(
             OAuthProvider.GOOGLE, "g-123", "alice@example.com", "Alice", ""
         )
         session.commit()
@@ -182,8 +190,12 @@ class TestOrphanedOAuthAccount:
         session.delete(user)
         session.commit()
         with pytest.raises(RuntimeError, match="Orphaned"):
-            auth_service.authenticate(
-                OAuthProvider.GOOGLE, "g-123", "alice@example.com", "Alice", ""
+            auth_service._authenticate(
+                OAuthProvider.GOOGLE,
+                "g-123",
+                "alice@example.com",
+                "Alice",
+                "",
             )
 
 
@@ -191,24 +203,24 @@ class TestDeletedUserDuringCodeExchange:
     def test_deleted_user_during_exchange(self, auth_service, session):
         """If user is deleted between code creation and exchange."""
         user = _create_user(session)
-        code = auth_service.create_auth_code(user.id)
+        code = auth_service._create_auth_code(user.id)
         session.commit()
         session.delete(user)
         session.commit()
         with pytest.raises(InvalidAuthCodeError):
-            auth_service.exchange_auth_code(code)
+            auth_service._exchange_auth_code(code)
 
 
 class TestEmailNormalization:
     def test_register_normalizes_email(self, auth_service, session):
-        user = auth_service.register("  ALICE@Example.COM  ", "pass123", "Alice")
+        user = auth_service._register("  ALICE@Example.COM  ", "pass123", "Alice")
         session.commit()
         assert user.email == "alice@example.com"
 
     def test_login_normalizes_email(self, auth_service, session):
-        auth_service.register("alice@example.com", "secret123", "Alice")
+        auth_service._register("alice@example.com", "secret123", "Alice")
         session.commit()
-        user = auth_service.authenticate_password("  Alice@Example.COM  ", "secret123")
+        user = auth_service._authenticate_password("  Alice@Example.COM  ", "secret123")
         assert user.email == "alice@example.com"
 
 
@@ -216,7 +228,7 @@ class TestCreateRefreshToken:
     def test_returns_raw_token(self, auth_service, session):
         user = _create_user(session)
         session.commit()
-        raw = auth_service.create_refresh_token(user.id)
+        raw = auth_service._create_refresh_token(user.id)
         assert isinstance(raw, str)
         assert len(raw) > 32
 
@@ -225,11 +237,10 @@ class TestRotateRefreshToken:
     def test_valid_rotation(self, auth_service, session):
         user = _create_user(session)
         session.commit()
-        raw = auth_service.create_refresh_token(user.id)
+        raw = auth_service._create_refresh_token(user.id)
         session.commit()
 
         returned_user, new_raw = auth_service.rotate_refresh_token(raw)
-        session.commit()
 
         assert returned_user.id == user.id
         assert new_raw != raw
@@ -244,12 +255,11 @@ class TestRotateRefreshToken:
     def test_revoked_token_raises(self, auth_service, session):
         user = _create_user(session)
         session.commit()
-        raw = auth_service.create_refresh_token(user.id)
+        raw = auth_service._create_refresh_token(user.id)
         session.commit()
 
         # Rotate once (revokes old)
         auth_service.rotate_refresh_token(raw)
-        session.commit()
 
         # Try to reuse the old token
         with pytest.raises(InvalidRefreshTokenError):
@@ -258,7 +268,7 @@ class TestRotateRefreshToken:
     def test_expired_token_raises(self, auth_service, session):
         user = _create_user(session)
         session.commit()
-        raw = auth_service.create_refresh_token(user.id)
+        raw = auth_service._create_refresh_token(user.id)
         session.commit()
 
         # Manually expire the token
@@ -279,7 +289,7 @@ class TestRotateRefreshToken:
     def test_deleted_user_raises(self, auth_service, session):
         user = _create_user(session)
         session.commit()
-        raw = auth_service.create_refresh_token(user.id)
+        raw = auth_service._create_refresh_token(user.id)
         session.commit()
 
         # Delete the user
@@ -294,10 +304,9 @@ class TestRevokeUserRefreshTokens:
     def test_revokes_all(self, auth_service, session):
         user = _create_user(session)
         session.commit()
-        auth_service.create_refresh_token(user.id)
-        auth_service.create_refresh_token(user.id)
+        auth_service._create_refresh_token(user.id)
+        auth_service._create_refresh_token(user.id)
         session.commit()
 
         count = auth_service.revoke_user_refresh_tokens(user.id)
-        session.commit()
         assert count == 2

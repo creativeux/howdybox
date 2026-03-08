@@ -9,6 +9,7 @@ from slowapi.errors import RateLimitExceeded
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.config import settings
+from app.middleware import CSRFHeaderMiddleware
 from app.models.wizard import AccountNotConnectedError
 from app.rate_limit import limiter
 from app.routers import (
@@ -53,8 +54,10 @@ app.add_middleware(
     allow_origins=settings.cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
-    allow_headers=["*"],
+    allow_headers=["*", "X-Requested-With"],
 )
+
+app.add_middleware(CSRFHeaderMiddleware)
 
 # SessionMiddleware is required by authlib for OAuth state (CSRF protection).
 # It is NOT used for user sessions — those use JWT.

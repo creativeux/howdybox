@@ -16,6 +16,7 @@ from app.models.wizard import (
     WizardStatusResponse,
     WizardStep,
 )
+from tests.conftest import CSRF_HEADERS
 
 
 @pytest.fixture(autouse=True)
@@ -52,12 +53,14 @@ class TestStartWizard:
         svc.start_wizard = AsyncMock(return_value=_ok_status())
         mock_cls.return_value = svc
 
-        resp = client.post(f"{BASE}/start", json={"path": "full"})
+        resp = client.post(f"{BASE}/start", json={"path": "full"}, headers=CSRF_HEADERS)
         assert resp.status_code == 200
         assert resp.json()["path"] == "full"
 
     def test_400_invalid_path(self):
-        resp = client.post(f"{BASE}/start", json={"path": "invalid"})
+        resp = client.post(
+            f"{BASE}/start", json={"path": "invalid"}, headers=CSRF_HEADERS
+        )
         assert resp.status_code == 422
 
 
@@ -107,6 +110,7 @@ class TestConnectAccount:
                 "api_username": "user@example.com",
                 "api_password": "pass123",
             },
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 200
         assert resp.json()["connected"] is True
@@ -132,7 +136,7 @@ class TestComplete:
         )
         mock_cls.return_value = svc
 
-        resp = client.post(f"{BASE}/complete")
+        resp = client.post(f"{BASE}/complete", headers=CSRF_HEADERS)
         assert resp.status_code == 200
         assert resp.json()["status"] == "active"
 
@@ -142,7 +146,7 @@ class TestComplete:
         svc.complete_wizard = AsyncMock(side_effect=NoActiveSessionError())
         mock_cls.return_value = svc
 
-        resp = client.post(f"{BASE}/complete")
+        resp = client.post(f"{BASE}/complete", headers=CSRF_HEADERS)
         assert resp.status_code == 404
 
 
@@ -163,6 +167,7 @@ class TestSkipE911:
         resp = client.post(
             f"{BASE}/skip-e911",
             json={"acknowledged": False},
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 400
         assert "acknowledge" in resp.json()["detail"]
@@ -178,7 +183,7 @@ class TestCancelWizard:
         svc.cancel_wizard = AsyncMock(return_value=None)
         mock_cls.return_value = svc
 
-        resp = client.post(f"{BASE}/cancel")
+        resp = client.post(f"{BASE}/cancel", headers=CSRF_HEADERS)
         assert resp.status_code == 204
 
     @patch("app.routers.wizard.WizardService")
@@ -187,7 +192,7 @@ class TestCancelWizard:
         svc.cancel_wizard = AsyncMock(side_effect=NoActiveSessionError())
         mock_cls.return_value = svc
 
-        resp = client.post(f"{BASE}/cancel")
+        resp = client.post(f"{BASE}/cancel", headers=CSRF_HEADERS)
         assert resp.status_code == 404
 
     @patch("app.routers.wizard.WizardService")
@@ -196,7 +201,7 @@ class TestCancelWizard:
         svc.cancel_wizard = AsyncMock(side_effect=WizardNotCancellableError())
         mock_cls.return_value = svc
 
-        resp = client.post(f"{BASE}/cancel")
+        resp = client.post(f"{BASE}/cancel", headers=CSRF_HEADERS)
         assert resp.status_code == 409
 
 
@@ -210,7 +215,7 @@ class TestContinueAccountStep:
         svc.continue_account_step = AsyncMock(return_value=_ok_status())
         mock_cls.return_value = svc
 
-        resp = client.post(f"{BASE}/connect-account/continue")
+        resp = client.post(f"{BASE}/connect-account/continue", headers=CSRF_HEADERS)
         assert resp.status_code == 200
 
     @patch("app.routers.wizard.WizardService")
@@ -219,7 +224,7 @@ class TestContinueAccountStep:
         svc.continue_account_step = AsyncMock(side_effect=NoActiveSessionError())
         mock_cls.return_value = svc
 
-        resp = client.post(f"{BASE}/connect-account/continue")
+        resp = client.post(f"{BASE}/connect-account/continue", headers=CSRF_HEADERS)
         assert resp.status_code == 404
 
     @patch("app.routers.wizard.WizardService")
@@ -228,7 +233,7 @@ class TestContinueAccountStep:
         svc.continue_account_step = AsyncMock(side_effect=AccountNotConnectedError())
         mock_cls.return_value = svc
 
-        resp = client.post(f"{BASE}/connect-account/continue")
+        resp = client.post(f"{BASE}/connect-account/continue", headers=CSRF_HEADERS)
         assert resp.status_code == 401
 
 
@@ -242,5 +247,5 @@ class TestServiceClosed:
         svc.start_wizard = AsyncMock(return_value=_ok_status())
         mock_cls.return_value = svc
 
-        client.post(f"{BASE}/start", json={"path": "full"})
+        client.post(f"{BASE}/start", json={"path": "full"}, headers=CSRF_HEADERS)
         svc.close.assert_awaited_once()

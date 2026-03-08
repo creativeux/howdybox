@@ -25,11 +25,20 @@ logger = logging.getLogger(__name__)
 
 
 class AuthService:
-    def __init__(self, session: Session):
-        self.repo = UserRepository(session)
-        self.voipms_repo = VoipmsAccountRepository(session)
+    def __init__(
+        self,
+        session: Session,
+        *,
+        user_repo: UserRepository | None = None,
+        voipms_repo: VoipmsAccountRepository | None = None,
+    ):
+        self._session = session
+        self.repo = user_repo or UserRepository(session)
+        self.voipms_repo = voipms_repo or VoipmsAccountRepository(session)
 
-    def authenticate(
+    # --- Internal helpers (no commit) ---
+
+    def _authenticate(
         self,
         provider: OAuthProvider,
         provider_account_id: str,
@@ -70,7 +79,7 @@ class AuthService:
             raise EmailAlreadyRegisteredError() from exc
         return user
 
-    def register(self, email: str, password: str, name: str) -> User:
+    def _register(self, email: str, password: str, name: str) -> User:
         """Register a new user with email/password."""
         email = normalize_email(email)
         existing = self.repo.get_by_email(email)
@@ -82,7 +91,7 @@ class AuthService:
         except IntegrityError as exc:
             raise EmailAlreadyRegisteredError() from exc
 
-    def authenticate_password(self, email: str, password: str) -> User:
+    def _authenticate_password(self, email: str, password: str) -> User:
         """Validate email/password credentials."""
         email = normalize_email(email)
         user = self.repo.get_by_email(email)
@@ -96,12 +105,12 @@ class AuthService:
             raise InvalidCredentialsError() from None
         return user
 
-    def create_auth_code(self, user_id: uuid.UUID) -> str:
+    def _create_auth_code(self, user_id: uuid.UUID) -> str:
         """Generate a short-lived auth code for token exchange."""
         auth_code = self.repo.create_auth_code(user_id)
         return auth_code.code
 
-    def exchange_auth_code(self, code: str) -> User:
+    def _exchange_auth_code(self, code: str) -> User:
         """Validate and consume auth code, return user."""
         auth_code = self.repo.consume_auth_code(code)
         if not auth_code:
@@ -111,15 +120,55 @@ class AuthService:
             raise InvalidAuthCodeError()
         return user
 
-    def cleanup_expired_codes(self) -> int:
-        """Cleanup expired/used auth codes. Call from background task."""
+    def _cleanup_expired_codes(self) -> int:
+        """Cleanup expired/used auth codes."""
         return self.repo.cleanup_expired_codes()
 
-    # --- Refresh Tokens ---
-
-    def create_refresh_token(self, user_id: uuid.UUID) -> str:
+    def _create_refresh_token(self, user_id: uuid.UUID) -> str:
         """Create a refresh token. Returns the raw token."""
         return self.repo.create_refresh_token(user_id)
+
+    # --- Composite methods (own the commit) ---
+
+    def register_with_refresh(
+        self, email: str, password: str, name: str
+    ) -> tuple[User, str]:
+        """Register user and create refresh token. Returns (user, raw_refresh)."""
+        user = self._register(email, password, name)
+        raw_refresh = self._create_refresh_token(user.id)
+        self._session.commit()
+        return user, raw_refresh
+
+    def login_with_refresh(self, email: str, password: str) -> tuple[User, str]:
+        """Authenticate password and create refresh token."""
+        user = self._authenticate_password(email, password)
+        raw_refresh = self._create_refresh_token(user.id)
+        self._session.commit()
+        return user, raw_refresh
+
+    def exchange_code_with_refresh(self, code: str) -> tuple[User, str]:
+        """Exchange auth code for user + refresh token."""
+        user = self._exchange_auth_code(code)
+        raw_refresh = self._create_refresh_token(user.id)
+        self._cleanup_expired_codes()
+        self._session.commit()
+        return user, raw_refresh
+
+    def oauth_login(
+        self,
+        provider: OAuthProvider,
+        provider_account_id: str,
+        email: str,
+        name: str,
+        avatar_url: str,
+    ) -> tuple[User, str]:
+        """OAuth authenticate + create auth code. Returns (user, auth_code)."""
+        user = self._authenticate(
+            provider, provider_account_id, email, name, avatar_url
+        )
+        code = self._create_auth_code(user.id)
+        self._session.commit()
+        return user, code
 
     def rotate_refresh_token(self, raw_token: str) -> tuple[User, str]:
         """Validate refresh token, revoke old, issue new.
@@ -137,11 +186,14 @@ class AuthService:
         if user is None:
             raise InvalidRefreshTokenError()
         new_raw = self.repo.create_refresh_token(rt.user_id)
+        self._session.commit()
         return user, new_raw
 
     def revoke_user_refresh_tokens(self, user_id: uuid.UUID) -> int:
         """Revoke all refresh tokens for a user (on logout)."""
-        return self.repo.revoke_user_refresh_tokens(user_id)
+        count = self.repo.revoke_user_refresh_tokens(user_id)
+        self._session.commit()
+        return count
 
     def get_user_profile(self, user_id: uuid.UUID) -> UserResponse:
         """Return user profile with VoIP.ms credential status."""

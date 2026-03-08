@@ -18,6 +18,7 @@ from app.models.user import (
     UserNotFoundError,
     UserResponse,
 )
+from tests.conftest import CSRF_HEADERS
 
 client = TestClient(app)
 
@@ -81,11 +82,18 @@ class TestTokenExchange:
         mock_user = MagicMock(spec=User)
         mock_user.id = TEST_USER_ID
         mock_user.email = "alice@example.com"
-        mock_service.exchange_auth_code.return_value = mock_user
+        mock_service.exchange_code_with_refresh.return_value = (
+            mock_user,
+            "refresh-raw",
+        )
         mock_cls.return_value = mock_service
         mock_create_token.return_value = "jwt-token-here"
 
-        resp = client.post("/auth/token", json={"code": "valid-code"})
+        resp = client.post(
+            "/auth/token",
+            json={"code": "valid-code"},
+            headers=CSRF_HEADERS,
+        )
         assert resp.status_code == 200
         data = resp.json()
         assert "access_token" not in data
@@ -95,15 +103,19 @@ class TestTokenExchange:
     @patch("app.routers.auth.AuthService")
     def test_400_invalid_code(self, mock_cls):
         mock_service = MagicMock()
-        mock_service.exchange_auth_code.side_effect = InvalidAuthCodeError()
+        mock_service.exchange_code_with_refresh.side_effect = InvalidAuthCodeError()
         mock_cls.return_value = mock_service
 
-        resp = client.post("/auth/token", json={"code": "bad-code"})
+        resp = client.post(
+            "/auth/token",
+            json={"code": "bad-code"},
+            headers=CSRF_HEADERS,
+        )
         assert resp.status_code == 400
         assert "Invalid or expired" in resp.json()["detail"]
 
     def test_422_missing_code(self):
-        resp = client.post("/auth/token", json={})
+        resp = client.post("/auth/token", json={}, headers=CSRF_HEADERS)
         assert resp.status_code == 422
 
 
@@ -146,7 +158,7 @@ class TestGetMe:
 
 class TestLogout:
     def test_204_clears_cookie(self):
-        resp = client.post("/auth/logout")
+        resp = client.post("/auth/logout", headers=CSRF_HEADERS)
         assert resp.status_code == 204
         cookie_header = resp.headers.get("set-cookie", "")
         assert "access_token=" in cookie_header
@@ -187,13 +199,17 @@ class TestRegister:
         mock_user = MagicMock(spec=User)
         mock_user.id = TEST_USER_ID
         mock_user.email = "new@example.com"
-        mock_service.register.return_value = mock_user
+        mock_service.register_with_refresh.return_value = (
+            mock_user,
+            "refresh-raw",
+        )
         mock_cls.return_value = mock_service
         mock_create_token.return_value = "jwt-token"
 
         resp = client.post(
             "/auth/register",
             json={"email": "new@example.com", "password": "pass1234", "name": "New"},
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 200
         assert "access_token" not in resp.json()
@@ -202,12 +218,13 @@ class TestRegister:
     @patch("app.routers.auth.AuthService")
     def test_409_duplicate_email(self, mock_cls):
         mock_service = MagicMock()
-        mock_service.register.side_effect = EmailAlreadyRegisteredError()
+        mock_service.register_with_refresh.side_effect = EmailAlreadyRegisteredError()
         mock_cls.return_value = mock_service
 
         resp = client.post(
             "/auth/register",
             json={"email": "dup@example.com", "password": "pass1234"},
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 409
 
@@ -223,13 +240,17 @@ class TestLoginPassword:
         mock_user = MagicMock(spec=User)
         mock_user.id = TEST_USER_ID
         mock_user.email = "alice@example.com"
-        mock_service.authenticate_password.return_value = mock_user
+        mock_service.login_with_refresh.return_value = (
+            mock_user,
+            "refresh-raw",
+        )
         mock_cls.return_value = mock_service
         mock_create_token.return_value = "jwt-token"
 
         resp = client.post(
             "/auth/login",
             json={"email": "alice@example.com", "password": "secret"},
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 200
         assert "access_token" not in resp.json()
@@ -238,12 +259,13 @@ class TestLoginPassword:
     @patch("app.routers.auth.AuthService")
     def test_401_invalid_credentials(self, mock_cls):
         mock_service = MagicMock()
-        mock_service.authenticate_password.side_effect = InvalidCredentialsError()
+        mock_service.login_with_refresh.side_effect = InvalidCredentialsError()
         mock_cls.return_value = mock_service
 
         resp = client.post(
             "/auth/login",
             json={"email": "alice@example.com", "password": "wrong"},
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 401
         assert "Invalid email or password" in resp.json()["detail"]
@@ -272,8 +294,7 @@ class TestOAuthCallback:
         mock_service = MagicMock()
         mock_user = MagicMock(spec=User)
         mock_user.id = TEST_USER_ID
-        mock_service.authenticate.return_value = mock_user
-        mock_service.create_auth_code.return_value = "test-auth-code"
+        mock_service.oauth_login.return_value = (mock_user, "test-auth-code")
         mock_auth_cls.return_value = mock_service
 
         resp = client.get("/auth/callback/google", follow_redirects=False)
@@ -320,7 +341,7 @@ class TestOAuthCallback:
         mock_oauth.create_client.return_value = mock_client
 
         mock_service = MagicMock()
-        mock_service.authenticate.side_effect = EmailAlreadyRegisteredError()
+        mock_service.oauth_login.side_effect = EmailAlreadyRegisteredError()
         mock_auth_cls.return_value = mock_service
 
         resp = client.get("/auth/callback/google", follow_redirects=False)
@@ -361,6 +382,7 @@ class TestPasswordAuthGuard:
                 "password": "pass1234",
                 "name": "Test",
             },
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 403
         assert "disabled" in resp.json()["detail"]
@@ -371,6 +393,7 @@ class TestPasswordAuthGuard:
         resp = client.post(
             "/auth/login",
             json={"email": "test@example.com", "password": "pass1234"},
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 403
         assert "disabled" in resp.json()["detail"]
@@ -397,6 +420,7 @@ class TestValidation:
         resp = client.post(
             "/auth/register",
             json={"email": "test@example.com", "password": "short"},
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 422
 
@@ -405,6 +429,7 @@ class TestValidation:
         resp = client.post(
             "/auth/register",
             json={"email": "not-an-email", "password": "longpassword123"},
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 422
 
@@ -413,6 +438,7 @@ class TestValidation:
         resp = client.post(
             "/auth/register",
             json={"email": "test@example.com", "password": "aaaaaaaa"},
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 422
 
@@ -434,6 +460,7 @@ class TestRefreshToken:
         resp = client.post(
             "/auth/refresh",
             cookies={"refresh_token": "old-raw-token"},
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 200
         data = resp.json()
@@ -446,7 +473,7 @@ class TestRefreshToken:
         from fastapi.testclient import TestClient as TC
 
         fresh_client = TC(app)
-        resp = fresh_client.post("/auth/refresh")
+        resp = fresh_client.post("/auth/refresh", headers=CSRF_HEADERS)
         assert resp.status_code == 401
         assert "No refresh token" in resp.json()["detail"]
 
@@ -459,6 +486,7 @@ class TestRefreshToken:
         resp = client.post(
             "/auth/refresh",
             cookies={"refresh_token": "bad-token"},
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 401
         assert "Invalid or expired" in resp.json()["detail"]
@@ -478,6 +506,7 @@ class TestLogoutRevocation:
         resp = client.post(
             "/auth/logout",
             cookies={"access_token": "valid-jwt"},
+            headers=CSRF_HEADERS,
         )
         assert resp.status_code == 204
         mock_service.revoke_user_refresh_tokens.assert_called_once_with(TEST_USER_ID)

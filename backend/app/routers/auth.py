@@ -122,7 +122,7 @@ async def callback(
 
     auth_service = AuthService(session)
     try:
-        user = auth_service.authenticate(
+        _, code = auth_service.oauth_login(
             provider=oauth_provider,
             provider_account_id=provider_account_id,
             email=email,
@@ -132,14 +132,10 @@ async def callback(
     except EmailAlreadyRegisteredError:
         return RedirectResponse(f"{settings.frontend_url}/login?error=email_taken")
 
-    code = auth_service.create_auth_code(user.id)
-    session.commit()
-
     return RedirectResponse(f"{settings.frontend_url}/auth/callback?code={code}")
 
 
-@router.get("/config", response_model=AuthConfigResponse)
-async def auth_config() -> AuthConfigResponse:
+def auth_config() -> AuthConfigResponse:
     providers: list[str] = []
     if settings.google_client_id:
         providers.append("google")
@@ -151,9 +147,17 @@ async def auth_config() -> AuthConfigResponse:
     )
 
 
+router.add_api_route(
+    "/config",
+    auth_config,
+    methods=["GET"],
+    response_model=AuthConfigResponse,
+)
+
+
 @router.post("/register", response_model=TokenResponse)
 @limiter.limit("5/minute")
-async def register(
+def register(
     request: Request,
     body: RegisterRequest,
     session: Session = Depends(get_session),
@@ -162,11 +166,11 @@ async def register(
         raise HTTPException(403, detail="Password authentication is disabled")
     auth_service = AuthService(session)
     try:
-        user = auth_service.register(body.email, body.password, body.name)
+        user, refresh_raw = auth_service.register_with_refresh(
+            body.email, body.password, body.name
+        )
     except EmailAlreadyRegisteredError as exc:
         raise HTTPException(409, detail="Email already registered") from exc
-    refresh_raw = auth_service.create_refresh_token(user.id)
-    session.commit()
 
     access_token = create_access_token(user.id)
     return _token_response(access_token, refresh_raw)
@@ -174,7 +178,7 @@ async def register(
 
 @router.post("/login", response_model=TokenResponse)
 @limiter.limit("5/minute")
-async def login_password(
+def login_password(
     request: Request,
     body: LoginRequest,
     session: Session = Depends(get_session),
@@ -183,12 +187,9 @@ async def login_password(
         raise HTTPException(403, detail="Password authentication is disabled")
     auth_service = AuthService(session)
     try:
-        user = auth_service.authenticate_password(body.email, body.password)
+        user, refresh_raw = auth_service.login_with_refresh(body.email, body.password)
     except InvalidCredentialsError as exc:
         raise HTTPException(401, detail="Invalid email or password") from exc
-
-    refresh_raw = auth_service.create_refresh_token(user.id)
-    session.commit()
 
     access_token = create_access_token(user.id)
     return _token_response(access_token, refresh_raw)
@@ -196,23 +197,18 @@ async def login_password(
 
 @router.post("/token", response_model=TokenResponse)
 @limiter.limit("10/minute")
-async def exchange_token(
+def exchange_token(
     request: Request,
     body: TokenExchangeRequest,
     session: Session = Depends(get_session),
 ) -> JSONResponse:
     auth_service = AuthService(session)
     try:
-        user = auth_service.exchange_auth_code(body.code)
+        user, refresh_raw = auth_service.exchange_code_with_refresh(body.code)
     except InvalidAuthCodeError as exc:
         raise HTTPException(
             400, detail="Invalid or expired authorization code"
         ) from exc
-
-    refresh_raw = auth_service.create_refresh_token(user.id)
-    # Cleanup expired codes as a background task (out of hot path)
-    auth_service.cleanup_expired_codes()
-    session.commit()
 
     access_token = create_access_token(user.id)
     return _token_response(access_token, refresh_raw)
@@ -220,7 +216,7 @@ async def exchange_token(
 
 @router.post("/refresh", response_model=TokenResponse)
 @limiter.limit("30/minute")
-async def refresh_token(
+def refresh_token(
     request: Request,
     session: Session = Depends(get_session),
 ) -> JSONResponse:
@@ -232,14 +228,15 @@ async def refresh_token(
         user, new_raw = auth_service.rotate_refresh_token(raw_token)
     except InvalidRefreshTokenError as exc:
         raise HTTPException(401, detail="Invalid or expired refresh token") from exc
-    session.commit()
 
     access_token = create_access_token(user.id)
     return _token_response(access_token, new_raw)
 
 
 @router.get("/me", response_model=UserResponse)
-async def get_me(
+@limiter.limit("30/minute")
+def get_me(
+    request: Request,
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
 ) -> UserResponse:
@@ -254,7 +251,8 @@ async def get_me(
 
 
 @router.post("/logout", status_code=204)
-async def logout(
+@limiter.limit("10/minute")
+def logout(
     request: Request,
     session: Session = Depends(get_session),
 ) -> Response:
@@ -270,7 +268,6 @@ async def logout(
             user_id = uuid.UUID(payload["sub"])
             auth_service = AuthService(session)
             auth_service.revoke_user_refresh_tokens(user_id)
-            session.commit()
         except (pyjwt.InvalidTokenError, KeyError, ValueError):
             pass  # Token already invalid — nothing to revoke
         except Exception:
