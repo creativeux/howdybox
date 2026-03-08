@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import uuid
 from datetime import UTC, datetime
 
@@ -9,14 +10,18 @@ from app.models.user import (
     EmailAlreadyRegisteredError,
     InvalidAuthCodeError,
     InvalidCredentialsError,
+    InvalidRefreshTokenError,
     OAuthProvider,
     User,
     UserNotFoundError,
     UserResponse,
 )
 from app.password import hash_password, verify_password
-from app.repositories.user import UserRepository, _normalize_email
+from app.repositories.user import UserRepository
 from app.repositories.voipms_account import VoipmsAccountRepository
+from app.utils.email import normalize_email
+
+logger = logging.getLogger(__name__)
 
 
 class AuthService:
@@ -33,7 +38,7 @@ class AuthService:
         avatar_url: str,
     ) -> User:
         """Find or create user from OAuth profile."""
-        email = _normalize_email(email)
+        email = normalize_email(email)
 
         # 1. Check OAuthAccount by (provider, provider_account_id)
         oauth_account = self.repo.get_oauth_account(provider, provider_account_id)
@@ -67,7 +72,7 @@ class AuthService:
 
     def register(self, email: str, password: str, name: str) -> User:
         """Register a new user with email/password."""
-        email = _normalize_email(email)
+        email = normalize_email(email)
         existing = self.repo.get_by_email(email)
         if existing:
             raise EmailAlreadyRegisteredError()
@@ -79,12 +84,16 @@ class AuthService:
 
     def authenticate_password(self, email: str, password: str) -> User:
         """Validate email/password credentials."""
-        email = _normalize_email(email)
+        email = normalize_email(email)
         user = self.repo.get_by_email(email)
         if not user or not user.password_hash:
             raise InvalidCredentialsError()
-        if not verify_password(password, user.password_hash):
-            raise InvalidCredentialsError()
+        try:
+            if not verify_password(password, user.password_hash):
+                raise InvalidCredentialsError()
+        except ValueError:
+            logger.error("Corrupt password hash for user %s", user.id)
+            raise InvalidCredentialsError() from None
         return user
 
     def create_auth_code(self, user_id: uuid.UUID) -> str:
@@ -120,13 +129,13 @@ class AuthService:
         token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
         rt = self.repo.get_refresh_token_by_hash(token_hash)
         if not rt or rt.revoked:
-            raise InvalidAuthCodeError()
+            raise InvalidRefreshTokenError()
         if rt.expires_at.replace(tzinfo=None) < datetime.now(UTC).replace(tzinfo=None):
-            raise InvalidAuthCodeError()
+            raise InvalidRefreshTokenError()
         self.repo.revoke_refresh_token(rt)
         user = self.repo.get_by_id(rt.user_id)
         if user is None:
-            raise InvalidAuthCodeError()
+            raise InvalidRefreshTokenError()
         new_raw = self.repo.create_refresh_token(rt.user_id)
         return user, new_raw
 

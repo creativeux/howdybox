@@ -59,8 +59,7 @@ describe("apiFetch", () => {
       }),
     );
 
-    const result = await apiFetch("/api/balance");
-    expect(result).toBeUndefined();
+    await expect(apiFetch("/api/balance")).rejects.toThrow(ApiError);
     expect(window.location.href).toBe("/login");
   });
 

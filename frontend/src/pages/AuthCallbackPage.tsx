@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { exchangeCodeForToken } from "../api/auth";
+import { ApiError } from "../api/client";
 
 export function AuthCallbackPage() {
   const [searchParams] = useSearchParams();
@@ -23,8 +24,12 @@ export function AuthCallbackPage() {
         // Full reload to re-initialize AuthProvider with new token
         window.location.href = "/";
       })
-      .catch(() => {
-        setError("Authentication failed. Please try again.");
+      .catch((err) => {
+        const message =
+          err instanceof ApiError
+            ? err.message
+            : "Authentication failed. Please check your connection and try again.";
+        setError(message);
       });
   }, [searchParams, navigate]);
 

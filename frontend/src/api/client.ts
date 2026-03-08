@@ -37,7 +37,7 @@ export async function apiFetch<T>(
     // Redirect to login on auth failure (expired token, etc.)
     if (response.status === 401 && !path.startsWith("/auth/")) {
       window.location.href = "/login";
-      return undefined as T;
+      throw new ApiError(401, "Session expired");
     }
     throw new ApiError(response.status, message);
   }

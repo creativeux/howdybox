@@ -1,3 +1,4 @@
+import hashlib
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -130,3 +131,69 @@ class TestAuthCode:
         deleted = repo.cleanup_expired_codes()
         session.commit()
         assert deleted == 2
+
+
+class TestRefreshToken:
+    def test_create_and_get_by_hash(self, repo, session):
+        user = repo.create("alice@example.com", "Alice", "")
+        session.flush()
+        raw_token = repo.create_refresh_token(user.id)
+        session.commit()
+        assert isinstance(raw_token, str)
+        assert len(raw_token) > 32
+
+        token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+        rt = repo.get_refresh_token_by_hash(token_hash)
+        assert rt is not None
+        assert rt.user_id == user.id
+        assert rt.revoked is False
+
+    def test_get_nonexistent_hash(self, repo):
+        result = repo.get_refresh_token_by_hash("nonexistent-hash")
+        assert result is None
+
+    def test_revoke_refresh_token(self, repo, session):
+        user = repo.create("alice@example.com", "Alice", "")
+        session.flush()
+        raw_token = repo.create_refresh_token(user.id)
+        session.commit()
+
+        token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+        rt = repo.get_refresh_token_by_hash(token_hash)
+        assert rt is not None
+        repo.revoke_refresh_token(rt)
+        session.commit()
+
+        rt2 = repo.get_refresh_token_by_hash(token_hash)
+        assert rt2 is not None
+        assert rt2.revoked is True
+
+    def test_revoke_user_refresh_tokens(self, repo, session):
+        user = repo.create("alice@example.com", "Alice", "")
+        session.flush()
+        repo.create_refresh_token(user.id)
+        repo.create_refresh_token(user.id)
+        repo.create_refresh_token(user.id)
+        session.commit()
+
+        count = repo.revoke_user_refresh_tokens(user.id)
+        session.commit()
+        assert count == 3
+
+    def test_revoke_user_tokens_skips_already_revoked(self, repo, session):
+        user = repo.create("alice@example.com", "Alice", "")
+        session.flush()
+        raw = repo.create_refresh_token(user.id)
+        repo.create_refresh_token(user.id)
+        session.commit()
+
+        # Revoke one individually
+        token_hash = hashlib.sha256(raw.encode()).hexdigest()
+        rt = repo.get_refresh_token_by_hash(token_hash)
+        repo.revoke_refresh_token(rt)
+        session.commit()
+
+        # Bulk revoke should only affect the un-revoked one
+        count = repo.revoke_user_refresh_tokens(user.id)
+        session.commit()
+        assert count == 1
