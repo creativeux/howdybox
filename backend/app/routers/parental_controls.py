@@ -1,4 +1,5 @@
 import logging
+import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
@@ -8,6 +9,7 @@ from sqlmodel import Session
 
 from app.clients.voipms import VoipMsError
 from app.db import get_session
+from app.dependencies import get_voipms_client
 from app.models.parental_controls import (
     AddContactRequest,
     AlreadyDisabledError,
@@ -37,13 +39,17 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/phones/{did}")
 account_router = APIRouter(prefix="/api/v1/account")
 
+# Placeholder user_id until auth is implemented (CD-001)
+PLACEHOLDER_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
+
 
 @asynccontextmanager
 async def parental_controls_service(
     session: Session,
 ) -> AsyncGenerator[ParentalControlsService, None]:
     """Yield a ParentalControlsService, handling common VoIP.ms errors."""
-    service = ParentalControlsService(session)
+    client = get_voipms_client(session, PLACEHOLDER_USER_ID)
+    service = ParentalControlsService(session, client)
     try:
         yield service
     except VoipMsError as exc:
@@ -67,9 +73,12 @@ async def parental_controls_service(
 
 
 @asynccontextmanager
-async def account_service() -> AsyncGenerator[AccountService, None]:
+async def account_service(
+    session: Session,
+) -> AsyncGenerator[AccountService, None]:
     """Yield an AccountService, handling common VoIP.ms errors."""
-    service = AccountService()
+    client = get_voipms_client(session, PLACEHOLDER_USER_ID)
+    service = AccountService(client)
     try:
         yield service
     except VoipMsError as exc:
@@ -301,12 +310,16 @@ async def delete_schedule(
 
 
 @account_router.get("/dids", response_model=list[DIDOption])
-async def list_dids() -> list[DIDOption]:
-    async with account_service() as service:
+async def list_dids(
+    session: Session = Depends(get_session),
+) -> list[DIDOption]:
+    async with account_service(session) as service:
         return await service.list_dids()
 
 
 @account_router.get("/voicemails", response_model=list[VoicemailOption])
-async def list_voicemails() -> list[VoicemailOption]:
-    async with account_service() as service:
+async def list_voicemails(
+    session: Session = Depends(get_session),
+) -> list[VoicemailOption]:
+    async with account_service(session) as service:
         return await service.list_voicemails()

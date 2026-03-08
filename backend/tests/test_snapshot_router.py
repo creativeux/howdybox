@@ -35,6 +35,12 @@ def client(db_session):
     app.dependency_overrides.clear()
 
 
+@pytest.fixture(autouse=True)
+def _mock_get_client():
+    with patch("app.routers.diagnostics.get_voipms_client"):
+        yield
+
+
 def _seed_snapshot(session, **kwargs):
     defaults = {
         "did": "5551234567",

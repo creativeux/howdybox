@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import uuid
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
@@ -10,6 +11,7 @@ from sqlmodel import Session
 
 from app.clients.voipms import VoipMsError
 from app.db import get_session
+from app.dependencies import get_voipms_client
 from app.models.diagnostics import DiagnosticsResponse
 from app.models.remediation import RegistrationIntervalStatus, RemediationResult
 from app.models.snapshot import (
@@ -25,6 +27,9 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
+# Placeholder user_id until auth is implemented (CD-001)
+PLACEHOLDER_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
+
 
 @router.get("/api/diagnostics", response_model=DiagnosticsResponse)
 async def get_diagnostics(
@@ -35,7 +40,8 @@ async def get_diagnostics(
     if account is not None and not account.strip():
         raise HTTPException(400, detail="Account parameter cannot be empty")
 
-    service = DiagnosticsService(session=session)
+    client = get_voipms_client(session, PLACEHOLDER_USER_ID)
+    service = DiagnosticsService(client, session=session)
     try:
         return await service.run_diagnostics(account=account, did=did)
     except VoipMsError as exc:
@@ -66,7 +72,8 @@ async def capture_snapshot(
     if did is not None and not did.strip():
         raise HTTPException(400, detail="DID parameter cannot be empty")
 
-    service = SnapshotService(session)
+    client = get_voipms_client(session, PLACEHOLDER_USER_ID)
+    service = SnapshotService(session, client)
 
     async def event_stream():  # type: ignore[no-untyped-def]
         try:
@@ -105,11 +112,13 @@ async def capture_snapshot(
 )
 async def check_registration_interval(
     account: str | None = None,
+    session: Session = Depends(get_session),
 ) -> RegistrationIntervalStatus:
     if account is not None and not account.strip():
         raise HTTPException(400, detail="Account parameter cannot be empty")
 
-    service = RemediationService()
+    client = get_voipms_client(session, PLACEHOLDER_USER_ID)
+    service = RemediationService(client)
     try:
         return await service.check_registration_interval(sub_account=account)
     except VoipMsError as exc:
@@ -136,11 +145,13 @@ async def check_registration_interval(
 )
 async def fix_registration_interval(
     account: str | None = None,
+    session: Session = Depends(get_session),
 ) -> RemediationResult:
     if account is not None and not account.strip():
         raise HTTPException(400, detail="Account parameter cannot be empty")
 
-    service = RemediationService()
+    client = get_voipms_client(session, PLACEHOLDER_USER_ID)
+    service = RemediationService(client)
     try:
         return await service.fix_registration_interval(sub_account=account)
     except VoipMsError as exc:
@@ -173,7 +184,8 @@ async def sync_parental_controls(
     if not did.strip():
         raise HTTPException(400, detail="DID parameter cannot be empty")
 
-    service = RemediationService(session=session)
+    client = get_voipms_client(session, PLACEHOLDER_USER_ID)
+    service = RemediationService(client, session=session)
     try:
         return await service.sync_parental_controls(did=did)
     except VoipMsError as exc:
@@ -199,7 +211,8 @@ async def list_snapshots(
     session: Session = Depends(get_session),
 ) -> list[SnapshotSummary]:
     try:
-        service = SnapshotService(session)
+        client = get_voipms_client(session, PLACEHOLDER_USER_ID)
+        service = SnapshotService(session, client)
         return service.list_snapshots(did=did)
     except SQLAlchemyError as exc:
         logger.error("Failed to list snapshots: %s", exc, exc_info=True)
@@ -215,7 +228,8 @@ async def get_snapshot(
     session: Session = Depends(get_session),
 ) -> SnapshotReport:
     try:
-        service = SnapshotService(session)
+        client = get_voipms_client(session, PLACEHOLDER_USER_ID)
+        service = SnapshotService(session, client)
         report = service.get_report(snapshot_id)
         if report is None:
             raise HTTPException(404, detail="Snapshot not found")

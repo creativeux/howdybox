@@ -1,9 +1,13 @@
 import logging
+import uuid
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from sqlmodel import Session
 
 from app.clients.voipms import VoipMsError
+from app.db import get_session
+from app.dependencies import get_voipms_client
 from app.models.balance import AccountBalance
 from app.services.balance import BalanceService
 
@@ -11,10 +15,16 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
+# Placeholder user_id until auth is implemented (CD-001)
+PLACEHOLDER_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
+
 
 @router.get("/api/balance", response_model=AccountBalance)
-async def get_balance() -> AccountBalance:
-    service = BalanceService()
+async def get_balance(
+    session: Session = Depends(get_session),
+) -> AccountBalance:
+    client = get_voipms_client(session, PLACEHOLDER_USER_ID)
+    service = BalanceService(client)
     try:
         return await service.get_balance()
     except VoipMsError as exc:
