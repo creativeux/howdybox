@@ -9,7 +9,6 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import Session, select
 
 from app.clients.voipms import VoipMsClient
-from app.config import settings
 from app.models.snapshot import (
     AnomalyFlag,
     DiagnosticSnapshot,
@@ -43,13 +42,14 @@ def _collect_raw(
 
 
 class SnapshotService:
-    def __init__(self, session: Session) -> None:
+    def __init__(self, session: Session, client: VoipMsClient | None = None) -> None:
         self._session = session
-        self._client = VoipMsClient()
+        self._client = client
         self._repo = SnapshotRepository()
 
     async def close(self) -> None:
-        await self._client.close()
+        if self._client is not None:
+            await self._client.close()
 
     def _build_pc_context(self, did: str | None) -> dict[str, Any] | None:
         """Build parental controls context dict for anomaly checks."""
@@ -118,7 +118,12 @@ class SnapshotService:
         account: str | None = None,
         did: str | None = None,
     ) -> AsyncGenerator[SnapshotProgress | SnapshotReport, None]:
-        default_sub = account or settings.voipms_sub_account
+        if self._client is None:
+            raise RuntimeError("VoipMsClient required for capture()")
+
+        # Empty string is an acceptable initial default — the snapshot
+        # resolves the correct sub-account from DID routing in phase 1a.
+        default_sub = account or ""
 
         snapshot_row = DiagnosticSnapshot(
             sub_account=default_sub,

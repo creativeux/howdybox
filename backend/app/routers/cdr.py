@@ -3,9 +3,12 @@ import re
 from datetime import date
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from sqlmodel import Session
 
 from app.clients.voipms import VoipMsError
+from app.db import get_session
+from app.dependencies import PLACEHOLDER_USER_ID, get_voipms_client
 from app.models.cdr import CallDisposition, CallLogResponse
 from app.services.cdr import CDRService
 
@@ -32,6 +35,7 @@ async def get_calls(
     timezone: int = 0,
     disposition: CallDisposition | None = None,
     did: str | None = None,
+    session: Session = Depends(get_session),
 ) -> CallLogResponse:
     if date_from is not None:
         _validate_date(date_from, "date_from")
@@ -44,7 +48,8 @@ async def get_calls(
     if not (-12 <= timezone <= 13):
         raise HTTPException(400, detail="Timezone offset must be between -12 and 13")
 
-    service = CDRService()
+    client = get_voipms_client(session, PLACEHOLDER_USER_ID)
+    service = CDRService(client)
     try:
         return await service.get_call_log(
             date_from=date_from,

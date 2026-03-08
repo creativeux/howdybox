@@ -18,27 +18,39 @@ app.dependency_overrides[get_session] = get_mock_session
 client = TestClient(app)
 
 
-@patch("app.routers.health.VoipMsClient")
-def test_health_returns_ok(mock_client_cls):
-    instance = MagicMock()
-    instance.get_servers_info = AsyncMock(return_value=None)
-    instance.close = AsyncMock()
-    mock_client_cls.return_value = instance
+def _mock_httpx(head_side_effect=None):
+    """Return a patched httpx.AsyncClient context manager."""
+    mock_http = AsyncMock()
+    if head_side_effect:
+        mock_http.head.side_effect = head_side_effect
+    else:
+        mock_resp = MagicMock()
+        mock_resp.raise_for_status = MagicMock()
+        mock_http.head.return_value = mock_resp
+
+    mock_ctx = MagicMock()
+    mock_ctx.__aenter__ = AsyncMock(return_value=mock_http)
+    mock_ctx.__aexit__ = AsyncMock(return_value=False)
+    return mock_ctx
+
+
+@patch("app.routers.health.httpx.AsyncClient")
+def test_health_returns_ok(mock_http_cls):
+    mock_http_cls.return_value = _mock_httpx()
 
     response = client.get("/api/health")
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "ok"
     assert data["database"] == "connected"
-    assert data["voipms"] == "connected"
+    assert data["voipms"] == "reachable"
 
 
-@patch("app.routers.health.VoipMsClient")
-def test_health_voipms_unavailable(mock_client_cls):
-    instance = MagicMock()
-    instance.get_servers_info = AsyncMock(side_effect=httpx.ReadTimeout("timeout"))
-    instance.close = AsyncMock()
-    mock_client_cls.return_value = instance
+@patch("app.routers.health.httpx.AsyncClient")
+def test_health_voipms_unavailable(mock_http_cls):
+    mock_http_cls.return_value = _mock_httpx(
+        head_side_effect=httpx.ReadTimeout("timeout")
+    )
 
     response = client.get("/api/health")
     assert response.status_code == 200

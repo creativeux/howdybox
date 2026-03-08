@@ -10,6 +10,7 @@ from sqlmodel import Session
 
 from app.clients.voipms import VoipMsError
 from app.db import get_session
+from app.dependencies import PLACEHOLDER_USER_ID, get_voipms_client
 from app.models.diagnostics import DiagnosticsResponse
 from app.models.remediation import RegistrationIntervalStatus, RemediationResult
 from app.models.snapshot import (
@@ -35,7 +36,8 @@ async def get_diagnostics(
     if account is not None and not account.strip():
         raise HTTPException(400, detail="Account parameter cannot be empty")
 
-    service = DiagnosticsService(session=session)
+    client = get_voipms_client(session, PLACEHOLDER_USER_ID)
+    service = DiagnosticsService(client, session=session)
     try:
         return await service.run_diagnostics(account=account, did=did)
     except VoipMsError as exc:
@@ -66,7 +68,8 @@ async def capture_snapshot(
     if did is not None and not did.strip():
         raise HTTPException(400, detail="DID parameter cannot be empty")
 
-    service = SnapshotService(session)
+    client = get_voipms_client(session, PLACEHOLDER_USER_ID)
+    service = SnapshotService(session, client)
 
     async def event_stream():  # type: ignore[no-untyped-def]
         try:
@@ -105,11 +108,13 @@ async def capture_snapshot(
 )
 async def check_registration_interval(
     account: str | None = None,
+    session: Session = Depends(get_session),
 ) -> RegistrationIntervalStatus:
     if account is not None and not account.strip():
         raise HTTPException(400, detail="Account parameter cannot be empty")
 
-    service = RemediationService()
+    client = get_voipms_client(session, PLACEHOLDER_USER_ID)
+    service = RemediationService(client)
     try:
         return await service.check_registration_interval(sub_account=account)
     except VoipMsError as exc:
@@ -136,11 +141,13 @@ async def check_registration_interval(
 )
 async def fix_registration_interval(
     account: str | None = None,
+    session: Session = Depends(get_session),
 ) -> RemediationResult:
     if account is not None and not account.strip():
         raise HTTPException(400, detail="Account parameter cannot be empty")
 
-    service = RemediationService()
+    client = get_voipms_client(session, PLACEHOLDER_USER_ID)
+    service = RemediationService(client)
     try:
         return await service.fix_registration_interval(sub_account=account)
     except VoipMsError as exc:
@@ -173,7 +180,8 @@ async def sync_parental_controls(
     if not did.strip():
         raise HTTPException(400, detail="DID parameter cannot be empty")
 
-    service = RemediationService(session=session)
+    client = get_voipms_client(session, PLACEHOLDER_USER_ID)
+    service = RemediationService(client, session=session)
     try:
         return await service.sync_parental_controls(did=did)
     except VoipMsError as exc:

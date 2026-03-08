@@ -275,12 +275,17 @@ class WizardService:
     # --- Step 2: Account Connection ---
 
     async def get_server_ip(self) -> ServerIPResponse:
-        client = VoipMsClient()
+        """Fetch this server's public IP via ipify (no VoIP.ms credentials needed)."""
         try:
-            result = await client.get_ip()
-            return ServerIPResponse(ip=result.ip)
-        finally:
-            await client.close()
+            async with httpx.AsyncClient(timeout=10.0) as http:
+                resp = await http.get("https://api.ipify.org?format=json")
+                resp.raise_for_status()
+                return ServerIPResponse(ip=resp.json()["ip"])
+        except (httpx.HTTPError, httpx.TimeoutException, KeyError) as exc:
+            logger.error("Failed to determine server IP via ipify: %s", exc)
+            raise WizardStateError(
+                "Unable to determine server IP address. Please try again."
+            ) from exc
 
     async def connect_account(
         self,

@@ -19,8 +19,6 @@ services:
     build: ./backend
     environment:
       DATABASE_URL: postgresql://howdybox:howdybox@db:5432/howdybox
-      VOIPMS_USERNAME: ${VOIPMS_USERNAME:-}
-      VOIPMS_PASSWORD: ${VOIPMS_PASSWORD:-}
     ports:
       - "8000:8000"
     depends_on:

@@ -1,6 +1,7 @@
 from unittest.mock import AsyncMock, patch
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from app.clients.voipms import VoipMsError
@@ -8,6 +9,12 @@ from app.main import app
 from app.models.cdr import CallLogResponse, CallStats
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def _mock_get_client():
+    with patch("app.routers.cdr.get_voipms_client"):
+        yield
 
 
 def _empty_response() -> CallLogResponse:

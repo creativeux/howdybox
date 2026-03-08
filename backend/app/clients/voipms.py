@@ -3,7 +3,6 @@ from typing import Any
 
 import httpx
 
-from app.config import settings
 from app.models.balance import VoipMsBalanceResponse
 from app.models.cdr import VoipMsCDRResponse
 from app.models.diagnostics import (
@@ -58,11 +57,11 @@ class VoipMsError(Exception):
 class VoipMsClient:
     def __init__(
         self,
-        username: str = "",
-        password: str = "",
+        username: str,
+        password: str,
     ):
-        self._username = username or settings.voipms_username
-        self._password = password or settings.voipms_password
+        self._username = username
+        self._password = password
         self._http = httpx.AsyncClient(timeout=30.0)
 
     async def _call(self, method: str, **params: str) -> dict[str, Any]:

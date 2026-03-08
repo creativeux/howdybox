@@ -12,7 +12,7 @@ export function Dashboard() {
   const allHealthy =
     health.data?.status === "ok" &&
     health.data?.database === "connected" &&
-    health.data?.voipms === "connected";
+    health.data?.voipms === "reachable";
 
   return (
     <div className="relative font-sans">
@@ -126,7 +126,7 @@ export function Dashboard() {
               <span className="flex items-center gap-1.5 text-xs text-[#8c7e6e]">
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
-                    health.data.voipms === "connected"
+                    health.data.voipms === "reachable"
                       ? "bg-[#2d7a4f]"
                       : "bg-[#b83d2e]"
                   }`}

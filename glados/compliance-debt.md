@@ -14,12 +14,12 @@ Tracks architectural decisions that defer compliance requirements. Each entry mu
 - **Priority**: P1 — must fix before any deployment with real data
 
 ## CD-002: VoIP.ms credentials in plaintext .env
-- **Status**: Open
-- **Phase**: Boilerplate scaffold
-- **What**: VoIP.ms API credentials stored in `.env` file, loaded via Pydantic BaseSettings. No secrets manager integration.
-- **Why**: Simplest approach for local dev and initial Docker deployment.
+- **Status**: Partially resolved
+- **Phase**: Boilerplate scaffold → Env var removal chore
+- **What**: VoIP.ms API credentials were stored in `.env` file, loaded via Pydantic BaseSettings. No secrets manager integration.
+- **Resolution**: Credentials now stored per-user in the DB, encrypted with Fernet. `ENCRYPTION_KEY` is still in `.env`.
+- **Remaining**: For hosted deployment, migrate `ENCRYPTION_KEY` to a secrets manager (AWS Secrets Manager, Vault, or platform-native like Railway/Fly secrets). `.env` remains acceptable for self-hosted/local dev.
 - **Affects**: SOC 2 (secret management), NIST (SC family)
-- **Remediation**: For hosted deployment, migrate to a secrets manager (AWS Secrets Manager, Vault, or platform-native like Railway/Fly secrets). `.env` remains acceptable for self-hosted/local dev.
 - **Priority**: P2 — must fix before hosted/paid service
 
 ## CD-003: No structured logging or audit trail
@@ -66,3 +66,12 @@ Tracks architectural decisions that defer compliance requirements. Each entry mu
 - **Affects**: Type drift risk between backend and frontend
 - **Remediation**: Configure orval to generate TypeScript types and request functions from FastAPI's OpenAPI spec. Replace hand-written types with generated ones. Add `pnpm run generate-api` to CI.
 - **Priority**: P2 — should fix before adding more API endpoints
+
+## CD-008: Hardcoded placeholder user identity for credential lookup
+- **Status**: Open
+- **Phase**: Env var removal chore
+- **What**: All routers use `PLACEHOLDER_USER_ID` (a hardcoded UUID) to look up VoIP.ms credentials from the DB. This means every API request implicitly assumes a single user identity, with no actual authentication.
+- **Why**: Auth (CD-001) is not yet implemented. The env var removal required per-user credential lookup, so a placeholder was introduced as a bridge.
+- **Affects**: SOC 2 (access control, identity), NIST (AC/IA families), COPPA (parental verification)
+- **Remediation**: When auth is implemented (CD-001), replace `PLACEHOLDER_USER_ID` with the authenticated user's ID from the session/token. Remove the constant from `dependencies.py`.
+- **Priority**: P1 — must fix before any deployment with real data (blocked by CD-001)

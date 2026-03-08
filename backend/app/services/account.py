@@ -3,8 +3,8 @@ from app.models.parental_controls import DIDOption, VoicemailOption
 
 
 class AccountService:
-    def __init__(self) -> None:
-        self._client = VoipMsClient()
+    def __init__(self, client: VoipMsClient) -> None:
+        self._client = client
 
     async def close(self) -> None:
         await self._client.close()
