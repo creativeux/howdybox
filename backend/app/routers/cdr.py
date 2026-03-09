@@ -9,7 +9,11 @@ from sqlmodel import Session
 
 from app.clients.voipms import VoipMsError
 from app.db import get_session
-from app.dependencies import get_current_account_id, get_voipms_client
+from app.dependencies import (
+    get_current_account_id,
+    get_voipms_client,
+    get_voipms_client_for_phone,
+)
 from app.models.cdr import CallDisposition, CallLogResponse
 from app.services.cdr import CDRService
 
@@ -50,7 +54,11 @@ async def get_calls(
     if not (-12 <= timezone <= 13):
         raise HTTPException(400, detail="Timezone offset must be between -12 and 13")
 
-    client = get_voipms_client(session, account_id)
+    client = (
+        get_voipms_client_for_phone(session, did, account_id)
+        if did
+        else get_voipms_client(session, account_id)
+    )
     service = CDRService(client)
     try:
         return await service.get_call_log(

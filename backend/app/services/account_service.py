@@ -14,10 +14,10 @@ from app.models.account import (
     LastMemberError,
     MemberNotFoundError,
     TooManyInvitationsError,
-    UserBelongsToAnotherAccountError,
 )
 from app.models.user import User
 from app.repositories.account import AccountRepository
+from app.repositories.phone import PhoneRepository
 from app.repositories.user import UserRepository
 
 logger = logging.getLogger(__name__)
@@ -30,6 +30,7 @@ class AccountService:
         self._session = session
         self._repo = AccountRepository(session)
         self._user_repo = UserRepository(session)
+        self._phone_repo = PhoneRepository(session)
 
     def create_account_for_user(self, user_id: uuid.UUID, name: str) -> Account:
         """Create a new account and add the user as first member."""
@@ -45,14 +46,9 @@ class AccountService:
     ) -> InviteResult:
         """Invite a user by email to join the account.
 
-        If user exists and has no account: link immediately.
-        If user exists and is already in this account:
-            raise AlreadyMemberError.
-        If user exists and is in another account:
-            raise UserBelongsToAnotherAccountError.
-        If user does not exist: create pending invitation.
-        If pending invitation already exists for this email+account:
-            raise InvitationAlreadyPendingError.
+        Always creates a pending invitation that must be accepted,
+        except for brand-new users with no account (auto-linked on
+        registration via _link_user_to_account).
         """
         pending_count = self._repo.count_pending_invitations(account_id)
         if pending_count >= MAX_PENDING_INVITATIONS:
@@ -67,19 +63,10 @@ class AccountService:
         user = self._user_repo.get_by_email(email)
         if user:
             membership = self._repo.get_membership_by_user(user.id)
-            if membership:
-                if membership.account_id == account_id:
-                    raise AlreadyMemberError()
-                raise UserBelongsToAnotherAccountError()
-            # User exists but has no account — link immediately
-            self._repo.create_membership(account_id, user.id)
-            # Create a fulfilled invitation for the audit trail
-            invitation = self._repo.create_invitation(account_id, invited_by, email)
-            self._repo.fulfill_invitation(invitation)
-            self._session.commit()
-            return InviteResult(status="linked", email=email)
+            if membership and membership.account_id == account_id:
+                raise AlreadyMemberError()
 
-        # User does not exist — create pending invitation
+        # Create pending invitation (whether user exists or not)
         self._repo.create_invitation(account_id, invited_by, email)
         self._session.commit()
         return InviteResult(status="invited", email=email)
@@ -125,6 +112,98 @@ class AccountService:
             raise InvitationNotFoundError()
         if invitation.status != InvitationStatus.PENDING:
             raise InvitationNotFoundError()
+        self._repo.cancel_invitation(invitation)
+        self._session.commit()
+
+    def get_incoming_invitations(self, user_id: uuid.UUID) -> list[dict]:
+        """Return pending invitations addressed to this user's email.
+
+        Includes the user's current phone count and account name so
+        the UI can explain what will be migrated on accept.
+        """
+        user = self._user_repo.get_by_id(user_id)
+        if not user:
+            return []
+
+        # Resolve user's current account context
+        membership = self._repo.get_membership_by_user(user_id)
+        your_phone_count = 0
+        your_account_name = ""
+        if membership:
+            your_phone_count = len(
+                self._phone_repo.get_by_account(membership.account_id)
+            )
+            current_account = self._repo.get_account(membership.account_id)
+            if current_account:
+                your_account_name = current_account.name
+
+        invitations = self._repo.get_pending_invitations_for_email(user.email)
+        result = []
+        for inv in invitations:
+            account = self._repo.get_account(inv.account_id)
+            inviter = self._user_repo.get_by_id(inv.invited_by_user_id)
+            result.append(
+                {
+                    "invitation": inv,
+                    "account": account,
+                    "inviter": inviter,
+                    "your_phone_count": your_phone_count,
+                    "your_account_name": your_account_name,
+                }
+            )
+        return result
+
+    def accept_invitation(
+        self,
+        invitation_id: uuid.UUID,
+        user_id: uuid.UUID,
+    ) -> None:
+        """Accept a pending invitation.
+
+        Moves the user (and their account's resources) to the
+        inviting account.
+        """
+        invitation = self._repo.get_invitation(invitation_id)
+        if not invitation or invitation.status != InvitationStatus.PENDING:
+            raise InvitationNotFoundError()
+
+        user = self._user_repo.get_by_id(user_id)
+        if not user or user.email != invitation.email:
+            raise InvitationNotFoundError()
+
+        old_membership = self._repo.get_membership_by_user(user_id)
+        old_account_id = old_membership.account_id if old_membership else None
+
+        # Move resources from old account before removing membership
+        if old_account_id:
+            self._repo.migrate_account_resources(old_account_id, invitation.account_id)
+            self._repo.remove_membership(old_membership)
+
+        self._repo.create_membership(invitation.account_id, user_id)
+        self._repo.fulfill_invitation(invitation)
+
+        # Cancel any other pending invitations for this email
+        other_invitations = self._repo.get_pending_invitations_for_email(user.email)
+        for other in other_invitations:
+            if other.id != invitation_id:
+                self._repo.cancel_invitation(other)
+
+        self._session.commit()
+
+    def decline_invitation(
+        self,
+        invitation_id: uuid.UUID,
+        user_id: uuid.UUID,
+    ) -> None:
+        """Decline a pending invitation."""
+        invitation = self._repo.get_invitation(invitation_id)
+        if not invitation or invitation.status != InvitationStatus.PENDING:
+            raise InvitationNotFoundError()
+
+        user = self._user_repo.get_by_id(user_id)
+        if not user or user.email != invitation.email:
+            raise InvitationNotFoundError()
+
         self._repo.cancel_invitation(invitation)
         self._session.commit()
 

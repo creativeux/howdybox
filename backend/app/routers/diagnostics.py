@@ -15,6 +15,7 @@ from app.dependencies import (
     get_current_account_id,
     get_current_user_id,
     get_voipms_client,
+    get_voipms_client_for_phone,
 )
 from app.models.diagnostics import DiagnosticsResponse
 from app.models.remediation import RegistrationIntervalStatus, RemediationResult
@@ -42,7 +43,11 @@ async def get_diagnostics(
     if account is not None and not account.strip():
         raise HTTPException(400, detail="Account parameter cannot be empty")
 
-    client = get_voipms_client(session, account_id)
+    client = (
+        get_voipms_client_for_phone(session, did, account_id)
+        if did
+        else get_voipms_client(session, account_id)
+    )
     service = DiagnosticsService(client, session=session)
     try:
         return await service.run_diagnostics(account=account, did=did)
@@ -76,7 +81,11 @@ async def capture_snapshot(
     if did is not None and not did.strip():
         raise HTTPException(400, detail="DID parameter cannot be empty")
 
-    client = get_voipms_client(session, account_id)
+    client = (
+        get_voipms_client_for_phone(session, did, account_id)
+        if did
+        else get_voipms_client(session, account_id)
+    )
     service = SnapshotService(session, client)
 
     async def event_stream():  # type: ignore[no-untyped-def]
@@ -193,7 +202,7 @@ async def sync_parental_controls(
     if not did.strip():
         raise HTTPException(400, detail="DID parameter cannot be empty")
 
-    client = get_voipms_client(session, account_id)
+    client = get_voipms_client_for_phone(session, did, account_id)
     service = RemediationService(client, session=session)
     try:
         return await service.sync_parental_controls(did=did)

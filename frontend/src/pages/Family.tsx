@@ -1,12 +1,19 @@
 import { useState } from "react";
 import { useAuth } from "../hooks/useAuth";
 import {
+  useAcceptInvitation,
   useCancelInvitation,
+  useDeclineInvitation,
+  useIncomingInvitations,
   useInviteMember,
   useInvitations,
   useMembers,
 } from "../hooks/useAccount";
-import type { Invitation, Member } from "../hooks/useAccount";
+import type {
+  IncomingInvitation,
+  Invitation,
+  Member,
+} from "../hooks/useAccount";
 
 // --- Sub-components ---
 
@@ -61,8 +68,6 @@ function InvitationRow({
   onCancel: () => void;
   cancelling: boolean;
 }) {
-  const isPending = invitation.status === "pending";
-
   return (
     <div className="flex items-center gap-3 rounded-xl border border-dashed border-[#e0d8ca] bg-[#faf7f2]/60 px-4 py-3">
       <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#f0ece4] text-[#b0a494]">
@@ -85,33 +90,85 @@ function InvitationRow({
           {invitation.email}
         </p>
         <p className="text-xs text-[#b0a494]">
-          {isPending ? (
-            <span className="inline-flex items-center gap-1">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#c27d0e]" />
-              Pending
-            </span>
-          ) : invitation.status === "fulfilled" ? (
-            <span className="inline-flex items-center gap-1">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#2d7a4f]" />
-              Joined
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#b0a494]" />
-              Cancelled
-            </span>
-          )}
+          <span className="inline-flex items-center gap-1">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#c27d0e]" />
+            Pending
+          </span>
         </p>
       </div>
-      {isPending && (
-        <button
-          onClick={onCancel}
-          disabled={cancelling}
-          className="rounded-lg border border-[#e0d8ca] px-2.5 py-1 text-xs font-medium text-[#8c7e6e] transition-colors hover:border-[#b83d2e]/30 hover:text-[#b83d2e] disabled:opacity-50"
+      <button
+        onClick={onCancel}
+        disabled={cancelling}
+        className="rounded-lg border border-[#e0d8ca] px-2.5 py-1 text-xs font-medium text-[#8c7e6e] transition-colors hover:border-[#b83d2e]/30 hover:text-[#b83d2e] disabled:opacity-50"
+      >
+        {cancelling ? "Cancelling…" : "Cancel"}
+      </button>
+    </div>
+  );
+}
+
+function IncomingInvitationRow({
+  invitation,
+  onAccept,
+  onDecline,
+  accepting,
+  declining,
+}: {
+  invitation: IncomingInvitation;
+  onAccept: () => void;
+  onDecline: () => void;
+  accepting: boolean;
+  declining: boolean;
+}) {
+  return (
+    <div className="flex items-center gap-3 rounded-xl border-[1.5px] border-[#c27d0e]/30 bg-[#fdfcf9] px-4 py-3">
+      <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#c27d0e]/10 text-[#c27d0e]">
+        <svg
+          className="h-4 w-4"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          strokeWidth={1.8}
         >
-          {cancelling ? "Cancelling…" : "Cancel"}
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M18 18.72a9.094 9.094 0 003.741-.479 3 3 0 00-4.682-2.72m.94 3.198l.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0112 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 016 18.719m12 0a5.971 5.971 0 00-.941-3.197m0 0A5.995 5.995 0 0012 12.75a5.995 5.995 0 00-5.058 2.772m0 0a3 3 0 00-4.681 2.72 8.986 8.986 0 003.74.477m.94-3.197a5.971 5.971 0 00-.94 3.197M15 6.75a3 3 0 11-6 0 3 3 0 016 0zm6 3a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0zm-13.5 0a2.25 2.25 0 11-4.5 0 2.25 2.25 0 014.5 0z"
+          />
+        </svg>
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium text-[#2c2316]">
+          Join {invitation.account_name}
+        </p>
+        <p className="text-xs text-[#b0a494]">
+          Invited by {invitation.invited_by.name}
+        </p>
+        {invitation.your_phone_count > 0 && (
+          <p className="mt-1 text-xs text-[#8c7e6e]">
+            Your {invitation.your_phone_count} phone
+            {invitation.your_phone_count > 1 ? "s" : ""} will move from{" "}
+            <span className="font-medium">{invitation.your_account_name}</span>{" "}
+            to <span className="font-medium">{invitation.account_name}</span>
+          </p>
+        )}
+      </div>
+      <div className="flex items-center gap-2">
+        <button
+          onClick={onAccept}
+          disabled={accepting || declining}
+          className="rounded-lg bg-[#2c2316] px-3 py-1 text-xs font-medium text-[#f0ece4] transition-all hover:bg-[#3d3226] active:scale-[0.97] disabled:opacity-50"
+        >
+          {accepting ? "Joining…" : "Accept"}
         </button>
-      )}
+        <button
+          onClick={onDecline}
+          disabled={accepting || declining}
+          className="rounded-lg border border-[#e0d8ca] px-3 py-1 text-xs font-medium text-[#8c7e6e] transition-colors hover:border-[#b83d2e]/30 hover:text-[#b83d2e] disabled:opacity-50"
+        >
+          {declining ? "Declining…" : "Decline"}
+        </button>
+      </div>
     </div>
   );
 }
@@ -164,15 +221,16 @@ function InviteForm() {
 // --- Main page ---
 
 export function Family() {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
   const members = useMembers();
   const invitations = useInvitations();
+  const incoming = useIncomingInvitations();
   const { cancel, isPending: cancelPending } = useCancelInvitation();
+  const { accept, isPending: acceptPending } = useAcceptInvitation();
+  const { decline, isPending: declinePending } = useDeclineInvitation();
 
   const pendingInvitations =
     invitations.data?.filter((i) => i.status === "pending") ?? [];
-  const pastInvitations =
-    invitations.data?.filter((i) => i.status !== "pending") ?? [];
 
   return (
     <div className="relative font-sans">
@@ -193,6 +251,46 @@ export function Family() {
         </header>
 
         <div className="mx-auto max-w-2xl space-y-8">
+          {/* Incoming invitations */}
+          {incoming.data && incoming.data.length > 0 && (
+            <section>
+              <div className="mb-3 flex items-center gap-2">
+                <h2 className="text-sm font-semibold uppercase tracking-wider text-[#8c7e6e]">
+                  You've been invited
+                </h2>
+                <span className="rounded-full bg-[#c27d0e]/10 px-2 py-0.5 text-[10px] font-medium text-[#c27d0e]">
+                  {incoming.data.length}
+                </span>
+              </div>
+              <div className="space-y-2">
+                {incoming.data.map((inv) => (
+                  <IncomingInvitationRow
+                    key={inv.id}
+                    invitation={inv}
+                    onAccept={() => accept(inv.id).then(refreshUser)}
+                    onDecline={() => decline(inv.id)}
+                    accepting={acceptPending}
+                    declining={declinePending}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Invite */}
+          <section>
+            <h2 className="mb-3 text-sm font-semibold uppercase tracking-wider text-[#8c7e6e]">
+              Invite a family member
+            </h2>
+            <div className="rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9] p-5">
+              <p className="mb-3 text-sm text-[#8c7e6e]">
+                They'll get access to your household when they create an account
+                with this email.
+              </p>
+              <InviteForm />
+            </div>
+          </section>
+
           {/* Members */}
           <section>
             <div className="mb-3 flex items-center gap-2">
@@ -240,20 +338,6 @@ export function Family() {
             )}
           </section>
 
-          {/* Invite */}
-          <section>
-            <h2 className="mb-3 text-sm font-semibold uppercase tracking-wider text-[#8c7e6e]">
-              Invite a family member
-            </h2>
-            <div className="rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9] p-5">
-              <p className="mb-3 text-sm text-[#8c7e6e]">
-                They'll get access to your household when they create an account
-                with this email.
-              </p>
-              <InviteForm />
-            </div>
-          </section>
-
           {/* Pending invitations */}
           {pendingInvitations.length > 0 && (
             <section>
@@ -272,25 +356,6 @@ export function Family() {
                     invitation={inv}
                     onCancel={() => cancel(inv.id)}
                     cancelling={cancelPending}
-                  />
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* Past invitations */}
-          {pastInvitations.length > 0 && (
-            <section>
-              <h2 className="mb-3 text-sm font-semibold uppercase tracking-wider text-[#8c7e6e]">
-                Invitation history
-              </h2>
-              <div className="space-y-2">
-                {pastInvitations.map((inv) => (
-                  <InvitationRow
-                    key={inv.id}
-                    invitation={inv}
-                    onCancel={() => {}}
-                    cancelling={false}
                   />
                 ))}
               </div>

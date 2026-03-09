@@ -60,6 +60,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const refreshUser = useCallback(async () => {
+    try {
+      const u = await apiFetch<AuthUser>("/auth/me");
+      setUser(u);
+    } catch {
+      // Silently ignore — user will see stale data at worst
+    }
+  }, []);
+
   const logout = useCallback(async () => {
     await apiFetch("/auth/logout", { method: "POST" }).catch((err) => {
       console.error("Logout API call failed:", err);
@@ -82,8 +91,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loginWithPassword,
       register,
       logout,
+      refreshUser,
     }),
-    [user, isLoading, login, loginWithPassword, register, logout],
+    [user, isLoading, login, loginWithPassword, register, logout, refreshUser],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
