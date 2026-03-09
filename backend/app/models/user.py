@@ -14,11 +14,6 @@ AUTH_CODE_TTL_SECONDS = 60
 REFRESH_TOKEN_EXPIRE_DAYS = 7
 
 
-class UserRole(StrEnum):
-    OWNER = "owner"
-    MEMBER = "member"
-
-
 class OAuthProvider(StrEnum):
     GOOGLE = "google"
     FACEBOOK = "facebook"
@@ -35,7 +30,6 @@ class User(SQLModel, table=True):
     name: str = Field(default="")
     avatar_url: str = Field(default="")
     password_hash: str | None = Field(default=None)
-    role: UserRole = Field(default=UserRole.OWNER, sa_type=AutoString())
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = Field(
         default_factory=lambda: datetime.now(UTC),
@@ -110,8 +104,9 @@ class UserResponse(BaseModel):
     email: str
     name: str
     avatar_url: str
-    role: UserRole
     has_voipms_credentials: bool
+    account_id: str
+    account_name: str
     created_at: str
 
 

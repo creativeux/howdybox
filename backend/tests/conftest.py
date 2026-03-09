@@ -5,10 +5,11 @@ import pytest
 from sqlmodel import Session
 
 from app.db import get_session
-from app.dependencies import get_current_user_id
+from app.dependencies import get_current_account_id, get_current_user_id
 from app.main import app
 
 TEST_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
+TEST_ACCOUNT_ID = uuid.UUID("00000000-0000-0000-0000-000000000099")
 
 CSRF_HEADERS: dict[str, str] = {"X-Requested-With": "XMLHttpRequest"}
 
@@ -23,7 +24,9 @@ def _mock_session():
 def _override_dependencies():
     """Override auth and DB session for all tests."""
     app.dependency_overrides[get_current_user_id] = lambda: TEST_USER_ID
+    app.dependency_overrides[get_current_account_id] = lambda: TEST_ACCOUNT_ID
     app.dependency_overrides[get_session] = _mock_session
     yield
     app.dependency_overrides.pop(get_current_user_id, None)
+    app.dependency_overrides.pop(get_current_account_id, None)
     app.dependency_overrides.pop(get_session, None)

@@ -10,7 +10,7 @@ from starlette.responses import Response
 
 from app.clients.voipms import VoipMsError
 from app.db import get_session
-from app.dependencies import get_current_user_id
+from app.dependencies import get_current_account_id, get_current_user_id
 from app.models.wizard import (
     AccountConnectionResponse,
     AccountNotConnectedError,
@@ -112,19 +112,21 @@ async def start_wizard(
     body: StartWizardRequest,
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> WizardStatusResponse:
     async with wizard_service(session) as service:
-        return await service.start_wizard(user_id, body.path)
+        return await service.start_wizard(user_id, account_id, body.path)
 
 
 @router.get("/status", response_model=WizardStatusResponse)
 async def get_status(
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> WizardStatusResponse:
     async with wizard_service(session) as service:
         try:
-            return await service.get_status(user_id)
+            return await service.get_status(user_id, account_id)
         except NoActiveSessionError as exc:
             raise HTTPException(
                 404,
@@ -137,9 +139,10 @@ async def restart_wizard(
     body: StartWizardRequest,
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> WizardStatusResponse:
     async with wizard_service(session) as service:
-        return await service.restart_wizard(user_id, body.path)
+        return await service.restart_wizard(user_id, account_id, body.path)
 
 
 @router.post(
@@ -164,10 +167,11 @@ async def complete_wizard(
 async def cancel_wizard(
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> Response:
     async with wizard_service(session) as service:
         try:
-            await service.cancel_wizard(user_id)
+            await service.cancel_wizard(user_id, account_id)
         except NoActiveSessionError as exc:
             raise HTTPException(404, detail="No active setup wizard") from exc
         except WizardNotCancellableError as exc:
@@ -198,6 +202,7 @@ async def connect_account(
     body: ConnectAccountRequest,
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> AccountConnectionResponse:
     if not body.api_username or not body.api_password:
         raise HTTPException(
@@ -208,6 +213,7 @@ async def connect_account(
         try:
             return await service.connect_account(
                 user_id,
+                account_id,
                 body.api_username,
                 body.api_password,
             )
@@ -222,10 +228,11 @@ async def connect_account(
 async def continue_account_step(
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> WizardStatusResponse:
     async with wizard_service(session) as service:
         try:
-            return await service.continue_account_step(user_id)
+            return await service.continue_account_step(user_id, account_id)
         except NoActiveSessionError as exc:
             raise HTTPException(404, detail="No active setup wizard") from exc
         except AccountNotConnectedError as exc:
@@ -242,11 +249,13 @@ async def continue_account_step(
 async def hardware_complete(
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> WizardStatusResponse:
     async with wizard_service(session) as service:
         try:
             return await service.mark_step_complete(
                 user_id,
+                account_id,
                 WizardStep.HARDWARE_GUIDE,
             )
         except NoActiveSessionError as exc:
@@ -261,10 +270,11 @@ async def get_locations(
     country: str = Query(pattern=r"^(US|CA)$"),
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> LocationsResponse:
     async with wizard_service(session) as service:
         try:
-            return await service.get_locations(user_id, country)
+            return await service.get_locations(account_id, country)
         except AccountNotConnectedError as exc:
             raise HTTPException(401, detail=str(exc)) from exc
 
@@ -278,10 +288,11 @@ async def get_rate_centers(
     location: str = Query(min_length=1),
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> RateCentersResponse:
     async with wizard_service(session) as service:
         try:
-            return await service.get_rate_centers(user_id, country, location)
+            return await service.get_rate_centers(account_id, country, location)
         except AccountNotConnectedError as exc:
             raise HTTPException(401, detail=str(exc)) from exc
 
@@ -296,11 +307,12 @@ async def get_available_numbers(
     rate_center: str = Query(min_length=1),
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> AvailableNumbersResponse:
     async with wizard_service(session) as service:
         try:
             return await service.get_available_numbers(
-                user_id,
+                account_id,
                 country,
                 location,
                 rate_center,
@@ -317,11 +329,13 @@ async def purchase_number(
     body: PurchaseNumberRequest,
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> PurchaseNumberResponse:
     async with wizard_service(session) as service:
         try:
             return await service.purchase_number(
                 user_id,
+                account_id,
                 body.did,
                 body.billing_type,
                 body.friendly_name,
@@ -358,10 +372,11 @@ async def purchase_number(
 async def get_servers(
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> ServersResponse:
     async with wizard_service(session) as service:
         try:
-            return await service.get_servers(user_id)
+            return await service.get_servers(account_id)
         except AccountNotConnectedError as exc:
             raise HTTPException(401, detail=str(exc)) from exc
 
@@ -374,11 +389,13 @@ async def create_sub_account(
     body: CreateSubAccountRequest,
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> SubAccountResponse:
     async with wizard_service(session) as service:
         try:
             return await service.create_sub_account(
                 user_id,
+                account_id,
                 body.username,
                 body.pop_server,
             )
@@ -408,11 +425,13 @@ async def get_ata_config(
 async def ata_complete(
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> WizardStatusResponse:
     async with wizard_service(session) as service:
         try:
             return await service.mark_step_complete(
                 user_id,
+                account_id,
                 WizardStep.ATA_CONFIG,
             )
         except NoActiveSessionError as exc:
@@ -426,10 +445,11 @@ async def ata_complete(
 async def get_e911_address_types(
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> E911AddressTypesResponse:
     async with wizard_service(session) as service:
         try:
-            return await service.get_e911_address_types(user_id)
+            return await service.get_e911_address_types(account_id)
         except AccountNotConnectedError as exc:
             raise HTTPException(401, detail=str(exc)) from exc
 
@@ -442,11 +462,13 @@ async def configure_e911(
     body: ConfigureE911Request,
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> E911ConfigResponse:
     async with wizard_service(session) as service:
         try:
             return await service.configure_e911(
                 user_id,
+                account_id,
                 body,
             )
         except NoActiveSessionError as exc:
@@ -466,6 +488,7 @@ async def skip_e911(
     body: SkipE911Request,
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> WizardStatusResponse:
     if not body.acknowledged:
         raise HTTPException(
@@ -474,7 +497,7 @@ async def skip_e911(
         )
     async with wizard_service(session) as service:
         try:
-            return await service.skip_e911(user_id)
+            return await service.skip_e911(user_id, account_id)
         except NoActiveSessionError as exc:
             raise HTTPException(404, detail="No active setup wizard") from exc
 
@@ -489,9 +512,10 @@ async def skip_e911(
 async def get_registration_status(
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> RegistrationStatusResponse:
     async with wizard_service(session) as service:
         try:
-            return await service.get_registration_status(user_id)
+            return await service.get_registration_status(user_id, account_id)
         except NoActiveSessionError as exc:
             raise HTTPException(404, detail="No active setup wizard") from exc

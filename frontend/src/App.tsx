@@ -17,6 +17,7 @@ import { Diagnostic } from "./pages/Diagnostic";
 import { LoginPage } from "./pages/LoginPage";
 import { ParentalControls } from "./pages/ParentalControls";
 import { RegisterPage } from "./pages/RegisterPage";
+import { Family } from "./pages/Family";
 import { SetupWizard } from "./pages/SetupWizard";
 
 function NavBar() {
@@ -69,6 +70,7 @@ function AuthenticatedApp() {
             <Route path="/calls" element={<CallLog />} />
             <Route path="/diagnostic" element={<Diagnostic />} />
             <Route path="/controls" element={<ParentalControls />} />
+            <Route path="/family" element={<Family />} />
             <Route path="/setup" element={<SetupWizard />} />
           </Routes>
         </div>

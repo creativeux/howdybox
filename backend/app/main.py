@@ -13,6 +13,7 @@ from app.middleware import CSRFHeaderMiddleware
 from app.models.wizard import AccountNotConnectedError
 from app.rate_limit import limiter
 from app.routers import (
+    account,
     auth,
     balance,
     cdr,
@@ -66,6 +67,7 @@ app.add_middleware(
     secret_key=settings.session_secret,
 )
 
+app.include_router(account.router)
 app.include_router(auth.router)
 app.include_router(health.router)
 app.include_router(balance.router)

@@ -10,18 +10,18 @@ class VoipmsAccountRepository:
     def __init__(self, session: Session):
         self._session = session
 
-    def get_by_user(self, user_id: uuid.UUID) -> VoipmsAccount | None:
-        stmt = select(VoipmsAccount).where(VoipmsAccount.user_id == user_id)
+    def get_by_account(self, account_id: uuid.UUID) -> VoipmsAccount | None:
+        stmt = select(VoipmsAccount).where(VoipmsAccount.account_id == account_id)
         return self._session.exec(stmt).first()
 
     def create(
         self,
-        user_id: uuid.UUID,
+        account_id: uuid.UUID,
         api_username: str,
         encrypted_password: str,
     ) -> VoipmsAccount:
         account = VoipmsAccount(
-            user_id=user_id,
+            account_id=account_id,
             api_username=api_username,
             encrypted_api_password=encrypted_password,
         )
@@ -31,13 +31,13 @@ class VoipmsAccountRepository:
 
     def update_credentials(
         self,
-        user_id: uuid.UUID,
+        account_id: uuid.UUID,
         api_username: str,
         encrypted_password: str,
     ) -> VoipmsAccount:
-        account = self.get_by_user(user_id)
+        account = self.get_by_account(account_id)
         if account is None:
-            msg = f"No VoIP.ms account for user {user_id}"
+            msg = f"No VoIP.ms account for account {account_id}"
             raise ValueError(msg)
         account.api_username = api_username
         account.encrypted_api_password = encrypted_password
