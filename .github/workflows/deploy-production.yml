@@ -15,6 +15,15 @@ jobs:
     environment: production
 
     steps:
+      - name: Validate tag format
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid tag format '$TAG'. Expected vX.Y.Z (e.g., v0.1.0)"
+            exit 1
+          fi
+
       - name: Checkout tag
         uses: actions/checkout@v4
         with:
@@ -22,9 +31,11 @@ jobs:
           fetch-depth: 0
 
       - name: Verify tag is on main
+        env:
+          TAG: ${{ inputs.tag }}
         run: |
           if ! git branch -r --contains HEAD | grep -q 'origin/main'; then
-            echo "::error::Tag ${{ inputs.tag }} is not on the main branch"
+            echo "::error::Tag $TAG is not on the main branch"
             exit 1
           fi
 
@@ -33,6 +44,10 @@ jobs:
           curl -fsSL https://railway.app/install.sh | sh
           echo "$HOME/.railway/bin" >> $GITHUB_PATH
 
+      # Backend and frontend are deployed sequentially. If the backend
+      # succeeds but the frontend fails, Railway's health checks will
+      # keep the previous frontend version running. Re-run the workflow
+      # to retry — both `railway up` calls are idempotent.
       - name: Deploy backend
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN_PROD }}

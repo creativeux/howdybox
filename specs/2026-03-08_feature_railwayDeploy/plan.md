@@ -101,7 +101,7 @@ frontend:
 ```toml
 [build]
 builder = "dockerfile"
-dockerfilePath = "backend/Dockerfile"
+dockerfilePath = "Dockerfile"
 watchPatterns = ["backend/**"]
 
 [deploy]
@@ -124,7 +124,7 @@ restartPolicyMaxRetries = 3
 ```toml
 [build]
 builder = "dockerfile"
-dockerfilePath = "frontend/Dockerfile"
+dockerfilePath = "Dockerfile"
 watchPatterns = ["frontend/**"]
 
 [deploy]
