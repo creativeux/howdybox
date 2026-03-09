@@ -39,6 +39,10 @@ It should be updated whenever a significant change occurs in the architecture, r
 -   [ ] **Parental Controls**: Spec complete, ready for implementation — `specs/2026-03-05_feature_parentalControls/`
     -   Allowlist-only inbound filtering via CallerIDFiltering, weekday/weekend schedules via TimeCondition, international lock via sub-account. Non-allowlisted → voicemail. Our DB is SoT, VoIP.ms is push-only target. Transactional rollback on push failure.
 
+### 1.5. Account & Family Management
+-   [ ] **Invite a Family Member**: Spec complete, ready for implementation — `specs/2026-03-09_feature_inviteFamilyMember/`
+    -   Introduces `Account` entity (household), pivoting tenancy from user-scoped to account-scoped. Invite by email — existing users linked immediately, new users auto-linked on registration (no email delivery yet). Equal-access parents, no permission tiers. 3 new DB tables, 5 API endpoints, 11 new files, 17 modified files. 3 phases: Account migration → Invitation + auto-linking → Frontend.
+
 ### 2. Backlog / Upcoming
 -   [ ] Voicemail management
 -   [ ] Multiple phone support
@@ -68,6 +72,7 @@ Tracked in `glados/compliance-debt.md`. Philosophy: `glados/philosophies/complia
 - Nomorobo API access/pricing needs research before spam protection implementation
 
 ## Recent Changes
+- 2026-03-09: Invite a Family Member feature spec complete — Account entity, invitation + auto-linking, member management. Standards gate passed. See `specs/2026-03-09_feature_inviteFamilyMember/`
 - 2026-03-08: Railway Deploy implemented and verified — Dockerfiles (dynamic port), nginx template, railway.toml configs, production deploy workflow, DEPLOY.md guide. All quality checks pass. See `specs/2026-03-08_feature_railwayDeploy/`
 - 2026-03-07: Removed VoIP.ms environment variable credentials — all API calls now use per-user DB-stored credentials via `get_voipms_client()`. Health check uses unauthenticated reachability. See `specs/2026-03-07_chore_removeEnvVarCredentials/`
 - 2026-03-06: Guided Setup Wizard spec complete — 8-step wizard, 18 API endpoints, 3 DB tables, Fernet encryption, 2 wizard paths (full/has-hardware), auto-advance for returning users, E911 with skip-with-warning. See `specs/2026-03-06_feature_guidedSetupWizard/`
