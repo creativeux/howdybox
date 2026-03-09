@@ -7,7 +7,7 @@ from sqlmodel import Session
 
 from app.clients.voipms import VoipMsError
 from app.db import get_session
-from app.dependencies import get_current_user_id, get_voipms_client
+from app.dependencies import get_current_account_id, get_voipms_client
 from app.models.balance import AccountBalance
 from app.services.balance import BalanceService
 
@@ -19,9 +19,9 @@ router = APIRouter()
 @router.get("/api/balance", response_model=AccountBalance)
 async def get_balance(
     session: Session = Depends(get_session),
-    user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> AccountBalance:
-    client = get_voipms_client(session, user_id)
+    client = get_voipms_client(session, account_id)
     service = BalanceService(client)
     try:
         return await service.get_balance()

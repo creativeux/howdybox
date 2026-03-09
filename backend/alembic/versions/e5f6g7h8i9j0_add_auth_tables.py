@@ -75,7 +75,7 @@ def upgrade() -> None:
             "(id, email, name, avatar_url, role, created_at, updated_at) "
             "VALUES ('00000000-0000-0000-0000-000000000001', "
             "'noreply+setup@invalid.howdybox.internal', "
-            "'Setup User', '', 'owner', NOW(), NOW()) "
+            "'Setup User', '', 'owner', '2024-01-01T00:00:00', '2024-01-01T00:00:00') "
             "ON CONFLICT (id) DO NOTHING"
         )
     )

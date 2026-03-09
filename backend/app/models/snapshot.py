@@ -61,6 +61,7 @@ class DiagnosticSnapshot(SQLModel, table=True):
         default_factory=lambda: str(uuid.uuid4()),
         primary_key=True,
     )
+    account_id: uuid.UUID | None = Field(default=None, foreign_key="account.id")
     user_id: uuid.UUID | None = Field(default=None, foreign_key="user.id")
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     status: str = Field(default=SnapshotStatus.PENDING)

@@ -9,21 +9,55 @@ export class ApiError extends Error {
   }
 }
 
-export async function apiFetch<T>(
-  path: string,
-  init?: RequestInit,
-): Promise<T> {
+// Singleton refresh promise — coalesces concurrent refresh attempts so only
+// one POST /auth/refresh is in flight at a time.
+let refreshPromise: Promise<boolean> | null = null;
+
+async function tryRefresh(): Promise<boolean> {
+  if (refreshPromise) return refreshPromise;
+
+  refreshPromise = fetch(`${BASE_URL}/auth/refresh`, {
+    method: "POST",
+    headers: { "X-Requested-With": "XMLHttpRequest" },
+    credentials: "include",
+  })
+    .then((res) => res.ok)
+    .catch(() => false)
+    .finally(() => {
+      refreshPromise = null;
+    });
+
+  return refreshPromise;
+}
+
+async function rawFetch(path: string, init?: RequestInit): Promise<Response> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     "X-Requested-With": "XMLHttpRequest",
     ...(init?.headers as Record<string, string>),
   };
 
-  const response = await fetch(`${BASE_URL}${path}`, {
+  return fetch(`${BASE_URL}${path}`, {
     ...init,
     headers,
     credentials: "include",
   });
+}
+
+export async function apiFetch<T>(
+  path: string,
+  init?: RequestInit,
+): Promise<T> {
+  let response = await rawFetch(path, init);
+
+  // On 401, attempt a silent token refresh and retry once.
+  // Skip refresh for auth endpoints to avoid infinite loops.
+  if (response.status === 401 && !path.startsWith("/auth/")) {
+    const refreshed = await tryRefresh();
+    if (refreshed) {
+      response = await rawFetch(path, init);
+    }
+  }
 
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));

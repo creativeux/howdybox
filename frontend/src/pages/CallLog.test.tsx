@@ -25,6 +25,7 @@ const mockAuth: AuthContextValue = {
   loginWithPassword: async () => {},
   register: async () => {},
   logout: () => {},
+  refreshUser: async () => {},
 };
 
 vi.mock("../hooks/useSelectedPhone", () => mockSelectedPhone);
