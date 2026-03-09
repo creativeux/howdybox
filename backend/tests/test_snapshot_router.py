@@ -45,7 +45,10 @@ def client(db_session):
 
 @pytest.fixture(autouse=True)
 def _mock_get_client():
-    with patch("app.routers.diagnostics.get_voipms_client"):
+    with (
+        patch("app.routers.diagnostics.get_voipms_client"),
+        patch("app.routers.diagnostics.get_voipms_client_for_phone"),
+    ):
         yield
 
 

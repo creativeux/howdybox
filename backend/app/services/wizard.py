@@ -459,12 +459,14 @@ class WizardService:
 
         # DID purchased — persist immediately so state is recoverable
         # even if subsequent operations fail
+        voipms_acct = self._account_repo.get_by_account(account_id)
         monthly_cost = "0.85"  # default per-minute
         phone = self._phone_repo.create(
             account_id=account_id,
             did=did,
             billing_type=billing_type,
             friendly_name=friendly_name,
+            voipms_account_id=voipms_acct.id if voipms_acct else None,
         )
         self._phone_repo.update(
             phone.id,

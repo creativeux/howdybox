@@ -9,6 +9,8 @@ from app.models.account import (
     AccountMembership,
     InvitationStatus,
 )
+from app.models.snapshot import DiagnosticSnapshot
+from app.models.wizard import Phone, VoipmsAccount
 
 
 class AccountRepository:
@@ -122,5 +124,48 @@ class AccountRepository:
         self._session.add(invitation)
         self._session.flush()
 
+    def get_pending_invitations_for_email(self, email: str) -> list[AccountInvitation]:
+        stmt = select(AccountInvitation).where(
+            AccountInvitation.email == email,
+            AccountInvitation.status == InvitationStatus.PENDING,
+        )
+        return list(self._session.exec(stmt).all())
+
     def count_pending_invitations(self, account_id: uuid.UUID) -> int:
         return len(self.get_pending_invitations(account_id))
+
+    def migrate_account_resources(
+        self,
+        from_account_id: uuid.UUID,
+        to_account_id: uuid.UUID,
+    ) -> None:
+        """Move VoIP.ms creds, phones, and snapshots between accounts.
+
+        VoipmsAccount records move as-is (accounts can have multiple).
+        Phones keep their voipms_account_id FK so they stay linked to
+        the correct credentials.
+        """
+        voipms_accounts = self._session.exec(
+            select(VoipmsAccount).where(VoipmsAccount.account_id == from_account_id)
+        ).all()
+        for va in voipms_accounts:
+            va.account_id = to_account_id
+            self._session.add(va)
+
+        phones = self._session.exec(
+            select(Phone).where(Phone.account_id == from_account_id)
+        ).all()
+        for phone in phones:
+            phone.account_id = to_account_id
+            self._session.add(phone)
+
+        snapshots = self._session.exec(
+            select(DiagnosticSnapshot).where(
+                DiagnosticSnapshot.account_id == from_account_id
+            )
+        ).all()
+        for snap in snapshots:
+            snap.account_id = to_account_id
+            self._session.add(snap)
+
+        self._session.flush()

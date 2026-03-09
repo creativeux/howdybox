@@ -9,7 +9,11 @@ from sqlmodel import Session
 
 from app.clients.voipms import VoipMsError
 from app.db import get_session
-from app.dependencies import get_current_account_id, get_voipms_client
+from app.dependencies import (
+    get_current_account_id,
+    get_voipms_client,
+    get_voipms_client_for_phone,
+)
 from app.models.parental_controls import (
     AddContactRequest,
     AlreadyDisabledError,
@@ -44,9 +48,14 @@ account_router = APIRouter(prefix="/api/v1/account")
 async def parental_controls_service(
     session: Session,
     account_id: uuid.UUID,
+    did: str = "",
 ) -> AsyncGenerator[ParentalControlsService, None]:
     """Yield a ParentalControlsService, handling common VoIP.ms errors."""
-    client = get_voipms_client(session, account_id)
+    client = (
+        get_voipms_client_for_phone(session, did, account_id)
+        if did
+        else get_voipms_client(session, account_id)
+    )
     service = ParentalControlsService(session, client)
     try:
         yield service
@@ -106,7 +115,7 @@ async def get_controls(
     session: Session = Depends(get_session),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> ControlsStatusResponse:
-    async with parental_controls_service(session, account_id) as service:
+    async with parental_controls_service(session, account_id, did) as service:
         try:
             return await service.get_status(did)
         except NotConfiguredError as exc:
@@ -124,7 +133,7 @@ async def enable_controls(
     session: Session = Depends(get_session),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> ControlsStatusResponse:
-    async with parental_controls_service(session, account_id) as service:
+    async with parental_controls_service(session, account_id, did) as service:
         try:
             return await service.enable_controls(
                 did=did,
@@ -151,7 +160,7 @@ async def disable_controls(
     session: Session = Depends(get_session),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> ControlsStatusResponse:
-    async with parental_controls_service(session, account_id) as service:
+    async with parental_controls_service(session, account_id, did) as service:
         try:
             return await service.disable_controls(did)
         except NotConfiguredError as exc:
@@ -171,7 +180,7 @@ async def set_after_hours_action(
     session: Session = Depends(get_session),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> ControlsStatusResponse:
-    async with parental_controls_service(session, account_id) as service:
+    async with parental_controls_service(session, account_id, did) as service:
         try:
             return await service.set_after_hours_action(
                 did=did,
@@ -192,7 +201,7 @@ async def set_allow_all_callers(
     session: Session = Depends(get_session),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> ControlsStatusResponse:
-    async with parental_controls_service(session, account_id) as service:
+    async with parental_controls_service(session, account_id, did) as service:
         try:
             return await service.set_allow_all_callers(
                 did=did,
@@ -213,7 +222,7 @@ async def set_lock_international(
     session: Session = Depends(get_session),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> ControlsStatusResponse:
-    async with parental_controls_service(session, account_id) as service:
+    async with parental_controls_service(session, account_id, did) as service:
         try:
             return await service.set_lock_international(
                 did=did,
@@ -229,7 +238,7 @@ async def get_contacts(
     session: Session = Depends(get_session),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> ContactListResponse:
-    async with parental_controls_service(session, account_id) as service:
+    async with parental_controls_service(session, account_id, did) as service:
         try:
             return await service.get_contacts(did)
         except NotConfiguredError as exc:
@@ -248,7 +257,7 @@ async def add_contact(
     session: Session = Depends(get_session),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> ContactResponse:
-    async with parental_controls_service(session, account_id) as service:
+    async with parental_controls_service(session, account_id, did) as service:
         try:
             return await service.add_contact(
                 did=did,
@@ -271,7 +280,7 @@ async def delete_contact(
     session: Session = Depends(get_session),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> None:
-    async with parental_controls_service(session, account_id) as service:
+    async with parental_controls_service(session, account_id, did) as service:
         try:
             await service.remove_contact(did, contact_id)
         except NotConfiguredError as exc:
@@ -294,7 +303,7 @@ async def set_schedule(
     if len(body.schedules) > 2:
         raise HTTPException(400, detail="Maximum 2 schedules allowed")
 
-    async with parental_controls_service(session, account_id) as service:
+    async with parental_controls_service(session, account_id, did) as service:
         try:
             return await service.set_schedules(did, body.schedules)
         except NotConfiguredError as exc:
@@ -309,7 +318,7 @@ async def delete_schedule(
     session: Session = Depends(get_session),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> None:
-    async with parental_controls_service(session, account_id) as service:
+    async with parental_controls_service(session, account_id, did) as service:
         try:
             await service.remove_schedules(did)
         except NotConfiguredError as exc:

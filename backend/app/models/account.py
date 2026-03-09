@@ -87,6 +87,15 @@ class MemberResponse(BaseModel):
     joined_at: str
 
 
+class IncomingInvitationItem(BaseModel):
+    id: str
+    account_name: str
+    invited_by: InvitedByUser
+    created_at: str
+    your_phone_count: int
+    your_account_name: str
+
+
 class InviteResult(BaseModel):
     """Internal model — not exposed directly via API."""
 

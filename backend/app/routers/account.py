@@ -7,6 +7,7 @@ from app.db import get_session
 from app.dependencies import get_current_account_id, get_current_user_id
 from app.models.account import (
     AlreadyMemberError,
+    IncomingInvitationItem,
     InvitationAlreadyPendingError,
     InvitationListItem,
     InvitationNotFoundError,
@@ -17,7 +18,6 @@ from app.models.account import (
     MemberNotFoundError,
     MemberResponse,
     TooManyInvitationsError,
-    UserBelongsToAnotherAccountError,
 )
 from app.repositories.user import UserRepository
 from app.services.account_service import AccountService
@@ -43,11 +43,6 @@ def create_invitation(
         raise HTTPException(
             status.HTTP_409_CONFLICT,
             detail="User is already a member of this account",
-        ) from exc
-    except UserBelongsToAnotherAccountError as exc:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            detail="User already belongs to another account",
         ) from exc
     except InvitationAlreadyPendingError as exc:
         raise HTTPException(
@@ -140,6 +135,70 @@ def list_members(
         )
         for membership, user in members
     ]
+
+
+@router.get(
+    "/invitations/incoming",
+    response_model=list[IncomingInvitationItem],
+)
+def list_incoming_invitations(
+    session: Session = Depends(get_session),
+    user_id: uuid.UUID = Depends(get_current_user_id),  # noqa: B008
+) -> list[IncomingInvitationItem]:
+    svc = AccountService(session)
+    items = svc.get_incoming_invitations(user_id)
+    return [
+        IncomingInvitationItem(
+            id=str(item["invitation"].id),
+            account_name=(item["account"].name if item["account"] else "Unknown"),
+            invited_by=InvitedByUser(
+                id=str(item["inviter"].id) if item["inviter"] else "",
+                name=item["inviter"].name if item["inviter"] else "Unknown",
+            ),
+            created_at=item["invitation"].created_at.isoformat(),
+            your_phone_count=item["your_phone_count"],
+            your_account_name=item["your_account_name"],
+        )
+        for item in items
+    ]
+
+
+@router.post(
+    "/invitations/{invitation_id}/accept",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def accept_invitation(
+    invitation_id: uuid.UUID,
+    session: Session = Depends(get_session),
+    user_id: uuid.UUID = Depends(get_current_user_id),  # noqa: B008
+) -> None:
+    svc = AccountService(session)
+    try:
+        svc.accept_invitation(invitation_id, user_id)
+    except InvitationNotFoundError as exc:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            detail="Invitation not found",
+        ) from exc
+
+
+@router.post(
+    "/invitations/{invitation_id}/decline",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def decline_invitation(
+    invitation_id: uuid.UUID,
+    session: Session = Depends(get_session),
+    user_id: uuid.UUID = Depends(get_current_user_id),  # noqa: B008
+) -> None:
+    svc = AccountService(session)
+    try:
+        svc.decline_invitation(invitation_id, user_id)
+    except InvitationNotFoundError as exc:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            detail="Invitation not found",
+        ) from exc
 
 
 @router.delete(

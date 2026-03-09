@@ -27,6 +27,7 @@ const mockValue: AuthContextValue = {
   loginWithPassword: async () => {},
   register: async () => {},
   logout: () => {},
+  refreshUser: async () => {},
 };
 
 describe("useAuth", () => {

@@ -31,10 +31,20 @@ export interface InviteResponse {
   created_at: string;
 }
 
+export interface IncomingInvitation {
+  id: string;
+  account_name: string;
+  invited_by: InvitedBy;
+  created_at: string;
+  your_phone_count: number;
+  your_account_name: string;
+}
+
 // --- Query keys ---
 
 const membersKey = ["account", "members"] as const;
 const invitationsKey = ["account", "invitations"] as const;
+const incomingInvitationsKey = ["account", "invitations", "incoming"] as const;
 
 // --- Hooks ---
 
@@ -90,6 +100,55 @@ export function useCancelInvitation() {
 
   return {
     cancel: mutation.mutate,
+    isPending: mutation.isPending,
+    error: mutation.error,
+  };
+}
+
+export function useIncomingInvitations() {
+  return useQuery({
+    queryKey: incomingInvitationsKey,
+    queryFn: () =>
+      apiFetch<IncomingInvitation[]>("/api/account/invitations/incoming"),
+  });
+}
+
+export function useAcceptInvitation() {
+  const queryClient = useQueryClient();
+  const mutation = useMutation<void, Error, string>({
+    mutationFn: async (invitationId) => {
+      await apiFetch<void>(`/api/account/invitations/${invitationId}/accept`, {
+        method: "POST",
+      });
+    },
+    onSuccess: () => {
+      // Account context changed — invalidate everything
+      queryClient.invalidateQueries();
+    },
+  });
+
+  return {
+    accept: mutation.mutateAsync,
+    isPending: mutation.isPending,
+    error: mutation.error,
+  };
+}
+
+export function useDeclineInvitation() {
+  const queryClient = useQueryClient();
+  const mutation = useMutation<void, Error, string>({
+    mutationFn: async (invitationId) => {
+      await apiFetch<void>(`/api/account/invitations/${invitationId}/decline`, {
+        method: "POST",
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: incomingInvitationsKey });
+    },
+  });
+
+  return {
+    decline: mutation.mutate,
     isPending: mutation.isPending,
     error: mutation.error,
   };
