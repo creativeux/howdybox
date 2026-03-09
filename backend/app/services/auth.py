@@ -4,8 +4,9 @@ import uuid
 from datetime import UTC, datetime
 
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session
+from sqlmodel import Session, select
 
+from app.models.account import Account, AccountMembership
 from app.models.user import (
     EmailAlreadyRegisteredError,
     InvalidAuthCodeError,
@@ -17,6 +18,7 @@ from app.models.user import (
     UserResponse,
 )
 from app.password import hash_password, verify_password
+from app.repositories.account import AccountRepository
 from app.repositories.user import UserRepository
 from app.repositories.voipms_account import VoipmsAccountRepository
 from app.utils.email import normalize_email
@@ -31,12 +33,31 @@ class AuthService:
         *,
         user_repo: UserRepository | None = None,
         voipms_repo: VoipmsAccountRepository | None = None,
+        account_repo: AccountRepository | None = None,
     ):
         self._session = session
         self.repo = user_repo or UserRepository(session)
         self.voipms_repo = voipms_repo or VoipmsAccountRepository(session)
+        self._account_repo = account_repo or AccountRepository(session)
 
     # --- Internal helpers (no commit) ---
+
+    def _link_user_to_account(self, user_id: uuid.UUID, email: str) -> None:
+        """Link a newly created user to an account.
+
+        If a pending invitation exists, fulfill it.
+        Otherwise, create a solo household account.
+        Does NOT commit — caller owns the transaction.
+        """
+        invitation = self._account_repo.get_pending_invitation_by_email(email)
+        if invitation:
+            self._account_repo.create_membership(invitation.account_id, user_id)
+            self._account_repo.fulfill_invitation(invitation)
+        else:
+            account = self._account_repo.create_account(
+                f"{email.split('@')[0]}'s Household"
+            )
+            self._account_repo.create_membership(account.id, user_id)
 
     def _authenticate(
         self,
@@ -69,6 +90,7 @@ class AuthService:
                 user = self.repo.create(email, name, avatar_url)
             except IntegrityError as exc:
                 raise EmailAlreadyRegisteredError() from exc
+            self._link_user_to_account(user.id, email)
 
         # 3. Link OAuth account to user
         try:
@@ -82,14 +104,27 @@ class AuthService:
     def _register(self, email: str, password: str, name: str) -> User:
         """Register a new user with email/password."""
         email = normalize_email(email)
+        logger.info("Registration attempt for %r", email)
         existing = self.repo.get_by_email(email)
         if existing:
+            logger.warning(
+                "Registration blocked: email %r already exists (id=%s)",
+                email,
+                existing.id,
+            )
             raise EmailAlreadyRegisteredError()
         pw_hash = hash_password(password)
         try:
-            return self.repo.create_with_password(email, name, pw_hash)
+            user = self.repo.create_with_password(email, name, pw_hash)
         except IntegrityError as exc:
+            logger.warning(
+                "Registration IntegrityError for %r: %s",
+                email,
+                exc,
+            )
             raise EmailAlreadyRegisteredError() from exc
+        self._link_user_to_account(user.id, email)
+        return user
 
     def _authenticate_password(self, email: str, password: str) -> User:
         """Validate email/password credentials."""
@@ -196,17 +231,36 @@ class AuthService:
         return count
 
     def get_user_profile(self, user_id: uuid.UUID) -> UserResponse:
-        """Return user profile with VoIP.ms credential status."""
+        """Return user profile with account and VoIP.ms credential status."""
         user = self.repo.get_by_id(user_id)
         if not user:
             raise UserNotFoundError()
-        has_creds = self.voipms_repo.get_by_user(user_id) is not None
+
+        # Resolve account membership
+        membership = self._session.exec(
+            select(AccountMembership).where(AccountMembership.user_id == user_id)
+        ).first()
+        account_id = ""
+        account_name = ""
+        if membership:
+            account = self._session.get(Account, membership.account_id)
+            if account:
+                account_id = str(account.id)
+                account_name = account.name
+
+        has_creds = False
+        if membership:
+            has_creds = (
+                self.voipms_repo.get_by_account(membership.account_id) is not None
+            )
+
         return UserResponse(
             id=str(user.id),
             email=user.email,
             name=user.name,
             avatar_url=user.avatar_url,
-            role=user.role,
             has_voipms_credentials=has_creds,
+            account_id=account_id,
+            account_name=account_name,
             created_at=user.created_at.isoformat(),
         )

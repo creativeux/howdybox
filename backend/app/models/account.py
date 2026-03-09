@@ -1,0 +1,132 @@
+import uuid
+from datetime import UTC, datetime
+from enum import StrEnum
+
+from pydantic import BaseModel, EmailStr
+from sqlalchemy import UniqueConstraint
+from sqlmodel import Field, SQLModel
+from sqlmodel.sql.sqltypes import AutoString
+
+# --- Enums ---
+
+
+class InvitationStatus(StrEnum):
+    PENDING = "pending"
+    FULFILLED = "fulfilled"
+    CANCELLED = "cancelled"
+
+
+# --- Database Models ---
+
+
+class Account(SQLModel, table=True):
+    __tablename__ = "account"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    name: str
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class AccountMembership(SQLModel, table=True):
+    __tablename__ = "account_membership"
+    __table_args__ = (UniqueConstraint("account_id", "user_id"),)
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    account_id: uuid.UUID = Field(foreign_key="account.id", index=True)
+    user_id: uuid.UUID = Field(foreign_key="user.id", unique=True, index=True)
+    joined_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class AccountInvitation(SQLModel, table=True):
+    __tablename__ = "account_invitation"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    account_id: uuid.UUID = Field(foreign_key="account.id", index=True)
+    invited_by_user_id: uuid.UUID = Field(foreign_key="user.id")
+    email: str = Field(index=True)
+    status: InvitationStatus = Field(
+        default=InvitationStatus.PENDING, sa_type=AutoString()
+    )
+    fulfilled_at: datetime | None = Field(default=None)
+    cancelled_at: datetime | None = Field(default=None)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+# --- Request/Response Models ---
+
+
+class InviteRequest(BaseModel):
+    email: EmailStr
+
+
+class InviteResponse(BaseModel):
+    id: str
+    email: str
+    status: InvitationStatus
+    created_at: str
+
+
+class InvitedByUser(BaseModel):
+    id: str
+    name: str
+
+
+class InvitationListItem(BaseModel):
+    id: str
+    email: str
+    status: InvitationStatus
+    invited_by: InvitedByUser
+    created_at: str
+
+
+class MemberResponse(BaseModel):
+    id: str
+    email: str
+    name: str
+    avatar_url: str
+    joined_at: str
+
+
+class InviteResult(BaseModel):
+    """Internal model — not exposed directly via API."""
+
+    status: str
+    email: str
+
+
+# --- Exceptions ---
+
+
+class AlreadyMemberError(Exception):
+    def __init__(self) -> None:
+        super().__init__("User is already a member of this account")
+
+
+class UserBelongsToAnotherAccountError(Exception):
+    def __init__(self) -> None:
+        super().__init__("User already belongs to another account")
+
+
+class InvitationAlreadyPendingError(Exception):
+    def __init__(self) -> None:
+        super().__init__("An invitation is already pending for this email")
+
+
+class TooManyInvitationsError(Exception):
+    def __init__(self) -> None:
+        super().__init__("Maximum pending invitations reached")
+
+
+class LastMemberError(Exception):
+    def __init__(self) -> None:
+        super().__init__("Cannot remove the last member of an account")
+
+
+class InvitationNotFoundError(Exception):
+    def __init__(self) -> None:
+        super().__init__("Invitation not found")
+
+
+class MemberNotFoundError(Exception):
+    def __init__(self) -> None:
+        super().__init__("User is not a member of this account")

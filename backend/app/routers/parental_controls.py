@@ -9,7 +9,7 @@ from sqlmodel import Session
 
 from app.clients.voipms import VoipMsError
 from app.db import get_session
-from app.dependencies import get_current_user_id, get_voipms_client
+from app.dependencies import get_current_account_id, get_voipms_client
 from app.models.parental_controls import (
     AddContactRequest,
     AlreadyDisabledError,
@@ -29,10 +29,10 @@ from app.models.parental_controls import (
     SetSchedulesRequest,
     VoicemailOption,
 )
-from app.services.account import AccountService
 from app.services.parental_controls import (
     ParentalControlsService,
 )
+from app.services.voipms_account import AccountService
 
 logger = logging.getLogger(__name__)
 
@@ -43,10 +43,10 @@ account_router = APIRouter(prefix="/api/v1/account")
 @asynccontextmanager
 async def parental_controls_service(
     session: Session,
-    user_id: uuid.UUID,
+    account_id: uuid.UUID,
 ) -> AsyncGenerator[ParentalControlsService, None]:
     """Yield a ParentalControlsService, handling common VoIP.ms errors."""
-    client = get_voipms_client(session, user_id)
+    client = get_voipms_client(session, account_id)
     service = ParentalControlsService(session, client)
     try:
         yield service
@@ -71,12 +71,12 @@ async def parental_controls_service(
 
 
 @asynccontextmanager
-async def account_service(
+async def voipms_account_service(
     session: Session,
-    user_id: uuid.UUID,
+    account_id: uuid.UUID,
 ) -> AsyncGenerator[AccountService, None]:
     """Yield an AccountService, handling common VoIP.ms errors."""
-    client = get_voipms_client(session, user_id)
+    client = get_voipms_client(session, account_id)
     service = AccountService(client)
     try:
         yield service
@@ -104,9 +104,9 @@ async def account_service(
 async def get_controls(
     did: str = Path(pattern=r"^\d{10,15}$"),
     session: Session = Depends(get_session),
-    user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> ControlsStatusResponse:
-    async with parental_controls_service(session, user_id) as service:
+    async with parental_controls_service(session, account_id) as service:
         try:
             return await service.get_status(did)
         except NotConfiguredError as exc:
@@ -122,9 +122,9 @@ async def enable_controls(
     *,
     body: EnableControlsRequest,
     session: Session = Depends(get_session),
-    user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> ControlsStatusResponse:
-    async with parental_controls_service(session, user_id) as service:
+    async with parental_controls_service(session, account_id) as service:
         try:
             return await service.enable_controls(
                 did=did,
@@ -149,9 +149,9 @@ async def enable_controls(
 async def disable_controls(
     did: str = Path(pattern=r"^\d{10,15}$"),
     session: Session = Depends(get_session),
-    user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> ControlsStatusResponse:
-    async with parental_controls_service(session, user_id) as service:
+    async with parental_controls_service(session, account_id) as service:
         try:
             return await service.disable_controls(did)
         except NotConfiguredError as exc:
@@ -169,9 +169,9 @@ async def set_after_hours_action(
     *,
     body: SetAfterHoursActionRequest,
     session: Session = Depends(get_session),
-    user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> ControlsStatusResponse:
-    async with parental_controls_service(session, user_id) as service:
+    async with parental_controls_service(session, account_id) as service:
         try:
             return await service.set_after_hours_action(
                 did=did,
@@ -190,9 +190,9 @@ async def set_allow_all_callers(
     *,
     body: SetAllowAllCallersRequest,
     session: Session = Depends(get_session),
-    user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> ControlsStatusResponse:
-    async with parental_controls_service(session, user_id) as service:
+    async with parental_controls_service(session, account_id) as service:
         try:
             return await service.set_allow_all_callers(
                 did=did,
@@ -211,9 +211,9 @@ async def set_lock_international(
     *,
     body: SetLockInternationalRequest,
     session: Session = Depends(get_session),
-    user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> ControlsStatusResponse:
-    async with parental_controls_service(session, user_id) as service:
+    async with parental_controls_service(session, account_id) as service:
         try:
             return await service.set_lock_international(
                 did=did,
@@ -227,9 +227,9 @@ async def set_lock_international(
 async def get_contacts(
     did: str = Path(pattern=r"^\d{10,15}$"),
     session: Session = Depends(get_session),
-    user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> ContactListResponse:
-    async with parental_controls_service(session, user_id) as service:
+    async with parental_controls_service(session, account_id) as service:
         try:
             return await service.get_contacts(did)
         except NotConfiguredError as exc:
@@ -246,9 +246,9 @@ async def add_contact(
     *,
     body: AddContactRequest,
     session: Session = Depends(get_session),
-    user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> ContactResponse:
-    async with parental_controls_service(session, user_id) as service:
+    async with parental_controls_service(session, account_id) as service:
         try:
             return await service.add_contact(
                 did=did,
@@ -269,9 +269,9 @@ async def delete_contact(
     *,
     contact_id: str,
     session: Session = Depends(get_session),
-    user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> None:
-    async with parental_controls_service(session, user_id) as service:
+    async with parental_controls_service(session, account_id) as service:
         try:
             await service.remove_contact(did, contact_id)
         except NotConfiguredError as exc:
@@ -289,12 +289,12 @@ async def set_schedule(
     *,
     body: SetSchedulesRequest,
     session: Session = Depends(get_session),
-    user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> list[ScheduleResponse]:
     if len(body.schedules) > 2:
         raise HTTPException(400, detail="Maximum 2 schedules allowed")
 
-    async with parental_controls_service(session, user_id) as service:
+    async with parental_controls_service(session, account_id) as service:
         try:
             return await service.set_schedules(did, body.schedules)
         except NotConfiguredError as exc:
@@ -307,9 +307,9 @@ async def set_schedule(
 async def delete_schedule(
     did: str = Path(pattern=r"^\d{10,15}$"),
     session: Session = Depends(get_session),
-    user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> None:
-    async with parental_controls_service(session, user_id) as service:
+    async with parental_controls_service(session, account_id) as service:
         try:
             await service.remove_schedules(did)
         except NotConfiguredError as exc:
@@ -322,16 +322,16 @@ async def delete_schedule(
 @account_router.get("/dids", response_model=list[DIDOption])
 async def list_dids(
     session: Session = Depends(get_session),
-    user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> list[DIDOption]:
-    async with account_service(session, user_id) as service:
+    async with voipms_account_service(session, account_id) as service:
         return await service.list_dids()
 
 
 @account_router.get("/voicemails", response_model=list[VoicemailOption])
 async def list_voicemails(
     session: Session = Depends(get_session),
-    user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> list[VoicemailOption]:
-    async with account_service(session, user_id) as service:
+    async with voipms_account_service(session, account_id) as service:
         return await service.list_voicemails()

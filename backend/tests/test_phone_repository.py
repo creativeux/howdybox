@@ -27,7 +27,7 @@ OTHER_USER_ID = uuid.uuid4()
 class TestPhoneRepository:
     def test_create_and_get_by_id(self, repo, session):
         phone = repo.create(
-            user_id=USER_ID,
+            account_id=USER_ID,
             did="3035551234",
             billing_type=BillingType.PER_MINUTE,
             friendly_name="Kitchen Rotary",
@@ -40,13 +40,13 @@ class TestPhoneRepository:
         assert result.friendly_name == "Kitchen Rotary"
         assert result.status == PhoneStatus.PROVISIONING
 
-    def test_get_by_user(self, repo, session):
+    def test_get_by_account(self, repo, session):
         repo.create(USER_ID, "3035551111", BillingType.PER_MINUTE)
         repo.create(USER_ID, "3035552222", BillingType.FLAT)
         repo.create(OTHER_USER_ID, "3035553333", BillingType.PER_MINUTE)
         session.commit()
 
-        phones = repo.get_by_user(USER_ID)
+        phones = repo.get_by_account(USER_ID)
         assert len(phones) == 2
         dids = {p.did for p in phones}
         assert dids == {"3035551111", "3035552222"}

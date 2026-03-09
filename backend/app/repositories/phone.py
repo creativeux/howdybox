@@ -14,23 +14,27 @@ class PhoneRepository:
         stmt = select(Phone).where(Phone.id == phone_id)
         return self._session.exec(stmt).first()
 
-    def get_by_user(self, user_id: uuid.UUID) -> list[Phone]:
-        stmt = select(Phone).where(Phone.user_id == user_id).order_by(Phone.created_at)
+    def get_by_account(self, account_id: uuid.UUID) -> list[Phone]:
+        stmt = (
+            select(Phone)
+            .where(Phone.account_id == account_id)
+            .order_by(Phone.created_at)
+        )
         return list(self._session.exec(stmt).all())
 
-    def get_by_did(self, did: str, user_id: uuid.UUID) -> Phone | None:
-        stmt = select(Phone).where(Phone.did == did, Phone.user_id == user_id)
+    def get_by_did(self, did: str, account_id: uuid.UUID) -> Phone | None:
+        stmt = select(Phone).where(Phone.did == did, Phone.account_id == account_id)
         return self._session.exec(stmt).first()
 
     def create(
         self,
-        user_id: uuid.UUID,
+        account_id: uuid.UUID,
         did: str,
         billing_type: BillingType,
         friendly_name: str = "",
     ) -> Phone:
         phone = Phone(
-            user_id=user_id,
+            account_id=account_id,
             did=did,
             billing_type=billing_type,
             friendly_name=friendly_name,

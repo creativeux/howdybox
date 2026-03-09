@@ -42,12 +42,12 @@ class BillingType(StrEnum):
 
 
 class VoipmsAccount(SQLModel, table=True):
-    """VoIP.ms API credentials for a user. One per user."""
+    """VoIP.ms API credentials for an account (household). One per account."""
 
     __tablename__ = "voipms_account"
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    user_id: uuid.UUID = Field(index=True, unique=True)
+    account_id: uuid.UUID = Field(index=True, unique=True)
     api_username: str
     encrypted_api_password: str
     voipms_account_id: str = Field(default="")
@@ -58,14 +58,14 @@ class VoipmsAccount(SQLModel, table=True):
 class Phone(SQLModel, table=True):
     """A configured phone line — one DID + one sub-account.
 
-    User -> Phone is 1:many. Each wizard run creates one Phone record.
-    All queries filter by user_id (multi-tenant ready).
+    Account -> Phone is 1:many. Each wizard run creates one Phone record.
+    All queries filter by account_id (multi-tenant ready).
     """
 
     __tablename__ = "phone"
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    user_id: uuid.UUID = Field(index=True)
+    account_id: uuid.UUID = Field(index=True)
     did: str = Field(index=True)
     friendly_name: str = Field(default="")
     sub_account_id: str = Field(default="")

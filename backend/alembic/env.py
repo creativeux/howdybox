@@ -5,6 +5,11 @@ from sqlmodel import SQLModel
 
 from alembic import context
 from app.config import settings
+from app.models.account import (  # noqa: F401
+    Account,
+    AccountInvitation,
+    AccountMembership,
+)
 from app.models.snapshot import DiagnosticSnapshot  # noqa: F401
 from app.models.user import AuthCode, OAuthAccount, RefreshToken, User  # noqa: F401
 from app.models.wizard import Phone, VoipmsAccount, WizardSession  # noqa: F401

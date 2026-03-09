@@ -85,8 +85,8 @@ class WizardService:
         if self._client is not None:
             await self._client.close()
 
-    def _get_client(self, user_id: uuid.UUID) -> VoipMsClient:
-        account = self._account_repo.get_by_user(user_id)
+    def _get_client(self, account_id: uuid.UUID) -> VoipMsClient:
+        account = self._account_repo.get_by_account(account_id)
         if account is None:
             raise AccountNotConnectedError()
         password = decrypt(account.encrypted_api_password)
@@ -135,10 +135,10 @@ class WizardService:
     def _build_status(
         self,
         ws: WizardSession,
-        user_id: uuid.UUID,
+        account_id: uuid.UUID,
     ) -> WizardStatusResponse:
-        account = self._account_repo.get_by_user(user_id)
-        phones = self._phone_repo.get_by_user(user_id)
+        account = self._account_repo.get_by_account(account_id)
+        phones = self._phone_repo.get_by_account(account_id)
         return WizardStatusResponse(
             session_id=str(ws.id),
             path=ws.path,
@@ -153,7 +153,7 @@ class WizardService:
     def _auto_advance(
         self,
         ws: WizardSession,
-        user_id: uuid.UUID,
+        account_id: uuid.UUID,
     ) -> WizardSession:
         """Skip steps that are already complete.
 
@@ -167,11 +167,12 @@ class WizardService:
     async def start_wizard(
         self,
         user_id: uuid.UUID,
+        account_id: uuid.UUID,
         path: WizardPath,
     ) -> WizardStatusResponse:
         existing = self._wizard_repo.get_active_session(user_id)
         if existing is not None:
-            return self._build_status(existing, user_id)
+            return self._build_status(existing, account_id)
 
         ws = self._wizard_repo.create_session(user_id, path)
         # Welcome step is complete once the user picks a path — advance past it
@@ -182,17 +183,20 @@ class WizardService:
         )
         next_step = self._next_step(ws)
         ws = self._wizard_repo.set_current_step(ws.id, next_step)
-        ws = self._auto_advance(ws, user_id)
+        ws = self._auto_advance(ws, account_id)
         self._session.commit()
-        return self._build_status(ws, user_id)
+        return self._build_status(ws, account_id)
 
-    async def get_status(self, user_id: uuid.UUID) -> WizardStatusResponse:
+    async def get_status(
+        self, user_id: uuid.UUID, account_id: uuid.UUID
+    ) -> WizardStatusResponse:
         ws = self._get_active_session(user_id)
-        return self._build_status(ws, user_id)
+        return self._build_status(ws, account_id)
 
     async def restart_wizard(
         self,
         user_id: uuid.UUID,
+        account_id: uuid.UUID,
         path: WizardPath,
     ) -> WizardStatusResponse:
         existing = self._wizard_repo.get_active_session(user_id)
@@ -207,9 +211,9 @@ class WizardService:
         )
         next_step = self._next_step(ws)
         ws = self._wizard_repo.set_current_step(ws.id, next_step)
-        ws = self._auto_advance(ws, user_id)
+        ws = self._auto_advance(ws, account_id)
         self._session.commit()
-        return self._build_status(ws, user_id)
+        return self._build_status(ws, account_id)
 
     # --- Cancel ---
 
@@ -224,7 +228,7 @@ class WizardService:
         }
     )
 
-    async def cancel_wizard(self, user_id: uuid.UUID) -> None:
+    async def cancel_wizard(self, user_id: uuid.UUID, account_id: uuid.UUID) -> None:
         ws = self._get_active_session(user_id)
 
         if ws.current_step not in self._CANCELLABLE_STEPS:
@@ -235,7 +239,7 @@ class WizardService:
         sub_account_id = sub_data.get("sub_account_id")
         if sub_account_id:
             try:
-                client = self._get_client(user_id)
+                client = self._get_client(account_id)
                 await client.del_sub_account(id=sub_account_id)
             except (
                 VoipMsError,
@@ -255,10 +259,12 @@ class WizardService:
 
     # --- Continue account step ---
 
-    async def continue_account_step(self, user_id: uuid.UUID) -> WizardStatusResponse:
+    async def continue_account_step(
+        self, user_id: uuid.UUID, account_id: uuid.UUID
+    ) -> WizardStatusResponse:
         """Advance past account_connection without re-validating credentials."""
         ws = self._get_active_session(user_id)
-        account = self._account_repo.get_by_user(user_id)
+        account = self._account_repo.get_by_account(account_id)
         if account is None:
             raise AccountNotConnectedError()
 
@@ -270,7 +276,7 @@ class WizardService:
         next_step = self._next_step(ws)
         ws = self._wizard_repo.set_current_step(ws.id, next_step)
         self._session.commit()
-        return self._build_status(ws, user_id)
+        return self._build_status(ws, account_id)
 
     # --- Step 2: Account Connection ---
 
@@ -290,6 +296,7 @@ class WizardService:
     async def connect_account(
         self,
         user_id: uuid.UUID,
+        account_id: uuid.UUID,
         api_username: str,
         api_password: str,
     ) -> AccountConnectionResponse:
@@ -307,11 +314,11 @@ class WizardService:
 
         # Store encrypted credentials
         encrypted = encrypt(api_password)
-        existing = self._account_repo.get_by_user(user_id)
+        existing = self._account_repo.get_by_account(account_id)
         if existing is not None:
-            self._account_repo.update_credentials(user_id, api_username, encrypted)
+            self._account_repo.update_credentials(account_id, api_username, encrypted)
         else:
-            self._account_repo.create(user_id, api_username, encrypted)
+            self._account_repo.create(account_id, api_username, encrypted)
 
         # Advance wizard
         ws = self._wizard_repo.set_current_step(ws.id, WizardStep.ACCOUNT_CONNECTION)
@@ -344,6 +351,7 @@ class WizardService:
     async def mark_step_complete(
         self,
         user_id: uuid.UUID,
+        account_id: uuid.UUID,
         step: WizardStep,
     ) -> WizardStatusResponse:
         ws = self._get_active_session(user_id)
@@ -354,16 +362,16 @@ class WizardService:
         )
         next_step = self._next_step(ws)
         ws = self._wizard_repo.set_current_step(ws.id, next_step)
-        ws = self._auto_advance(ws, user_id)
+        ws = self._auto_advance(ws, account_id)
         self._session.commit()
-        return self._build_status(ws, user_id)
+        return self._build_status(ws, account_id)
 
     # --- Step 4: DID Purchase ---
 
     async def get_locations(
-        self, user_id: uuid.UUID, country: str
+        self, account_id: uuid.UUID, country: str
     ) -> LocationsResponse:
-        client = self._get_client(user_id)
+        client = self._get_client(account_id)
         if country == "US":
             raw = await client.get_states()
         else:
@@ -374,11 +382,11 @@ class WizardService:
 
     async def get_rate_centers(
         self,
-        user_id: uuid.UUID,
+        account_id: uuid.UUID,
         country: str,
         location: str,
     ) -> RateCentersResponse:
-        client = self._get_client(user_id)
+        client = self._get_client(account_id)
         if country == "US":
             raw = await client.get_rate_centers_usa(location)
         else:
@@ -389,12 +397,12 @@ class WizardService:
 
     async def get_available_numbers(
         self,
-        user_id: uuid.UUID,
+        account_id: uuid.UUID,
         country: str,
         location: str,
         rate_center: str,
     ) -> AvailableNumbersResponse:
-        client = self._get_client(user_id)
+        client = self._get_client(account_id)
         if country == "US":
             raw = await client.get_dids_usa(location, ratecenter=rate_center)
         else:
@@ -406,12 +414,13 @@ class WizardService:
     async def purchase_number(
         self,
         user_id: uuid.UUID,
+        account_id: uuid.UUID,
         did: str,
         billing_type: BillingType,
         friendly_name: str = "",
     ) -> PurchaseNumberResponse:
         ws = self._get_active_session(user_id)
-        client = self._get_client(user_id)
+        client = self._get_client(account_id)
 
         # Read sub-account info from previous step
         sub_data = ws.step_data.get("sub_account", {})
@@ -452,7 +461,7 @@ class WizardService:
         # even if subsequent operations fail
         monthly_cost = "0.85"  # default per-minute
         phone = self._phone_repo.create(
-            user_id=user_id,
+            account_id=account_id,
             did=did,
             billing_type=billing_type,
             friendly_name=friendly_name,
@@ -521,8 +530,8 @@ class WizardService:
 
     # --- Step 5: Sub-Account ---
 
-    async def get_servers(self, user_id: uuid.UUID) -> ServersResponse:
-        client = self._get_client(user_id)
+    async def get_servers(self, account_id: uuid.UUID) -> ServersResponse:
+        client = self._get_client(account_id)
         raw = await client.get_servers_info()
         servers = self._provisioning_repo.to_server_options(raw)
 
@@ -535,11 +544,12 @@ class WizardService:
     async def create_sub_account(
         self,
         user_id: uuid.UUID,
+        account_id: uuid.UUID,
         username: str | None = None,
         pop_server: str | None = None,
     ) -> SubAccountResponse:
         ws = self._get_active_session(user_id)
-        client = self._get_client(user_id)
+        client = self._get_client(account_id)
 
         # VoIP.ms requires alphanumeric usernames only
         if username:
@@ -548,7 +558,7 @@ class WizardService:
             username = f"phone{secrets.randbelow(9999):04d}"
 
         # Resolve POP server hostname → pop name for orderDID
-        servers_resp = await self.get_servers(user_id)
+        servers_resp = await self.get_servers(account_id)
         if not pop_server:
             pop_server = servers_resp.default_server
         server_pop = ""
@@ -649,9 +659,9 @@ class WizardService:
     # --- Step 7: E911 ---
 
     async def get_e911_address_types(
-        self, user_id: uuid.UUID
+        self, account_id: uuid.UUID
     ) -> E911AddressTypesResponse:
-        client = self._get_client(user_id)
+        client = self._get_client(account_id)
         raw = await client.e911_address_types()
         address_types = self._provisioning_repo.to_e911_address_types(raw)
         return E911AddressTypesResponse(address_types=address_types)
@@ -659,11 +669,12 @@ class WizardService:
     async def configure_e911(
         self,
         user_id: uuid.UUID,
+        account_id: uuid.UUID,
         address: ConfigureE911Request,
     ) -> E911ConfigResponse:
         ws = self._get_active_session(user_id)
         phone = self._get_phone(ws)
-        client = self._get_client(user_id)
+        client = self._get_client(account_id)
 
         addr = address.model_dump()
 
@@ -710,7 +721,9 @@ class WizardService:
             address_summary=summary,
         )
 
-    async def skip_e911(self, user_id: uuid.UUID) -> WizardStatusResponse:
+    async def skip_e911(
+        self, user_id: uuid.UUID, account_id: uuid.UUID
+    ) -> WizardStatusResponse:
         ws = self._get_active_session(user_id)
         ws = self._wizard_repo.advance_step(
             ws.id,
@@ -723,16 +736,16 @@ class WizardService:
         next_step = self._next_step(ws)
         ws = self._wizard_repo.set_current_step(ws.id, next_step)
         self._session.commit()
-        return self._build_status(ws, user_id)
+        return self._build_status(ws, account_id)
 
     # --- Step 8: Test Call ---
 
     async def get_registration_status(
-        self, user_id: uuid.UUID
+        self, user_id: uuid.UUID, account_id: uuid.UUID
     ) -> RegistrationStatusResponse:
         ws = self._get_active_session(user_id)
         phone = self._get_phone(ws)
-        client = self._get_client(user_id)
+        client = self._get_client(account_id)
 
         raw = await client.get_registration_status(phone.sub_account_name)
         return self._provisioning_repo.to_registration_status(raw)
