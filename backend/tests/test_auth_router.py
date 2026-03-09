@@ -131,8 +131,9 @@ class TestGetMe:
             email="alice@example.com",
             name="Alice",
             avatar_url="",
-            role="owner",
             has_voipms_credentials=False,
+            account_id="",
+            account_name="",
             created_at="2026-03-07T00:00:00",
         )
         mock_cls.return_value = mock_service

@@ -72,6 +72,7 @@ const mockAuth: AuthContextValue = {
   loginWithPassword: async () => {},
   register: async () => {},
   logout: () => {},
+  refreshUser: async () => {},
 };
 
 function renderDiagnostic() {

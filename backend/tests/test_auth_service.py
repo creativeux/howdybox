@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlmodel import Session, create_engine
 
+from app.models.account import Account, AccountMembership
 from app.models.user import (
     AuthCode,
     EmailAlreadyRegisteredError,
@@ -16,6 +17,7 @@ from app.models.user import (
     User,
     UserNotFoundError,
 )
+from app.models.wizard import VoipmsAccount  # noqa: F401 — registers table
 from app.repositories.user import UserRepository
 from app.services.auth import AuthService
 
@@ -127,11 +129,26 @@ class TestAuthCodeExchange:
 
 
 class TestGetUserProfile:
-    def test_returns_profile(self, auth_service, session):
+    def test_returns_profile_without_account(self, auth_service, session):
         user = _create_user(session)
         session.commit()
         profile = auth_service.get_user_profile(user.id)
         assert profile.email == "alice@example.com"
+        assert profile.has_voipms_credentials is False
+        assert profile.account_id == ""
+        assert profile.account_name == ""
+
+    def test_returns_profile_with_account(self, auth_service, session):
+        user = _create_user(session)
+        account = Account(name="Stone Family")
+        session.add(account)
+        session.flush()
+        membership = AccountMembership(account_id=account.id, user_id=user.id)
+        session.add(membership)
+        session.commit()
+        profile = auth_service.get_user_profile(user.id)
+        assert profile.account_id == str(account.id)
+        assert profile.account_name == "Stone Family"
         assert profile.has_voipms_credentials is False
 
     def test_user_not_found_raises(self, auth_service):

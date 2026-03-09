@@ -1,0 +1,305 @@
+import uuid
+
+import pytest
+from sqlalchemy.pool import StaticPool
+from sqlmodel import Session, SQLModel, create_engine
+
+from app.models.account import (
+    AlreadyMemberError,
+    InvitationAlreadyPendingError,
+    InvitationNotFoundError,
+    InvitationStatus,
+    LastMemberError,
+    MemberNotFoundError,
+    SelfInviteError,
+    SelfRemoveError,
+    TooManyInvitationsError,
+)
+from app.models.user import User
+from app.repositories.account import AccountRepository
+from app.services.account_service import AccountService
+
+
+@pytest.fixture
+def db_session():
+    engine = create_engine(
+        "sqlite://",
+        echo=False,
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as session:
+        yield session
+
+
+@pytest.fixture
+def svc(db_session):
+    return AccountService(db_session)
+
+
+@pytest.fixture
+def owner(db_session):
+    u = User(email="owner@example.com", name="Owner")
+    db_session.add(u)
+    db_session.flush()
+    return u
+
+
+@pytest.fixture
+def account_with_owner(svc, owner):
+    account = svc.create_account_for_user(owner.id, "Test House")
+    return account
+
+
+class TestCreateAccountForUser:
+    def test_creates_account_and_membership(self, svc, owner):
+        acct = svc.create_account_for_user(owner.id, "My House")
+        assert acct.name == "My House"
+        members = svc.get_members(acct.id)
+        assert len(members) == 1
+        assert members[0][1].id == owner.id
+
+
+class TestInviteMember:
+    def test_invite_nonexistent_user_creates_pending(
+        self, svc, account_with_owner, owner
+    ):
+        result = svc.invite_member(account_with_owner.id, owner.id, "new@example.com")
+        assert result.status == InvitationStatus.PENDING
+        invitations = svc.get_invitations(account_with_owner.id)
+        assert len(invitations) == 1
+        inv, _, _ = invitations[0]
+        assert inv.status == InvitationStatus.PENDING
+
+    def test_invite_existing_user_creates_pending(
+        self, svc, account_with_owner, owner, db_session
+    ):
+        other = User(email="other@example.com", name="Other")
+        db_session.add(other)
+        db_session.flush()
+        result = svc.invite_member(account_with_owner.id, owner.id, "other@example.com")
+        assert result.status == InvitationStatus.PENDING
+        # User is NOT auto-linked — they must accept
+        members = svc.get_members(account_with_owner.id)
+        assert len(members) == 1
+
+    def test_invite_self_raises(self, svc, account_with_owner, owner):
+        with pytest.raises(SelfInviteError):
+            svc.invite_member(
+                account_with_owner.id,
+                owner.id,
+                "owner@example.com",
+            )
+
+    def test_invite_already_member_raises(
+        self, svc, account_with_owner, owner, db_session
+    ):
+        other = User(email="other@example.com", name="Other")
+        db_session.add(other)
+        db_session.flush()
+        repo = AccountRepository(db_session)
+        repo.create_membership(account_with_owner.id, other.id)
+        with pytest.raises(AlreadyMemberError):
+            svc.invite_member(
+                account_with_owner.id,
+                owner.id,
+                "other@example.com",
+            )
+
+    def test_invite_user_in_other_account_creates_pending(
+        self, svc, account_with_owner, owner, db_session
+    ):
+        other = User(email="other@example.com", name="Other")
+        db_session.add(other)
+        db_session.flush()
+        svc.create_account_for_user(other.id, "Other House")
+        result = svc.invite_member(
+            account_with_owner.id,
+            owner.id,
+            "other@example.com",
+        )
+        assert result.status == InvitationStatus.PENDING
+        # User stays in their old account until they accept
+        repo = AccountRepository(db_session)
+        membership = repo.get_membership_by_user(other.id)
+        assert membership is not None
+        assert membership.account_id != account_with_owner.id
+
+    def test_duplicate_pending_invitation_raises(self, svc, account_with_owner, owner):
+        svc.invite_member(account_with_owner.id, owner.id, "new@example.com")
+        with pytest.raises(InvitationAlreadyPendingError):
+            svc.invite_member(
+                account_with_owner.id,
+                owner.id,
+                "new@example.com",
+            )
+
+    def test_too_many_invitations_raises(self, svc, account_with_owner, owner):
+        for i in range(10):
+            svc.invite_member(
+                account_with_owner.id,
+                owner.id,
+                f"user{i}@example.com",
+            )
+        with pytest.raises(TooManyInvitationsError):
+            svc.invite_member(
+                account_with_owner.id,
+                owner.id,
+                "onemore@example.com",
+            )
+
+
+class TestFulfillPendingInvitation:
+    def test_fulfills_invitation(self, svc, account_with_owner, owner, db_session):
+        svc.invite_member(account_with_owner.id, owner.id, "new@example.com")
+        new_user = User(email="new@example.com", name="New")
+        db_session.add(new_user)
+        db_session.flush()
+        result = svc.fulfill_pending_invitation(new_user.id, "new@example.com")
+        assert result is True
+        members = svc.get_members(account_with_owner.id)
+        assert len(members) == 2
+
+    def test_no_invitation_returns_false(self, svc):
+        assert svc.fulfill_pending_invitation(uuid.uuid4(), "x@x.com") is False
+
+
+class TestCancelInvitation:
+    def test_cancel_pending(self, svc, account_with_owner, owner):
+        svc.invite_member(account_with_owner.id, owner.id, "new@example.com")
+        invitations = svc.get_invitations(account_with_owner.id)
+        inv, _, _ = invitations[0]
+        svc.cancel_invitation(account_with_owner.id, inv.id)
+        updated = svc.get_invitations(account_with_owner.id)
+        updated_inv, _, _ = updated[0]
+        assert updated_inv.status == InvitationStatus.CANCELLED
+
+    def test_cancel_nonexistent_raises(self, svc, account_with_owner):
+        with pytest.raises(InvitationNotFoundError):
+            svc.cancel_invitation(account_with_owner.id, uuid.uuid4())
+
+
+class TestRemoveMember:
+    def test_remove_member(self, svc, account_with_owner, owner, db_session):
+        other = User(email="other@example.com", name="Other")
+        db_session.add(other)
+        db_session.flush()
+        # Directly add membership (bypassing invite flow)
+        repo = AccountRepository(db_session)
+        repo.create_membership(account_with_owner.id, other.id)
+        svc.remove_member(account_with_owner.id, other.id, owner.id)
+        members = svc.get_members(account_with_owner.id)
+        assert len(members) == 1
+
+    def test_remove_self_raises(self, svc, account_with_owner, owner, db_session):
+        other = User(email="other@example.com", name="Other")
+        db_session.add(other)
+        db_session.flush()
+        repo = AccountRepository(db_session)
+        repo.create_membership(account_with_owner.id, other.id)
+        with pytest.raises(SelfRemoveError):
+            svc.remove_member(account_with_owner.id, owner.id, owner.id)
+
+    def test_remove_last_member_raises(
+        self, svc, account_with_owner, owner, db_session
+    ):
+        # Use a different user as requester to bypass self-remove
+        other = User(email="other@example.com", name="Other")
+        db_session.add(other)
+        db_session.flush()
+        with pytest.raises(LastMemberError):
+            svc.remove_member(account_with_owner.id, owner.id, other.id)
+
+    def test_remove_nonmember_raises(self, svc, account_with_owner, owner):
+        random_id = uuid.uuid4()
+        with pytest.raises(MemberNotFoundError):
+            svc.remove_member(account_with_owner.id, random_id, owner.id)
+
+
+class TestAcceptDeclineInvitation:
+    def test_accept_moves_user_and_resources(
+        self, svc, account_with_owner, owner, db_session
+    ):
+        # Create another user with their own account
+        other = User(email="other@example.com", name="Other")
+        db_session.add(other)
+        db_session.flush()
+        svc.create_account_for_user(other.id, "Other House")
+
+        # Invite and accept
+        svc.invite_member(account_with_owner.id, owner.id, "other@example.com")
+        invitations = svc.get_incoming_invitations(other.id)
+        assert len(invitations) == 1
+        inv = invitations[0].invitation
+        svc.accept_invitation(inv.id, other.id)
+
+        # Verify user moved to new account
+        repo = AccountRepository(db_session)
+        membership = repo.get_membership_by_user(other.id)
+        assert membership is not None
+        assert membership.account_id == account_with_owner.id
+        members = svc.get_members(account_with_owner.id)
+        assert len(members) == 2
+
+    def test_accept_cancels_other_pending_invitations(
+        self, svc, account_with_owner, owner, db_session
+    ):
+        other = User(email="other@example.com", name="Other")
+        db_session.add(other)
+        db_session.flush()
+        svc.create_account_for_user(other.id, "Other House")
+
+        # Create a second account that also invites the user
+        third_owner = User(email="third@example.com", name="Third")
+        db_session.add(third_owner)
+        db_session.flush()
+        third_account = svc.create_account_for_user(third_owner.id, "Third House")
+        svc.invite_member(account_with_owner.id, owner.id, "other@example.com")
+        svc.invite_member(third_account.id, third_owner.id, "other@example.com")
+
+        invitations = svc.get_incoming_invitations(other.id)
+        assert len(invitations) == 2
+
+        # Accept the first one
+        inv = invitations[0].invitation
+        svc.accept_invitation(inv.id, other.id)
+
+        # The other invitation should be cancelled
+        remaining = svc.get_incoming_invitations(other.id)
+        assert len(remaining) == 0
+
+    def test_decline_invitation(self, svc, account_with_owner, owner, db_session):
+        other = User(email="other@example.com", name="Other")
+        db_session.add(other)
+        db_session.flush()
+        svc.create_account_for_user(other.id, "Other House")
+
+        svc.invite_member(account_with_owner.id, owner.id, "other@example.com")
+        invitations = svc.get_incoming_invitations(other.id)
+        assert len(invitations) == 1
+        inv = invitations[0].invitation
+
+        svc.decline_invitation(inv.id, other.id)
+
+        # No more incoming invitations
+        remaining = svc.get_incoming_invitations(other.id)
+        assert len(remaining) == 0
+        # User stays in their old account
+        repo = AccountRepository(db_session)
+        membership = repo.get_membership_by_user(other.id)
+        assert membership is not None
+        assert membership.account_id != account_with_owner.id
+
+    def test_accept_wrong_user_raises(self, svc, account_with_owner, owner, db_session):
+        other = User(email="other@example.com", name="Other")
+        db_session.add(other)
+        db_session.flush()
+
+        svc.invite_member(account_with_owner.id, owner.id, "other@example.com")
+        invitations = svc.get_incoming_invitations(other.id)
+        inv = invitations[0].invitation
+
+        # Owner tries to accept an invitation meant for "other"
+        with pytest.raises(InvitationNotFoundError):
+            svc.accept_invitation(inv.id, owner.id)

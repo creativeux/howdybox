@@ -39,6 +39,7 @@ describe("ProtectedRoute", () => {
       loginWithPassword: async () => {},
       register: async () => {},
       logout: () => {},
+      refreshUser: async () => {},
     });
     expect(screen.getByText("Protected Content")).toBeInTheDocument();
   });
@@ -52,6 +53,7 @@ describe("ProtectedRoute", () => {
       loginWithPassword: async () => {},
       register: async () => {},
       logout: () => {},
+      refreshUser: async () => {},
     });
     expect(screen.queryByText("Protected Content")).not.toBeInTheDocument();
   });
@@ -65,6 +67,7 @@ describe("ProtectedRoute", () => {
       loginWithPassword: async () => {},
       register: async () => {},
       logout: () => {},
+      refreshUser: async () => {},
     });
     expect(screen.queryByText("Protected Content")).not.toBeInTheDocument();
   });
