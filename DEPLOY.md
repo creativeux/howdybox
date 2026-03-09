@@ -89,7 +89,7 @@ Railway creates a `production` environment by default. Create a `staging` enviro
 | Variable | Value |
 |----------|-------|
 | `BACKEND_HOST` | `${{ backend.RAILWAY_PRIVATE_DOMAIN }}` (Railway reference) |
-| `BACKEND_PORT` | `${{ backend.PORT }}` (Railway reference) |
+| `BACKEND_PORT` | `${{ backend.PORT }}` (Railway reference). If Railway's `PORT` is unreliable across deploys, consider using the private domain without an explicit port. |
 
 ### 5. Configure Production for Manual Deploy
 
