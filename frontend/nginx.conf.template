@@ -1,16 +1,21 @@
 server {
     listen ${PORT};
 
+    # Re-resolve DNS every 10s so backend IP changes after redeploys are picked up.
+    # ${RESOLVER} is injected by docker-entrypoint.sh from /etc/resolv.conf.
+    resolver ${RESOLVER} valid=10s;
+
     location / {
         root /usr/share/nginx/html;
         index index.html;
         try_files $uri $uri/ /index.html;
     }
 
-    # Proxy all backend routes — no trailing slash on proxy_pass preserves
-    # the path prefix when forwarding to the backend.
+    # Proxy all backend routes. Using a variable in proxy_pass forces nginx to
+    # use the resolver directive instead of caching DNS from config load time.
     location /api/ {
-        proxy_pass http://${BACKEND_URL};
+        set $backend http://${BACKEND_URL};
+        proxy_pass $backend;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -18,7 +23,8 @@ server {
     }
 
     location /auth/ {
-        proxy_pass http://${BACKEND_URL};
+        set $backend http://${BACKEND_URL};
+        proxy_pass $backend;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
