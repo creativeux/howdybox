@@ -1,6 +1,7 @@
 import uuid
 from datetime import UTC, datetime
 from enum import StrEnum
+from typing import Any
 
 from pydantic import BaseModel, EmailStr
 from sqlalchemy import UniqueConstraint
@@ -96,11 +97,16 @@ class IncomingInvitationItem(BaseModel):
     your_account_name: str
 
 
-class InviteResult(BaseModel):
-    """Internal model — not exposed directly via API."""
+class IncomingInvitationDetail(BaseModel):
+    """Service-layer model for incoming invitation with context."""
 
-    status: str
-    email: str
+    model_config = {"arbitrary_types_allowed": True}
+
+    invitation: Any  # AccountInvitation (avoids circular import)
+    account: Any  # Account | None
+    inviter: Any  # User | None
+    your_phone_count: int
+    your_account_name: str
 
 
 # --- Exceptions ---
@@ -109,11 +115,6 @@ class InviteResult(BaseModel):
 class AlreadyMemberError(Exception):
     def __init__(self) -> None:
         super().__init__("User is already a member of this account")
-
-
-class UserBelongsToAnotherAccountError(Exception):
-    def __init__(self) -> None:
-        super().__init__("User already belongs to another account")
 
 
 class InvitationAlreadyPendingError(Exception):
