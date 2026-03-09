@@ -11,6 +11,8 @@ from app.models.account import (
     InvitationStatus,
     LastMemberError,
     MemberNotFoundError,
+    SelfInviteError,
+    SelfRemoveError,
     TooManyInvitationsError,
 )
 from app.models.user import User
@@ -67,7 +69,8 @@ class TestInviteMember:
         assert result.status == InvitationStatus.PENDING
         invitations = svc.get_invitations(account_with_owner.id)
         assert len(invitations) == 1
-        assert invitations[0].status == InvitationStatus.PENDING
+        inv, _, _ = invitations[0]
+        assert inv.status == InvitationStatus.PENDING
 
     def test_invite_existing_user_creates_pending(
         self, svc, account_with_owner, owner, db_session
@@ -81,12 +84,27 @@ class TestInviteMember:
         members = svc.get_members(account_with_owner.id)
         assert len(members) == 1
 
-    def test_invite_already_member_raises(self, svc, account_with_owner, owner):
-        with pytest.raises(AlreadyMemberError):
+    def test_invite_self_raises(self, svc, account_with_owner, owner):
+        with pytest.raises(SelfInviteError):
             svc.invite_member(
                 account_with_owner.id,
                 owner.id,
                 "owner@example.com",
+            )
+
+    def test_invite_already_member_raises(
+        self, svc, account_with_owner, owner, db_session
+    ):
+        other = User(email="other@example.com", name="Other")
+        db_session.add(other)
+        db_session.flush()
+        repo = AccountRepository(db_session)
+        repo.create_membership(account_with_owner.id, other.id)
+        with pytest.raises(AlreadyMemberError):
+            svc.invite_member(
+                account_with_owner.id,
+                owner.id,
+                "other@example.com",
             )
 
     def test_invite_user_in_other_account_creates_pending(
@@ -151,9 +169,11 @@ class TestCancelInvitation:
     def test_cancel_pending(self, svc, account_with_owner, owner):
         svc.invite_member(account_with_owner.id, owner.id, "new@example.com")
         invitations = svc.get_invitations(account_with_owner.id)
-        svc.cancel_invitation(account_with_owner.id, invitations[0].id)
+        inv, _, _ = invitations[0]
+        svc.cancel_invitation(account_with_owner.id, inv.id)
         updated = svc.get_invitations(account_with_owner.id)
-        assert updated[0].status == InvitationStatus.CANCELLED
+        updated_inv, _, _ = updated[0]
+        assert updated_inv.status == InvitationStatus.CANCELLED
 
     def test_cancel_nonexistent_raises(self, svc, account_with_owner):
         with pytest.raises(InvitationNotFoundError):
@@ -168,17 +188,33 @@ class TestRemoveMember:
         # Directly add membership (bypassing invite flow)
         repo = AccountRepository(db_session)
         repo.create_membership(account_with_owner.id, other.id)
-        svc.remove_member(account_with_owner.id, other.id)
+        svc.remove_member(account_with_owner.id, other.id, owner.id)
         members = svc.get_members(account_with_owner.id)
         assert len(members) == 1
 
-    def test_remove_last_member_raises(self, svc, account_with_owner, owner):
-        with pytest.raises(LastMemberError):
-            svc.remove_member(account_with_owner.id, owner.id)
+    def test_remove_self_raises(self, svc, account_with_owner, owner, db_session):
+        other = User(email="other@example.com", name="Other")
+        db_session.add(other)
+        db_session.flush()
+        repo = AccountRepository(db_session)
+        repo.create_membership(account_with_owner.id, other.id)
+        with pytest.raises(SelfRemoveError):
+            svc.remove_member(account_with_owner.id, owner.id, owner.id)
 
-    def test_remove_nonmember_raises(self, svc, account_with_owner):
+    def test_remove_last_member_raises(
+        self, svc, account_with_owner, owner, db_session
+    ):
+        # Use a different user as requester to bypass self-remove
+        other = User(email="other@example.com", name="Other")
+        db_session.add(other)
+        db_session.flush()
+        with pytest.raises(LastMemberError):
+            svc.remove_member(account_with_owner.id, owner.id, other.id)
+
+    def test_remove_nonmember_raises(self, svc, account_with_owner, owner):
+        random_id = uuid.uuid4()
         with pytest.raises(MemberNotFoundError):
-            svc.remove_member(account_with_owner.id, uuid.uuid4())
+            svc.remove_member(account_with_owner.id, random_id, owner.id)
 
 
 class TestAcceptDeclineInvitation:

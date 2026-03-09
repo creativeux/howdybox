@@ -1,7 +1,6 @@
 import uuid
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any
 
 from pydantic import BaseModel, EmailStr
 from sqlalchemy import UniqueConstraint
@@ -102,9 +101,10 @@ class IncomingInvitationDetail(BaseModel):
 
     model_config = {"arbitrary_types_allowed": True}
 
-    invitation: Any  # AccountInvitation (avoids circular import)
-    account: Any  # Account | None
-    inviter: Any  # User | None
+    invitation: AccountInvitation
+    account: Account | None
+    inviter_id: str
+    inviter_name: str
     your_phone_count: int
     your_account_name: str
 
@@ -140,3 +140,13 @@ class InvitationNotFoundError(Exception):
 class MemberNotFoundError(Exception):
     def __init__(self) -> None:
         super().__init__("User is not a member of this account")
+
+
+class SelfInviteError(Exception):
+    def __init__(self) -> None:
+        super().__init__("You cannot invite yourself")
+
+
+class SelfRemoveError(Exception):
+    def __init__(self) -> None:
+        super().__init__("You cannot remove yourself from the account")

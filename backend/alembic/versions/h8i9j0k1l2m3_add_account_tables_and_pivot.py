@@ -202,7 +202,6 @@ def upgrade() -> None:
         batch_op.create_index(
             "ix_voipms_account_account_id",
             ["account_id"],
-            unique=True,
         )
 
     with op.batch_alter_table("phone") as batch_op:

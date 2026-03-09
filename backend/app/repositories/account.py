@@ -1,6 +1,7 @@
 import uuid
 from datetime import UTC, datetime
 
+from sqlalchemy import func
 from sqlmodel import Session, select
 
 from app.models.account import (
@@ -10,6 +11,7 @@ from app.models.account import (
     InvitationStatus,
 )
 from app.models.snapshot import DiagnosticSnapshot
+from app.models.user import User
 from app.models.wizard import Phone, VoipmsAccount
 
 
@@ -28,6 +30,13 @@ class AccountRepository:
     def get_account(self, account_id: uuid.UUID) -> Account | None:
         return self._session.get(Account, account_id)
 
+    def delete_account(self, account_id: uuid.UUID) -> None:
+        """Delete an account. Only call when no members remain."""
+        account = self._session.get(Account, account_id)
+        if account:
+            self._session.delete(account)
+            self._session.flush()
+
     # --- Membership ---
 
     def get_membership_by_user(self, user_id: uuid.UUID) -> AccountMembership | None:
@@ -37,6 +46,17 @@ class AccountRepository:
     def get_members(self, account_id: uuid.UUID) -> list[AccountMembership]:
         stmt = select(AccountMembership).where(
             AccountMembership.account_id == account_id
+        )
+        return list(self._session.exec(stmt).all())
+
+    def get_members_with_users(
+        self, account_id: uuid.UUID
+    ) -> list[tuple[AccountMembership, User]]:
+        """Return memberships joined with their users in a single query."""
+        stmt = (
+            select(AccountMembership, User)
+            .join(User, AccountMembership.user_id == User.id)
+            .where(AccountMembership.account_id == account_id)
         )
         return list(self._session.exec(stmt).all())
 
@@ -55,8 +75,8 @@ class AccountRepository:
         self._session.flush()
 
     def count_members(self, account_id: uuid.UUID) -> int:
-        members = self.get_members(account_id)
-        return len(members)
+        stmt = select(func.count()).where(AccountMembership.account_id == account_id)
+        return self._session.exec(stmt).one()
 
     # --- Invitations ---
 
@@ -132,7 +152,11 @@ class AccountRepository:
         return list(self._session.exec(stmt).all())
 
     def count_pending_invitations(self, account_id: uuid.UUID) -> int:
-        return len(self.get_pending_invitations(account_id))
+        stmt = select(func.count()).where(
+            AccountInvitation.account_id == account_id,
+            AccountInvitation.status == InvitationStatus.PENDING,
+        )
+        return self._session.exec(stmt).one()
 
     def migrate_account_resources(
         self,

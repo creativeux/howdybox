@@ -14,12 +14,15 @@ from app.models.account import (
     InvitationStatus,
     LastMemberError,
     MemberNotFoundError,
+    SelfInviteError,
+    SelfRemoveError,
     TooManyInvitationsError,
 )
 from app.models.user import User
 from app.repositories.account import AccountRepository
 from app.repositories.phone import PhoneRepository
 from app.repositories.user import UserRepository
+from app.utils.email import normalize_email
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +55,13 @@ class AccountService:
         with no account (auto-linked on registration via
         _link_user_to_account).
         """
+        email = normalize_email(email)
+
+        # Prevent self-invitation
+        inviter = self._user_repo.get_by_id(invited_by)
+        if inviter and normalize_email(inviter.email) == email:
+            raise SelfInviteError()
+
         pending_count = self._repo.count_pending_invitations(account_id)
         if pending_count >= MAX_PENDING_INVITATIONS:
             raise TooManyInvitationsError()
@@ -91,17 +101,34 @@ class AccountService:
         self, account_id: uuid.UUID
     ) -> list[tuple[AccountMembership, User]]:
         """Return memberships with their associated users."""
-        memberships = self._repo.get_members(account_id)
-        result = []
-        for m in memberships:
-            user = self._user_repo.get_by_id(m.user_id)
-            if user:
-                result.append((m, user))
-        return result
+        return self._repo.get_members_with_users(account_id)
 
-    def get_invitations(self, account_id: uuid.UUID) -> list:
-        """Return all invitations for the account."""
-        return self._repo.get_all_invitations(account_id)
+    def get_invitations(
+        self, account_id: uuid.UUID
+    ) -> list[tuple[AccountInvitation, str, str]]:
+        """Return all invitations with inviter info.
+
+        Returns list of (invitation, inviter_id_str, inviter_name).
+        """
+        invitations = self._repo.get_all_invitations(account_id)
+
+        # Batch-fetch inviters
+        inviter_ids = {inv.invited_by_user_id for inv in invitations}
+        inviters_map = {
+            u.id: u for uid in inviter_ids if (u := self._user_repo.get_by_id(uid))
+        }
+
+        result = []
+        for inv in invitations:
+            inviter = inviters_map.get(inv.invited_by_user_id)
+            result.append(
+                (
+                    inv,
+                    str(inviter.id) if inviter else "",
+                    inviter.name if inviter else "Unknown",
+                )
+            )
+        return result
 
     def cancel_invitation(
         self,
@@ -142,15 +169,27 @@ class AccountService:
                 your_account_name = current_account.name
 
         invitations = self._repo.get_pending_invitations_for_email(user.email)
+
+        # Batch-fetch accounts and inviters to avoid N+1 queries
+        account_ids = {inv.account_id for inv in invitations}
+        inviter_ids = {inv.invited_by_user_id for inv in invitations}
+        accounts_map = {
+            a.id: a for aid in account_ids if (a := self._repo.get_account(aid))
+        }
+        inviters_map = {
+            u.id: u for uid in inviter_ids if (u := self._user_repo.get_by_id(uid))
+        }
+
         result = []
         for inv in invitations:
-            account = self._repo.get_account(inv.account_id)
-            inviter = self._user_repo.get_by_id(inv.invited_by_user_id)
+            account = accounts_map.get(inv.account_id)
+            inviter = inviters_map.get(inv.invited_by_user_id)
             result.append(
                 IncomingInvitationDetail(
                     invitation=inv,
                     account=account,
-                    inviter=inviter,
+                    inviter_id=str(inviter.id) if inviter else "",
+                    inviter_name=inviter.name if inviter else "Unknown",
                     your_phone_count=your_phone_count,
                     your_account_name=your_account_name,
                 )
@@ -164,24 +203,35 @@ class AccountService:
     ) -> None:
         """Accept a pending invitation.
 
-        Moves the user (and their account's resources) to the
-        inviting account.
+        Moves the user to the inviting account. Resources are only
+        migrated if the user is the sole member of their current
+        account (to avoid stealing shared household resources).
         """
         invitation = self._repo.get_invitation(invitation_id)
         if not invitation or invitation.status != InvitationStatus.PENDING:
             raise InvitationNotFoundError()
 
         user = self._user_repo.get_by_id(user_id)
-        if not user or user.email != invitation.email:
+        if not user or normalize_email(user.email) != normalize_email(invitation.email):
             raise InvitationNotFoundError()
 
         old_membership = self._repo.get_membership_by_user(user_id)
         old_account_id = old_membership.account_id if old_membership else None
 
-        # Move resources from old account before removing membership
         if old_account_id:
-            self._repo.migrate_account_resources(old_account_id, invitation.account_id)
+            old_member_count = self._repo.count_members(old_account_id)
+
+            # Only migrate resources if user is the sole member
+            if old_member_count <= 1:
+                self._repo.migrate_account_resources(
+                    old_account_id, invitation.account_id
+                )
+
             self._repo.remove_membership(old_membership)
+
+            # Clean up orphaned account (no members left)
+            if old_member_count <= 1:
+                self._repo.delete_account(old_account_id)
 
         self._repo.create_membership(invitation.account_id, user_id)
         self._repo.fulfill_invitation(invitation)
@@ -215,11 +265,14 @@ class AccountService:
         self,
         account_id: uuid.UUID,
         target_user_id: uuid.UUID,
+        requesting_user_id: uuid.UUID,
     ) -> None:
         """Remove a member from the account.
 
-        Cannot remove the last member.
+        Cannot remove yourself or the last member.
         """
+        if target_user_id == requesting_user_id:
+            raise SelfRemoveError()
         membership = self._repo.get_membership_by_user(target_user_id)
         if not membership or membership.account_id != account_id:
             raise MemberNotFoundError()

@@ -17,9 +17,10 @@ from app.models.account import (
     LastMemberError,
     MemberNotFoundError,
     MemberResponse,
+    SelfInviteError,
+    SelfRemoveError,
     TooManyInvitationsError,
 )
-from app.repositories.user import UserRepository
 from app.services.account_service import AccountService
 
 router = APIRouter(prefix="/api/account", tags=["account"])
@@ -39,6 +40,11 @@ def create_invitation(
     svc = AccountService(session)
     try:
         invitation = svc.invite_member(account_id, user_id, body.email)
+    except SelfInviteError as exc:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            detail="You cannot invite yourself",
+        ) from exc
     except AlreadyMemberError as exc:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
@@ -71,24 +77,20 @@ def list_invitations(
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> list[InvitationListItem]:
     svc = AccountService(session)
-    user_repo = UserRepository(session)
     invitations = svc.get_invitations(account_id)
-    result = []
-    for inv in invitations:
-        inviter = user_repo.get_by_id(inv.invited_by_user_id)
-        result.append(
-            InvitationListItem(
-                id=str(inv.id),
-                email=inv.email,
-                status=inv.status,
-                invited_by=InvitedByUser(
-                    id=str(inviter.id) if inviter else "",
-                    name=inviter.name if inviter else "Unknown",
-                ),
-                created_at=inv.created_at.isoformat(),
-            )
+    return [
+        InvitationListItem(
+            id=str(inv.id),
+            email=inv.email,
+            status=inv.status,
+            invited_by=InvitedByUser(
+                id=inviter_id,
+                name=inviter_name,
+            ),
+            created_at=inv.created_at.isoformat(),
         )
-    return result
+        for inv, inviter_id, inviter_name in invitations
+    ]
 
 
 # NOTE: /incoming must be registered before /{invitation_id} so FastAPI
@@ -108,8 +110,8 @@ def list_incoming_invitations(
             id=str(item.invitation.id),
             account_name=(item.account.name if item.account else "Unknown"),
             invited_by=InvitedByUser(
-                id=str(item.inviter.id) if item.inviter else "",
-                name=item.inviter.name if item.inviter else "Unknown",
+                id=item.inviter_id,
+                name=item.inviter_name,
             ),
             created_at=item.invitation.created_at.isoformat(),
             your_phone_count=item.your_phone_count,
@@ -202,11 +204,17 @@ def list_members(
 def remove_member(
     target_user_id: uuid.UUID,
     session: Session = Depends(get_session),
+    user_id: uuid.UUID = Depends(get_current_user_id),  # noqa: B008
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> None:
     svc = AccountService(session)
     try:
-        svc.remove_member(account_id, target_user_id)
+        svc.remove_member(account_id, target_user_id, user_id)
+    except SelfRemoveError as exc:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            detail="You cannot remove yourself from the account",
+        ) from exc
     except MemberNotFoundError as exc:
         raise HTTPException(
             status.HTTP_404_NOT_FOUND,
