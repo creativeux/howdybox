@@ -41,9 +41,7 @@ jobs:
           fi
 
       - name: Install Railway CLI
-        run: |
-          curl -fsSL https://railway.app/install.sh | sh
-          echo "$HOME/.railway/bin" >> $GITHUB_PATH
+        uses: railwayapp/setup-railway@v1
 
       # Backend and frontend are deployed sequentially. If the backend
       # succeeds but the frontend fails, Railway's health checks will
@@ -51,12 +49,12 @@ jobs:
       # to retry — both `railway up` calls are idempotent.
       - name: Deploy backend
         env:
-          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN_PROD }}
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
         working-directory: backend
         run: railway up --ci --service backend --environment production
 
       - name: Deploy frontend
         env:
-          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN_PROD }}
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
         working-directory: frontend
         run: railway up --ci --service frontend --environment production
