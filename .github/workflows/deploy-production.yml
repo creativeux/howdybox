@@ -51,10 +51,10 @@ jobs:
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
         working-directory: backend
-        run: railway up --detach --service ebfb491f-7850-4af0-a8c3-4005a1f941c6 --environment production
+        run: railway up --ci --service ebfb491f-7850-4af0-a8c3-4005a1f941c6 --environment production
 
       - name: Deploy frontend
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
         working-directory: frontend
-        run: railway up --detach --service 19834e74-7169-48e2-b053-baa644447d55 --environment production
+        run: railway up --ci --service 19834e74-7169-48e2-b053-baa644447d55 --environment production
