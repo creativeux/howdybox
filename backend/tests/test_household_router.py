@@ -72,12 +72,14 @@ class TestRemoveMember:
         resp = client.delete(f"/api/account/members/{fake_id}", headers=CSRF)
         assert resp.status_code == 404
 
-    def test_remove_last_member_400(self, client):
+    def test_remove_self_400(self, client):
+        """Removing yourself is blocked by self-remove guard."""
         resp = client.delete(
             f"/api/account/members/{TEST_USER_ID}",
             headers=CSRF,
         )
         assert resp.status_code == 400
+        assert "yourself" in resp.json()["detail"]
 
     def test_remove_member_success(self, client, seeded_session):
         other = User(email="other@example.com", name="Other")
@@ -119,10 +121,24 @@ class TestCreateInvitation:
         )
         assert resp.status_code == 409
 
-    def test_invite_existing_member_409(self, client):
+    def test_invite_self_400(self, client):
         resp = client.post(
             "/api/account/invitations",
             json={"email": "owner@example.com"},
+            headers=CSRF,
+        )
+        assert resp.status_code == 400
+
+    def test_invite_existing_member_409(self, client, seeded_session):
+        other = User(email="other@example.com", name="Other")
+        seeded_session.add(other)
+        seeded_session.flush()
+        m = AccountMembership(account_id=TEST_ACCOUNT_ID, user_id=other.id)
+        seeded_session.add(m)
+        seeded_session.commit()
+        resp = client.post(
+            "/api/account/invitations",
+            json={"email": "other@example.com"},
             headers=CSRF,
         )
         assert resp.status_code == 409

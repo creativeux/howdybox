@@ -220,8 +220,16 @@ export function Family() {
   const invitations = useInvitations();
   const incoming = useIncomingInvitations();
   const { cancel, isPending: cancelPending } = useCancelInvitation();
-  const { accept, isPending: acceptPending } = useAcceptInvitation();
-  const { decline, isPending: declinePending } = useDeclineInvitation();
+  const {
+    accept,
+    isPending: acceptPending,
+    error: acceptError,
+  } = useAcceptInvitation();
+  const {
+    decline,
+    isPending: declinePending,
+    error: declineError,
+  } = useDeclineInvitation();
   const [activeInvitationId, setActiveInvitationId] = useState<string | null>(
     null,
   );
@@ -259,6 +267,11 @@ export function Family() {
                   {incoming.data.length}
                 </span>
               </div>
+              {(acceptError || declineError) && (
+                <p className="mb-2 text-xs text-[#b83d2e]">
+                  {(acceptError || declineError)?.message}
+                </p>
+              )}
               <div className="space-y-2">
                 {incoming.data.map((inv) => (
                   <IncomingInvitationRow
@@ -266,7 +279,9 @@ export function Family() {
                     invitation={inv}
                     onAccept={() => {
                       setActiveInvitationId(inv.id);
-                      accept(inv.id).then(refreshUser);
+                      accept(inv.id)
+                        .then(refreshUser)
+                        .catch(() => {});
                     }}
                     onDecline={() => {
                       setActiveInvitationId(inv.id);
