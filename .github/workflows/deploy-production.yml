@@ -51,10 +51,10 @@ jobs:
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
         working-directory: backend
-        run: railway up --ci --service backend --environment production
+        run: railway up --ci --service "Backend (prod)" --environment production
 
       - name: Deploy frontend
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
         working-directory: frontend
-        run: railway up --ci --service frontend --environment production
+        run: railway up --ci --service "Frontend (prod)" --environment production
