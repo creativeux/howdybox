@@ -79,7 +79,6 @@ export function useInviteMember() {
   return {
     invite: mutation.mutate,
     isPending: mutation.isPending,
-    isSuccess: mutation.isSuccess,
     error: mutation.error,
     reset: mutation.reset,
   };

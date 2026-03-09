@@ -4,9 +4,8 @@ import uuid
 from datetime import UTC, datetime
 
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session, select
+from sqlmodel import Session
 
-from app.models.account import Account, AccountMembership
 from app.models.user import (
     EmailAlreadyRegisteredError,
     InvalidAuthCodeError,
@@ -237,13 +236,11 @@ class AuthService:
             raise UserNotFoundError()
 
         # Resolve account membership
-        membership = self._session.exec(
-            select(AccountMembership).where(AccountMembership.user_id == user_id)
-        ).first()
+        membership = self._account_repo.get_membership_by_user(user_id)
         account_id = ""
         account_name = ""
         if membership:
-            account = self._session.get(Account, membership.account_id)
+            account = self._account_repo.get_account(membership.account_id)
             if account:
                 account_id = str(account.id)
                 account_name = account.name

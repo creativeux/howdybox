@@ -38,7 +38,7 @@ def create_invitation(
 ) -> InviteResponse:
     svc = AccountService(session)
     try:
-        svc.invite_member(account_id, user_id, body.email)
+        invitation = svc.invite_member(account_id, user_id, body.email)
     except AlreadyMemberError as exc:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
@@ -54,19 +54,11 @@ def create_invitation(
             status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Maximum pending invitations reached",
         ) from exc
-    # Re-fetch the invitation to return full details
-    invitations = svc.get_invitations(account_id)
-    match = next(
-        (i for i in invitations if i.email == body.email),
-        None,
-    )
-    if match is None:
-        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR)
     return InviteResponse(
-        id=str(match.id),
-        email=match.email,
-        status=match.status,
-        created_at=match.created_at.isoformat(),
+        id=str(invitation.id),
+        email=invitation.email,
+        status=invitation.status,
+        created_at=invitation.created_at.isoformat(),
     )
 
 
@@ -99,6 +91,34 @@ def list_invitations(
     return result
 
 
+# NOTE: /incoming must be registered before /{invitation_id} so FastAPI
+# doesn't try to parse "incoming" as a UUID path parameter.
+@router.get(
+    "/invitations/incoming",
+    response_model=list[IncomingInvitationItem],
+)
+def list_incoming_invitations(
+    session: Session = Depends(get_session),
+    user_id: uuid.UUID = Depends(get_current_user_id),  # noqa: B008
+) -> list[IncomingInvitationItem]:
+    svc = AccountService(session)
+    items = svc.get_incoming_invitations(user_id)
+    return [
+        IncomingInvitationItem(
+            id=str(item.invitation.id),
+            account_name=(item.account.name if item.account else "Unknown"),
+            invited_by=InvitedByUser(
+                id=str(item.inviter.id) if item.inviter else "",
+                name=item.inviter.name if item.inviter else "Unknown",
+            ),
+            created_at=item.invitation.created_at.isoformat(),
+            your_phone_count=item.your_phone_count,
+            your_account_name=item.your_account_name,
+        )
+        for item in items
+    ]
+
+
 @router.delete(
     "/invitations/{invitation_id}",
     status_code=status.HTTP_204_NO_CONTENT,
@@ -116,51 +136,6 @@ def cancel_invitation(
             status.HTTP_404_NOT_FOUND,
             detail="Invitation not found",
         ) from exc
-
-
-@router.get("/members", response_model=list[MemberResponse])
-def list_members(
-    session: Session = Depends(get_session),
-    account_id: uuid.UUID = Depends(get_current_account_id),
-) -> list[MemberResponse]:
-    svc = AccountService(session)
-    members = svc.get_members(account_id)
-    return [
-        MemberResponse(
-            id=str(user.id),
-            email=user.email,
-            name=user.name,
-            avatar_url=user.avatar_url or "",
-            joined_at=membership.joined_at.isoformat(),
-        )
-        for membership, user in members
-    ]
-
-
-@router.get(
-    "/invitations/incoming",
-    response_model=list[IncomingInvitationItem],
-)
-def list_incoming_invitations(
-    session: Session = Depends(get_session),
-    user_id: uuid.UUID = Depends(get_current_user_id),  # noqa: B008
-) -> list[IncomingInvitationItem]:
-    svc = AccountService(session)
-    items = svc.get_incoming_invitations(user_id)
-    return [
-        IncomingInvitationItem(
-            id=str(item["invitation"].id),
-            account_name=(item["account"].name if item["account"] else "Unknown"),
-            invited_by=InvitedByUser(
-                id=str(item["inviter"].id) if item["inviter"] else "",
-                name=item["inviter"].name if item["inviter"] else "Unknown",
-            ),
-            created_at=item["invitation"].created_at.isoformat(),
-            your_phone_count=item["your_phone_count"],
-            your_account_name=item["your_account_name"],
-        )
-        for item in items
-    ]
 
 
 @router.post(
@@ -199,6 +174,25 @@ def decline_invitation(
             status.HTTP_404_NOT_FOUND,
             detail="Invitation not found",
         ) from exc
+
+
+@router.get("/members", response_model=list[MemberResponse])
+def list_members(
+    session: Session = Depends(get_session),
+    account_id: uuid.UUID = Depends(get_current_account_id),
+) -> list[MemberResponse]:
+    svc = AccountService(session)
+    members = svc.get_members(account_id)
+    return [
+        MemberResponse(
+            id=str(user.id),
+            email=user.email,
+            name=user.name,
+            avatar_url=user.avatar_url or "",
+            joined_at=membership.joined_at.isoformat(),
+        )
+        for membership, user in members
+    ]
 
 
 @router.delete(

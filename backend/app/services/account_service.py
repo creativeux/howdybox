@@ -5,12 +5,13 @@ from sqlmodel import Session
 
 from app.models.account import (
     Account,
+    AccountInvitation,
     AccountMembership,
     AlreadyMemberError,
+    IncomingInvitationDetail,
     InvitationAlreadyPendingError,
     InvitationNotFoundError,
     InvitationStatus,
-    InviteResult,
     LastMemberError,
     MemberNotFoundError,
     TooManyInvitationsError,
@@ -43,12 +44,13 @@ class AccountService:
         account_id: uuid.UUID,
         invited_by: uuid.UUID,
         email: str,
-    ) -> InviteResult:
+    ) -> AccountInvitation:
         """Invite a user by email to join the account.
 
-        Always creates a pending invitation that must be accepted,
-        except for brand-new users with no account (auto-linked on
-        registration via _link_user_to_account).
+        Returns the created invitation. Always creates a pending
+        invitation that must be accepted, except for brand-new users
+        with no account (auto-linked on registration via
+        _link_user_to_account).
         """
         pending_count = self._repo.count_pending_invitations(account_id)
         if pending_count >= MAX_PENDING_INVITATIONS:
@@ -67,9 +69,9 @@ class AccountService:
                 raise AlreadyMemberError()
 
         # Create pending invitation (whether user exists or not)
-        self._repo.create_invitation(account_id, invited_by, email)
+        invitation = self._repo.create_invitation(account_id, invited_by, email)
         self._session.commit()
-        return InviteResult(status="invited", email=email)
+        return invitation
 
     def fulfill_pending_invitation(self, user_id: uuid.UUID, email: str) -> bool:
         """Check for pending invitation and fulfill it.
@@ -115,7 +117,9 @@ class AccountService:
         self._repo.cancel_invitation(invitation)
         self._session.commit()
 
-    def get_incoming_invitations(self, user_id: uuid.UUID) -> list[dict]:
+    def get_incoming_invitations(
+        self, user_id: uuid.UUID
+    ) -> list[IncomingInvitationDetail]:
         """Return pending invitations addressed to this user's email.
 
         Includes the user's current phone count and account name so
@@ -143,13 +147,13 @@ class AccountService:
             account = self._repo.get_account(inv.account_id)
             inviter = self._user_repo.get_by_id(inv.invited_by_user_id)
             result.append(
-                {
-                    "invitation": inv,
-                    "account": account,
-                    "inviter": inviter,
-                    "your_phone_count": your_phone_count,
-                    "your_account_name": your_account_name,
-                }
+                IncomingInvitationDetail(
+                    invitation=inv,
+                    account=account,
+                    inviter=inviter,
+                    your_phone_count=your_phone_count,
+                    your_account_name=your_account_name,
+                )
             )
         return result
 

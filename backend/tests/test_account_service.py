@@ -64,7 +64,7 @@ class TestInviteMember:
         self, svc, account_with_owner, owner
     ):
         result = svc.invite_member(account_with_owner.id, owner.id, "new@example.com")
-        assert result.status == "invited"
+        assert result.status == InvitationStatus.PENDING
         invitations = svc.get_invitations(account_with_owner.id)
         assert len(invitations) == 1
         assert invitations[0].status == InvitationStatus.PENDING
@@ -76,7 +76,7 @@ class TestInviteMember:
         db_session.add(other)
         db_session.flush()
         result = svc.invite_member(account_with_owner.id, owner.id, "other@example.com")
-        assert result.status == "invited"
+        assert result.status == InvitationStatus.PENDING
         # User is NOT auto-linked — they must accept
         members = svc.get_members(account_with_owner.id)
         assert len(members) == 1
@@ -101,7 +101,7 @@ class TestInviteMember:
             owner.id,
             "other@example.com",
         )
-        assert result.status == "invited"
+        assert result.status == InvitationStatus.PENDING
         # User stays in their old account until they accept
         repo = AccountRepository(db_session)
         membership = repo.get_membership_by_user(other.id)
@@ -195,7 +195,7 @@ class TestAcceptDeclineInvitation:
         svc.invite_member(account_with_owner.id, owner.id, "other@example.com")
         invitations = svc.get_incoming_invitations(other.id)
         assert len(invitations) == 1
-        inv = invitations[0]["invitation"]
+        inv = invitations[0].invitation
         svc.accept_invitation(inv.id, other.id)
 
         # Verify user moved to new account
@@ -226,7 +226,7 @@ class TestAcceptDeclineInvitation:
         assert len(invitations) == 2
 
         # Accept the first one
-        inv = invitations[0]["invitation"]
+        inv = invitations[0].invitation
         svc.accept_invitation(inv.id, other.id)
 
         # The other invitation should be cancelled
@@ -242,7 +242,7 @@ class TestAcceptDeclineInvitation:
         svc.invite_member(account_with_owner.id, owner.id, "other@example.com")
         invitations = svc.get_incoming_invitations(other.id)
         assert len(invitations) == 1
-        inv = invitations[0]["invitation"]
+        inv = invitations[0].invitation
 
         svc.decline_invitation(inv.id, other.id)
 
@@ -262,7 +262,7 @@ class TestAcceptDeclineInvitation:
 
         svc.invite_member(account_with_owner.id, owner.id, "other@example.com")
         invitations = svc.get_incoming_invitations(other.id)
-        inv = invitations[0]["invitation"]
+        inv = invitations[0].invitation
 
         # Owner tries to accept an invitation meant for "other"
         with pytest.raises(InvitationNotFoundError):

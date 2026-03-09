@@ -132,6 +132,9 @@ def upgrade() -> None:
     )
     user_ids = [row[0] for row in user_ids_result]
 
+    import uuid as _uuid
+    from datetime import UTC, datetime
+
     for user_id in user_ids:
         # Get user email for account name
         user_row = conn.execute(
@@ -144,10 +147,7 @@ def upgrade() -> None:
             name = f"{local_part}'s Household"
 
         # Create Account
-        import uuid
-        from datetime import UTC, datetime
-
-        account_id = str(uuid.uuid4())
+        account_id = str(_uuid.uuid4())
         now = datetime.now(UTC).isoformat()
         conn.execute(
             sa.text(
@@ -158,7 +158,7 @@ def upgrade() -> None:
         )
 
         # Create AccountMembership
-        membership_id = str(uuid.uuid4())
+        membership_id = str(_uuid.uuid4())
         conn.execute(
             sa.text(
                 "INSERT INTO account_membership "
@@ -198,6 +198,7 @@ def upgrade() -> None:
     with op.batch_alter_table("voipms_account") as batch_op:
         batch_op.drop_index("ix_voipms_account_user_id")
         batch_op.drop_column("user_id")
+        batch_op.alter_column("account_id", nullable=False)
         batch_op.create_index(
             "ix_voipms_account_account_id",
             ["account_id"],
@@ -207,6 +208,7 @@ def upgrade() -> None:
     with op.batch_alter_table("phone") as batch_op:
         batch_op.drop_index("ix_phone_user_id")
         batch_op.drop_column("user_id")
+        batch_op.alter_column("account_id", nullable=False)
         batch_op.create_index("ix_phone_account_id", ["account_id"])
 
     with op.batch_alter_table("diagnostic_snapshots") as batch_op:

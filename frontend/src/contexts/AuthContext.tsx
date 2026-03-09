@@ -64,8 +64,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const u = await apiFetch<AuthUser>("/auth/me");
       setUser(u);
-    } catch {
-      // Silently ignore — user will see stale data at worst
+    } catch (err) {
+      console.warn("Failed to refresh user profile:", err);
     }
   }, []);
 

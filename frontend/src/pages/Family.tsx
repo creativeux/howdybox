@@ -175,18 +175,12 @@ function IncomingInvitationRow({
 
 function InviteForm() {
   const [email, setEmail] = useState("");
-  const { invite, isPending, isSuccess, error, reset } = useInviteMember();
+  const { invite, isPending, error, reset } = useInviteMember();
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!email.trim()) return;
-    invite(email.trim());
-  }
-
-  // Clear form on success
-  if (isSuccess && email) {
-    setEmail("");
-    reset();
+    invite(email.trim(), { onSuccess: () => setEmail("") });
   }
 
   return (
@@ -228,6 +222,9 @@ export function Family() {
   const { cancel, isPending: cancelPending } = useCancelInvitation();
   const { accept, isPending: acceptPending } = useAcceptInvitation();
   const { decline, isPending: declinePending } = useDeclineInvitation();
+  const [activeInvitationId, setActiveInvitationId] = useState<string | null>(
+    null,
+  );
 
   const pendingInvitations =
     invitations.data?.filter((i) => i.status === "pending") ?? [];
@@ -267,10 +264,16 @@ export function Family() {
                   <IncomingInvitationRow
                     key={inv.id}
                     invitation={inv}
-                    onAccept={() => accept(inv.id).then(refreshUser)}
-                    onDecline={() => decline(inv.id)}
-                    accepting={acceptPending}
-                    declining={declinePending}
+                    onAccept={() => {
+                      setActiveInvitationId(inv.id);
+                      accept(inv.id).then(refreshUser);
+                    }}
+                    onDecline={() => {
+                      setActiveInvitationId(inv.id);
+                      decline(inv.id);
+                    }}
+                    accepting={acceptPending && activeInvitationId === inv.id}
+                    declining={declinePending && activeInvitationId === inv.id}
                   />
                 ))}
               </div>
@@ -354,8 +357,11 @@ export function Family() {
                   <InvitationRow
                     key={inv.id}
                     invitation={inv}
-                    onCancel={() => cancel(inv.id)}
-                    cancelling={cancelPending}
+                    onCancel={() => {
+                      setActiveInvitationId(inv.id);
+                      cancel(inv.id);
+                    }}
+                    cancelling={cancelPending && activeInvitationId === inv.id}
                   />
                 ))}
               </div>
