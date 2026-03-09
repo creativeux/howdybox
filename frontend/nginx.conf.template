@@ -7,9 +7,17 @@ server {
         try_files $uri $uri/ /index.html;
     }
 
-    # No trailing slash on proxy_pass — preserves the /api/ prefix when
-    # forwarding to the backend (backend routes are mounted at /api/).
+    # Proxy all backend routes — no trailing slash on proxy_pass preserves
+    # the path prefix when forwarding to the backend.
     location /api/ {
+        proxy_pass http://${BACKEND_HOST}:${BACKEND_PORT};
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location /auth/ {
         proxy_pass http://${BACKEND_HOST}:${BACKEND_PORT};
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
