@@ -1,6 +1,8 @@
 name: Deploy to Production
 
 on:
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       tag:
@@ -10,32 +12,31 @@ on:
 
 jobs:
   deploy:
-    name: Deploy ${{ inputs.tag }} to production
+    name: Deploy ${{ inputs.tag || github.event.release.tag_name }} to production
     runs-on: ubuntu-latest
     environment: production
 
+    env:
+      DEPLOY_TAG: ${{ inputs.tag || github.event.release.tag_name }}
+
     steps:
       - name: Validate tag format
-        env:
-          TAG: ${{ inputs.tag }}
         run: |
-          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::Invalid tag format '$TAG'. Expected vX.Y.Z (e.g., v0.1.0)"
+          if [[ ! "$DEPLOY_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid tag format '$DEPLOY_TAG'. Expected vX.Y.Z (e.g., v0.1.0)"
             exit 1
           fi
 
       - name: Checkout tag
         uses: actions/checkout@v4
         with:
-          ref: refs/tags/${{ inputs.tag }}
+          ref: refs/tags/${{ env.DEPLOY_TAG }}
           fetch-depth: 0
 
       - name: Verify tag is on main
-        env:
-          TAG: ${{ inputs.tag }}
         run: |
           if ! git branch -r --contains HEAD | grep -q 'origin/main'; then
-            echo "::error::Tag $TAG is not on the main branch"
+            echo "::error::Tag $DEPLOY_TAG is not on the main branch"
             exit 1
           fi
 
