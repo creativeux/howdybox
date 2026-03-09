@@ -15,9 +15,13 @@ jobs:
     name: Deploy ${{ inputs.tag || github.event.release.tag_name }} to production
     runs-on: ubuntu-latest
     environment: production
+    timeout-minutes: 15
 
     env:
       DEPLOY_TAG: ${{ inputs.tag || github.event.release.tag_name }}
+      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+      BACKEND_SERVICE: ebfb491f-7850-4af0-a8c3-4005a1f941c6
+      FRONTEND_SERVICE: 19834e74-7169-48e2-b053-baa644447d55
 
     steps:
       - name: Validate tag format
@@ -43,18 +47,42 @@ jobs:
       - name: Install Railway CLI
         run: npm install -g @railway/cli
 
-      # Backend and frontend are deployed sequentially. If the backend
-      # succeeds but the frontend fails, Railway's health checks will
-      # keep the previous frontend version running. Re-run the workflow
-      # to retry — both `railway up` calls are idempotent.
       - name: Deploy backend
-        env:
-          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
         working-directory: backend
-        run: railway up --ci --service ebfb491f-7850-4af0-a8c3-4005a1f941c6 --environment production
+        run: railway up --detach --service "$BACKEND_SERVICE" --environment production
+
+      - name: Wait for backend deploy
+        run: |
+          echo "Waiting for backend deployment to complete..."
+          for i in $(seq 1 60); do
+            STATUS=$(railway deployment list --service "$BACKEND_SERVICE" --environment production --json --limit 1 \
+              | jq -r '.[0].status // empty')
+            echo "  Attempt $i: status=$STATUS"
+            case "$STATUS" in
+              SUCCESS) echo "Backend deployed successfully"; exit 0 ;;
+              CRASHED|FAILED|REMOVED) echo "::error::Backend deployment failed with status: $STATUS"; exit 1 ;;
+            esac
+            sleep 10
+          done
+          echo "::error::Backend deployment timed out"
+          exit 1
 
       - name: Deploy frontend
-        env:
-          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
         working-directory: frontend
-        run: railway up --ci --service 19834e74-7169-48e2-b053-baa644447d55 --environment production
+        run: railway up --detach --service "$FRONTEND_SERVICE" --environment production
+
+      - name: Wait for frontend deploy
+        run: |
+          echo "Waiting for frontend deployment to complete..."
+          for i in $(seq 1 60); do
+            STATUS=$(railway deployment list --service "$FRONTEND_SERVICE" --environment production --json --limit 1 \
+              | jq -r '.[0].status // empty')
+            echo "  Attempt $i: status=$STATUS"
+            case "$STATUS" in
+              SUCCESS) echo "Frontend deployed successfully"; exit 0 ;;
+              CRASHED|FAILED|REMOVED) echo "::error::Frontend deployment failed with status: $STATUS"; exit 1 ;;
+            esac
+            sleep 10
+          done
+          echo "::error::Frontend deployment timed out"
+          exit 1
