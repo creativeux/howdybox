@@ -41,7 +41,7 @@ jobs:
           fi
 
       - name: Install Railway CLI
-        uses: railwayapp/setup-railway@v1
+        run: npm install -g @railway/cli
 
       # Backend and frontend are deployed sequentially. If the backend
       # succeeds but the frontend fails, Railway's health checks will
