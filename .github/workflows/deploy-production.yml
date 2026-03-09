@@ -48,15 +48,20 @@ jobs:
         run: npm install -g @railway/cli
 
       - name: Deploy backend
-        working-directory: backend
-        run: railway up --detach --service "$BACKEND_SERVICE" --environment production
+        id: backend
+        run: |
+          BEFORE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          railway up --detach --service "$BACKEND_SERVICE" --environment production
+          echo "deploy_after=$BEFORE" >> "$GITHUB_OUTPUT"
 
       - name: Wait for backend deploy
         run: |
           echo "Waiting for backend deployment to complete..."
+          DEPLOY_AFTER="${{ steps.backend.outputs.deploy_after }}"
           for i in $(seq 1 60); do
-            STATUS=$(railway deployment list --service "$BACKEND_SERVICE" --environment production --json --limit 1 \
-              | jq -r '.[0].status // empty')
+            # Get the latest deployment created after our upload
+            STATUS=$(railway deployment list --service "$BACKEND_SERVICE" --environment production --json --limit 5 \
+              | jq -r --arg after "$DEPLOY_AFTER" '[.[] | select(.createdAt > $after)] | first | .status // empty')
             echo "  Attempt $i: status=$STATUS"
             case "$STATUS" in
               SUCCESS) echo "Backend deployed successfully"; exit 0 ;;
@@ -68,15 +73,19 @@ jobs:
           exit 1
 
       - name: Deploy frontend
-        working-directory: frontend
-        run: railway up --detach --service "$FRONTEND_SERVICE" --environment production
+        id: frontend
+        run: |
+          BEFORE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          railway up --detach --service "$FRONTEND_SERVICE" --environment production
+          echo "deploy_after=$BEFORE" >> "$GITHUB_OUTPUT"
 
       - name: Wait for frontend deploy
         run: |
           echo "Waiting for frontend deployment to complete..."
+          DEPLOY_AFTER="${{ steps.frontend.outputs.deploy_after }}"
           for i in $(seq 1 60); do
-            STATUS=$(railway deployment list --service "$FRONTEND_SERVICE" --environment production --json --limit 1 \
-              | jq -r '.[0].status // empty')
+            STATUS=$(railway deployment list --service "$FRONTEND_SERVICE" --environment production --json --limit 5 \
+              | jq -r --arg after "$DEPLOY_AFTER" '[.[] | select(.createdAt > $after)] | first | .status // empty')
             echo "  Attempt $i: status=$STATUS"
             case "$STATUS" in
               SUCCESS) echo "Frontend deployed successfully"; exit 0 ;;
