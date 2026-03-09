@@ -94,12 +94,13 @@ class SnapshotService:
             )
             return {"_error": "Failed to load parental controls from database"}
 
-    @staticmethod
-    def _resolve_sub_account(did_info: Any, did: str | None) -> str | None:
+    async def _resolve_sub_account(self, did_info: Any, did: str | None) -> str | None:
         """Extract the sub-account from a DID's routing field.
 
         Returns the sub-account string if routing is ``account:<sub>``,
-        or None if it cannot be determined.
+        or None if it cannot be determined.  Follows ``tc:`` (time
+        condition) chains so that DIDs routed through schedules still
+        resolve correctly.
         """
         if isinstance(did_info, BaseException) or not hasattr(did_info, "dids"):
             return None
@@ -112,7 +113,27 @@ class SnapshotService:
         if target is None:
             return None
         routing = target.routing or ""
-        return extract_sub_account_from_routing(routing)
+        acct = extract_sub_account_from_routing(routing)
+        if acct:
+            return acct
+        # Follow time condition branches
+        if routing.startswith("tc:") and self._client is not None:
+            try:
+                tc_result = await self._client.get_time_conditions()
+                tc_id = routing.removeprefix("tc:")
+                for tc in tc_result.timeconditions or []:
+                    if tc.timecondition == tc_id:
+                        for branch in (tc.routing_match, tc.routing_nomatch):
+                            acct = extract_sub_account_from_routing(branch)
+                            if acct:
+                                return acct
+            except Exception:
+                logger.warning(
+                    "Failed to follow tc:%s for sub-account resolution",
+                    routing.removeprefix("tc:"),
+                    exc_info=True,
+                )
+        return None
 
     async def capture(
         self,
@@ -155,7 +176,7 @@ class SnapshotService:
 
             # Resolve the correct sub-account from DID routing
             if account is None:
-                resolved = self._resolve_sub_account(did_info, did)
+                resolved = await self._resolve_sub_account(did_info, did)
                 sub_account = resolved or default_sub
             else:
                 sub_account = default_sub
