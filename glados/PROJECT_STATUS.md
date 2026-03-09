@@ -11,14 +11,14 @@ It should be updated whenever a significant change occurs in the architecture, r
 **Stack**: FastAPI (Python 3.12+) + React/Vite (TypeScript) + PostgreSQL + SQLModel/Alembic
 **Type sharing**: Pydantic → OpenAPI → orval → TypeScript types + React Query hooks
 **Auth**: Auth.js (OAuth — Google, Facebook, Apple)
-**Deployment**: Docker Compose (self-hosted), Vercel + Railway (hosted service)
+**Deployment**: Docker Compose (local dev), Railway (staging auto-deploy + production manual deploy)
 **Full details**: [TECH_STACK.md](/TECH_STACK.md)
 
 ## Current Focus
 *This section tracks the immediate work stack. Updates here should be specific.*
 
 ### 0. Infrastructure
--   [ ] **Railway Deploy**: Spec complete, ready for implementation — `specs/2026-03-08_feature_railwayDeploy/`
+-   [x] **Railway Deploy**: Implemented and verified — `specs/2026-03-08_feature_railwayDeploy/`
     -   Full stack deployment (backend + frontend + Postgres) to Railway. Two environments: staging (auto-deploy on push to `main`) and production (manual `workflow_dispatch` deploying a git tag via Railway CLI). Config-as-code (`railway.toml`), dynamic port binding, nginx template, Alembic pre-deploy migrations, custom domains on production.
 
 ### 0. Codebase Boilerplate
@@ -68,7 +68,7 @@ Tracked in `glados/compliance-debt.md`. Philosophy: `glados/philosophies/complia
 - Nomorobo API access/pricing needs research before spam protection implementation
 
 ## Recent Changes
-- 2026-03-08: Railway Deploy feature planned — two environments (staging auto-deploy + production manual tag-based deploy), config-as-code, GitHub Actions workflow_dispatch. See `specs/2026-03-08_feature_railwayDeploy/`
+- 2026-03-08: Railway Deploy implemented and verified — Dockerfiles (dynamic port), nginx template, railway.toml configs, production deploy workflow, DEPLOY.md guide. All quality checks pass. See `specs/2026-03-08_feature_railwayDeploy/`
 - 2026-03-07: Removed VoIP.ms environment variable credentials — all API calls now use per-user DB-stored credentials via `get_voipms_client()`. Health check uses unauthenticated reachability. See `specs/2026-03-07_chore_removeEnvVarCredentials/`
 - 2026-03-06: Guided Setup Wizard spec complete — 8-step wizard, 18 API endpoints, 3 DB tables, Fernet encryption, 2 wizard paths (full/has-hardware), auto-advance for returning users, E911 with skip-with-warning. See `specs/2026-03-06_feature_guidedSetupWizard/`
 - 2026-03-05: Parental Controls feature spec complete — allowlist, weekday/weekend schedules, international lock, transactional VoIP.ms push. See `specs/2026-03-05_feature_parentalControls/`
