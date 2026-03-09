@@ -51,7 +51,7 @@ jobs:
         id: backend
         run: |
           BEFORE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          railway up --detach --service "$BACKEND_SERVICE" --environment production backend
+          railway up --detach --path-as-root --service "$BACKEND_SERVICE" --environment production backend
           echo "deploy_after=$BEFORE" >> "$GITHUB_OUTPUT"
 
       - name: Wait for backend deploy
@@ -76,7 +76,7 @@ jobs:
         id: frontend
         run: |
           BEFORE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          railway up --detach --service "$FRONTEND_SERVICE" --environment production frontend
+          railway up --detach --path-as-root --service "$FRONTEND_SERVICE" --environment production frontend
           echo "deploy_after=$BEFORE" >> "$GITHUB_OUTPUT"
 
       - name: Wait for frontend deploy
