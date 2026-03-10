@@ -1,8 +1,8 @@
 # (GLaDOS) Plan Product
 
 ## Prerequisites
-- [ ] Mission is defined (`MISSION.md`).
-- [ ] `glados/PROJECT_STATUS.md` is up to date.
+- [ ] Mission is defined (`product-knowledge/MISSION.md`).
+- [ ] `product-knowledge/PROJECT_STATUS.md` is up to date.
 
 ## Process
 
@@ -16,7 +16,7 @@ Discuss with the user:
 -   **MVP Features**: What must be in the first release?
 -   **Future Horizons**: What comes later?
 
-Create/Update `ROADMAP.md` in the project root.
+Create/Update `product-knowledge/ROADMAP.md`.
 **Include Header**:
 ```markdown
 <!--
@@ -34,7 +34,7 @@ If none, ask the user to define:
 -   Database/Storage
 -   Infrastructure
 
-Create/Update `TECH_STACK.md` in the project root.
+Create/Update `product-knowledge/TECH_STACK.md`.
 **Include Header**:
 ```markdown
 <!--
@@ -48,7 +48,7 @@ To modify: Edit directly.
 
 > [!IMPORTANT]
 > **Trace**: Log the decisions made and file paths in `specs/[YYYY-MM-DD]_plan-product/README.md`.
-> **Status**: Update `glados/PROJECT_STATUS.md`:
+> **Status**: Update `product-knowledge/PROJECT_STATUS.md`:
 > -   "Architecture": Summarize the Tech Stack.
 > -   "Active Tasks": Add the top items from the MVP roadmap.
 

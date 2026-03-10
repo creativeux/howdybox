@@ -15,7 +15,7 @@ Log the start of the adoption session.
 
 ### 2. Structural Analysis
 Run the `/glados/review-codebase` workflow.
--   This populates `glados/PROJECT_STATUS.md` with architecture, tech stack, and initial findings.
+-   This populates `product-knowledge/PROJECT_STATUS.md` with architecture, tech stack, and initial findings.
 -   **Extended analysis** (beyond base review):
     -   **Dependency Graph**: Identify patterns from dependencies (e.g., "Express + Prisma → REST API pattern").
     -   **Convention Detection**: Auto-detect naming conventions, directory patterns, test frameworks.
@@ -37,7 +37,7 @@ If `philosophies/` exists:
 
 ### 5. Mission Alignment
 Run the `/glados/mission` workflow.
--   Ensure `MISSION.md` exists and aligns with the discovered codebase purpose.
+-   Ensure `product-knowledge/MISSION.md` exists and aligns with the discovered codebase purpose.
 
 ### 6. Validation Checkpoint
 
@@ -45,7 +45,7 @@ Run the `/glados/mission` workflow.
 > **STOP**: Present a summary to the user before finalizing.
 
 Present:
--   Architecture summary (from `glados/PROJECT_STATUS.md`).
+-   Architecture summary (from `product-knowledge/PROJECT_STATUS.md`).
 -   Discovered standards (list from `standards/`).
 -   Discovered philosophies (if any).
 -   Inferred conventions with confidence levels.
@@ -54,7 +54,7 @@ Present:
 Ask: "Does this accurately represent your codebase? What should I correct?"
 
 ### 7. Finalize
--   Update `glados/PROJECT_STATUS.md` with adoption metadata:
+-   Update `product-knowledge/PROJECT_STATUS.md` with adoption metadata:
     ```markdown
     ## Adoption Status
     **Adopted**: [Date]
