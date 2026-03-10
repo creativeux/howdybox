@@ -46,8 +46,8 @@ jobs:
       - name: Install Railway CLI
         run: npm install -g @railway/cli
 
-      - name: Redeploy backend
-        run: railway redeploy --service "$BACKEND_SERVICE" --yes
+      - name: Deploy backend
+        run: railway up --detach --service "$BACKEND_SERVICE" --environment production backend
 
-      - name: Redeploy frontend
-        run: railway redeploy --service "$FRONTEND_SERVICE" --yes
+      - name: Deploy frontend
+        run: railway up --detach --service "$FRONTEND_SERVICE" --environment production frontend
