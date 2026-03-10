@@ -18,4 +18,4 @@
 ## Artifacts
 - `/ROADMAP.md` — Product roadmap with MVP and future horizons
 - `/TECH_STACK.md` — Full tech stack definition
-- `/glados/PROJECT_STATUS.md` — Updated with architecture and current focus
+- `/product-knowledge/PROJECT_STATUS.md` — Updated with architecture and current focus

@@ -74,7 +74,7 @@ Tracks architectural decisions that defer compliance requirements. Each entry mu
 - **Status**: Resolved
 - **Phase**: Auth & User Management (PR #8) → PR #8 review fixes
 - **What**: JWTs were valid for 24 hours with no server-side revocation mechanism.
-- **Resolution**: Access tokens reduced to 60 minutes. Refresh token rotation implemented (7-day, SHA-256 hashed in DB, rotated on each use). Logout revokes all refresh tokens for the user. See `glados/standards/auth-strategy.md`.
+- **Resolution**: Access tokens reduced to 60 minutes. Refresh token rotation implemented (7-day, SHA-256 hashed in DB, rotated on each use). Logout revokes all refresh tokens for the user. See `product-knowledge/standards/auth-strategy.md`.
 - **Remaining**: Access tokens are still stateless (no server-side blacklist). The 60-minute window is acceptable for MVP. For stricter revocation, a Redis-backed token blacklist could be added later.
 
 ## CD-010: No rate limiting on authentication endpoints

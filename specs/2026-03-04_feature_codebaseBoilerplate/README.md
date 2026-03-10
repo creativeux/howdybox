@@ -14,7 +14,7 @@
 - 2026-03-04: Architecture decision — service → repository → client layering for all external integrations. Client = raw API, repository = translation to domain models, service = business logic.
 - 2026-03-04: Plan updated — `/frontend-design` skill required for all UI work.
 - 2026-03-04: Architecture decision — frontend state management: TanStack Query (server state) + React Context (client state) + custom hooks (only abstraction components consume). No Redux/Zustand.
-- 2026-03-04: Architectural patterns promoted to GLaDOS standards (`glados/standards/`) and philosophy (`glados/philosophies/separation-of-concerns.md`).
+- 2026-03-04: Architectural patterns promoted to GLaDOS standards (`product-knowledge/standards/`) and philosophy (`product-knowledge/philosophies/separation-of-concerns.md`).
 - 2026-03-04: orval output strategy decided — types + request functions only (no generated hooks). Custom hooks in `src/hooks/` own all `useQuery`/`useMutation` calls. `src/api/client.ts` for base HTTP config.
 - 2026-03-04: Compliance awareness added — philosophy established, 5 compliance debt items documented (CD-001 through CD-005). Low-cost guardrails added to boilerplate plan.
 - 2026-03-04: Implementation session started. User requested `requirements.txt` + `venv` instead of `uv`.
