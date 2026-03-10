@@ -47,7 +47,7 @@ jobs:
         run: npm install -g @railway/cli
 
       - name: Deploy backend
-        run: railway up --detach --service "$BACKEND_SERVICE" --environment production backend
+        run: railway up --detach --service "$BACKEND_SERVICE" --environment production
 
       - name: Deploy frontend
-        run: railway up --detach --service "$FRONTEND_SERVICE" --environment production frontend
+        run: railway up --detach --service "$FRONTEND_SERVICE" --environment production
