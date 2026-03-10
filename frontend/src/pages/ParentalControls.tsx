@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { SetupRequired } from "../components/SetupRequired";
 import { useAuth } from "../hooks/useAuth";
 import {
@@ -264,7 +264,7 @@ function AddContactForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-3">
-      <div className="flex gap-2.5">
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[1fr_1fr_auto]">
         <input
           ref={phoneRef}
           type="text"
@@ -463,8 +463,8 @@ function ScheduleRow({
         </div>
       </div>
 
-      <div className="flex items-center gap-4">
-        <label className="flex items-center gap-2">
+      <div className="grid grid-cols-2 gap-3 sm:flex sm:items-center sm:gap-4">
+        <label className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-[#b0a494]">
             From
           </span>
@@ -474,11 +474,10 @@ function ScheduleRow({
             onChange={(e) =>
               onChange({ ...schedule, active_start: e.target.value })
             }
-            className="time-input"
+            className="time-input w-full"
           />
         </label>
-        <div className="h-px flex-1 bg-[#e0d8ca]" />
-        <label className="flex items-center gap-2">
+        <label className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-[#b0a494]">
             Until
           </span>
@@ -488,7 +487,7 @@ function ScheduleRow({
             onChange={(e) =>
               onChange({ ...schedule, active_end: e.target.value })
             }
-            className="time-input"
+            className="time-input w-full"
           />
         </label>
       </div>
@@ -530,22 +529,65 @@ function ScheduleCard({
     error: afterError,
   } = useSetAfterHoursAction(did);
 
-  function handleSave() {
-    const schedules: ScheduleInput[] = [];
-    if (weekday) schedules.push(weekday);
-    if (weekend) schedules.push(weekend);
-    if (schedules.length > 0) {
-      setSchedules(schedules);
-    }
+  // Auto-save: debounce time changes, save immediately on add/remove
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const saveSchedules = useCallback(
+    (wd: ScheduleInput | null, we: ScheduleInput | null) => {
+      const schedules: ScheduleInput[] = [];
+      if (wd) schedules.push(wd);
+      if (we) schedules.push(we);
+      if (schedules.length > 0) {
+        setSchedules(schedules);
+      } else {
+        removeSchedules();
+      }
+    },
+    [setSchedules, removeSchedules],
+  );
+
+  const debouncedSave = useCallback(
+    (wd: ScheduleInput | null, we: ScheduleInput | null) => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      debounceRef.current = setTimeout(() => saveSchedules(wd, we), 600);
+    },
+    [saveSchedules],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
+  }, []);
+
+  function handleWeekdayChange(updated: ScheduleInput) {
+    setWeekday(updated);
+    debouncedSave(updated, weekend);
   }
 
-  function handleClear() {
-    removeSchedules(undefined, {
-      onSuccess: () => {
-        setWeekday(null);
-        setWeekend(null);
-      },
-    });
+  function handleWeekendChange(updated: ScheduleInput) {
+    setWeekend(updated);
+    debouncedSave(weekday, updated);
+  }
+
+  function handleAddWeekday() {
+    setWeekday(EMPTY_WEEKDAY);
+    saveSchedules(EMPTY_WEEKDAY, weekend);
+  }
+
+  function handleAddWeekend() {
+    setWeekend(EMPTY_WEEKEND);
+    saveSchedules(weekday, EMPTY_WEEKEND);
+  }
+
+  function handleRemoveWeekday() {
+    setWeekday(null);
+    saveSchedules(null, weekend);
+  }
+
+  function handleRemoveWeekend() {
+    setWeekend(null);
+    saveSchedules(weekday, null);
   }
 
   return (
@@ -557,13 +599,18 @@ function ScheduleCard({
             label="Active Hours"
             sub="When the phone accepts calls"
           />
+          {(isPending || isRemoving) && (
+            <span className="text-[10px] font-medium text-[#b0a494]">
+              Saving…
+            </span>
+          )}
         </div>
 
         <div className="mb-4 flex gap-2">
           {!weekday && (
             <button
               type="button"
-              onClick={() => setWeekday(EMPTY_WEEKDAY)}
+              onClick={handleAddWeekday}
               className="rounded-lg border-[1.5px] border-dashed border-[#d5cec2] px-3.5 py-2 text-xs font-medium text-[#8c7e6e] transition-all hover:border-[#c27d0e] hover:text-[#9b6411]"
             >
               + Weekday
@@ -572,7 +619,7 @@ function ScheduleCard({
           {!weekend && (
             <button
               type="button"
-              onClick={() => setWeekend(EMPTY_WEEKEND)}
+              onClick={handleAddWeekend}
               className="rounded-lg border-[1.5px] border-dashed border-[#d5cec2] px-3.5 py-2 text-xs font-medium text-[#8c7e6e] transition-all hover:border-[#c27d0e] hover:text-[#9b6411]"
             >
               + Weekend
@@ -584,39 +631,18 @@ function ScheduleCard({
           {weekday && (
             <ScheduleRow
               schedule={weekday}
-              onChange={setWeekday}
-              onRemove={() => setWeekday(null)}
+              onChange={handleWeekdayChange}
+              onRemove={handleRemoveWeekday}
             />
           )}
           {weekend && (
             <ScheduleRow
               schedule={weekend}
-              onChange={setWeekend}
-              onRemove={() => setWeekend(null)}
+              onChange={handleWeekendChange}
+              onRemove={handleRemoveWeekend}
             />
           )}
         </div>
-
-        {(weekday || weekend) && (
-          <div className="mt-5 flex gap-2.5">
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={isPending}
-              className="rounded-lg bg-[#2c2316] px-4 py-2 text-sm font-medium text-[#f0ece4] shadow-sm transition-all hover:bg-[#3d3226] active:scale-[0.97] disabled:opacity-40"
-            >
-              {isPending ? "Saving..." : "Save Schedule"}
-            </button>
-            <button
-              type="button"
-              onClick={handleClear}
-              disabled={isRemoving}
-              className="rounded-lg border-[1.5px] border-[#e0d8ca] px-4 py-2 text-sm font-medium text-[#8c7e6e] transition-colors hover:bg-[#f0ece4] disabled:opacity-40"
-            >
-              {isRemoving ? "Clearing..." : "Clear All"}
-            </button>
-          </div>
-        )}
 
         {error && <ErrorNote message={error.message} />}
         {removeError && <ErrorNote message={removeError.message} />}
@@ -626,7 +652,7 @@ function ScheduleCard({
 
       {/* After Hours */}
       <div className="p-6">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <SectionLabel
             label="After Hours"
             sub="Response for calls outside active hours"
@@ -636,7 +662,7 @@ function ScheduleCard({
               type="button"
               onClick={() => setAfterHoursAction("voicemail")}
               disabled={afterPending}
-              className={`px-3.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 ${
+              className={`flex-1 px-3.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 sm:flex-none ${
                 afterHoursAction === "voicemail"
                   ? "bg-[#2c2316] text-[#f0ece4]"
                   : "bg-[#faf7f2] text-[#8c7e6e] hover:bg-[#f0ece4]"
@@ -648,7 +674,7 @@ function ScheduleCard({
               type="button"
               onClick={() => setAfterHoursAction("busy")}
               disabled={afterPending}
-              className={`border-l-[1.5px] border-[#e0d8ca] px-3.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 ${
+              className={`flex-1 border-l-[1.5px] border-[#e0d8ca] px-3.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 sm:flex-none ${
                 afterHoursAction === "busy"
                   ? "bg-[#2c2316] text-[#f0ece4]"
                   : "bg-[#faf7f2] text-[#8c7e6e] hover:bg-[#f0ece4]"
@@ -762,7 +788,7 @@ export function ParentalControls() {
 
   if (!hasCredentials) {
     return (
-      <div className="relative min-h-screen bg-[#f5f2ec] p-8 font-sans">
+      <div className="relative min-h-screen bg-[#f5f2ec] p-4 font-sans sm:p-8">
         <div className="pc-texture pointer-events-none fixed inset-0 opacity-40" />
         <div className="relative">
           <div className="mb-6">
@@ -785,7 +811,7 @@ export function ParentalControls() {
 
   if (!did) {
     return (
-      <div className="min-h-screen bg-[#f5f2ec] p-8 font-sans">
+      <div className="min-h-screen bg-[#f5f2ec] p-4 font-sans sm:p-8">
         <p className="text-sm text-[#8c7e6e]">No phone number specified.</p>
       </div>
     );
@@ -796,10 +822,10 @@ export function ParentalControls() {
       {/* Subtle texture overlay */}
       <div className="pc-texture pointer-events-none fixed inset-0 opacity-30" />
 
-      <div className="relative p-8">
+      <div className="relative p-4 sm:p-8">
         {/* Header with master switch */}
         <header className="mb-6">
-          <div className="flex items-start justify-between gap-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
             <div>
               <h1 className="text-2xl font-bold tracking-tight text-[#2c2316]">
                 Parental Controls
@@ -915,25 +941,29 @@ export function ParentalControls() {
 
         {/* Controls loaded */}
         {controls && (
-          <div className="grid gap-5 lg:grid-cols-2">
-            {/* Column 1: Schedule + International */}
-            <div className="space-y-5">
+          <div className="flex flex-col gap-5 lg:grid lg:grid-cols-2">
+            {/* Schedule — always first */}
+            <div className="order-1">
               <ScheduleCard
                 did={did}
                 currentSchedules={controls.schedules}
                 afterHoursAction={controls.after_hours_action}
               />
+            </div>
+
+            {/* Contacts — second on mobile, right column on desktop */}
+            <div className="order-2 flex flex-col lg:row-span-2">
+              <div className="flex-1">
+                <ContactsCard did={did} allowAll={controls.allow_all_callers} />
+              </div>
+            </div>
+
+            {/* International — last on mobile, below schedule on desktop */}
+            <div className="order-3">
               <InternationalCallsCard
                 did={did}
                 lockIntl={controls.lock_international}
               />
-            </div>
-
-            {/* Column 2: Contacts + Caller Bypass (full height) */}
-            <div className="flex flex-col">
-              <div className="flex-1">
-                <ContactsCard did={did} allowAll={controls.allow_all_callers} />
-              </div>
             </div>
           </div>
         )}

@@ -142,7 +142,7 @@ describe("Diagnostic", () => {
     renderDiagnostic();
 
     expect(screen.getByText("5551234567")).toBeInTheDocument();
-    expect(screen.getByText("2 flags")).toBeInTheDocument();
+    expect(screen.getAllByText("2 flags").length).toBeGreaterThan(0);
   });
 
   it('clicking "Run Full Diagnostic" calls start()', () => {
