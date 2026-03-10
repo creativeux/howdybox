@@ -712,11 +712,36 @@ function HistoryRow({
             {snapshot.sub_account}
           </span>
         </p>
-        <p className="text-xs text-[#b0a494]">{timeAgo(snapshot.created_at)}</p>
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-[#b0a494]">
+            {timeAgo(snapshot.created_at)}
+          </span>
+          {/* Badges — inline on mobile */}
+          <div className="flex items-center gap-1.5 sm:hidden">
+            {snapshot.anomaly_count > 0 && (
+              <span className="rounded-full bg-[#c27d0e]/10 px-2 py-0.5 text-[0.6rem] font-bold text-[#c27d0e]">
+                {snapshot.anomaly_count} flag
+                {snapshot.anomaly_count !== 1 && "s"}
+              </span>
+            )}
+            {snapshot.collection_error_count > 0 && (
+              <span className="rounded-full bg-[#b83d2e]/10 px-2 py-0.5 text-[0.6rem] font-bold text-[#b83d2e]">
+                {snapshot.collection_error_count} error
+                {snapshot.collection_error_count !== 1 && "s"}
+              </span>
+            )}
+            {snapshot.anomaly_count === 0 &&
+              snapshot.collection_error_count === 0 && (
+                <span className="rounded-full bg-[#2d7a4f]/10 px-2 py-0.5 text-[0.6rem] font-bold text-[#2d7a4f]">
+                  clean
+                </span>
+              )}
+          </div>
+        </div>
       </div>
 
-      {/* Badges */}
-      <div className="flex shrink-0 items-center gap-2">
+      {/* Badges — separate column on desktop */}
+      <div className="hidden shrink-0 items-center gap-2 sm:flex">
         {snapshot.anomaly_count > 0 && (
           <span className="rounded-full bg-[#c27d0e]/10 px-2 py-0.5 text-[0.6rem] font-bold text-[#c27d0e]">
             {snapshot.anomaly_count} flag{snapshot.anomaly_count !== 1 && "s"}
@@ -963,7 +988,7 @@ export function Diagnostic() {
             {!capture.isCapturing && !showingReport && (
               <div className="space-y-8">
                 {/* Run button */}
-                <div className="flex items-center gap-4">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
                   <button
                     type="button"
                     onClick={() => capture.start(selectedDid)}
