@@ -103,9 +103,9 @@ This project processes sensitive data about children's communications. Future co
 - `docs/hardware/` — rotary phone VoIP research notes
 - `specs/` — feature specifications (dated directories)
 - `product-knowledge/` — project standards, philosophies, compliance debt, and status
-- `MISSION.md` — product mission and competitive positioning
-- `TECH_STACK.md` — full architecture and technology rationale
-- `ROADMAP.md` — release milestones (MVP → v2.0)
+- `product-knowledge/MISSION.md` — product mission and competitive positioning
+- `product-knowledge/TECH_STACK.md` — full architecture and technology rationale
+- `product-knowledge/ROADMAP.md` — release milestones (MVP → v2.0)
 
 ## GLaDOS Integration
 
