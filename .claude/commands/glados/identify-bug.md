@@ -3,13 +3,14 @@
 **Goal**: Reproduce and isolate a bug.
 
 ## Prerequisites
-- [ ] `glados/PROJECT_STATUS.md` exists.
+- [ ] `product-knowledge/PROJECT_STATUS.md` exists.
 
 ## Process
 
 ### 1. Initialize Trace
 -   Ask for a Bug Name/ID (e.g., "Login Timeout").
--   Create `specs/[YYYY-MM-DD]_bugfix_[slug]/`.
+-   Convert the name to kebab-case (e.g., `login-timeout`).
+-   Create `specs/[YYYY-MM-DD]_bugfix_[kebab-case-name]/`.
 -   Create `README.md`.
 -   Log session start.
 
@@ -26,7 +27,7 @@
 ### 4. Observability Update
 > [!IMPORTANT]
 > **Trace**: Log the successful reproduction (or failure to reproduce) in `specs/[...]/README.md`.
-> **Status**: Add to "Known Issues" in `glados/PROJECT_STATUS.md`.
+> **Status**: Add to "Known Issues" in `product-knowledge/PROJECT_STATUS.md`.
 
 ### 5. Handoff
 -   Suggest running `/glados/plan-fix` next.

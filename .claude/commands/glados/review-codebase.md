@@ -3,14 +3,14 @@
 **Goal**: Analyze an existing codebase to understand its structure and populate `PROJECT_STATUS.md`.
 
 ## Prerequisites
-- [ ] `glados/PROJECT_STATUS.md` exists (or will be confirmed created).
+- [ ] `product-knowledge/PROJECT_STATUS.md` exists (or will be confirmed created).
 
 ## Process
 
 ### 1. Initialize Trace
-Create a directory: `specs/[YYYY-MM-DD]_review-codebase/`.
+Create a directory: `specs/[YYYY-MM-DD]_codebase-review/`.
 Create a `README.md` inside it.
-Log the start of the session in `specs/[YYYY-MM-DD]_review-codebase/README.md`.
+Log the start of the session in `specs/[YYYY-MM-DD]_codebase-review/README.md`.
 
 ### 2. Exploration
 1.  **Structure**: List files/directories to understand the high-level layout.
@@ -32,7 +32,7 @@ Log the start of the session in `specs/[YYYY-MM-DD]_review-codebase/README.md`.
     -   Type checking: Is static typing enforced?
 
 ### 4. Status Population
-Update `glados/PROJECT_STATUS.md` with:
+Update `product-knowledge/PROJECT_STATUS.md` with:
 -   **Architecture**: A summary of your findings (Tech Stack, Patterns).
 -   **Mission**: Infer the mission if not explicitly stated (mark as "Inferred").
 -   **Active Tasks**: Leave empty or add "Determine Roadmap".
@@ -41,8 +41,8 @@ Update `glados/PROJECT_STATUS.md` with:
 ### 5. Observability Update
 
 > [!IMPORTANT]
-> **Trace**: Log the findings and analysis in `specs/[YYYY-MM-DD]_codebase_review/README.md`.
-> **Status**: Ensure `glados/PROJECT_STATUS.md` is fully populated based on your findings.
+> **Trace**: Log the findings and analysis in `specs/[YYYY-MM-DD]_review-codebase/README.md`.
+> **Status**: Ensure `product-knowledge/PROJECT_STATUS.md` is fully populated based on your findings.
 
 ### 6. Completion
 Ask the user if they want to proceed to "Retrospect" or "Plan Feature".

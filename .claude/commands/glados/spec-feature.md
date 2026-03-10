@@ -3,7 +3,7 @@
 **Goal**: Create a detailed technical specification for the feature.
 
 ## Prerequisites
-- [ ] Feature directory exists (`specs/[YYYY-MM-DD]_feature_[name]/`).
+- [ ] Feature directory exists (`specs/[YYYY-MM-DD]_feature_[kebab-case-name]/`).
 - [ ] **CRITICAL**: Ensure you are NOT working in a `plans/` directory. If `plans/` exists, ignore it and use `specs/`.
 
 ## Process
@@ -22,17 +22,17 @@
 -   Create `specs/[...]/spec.md`.
 
 ### 3. Review (Persona-based)
-Invoke module: `glados/modules/persona-context.md`
+Invoke module: `product-knowledge/modules/persona-context.md`
 -   **Context**: Reviewing the **Specification**.
 
 ### 4. Standards Gate (Pre-Implementation)
-Invoke module: `glados/modules/standards-gate.md`
+Invoke module: `product-knowledge/modules/standards-gate.md`
 -   **Context**: Audit the specification against applicable standards before implementation begins.
 -   **Checkpoint**: `pre-implementation`
 
 ### 5. Observability Update
 > [!IMPORTANT]
-> Invoke module: `glados/modules/observability.md`
+> Invoke module: `product-knowledge/modules/observability.md`
 > -   **Context**: Log spec creation, review results, and standards gate report.
 
 ### 6. Handoff
