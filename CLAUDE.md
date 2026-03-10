@@ -55,7 +55,7 @@ React SPA (Vite) → FastAPI (Python 3.12+) → PostgreSQL (SQLModel + Alembic)
 
 ## Architectural Standards (Enforced)
 
-These are mandatory (`must` severity). See `glados/standards/` for full details.
+These are mandatory (`must` severity). See `product-knowledge/standards/` for full details.
 
 ### Backend: Service → Repository → Client
 All external integrations follow this three-layer pattern:
@@ -80,14 +80,14 @@ Python is the single source of truth. No hand-written TypeScript API types. Rege
 
 ## Compliance Awareness
 
-This project processes sensitive data about children's communications. Future compliance with SOC 2, NIST, FERPA, and COPPA is anticipated. See `glados/philosophies/compliance-awareness.md`.
+This project processes sensitive data about children's communications. Future compliance with SOC 2, NIST, FERPA, and COPPA is anticipated. See `product-knowledge/philosophies/compliance-awareness.md`.
 
 **Always**:
 - Credentials via environment variables, never in code or logs
 - Generic error responses, never PII in stack traces or API errors
 - Minimize data collection — don't store what you don't need
 
-**Deferred compliance decisions** are tracked in `glados/compliance-debt.md` with priorities and remediation plans. When making a decision that defers compliance, add an entry there.
+**Deferred compliance decisions** are tracked in `product-knowledge/compliance-debt.md` with priorities and remediation plans. When making a decision that defers compliance, add an entry there.
 
 ## Key Design Decisions
 
@@ -102,7 +102,7 @@ This project processes sensitive data about children's communications. Future co
 - `docs/market-analysis/` — competitive landscape research
 - `docs/hardware/` — rotary phone VoIP research notes
 - `specs/` — feature specifications (dated directories)
-- `glados/` — GLaDOS agent system (personas, observations, standards, philosophies)
+- `product-knowledge/` — project standards, philosophies, compliance debt, and status
 - `MISSION.md` — product mission and competitive positioning
 - `TECH_STACK.md` — full architecture and technology rationale
 - `ROADMAP.md` — release milestones (MVP → v2.0)
@@ -115,4 +115,4 @@ This project uses GLaDOS custom commands (`.claude/commands/glados/`). Key comma
 - `/glados:review-codebase`, `/glados:retrospect` — review workflows
 - `/glados:recombobulate` — consolidate observations into standards
 
-GLaDOS maintains `glados/PROJECT_STATUS.md` as a living document of current project state.
+GLaDOS maintains `product-knowledge/PROJECT_STATUS.md` as a living document of current project state.
