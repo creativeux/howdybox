@@ -41,7 +41,7 @@ Update `product-knowledge/PROJECT_STATUS.md` with:
 ### 5. Observability Update
 
 > [!IMPORTANT]
-> **Trace**: Log the findings and analysis in `specs/[YYYY-MM-DD]_review-codebase/README.md`.
+> **Trace**: Log the findings and analysis in `specs/[YYYY-MM-DD]_codebase-review/README.md`.
 > **Status**: Ensure `product-knowledge/PROJECT_STATUS.md` is fully populated based on your findings.
 
 ### 6. Completion

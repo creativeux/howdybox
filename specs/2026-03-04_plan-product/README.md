@@ -16,6 +16,6 @@
   - Money values as strings/integer cents (never float)
 
 ## Artifacts
-- `/ROADMAP.md` — Product roadmap with MVP and future horizons
-- `/TECH_STACK.md` — Full tech stack definition
+- `/product-knowledge/ROADMAP.md` — Product roadmap with MVP and future horizons
+- `/product-knowledge/TECH_STACK.md` — Full tech stack definition
 - `/product-knowledge/PROJECT_STATUS.md` — Updated with architecture and current focus
