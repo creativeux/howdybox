@@ -1,14 +1,14 @@
 # (GLaDOS) Mission
 
 ## Prerequisites
-- [ ] `glados/PROJECT_STATUS.md` exists.
+- [ ] `product-knowledge/PROJECT_STATUS.md` exists.
 
 ## Process
 
 ### 1. Initialize Trace
-Create a directory: `specs/[YYYY-MM-DD]_mission_statement/`.
+Create a directory: `specs/[YYYY-MM-DD]_mission-statement/`.
 Create a `README.md` inside it.
-Log the start of the session in `specs/[YYYY-MM-DD]_mission_statement/README.md`.
+Log the start of the session in `specs/[YYYY-MM-DD]_mission-statement/README.md`.
 
 ### 2. Context Gathering
 Ask the user the following questions (one by one or grouped, depending on complexity):
@@ -17,7 +17,7 @@ Ask the user the following questions (one by one or grouped, depending on comple
 3.  **Solution**: What is the core solution and what makes it unique?
 
 ### 3. Document Creation
-Create or update `MISSION.md` in the project root.
+Create or update `product-knowledge/MISSION.md` in the project root.
 
 **Header Requirement**:
 Top of file must include:
@@ -40,8 +40,8 @@ To modify: Edit this file directly. GLaDOS will read the current state before ma
 ### 4. Observability Update
 
 > [!IMPORTANT]
-> **Trace**: Log the interview summary and file creation in `specs/[YYYY-MM-DD]_mission_statement/README.md`.
-> **Status**: Update the "Project Overview" section in `glados/PROJECT_STATUS.md` with a link to `MISSION.md`.
+> **Trace**: Log the interview summary and file creation in `specs/[YYYY-MM-DD]_mission-statement/README.md`.
+> **Status**: Update the "Project Overview" section in `product-knowledge/PROJECT_STATUS.md` with a link to `product-knowledge/MISSION.md`.
 
 ### 5. User Verification
-Ask the user to review `MISSION.md`.
+Ask the user to review `product-knowledge/MISSION.md`.

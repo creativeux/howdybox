@@ -1213,7 +1213,7 @@ Navigation: add "Diagnostic" link under existing nav items, or group under "Tool
 - **CDR data in database**: Snapshots persist CDR records (phone numbers, caller IDs, call times) in the `diagnostic_snapshots` table's `raw_data` JSON column. This creates a data retention obligation. See new compliance debt entry CD-006 below.
 - **Generic errors**: SSE error events never expose VoIP.ms response details, phone numbers, or account info.
 - **Credential safety**: `VoipMsClient` credentials from env vars only. Never included in snapshot data.
-- **New compliance debt**: CD-006 — CDR data retention in diagnostic snapshots. Add to `glados/compliance-debt.md`:
+- **New compliance debt**: CD-006 — CDR data retention in diagnostic snapshots. Add to `product-knowledge/compliance-debt.md`:
 
 ```markdown
 ## CD-006: CDR Data in Diagnostic Snapshots (P2)

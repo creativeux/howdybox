@@ -28,7 +28,7 @@ Speed is prioritized over compliance complexity in early development, but any de
 
 ## Compliance Debt Register
 
-When a decision defers compliance, it must be logged in `glados/compliance-debt.md` with:
+When a decision defers compliance, it must be logged in `product-knowledge/compliance-debt.md` with:
 - What was deferred
 - Why (speed, complexity, blocked by dependency)
 - What compliance frameworks it affects
