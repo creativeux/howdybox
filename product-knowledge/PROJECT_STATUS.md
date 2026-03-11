@@ -50,17 +50,17 @@ It should be updated whenever a significant change occurs in the architecture, r
 
 ## Architectural Standards (Enforced)
 
-See `glados/standards/` for full details. All severity `must`:
+See `product-knowledge/standards/` for full details. All severity `must`:
 
 - **Backend layered architecture** — service → repository → client for all external integrations
 - **Frontend state management** — TanStack Query + React Context + custom hooks only
 - **Type flow** — Python is source of truth, TypeScript types always generated via orval
 
-See `glados/philosophies/separation-of-concerns.md` for the guiding principle.
+See `product-knowledge/philosophies/separation-of-concerns.md` for the guiding principle.
 
 ## Compliance Debt
 
-Tracked in `glados/compliance-debt.md`. Philosophy: `glados/philosophies/compliance-awareness.md`.
+Tracked in `product-knowledge/compliance-debt.md`. Philosophy: `product-knowledge/philosophies/compliance-awareness.md`.
 - CD-001: No auth/RBAC (P1)
 - CD-002: Plaintext secrets in .env (P2)
 - CD-003: No structured logging/audit (P1)
@@ -83,5 +83,5 @@ Tracked in `glados/compliance-debt.md`. Philosophy: `glados/philosophies/complia
 - 2026-03-04: Competitive research completed (Tin Can, Pinwheel, ISP providers) — see `docs/market-analysis/`
 - 2026-03-04: VoIP.ms API reference consolidated — see `docs/voipms/`
 - 2026-03-04: Spam protection feature captured — see `specs/2026-03-04_feature_spam-protection/`
-- 2026-03-04: Architectural standards established — backend layering, frontend state management, type flow. See `glados/standards/`
+- 2026-03-04: Architectural standards established — backend layering, frontend state management, type flow. See `product-knowledge/standards/`
 - 2026-03-04: Call Logging Dashboard feature planned and spec'd — `specs/2026-03-04_feature_callLoggingDashboard/`

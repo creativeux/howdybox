@@ -259,7 +259,7 @@ This project will process sensitive information about children's communications.
 - **Database connection via `DATABASE_URL`**: Easy to swap to an encrypted managed Postgres later
 - **Separation of config from code**: Pydantic `BaseSettings` for all configuration
 
-### Deferred (documented in `glados/compliance-debt.md`)
+### Deferred (documented in `product-knowledge/compliance-debt.md`)
 - CD-001: Authentication/RBAC (P1)
 - CD-002: Secrets manager integration (P2)
 - CD-003: Structured logging and audit trail (P1)

@@ -123,4 +123,4 @@
 
 ### 6.3 Trace log + observability
 - [x] Update `specs/2026-03-06_feature_guidedSetupWizard/README.md` with all modified files
-- [ ] Update `glados/PROJECT_STATUS.md`
+- [ ] Update `product-knowledge/PROJECT_STATUS.md`
