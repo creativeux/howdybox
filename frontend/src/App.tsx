@@ -54,7 +54,7 @@ function NavBar() {
     navLinkClass(props, true);
 
   return (
-    <nav className="relative z-10 border-b border-[#e0d8ca]/80 bg-[#fdfcf9]/90 px-4 py-3 font-sans backdrop-blur-sm sm:px-8">
+    <nav className="sticky top-0 z-20 border-b border-[#e0d8ca]/80 bg-[#fdfcf9]/90 px-4 py-3 font-sans backdrop-blur-sm sm:px-8">
       <div className="flex items-center gap-3 sm:gap-5">
         <div className="mr-1 flex items-center gap-2 sm:mr-2">
           <img src="/howdybox.png" alt="HowdyBox" className="h-7 w-7" />
