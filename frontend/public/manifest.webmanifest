@@ -1,0 +1,25 @@
+{
+  "name": "HowdyBox Console",
+  "short_name": "HowdyBox",
+  "description": "Parent-controlled home phone management for HowdyBox.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f5f2ec",
+  "theme_color": "#111827",
+  "icons": [
+    {
+      "src": "/howdybox.png",
+      "sizes": "544x544",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/howdybox.png",
+      "sizes": "544x544",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
