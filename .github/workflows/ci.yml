@@ -39,6 +39,10 @@ jobs:
       - name: Test
         env:
           TESTING: "true"
+          # Dummy secrets so tests that sign tokens have a non-empty key.
+          # CI has no .env; these are test-only values, never used in deploys.
+          JWT_SECRET: "ci-test-jwt-secret-value-at-least-32-chars-long"
+          SESSION_SECRET: "ci-test-session-secret-value-at-least-32-chars-long"
         run: |
           source .venv/bin/activate
           pytest tests/ -v
