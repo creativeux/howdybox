@@ -47,13 +47,14 @@ Tracks architectural decisions that defer compliance requirements. Each entry mu
 - **Priority**: P2 — must fix before paid users
 
 ## CD-006: Phone schedules lack timezone field
-- **Status**: Open
-- **Phase**: Parental controls (v1)
-- **What**: Phone schedules store active_start/active_end as naive times. The `_is_in_active_window` check uses server local time, which assumes the server is colocated with the phone.
-- **Why**: Timezone selection adds UI complexity and requires per-DID storage. Server local time is acceptable for MVP self-hosted deployments.
+- **Status**: Mostly Resolved (backend) — frontend selector pending
+- **Phase**: Parental controls (v1) → fixed in `specs/2026-06-27_bugfix_scheduleTimezone/`
+- **What**: Phone schedules stored active_start/active_end as naive times, pushed to VoIP.ms with no timezone. VoIP.ms evaluates Time Conditions in US Eastern, so non-Eastern lines were enforced at the wrong wall-clock time (a Mountain line went to voicemail at 6:30 PM local). `_is_in_active_window` also used naive server time.
+- **Why**: MVP assumed the server is colocated with the phone. This never held in production (Railway/UTC server, Mountain phone, VoIP.ms/Eastern enforcement).
 - **Affects**: COPPA (accurate parental controls enforcement)
-- **Remediation**: Add a `timezone` field to `ParentalControls` model scoped to the phone's physical location (not the server or the user's browser). Convert schedule times to the DID's timezone before comparison. Expose timezone selector in the frontend.
-- **Priority**: P2 — should fix before multi-timezone user base
+- **Resolution (2026-06-27)**: Added per-line `timezone` field to `ParentalControls`. Schedule windows are converted from the line's IANA zone → US Eastern (`app/schedule_timezone.py`, `VOIPMS_REFERENCE_TZ`) before pushing time conditions. `_is_in_active_window` is now timezone-aware and overnight-capable. Migration backfills the original production line to `America/Denver`.
+- **Remaining**: Expose a timezone selector in onboarding + management UI (tracked in the trusted-tier `spec-feature`). New lines default to `America/New_York` until set. Non-DST zones (e.g. Arizona) need a scheduled re-push at DST transitions.
+- **Priority**: P2 — frontend selector should land before a multi-timezone user base
 
 ## CD-007: Hand-written TypeScript API types not yet generated via orval
 - **Status**: Open

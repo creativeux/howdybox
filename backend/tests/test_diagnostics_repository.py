@@ -661,7 +661,7 @@ class TestIsInActiveWindow:
         schedules = [self._make_weekday_schedule()]
         # Wednesday = weekday 2
         now = datetime(2026, 3, 4, 10, 0)
-        assert repo._is_in_active_window(schedules, now) is True
+        assert repo._is_in_active_window(schedules, "America/New_York", now) is True
 
     def test_weekend_match(self):
         """Saturday 10:00 should match weekend schedule."""
@@ -669,30 +669,30 @@ class TestIsInActiveWindow:
         schedules = [self._make_weekend_schedule()]
         # Saturday = weekday 5
         now = datetime(2026, 3, 7, 10, 0)
-        assert repo._is_in_active_window(schedules, now) is True
+        assert repo._is_in_active_window(schedules, "America/New_York", now) is True
 
     def test_boundary_time_start(self):
         """Exactly at start time should be active."""
         repo = DiagnosticsRepository()
         schedules = [self._make_weekday_schedule()]
         now = datetime(2026, 3, 4, 8, 0)
-        assert repo._is_in_active_window(schedules, now) is True
+        assert repo._is_in_active_window(schedules, "America/New_York", now) is True
 
     def test_boundary_time_end(self):
         """Exactly at end time should NOT be active (half-open interval)."""
         repo = DiagnosticsRepository()
         schedules = [self._make_weekday_schedule()]
         now = datetime(2026, 3, 4, 20, 0)
-        assert repo._is_in_active_window(schedules, now) is False
+        assert repo._is_in_active_window(schedules, "America/New_York", now) is False
 
     def test_no_schedules(self):
         """No schedules means always active."""
         repo = DiagnosticsRepository()
-        assert repo._is_in_active_window([]) is True
+        assert repo._is_in_active_window([], "America/New_York") is True
 
     def test_wrong_day_type(self):
         """Weekday schedule on Saturday should not match."""
         repo = DiagnosticsRepository()
         schedules = [self._make_weekday_schedule()]
         now = datetime(2026, 3, 7, 10, 0)  # Saturday
-        assert repo._is_in_active_window(schedules, now) is False
+        assert repo._is_in_active_window(schedules, "America/New_York", now) is False
