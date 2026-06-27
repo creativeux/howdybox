@@ -933,3 +933,112 @@ class TestReenableControls:
         assert result.enabled is True
         assert result.voicemail_id == "101"
         service._client.get_voicemails.assert_not_awaited()
+
+
+class TestScheduleTimezoneConversion:
+    """Schedule windows are converted from the line's tz to VoIP.ms Eastern."""
+
+    async def _enable(self, service):
+        service._client.get_dids_info = AsyncMock(return_value=_mock_dids_info())
+        service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
+        service._client.get_voicemails = AsyncMock(return_value=_mock_voicemails(1))
+        service._client.set_did_routing = AsyncMock()
+        service._client.set_sub_account = AsyncMock()
+        await service.enable_controls("5551234567", voicemail_id="101")
+
+    def _set_timezone(self, service, tz_name: str) -> None:
+        controls = service._repo.get_controls("5551234567")
+        controls.timezone = tz_name
+        service._session.add(controls)
+        service._session.commit()
+
+    @pytest.mark.asyncio
+    async def test_mountain_window_pushed_as_eastern(self, session):
+        service = _make_service(session)
+        await self._enable(service)
+        self._set_timezone(service, "America/Denver")
+
+        service._client.set_time_condition = AsyncMock(
+            return_value=_mock_time_condition()
+        )
+        service._client.set_did_routing = AsyncMock()
+
+        from app.models.parental_controls import ScheduleInput
+
+        await service.set_schedules(
+            "5551234567",
+            [
+                ScheduleInput(
+                    schedule_type="weekday",
+                    active_start="07:00",
+                    active_end="20:30",
+                )
+            ],
+        )
+
+        kwargs = service._client.set_time_condition.call_args.kwargs
+        # Denver -> New York is +2h year-round (both observe DST).
+        assert kwargs["starthour"] == "09"
+        assert kwargs["startminute"] == "00"
+        assert kwargs["endhour"] == "22"
+        assert kwargs["endminute"] == "30"
+        # Unique TC name within VoIP.ms's 15-char truncation limit.
+        assert kwargs["name"] == "HBwd_5551234567"
+        assert len(kwargs["name"]) <= 15
+
+    @pytest.mark.asyncio
+    async def test_window_crossing_midnight_is_rejected_without_writes(self, session):
+        service = _make_service(session)
+        await self._enable(service)
+        self._set_timezone(service, "America/Denver")
+
+        service._client.set_time_condition = AsyncMock(
+            return_value=_mock_time_condition()
+        )
+        service._client.del_time_condition = AsyncMock()
+        service._client.set_did_routing = AsyncMock()
+
+        from app.models.parental_controls import ScheduleInput
+        from app.services.parental_controls import ScheduleWrapsMidnightError
+
+        # Denver 16:00-22:30 -> Eastern 18:00-00:30 (wraps midnight).
+        with pytest.raises(ScheduleWrapsMidnightError):
+            await service.set_schedules(
+                "5551234567",
+                [
+                    ScheduleInput(
+                        schedule_type="weekday",
+                        active_start="16:00",
+                        active_end="22:30",
+                    )
+                ],
+            )
+        # Rejected up front — no VoIP.ms time-condition writes occurred.
+        service._client.set_time_condition.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_eastern_default_is_identity(self, session):
+        service = _make_service(session)
+        await self._enable(service)  # default timezone = America/New_York
+
+        service._client.set_time_condition = AsyncMock(
+            return_value=_mock_time_condition()
+        )
+        service._client.set_did_routing = AsyncMock()
+
+        from app.models.parental_controls import ScheduleInput
+
+        await service.set_schedules(
+            "5551234567",
+            [
+                ScheduleInput(
+                    schedule_type="weekday",
+                    active_start="08:00",
+                    active_end="20:00",
+                )
+            ],
+        )
+
+        kwargs = service._client.set_time_condition.call_args.kwargs
+        assert kwargs["starthour"] == "08"
+        assert kwargs["endhour"] == "20"
