@@ -17,7 +17,10 @@ services:
 
   backend:
     build: ./backend
+    env_file: .env
     environment:
+      # Explicit DATABASE_URL overrides any value in .env so the backend always
+      # targets the Compose-managed database, not a localhost one.
       DATABASE_URL: postgresql://howdybox:howdybox@db:5432/howdybox
     ports:
       - "8000:8000"
