@@ -27,7 +27,6 @@ class CDRService:
         self,
         date_from: str | None = None,
         date_to: str | None = None,
-        timezone: int = 0,
         disposition_filter: CallDisposition | None = None,
         did: str | None = None,
     ) -> CallLogResponse:
@@ -45,17 +44,21 @@ class CDRService:
         # Incoming calls: VoIP.ms doesn't associate them with a sub-account,
         # so we fetch all incoming and filter by destination (the DID) in code.
         # Outgoing calls: filter by sub-account at the API level.
+        #
+        # Always request timezone=0: VoIP.ms's getCDR offset is relative to GMT,
+        # so timezone=0 returns UTC directly (verified live 2026-06-28). The
+        # repository labels those as UTC ISO 8601; the browser handles display.
         results = await asyncio.gather(
             self._client.get_cdr(
                 date_from=date_from,
                 date_to=date_to,
-                timezone=timezone,
+                timezone=0,
                 calltype="incoming",
             ),
             self._client.get_cdr(
                 date_from=date_from,
                 date_to=date_to,
-                timezone=timezone,
+                timezone=0,
                 calltype="outgoing",
                 account=account,
             ),

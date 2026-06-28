@@ -50,16 +50,6 @@ class TestGetCallsValidation:
         assert response.status_code == 400
         assert "Start date must be before end date" in response.json()["detail"]
 
-    def test_timezone_too_low(self):
-        response = client.get("/api/calls", params={"timezone": -13})
-        assert response.status_code == 400
-        assert "Timezone offset" in response.json()["detail"]
-
-    def test_timezone_too_high(self):
-        response = client.get("/api/calls", params={"timezone": 14})
-        assert response.status_code == 400
-        assert "Timezone offset" in response.json()["detail"]
-
     def test_invalid_disposition(self):
         response = client.get("/api/calls", params={"disposition": "bogus"})
         assert response.status_code == 422
@@ -77,7 +67,6 @@ class TestGetCallsSuccess:
             params={
                 "date_from": "2026-03-01",
                 "date_to": "2026-03-04",
-                "timezone": -5,
             },
         )
         assert response.status_code == 200
