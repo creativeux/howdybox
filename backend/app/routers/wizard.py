@@ -75,10 +75,14 @@ async def wizard_service(
                 detail=("Your server's IP address is not whitelisted in VoIP.ms."),
             ) from exc
         if exc.status == "no_provision":
-            detail = "E911 could not be activated."
+            # Do not surface exc.message to the client — it may contain account
+            # identifiers or internal codes. Log it server-side instead.
             if exc.message:
-                detail = f"E911 could not be activated: {exc.message}"
-            raise HTTPException(422, detail=detail) from exc
+                logger.error("VoIP.ms no_provision detail: %s", exc.message)
+            raise HTTPException(
+                422,
+                detail="E911 could not be activated.",
+            ) from exc
         # Do not pass raw VoIP.ms error messages to the user —
         # they may contain account identifiers or internal codes.
         if exc.message:
