@@ -5,9 +5,9 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { DIDRoutingInfo } from "./DIDRoutingInfo";
+import type { ParentalControlsSummary } from "./ParentalControlsSummary";
 import type { SipRegistration } from "./SipRegistration";
 import type { SubAccountStatus } from "./SubAccountStatus";
-import type { ParentalControlsSummary } from "../../../types/diagnostics";
 
 /**
  * API response for GET /api/diagnostics.

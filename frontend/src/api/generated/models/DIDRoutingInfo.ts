@@ -4,7 +4,7 @@
  * HowdyBox
  * OpenAPI spec version: 0.1.0
  */
-import type { RoutingMode } from "../../../types/diagnostics";
+import type { RoutingMode } from "./RoutingMode";
 
 /**
  * Domain model for DID routing check.

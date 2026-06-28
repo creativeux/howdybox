@@ -7,4 +7,5 @@
 
 export type GetDiagnosticsApiDiagnosticsGetParams = {
   account?: string | null;
+  did?: string | null;
 };
