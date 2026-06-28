@@ -482,11 +482,9 @@ class TestRefreshToken:
         mock_cls.return_value = mock_service
         mock_create_token.return_value = "new-jwt-token"
 
-        resp = client.post(
-            "/auth/refresh",
-            cookies={"refresh_token": "old-raw-token"},
-            headers=CSRF_HEADERS,
-        )
+        fresh_client = TestClient(app)
+        fresh_client.cookies.set("refresh_token", "old-raw-token")
+        resp = fresh_client.post("/auth/refresh", headers=CSRF_HEADERS)
         assert resp.status_code == 200
         data = resp.json()
         assert data["expires_in"] > 0
@@ -508,11 +506,9 @@ class TestRefreshToken:
         mock_service.rotate_refresh_token.side_effect = InvalidRefreshTokenError()
         mock_cls.return_value = mock_service
 
-        resp = client.post(
-            "/auth/refresh",
-            cookies={"refresh_token": "bad-token"},
-            headers=CSRF_HEADERS,
-        )
+        fresh_client = TestClient(app)
+        fresh_client.cookies.set("refresh_token", "bad-token")
+        resp = fresh_client.post("/auth/refresh", headers=CSRF_HEADERS)
         assert resp.status_code == 401
         assert "Invalid or expired" in resp.json()["detail"]
 
@@ -528,10 +524,8 @@ class TestLogoutRevocation:
         mock_service = MagicMock()
         mock_cls.return_value = mock_service
 
-        resp = client.post(
-            "/auth/logout",
-            cookies={"access_token": "valid-jwt"},
-            headers=CSRF_HEADERS,
-        )
+        fresh_client = TestClient(app)
+        fresh_client.cookies.set("access_token", "valid-jwt")
+        resp = fresh_client.post("/auth/logout", headers=CSRF_HEADERS)
         assert resp.status_code == 204
         mock_service.revoke_user_refresh_tokens.assert_called_once_with(TEST_USER_ID)
