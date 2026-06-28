@@ -48,7 +48,9 @@ class CallRecord(BaseModel):
     """A single call record in parent-friendly format."""
 
     id: str
-    date: str  # ISO 8601
+    # Always UTC ISO 8601 (e.g. "2026-06-28T18:02:59Z"). Provider adapters are
+    # responsible for normalizing their source timezone to UTC before this point.
+    date: str
     direction: CallDirection
     phone_number: str
     caller_id: str

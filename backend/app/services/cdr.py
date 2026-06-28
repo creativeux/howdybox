@@ -45,9 +45,9 @@ class CDRService:
         # so we fetch all incoming and filter by destination (the DID) in code.
         # Outgoing calls: filter by sub-account at the API level.
         #
-        # Always request timezone=0: VoIP.ms's getCDR offset is relative to GMT,
-        # so timezone=0 returns UTC directly (verified live 2026-06-28). The
-        # repository labels those as UTC ISO 8601; the browser handles display.
+        # Always request timezone=0 so the source zone is fixed and known; the
+        # VoIP.ms client converts that to true UTC (timezone=0 is UTC+1 in
+        # summer — see clients/voipms.py::cdr_datetime_to_utc).
         results = await asyncio.gather(
             self._client.get_cdr(
                 date_from=date_from,
