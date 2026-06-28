@@ -54,6 +54,38 @@ async def test_get_balance_error(client, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_http_error_does_not_leak_credentials(client, monkeypatch):
+    # httpx embeds the full request URL (with api_username/api_password) in an
+    # HTTPStatusError. The client must convert it to a credential-free
+    # VoipMsError so the secret never reaches logs downstream.
+    leaky_url = (
+        "https://voip.ms/api/v1/rest.php"
+        "?api_username=test@example.com&api_password=testpass&method=getBalance"
+    )
+    mock_response = httpx.Response(
+        500,
+        text="Internal Server Error",
+        request=httpx.Request("GET", leaky_url),
+    )
+
+    async def mock_get(*args, **kwargs):
+        return mock_response
+
+    monkeypatch.setattr(client._http, "get", mock_get)
+
+    with pytest.raises(VoipMsError) as exc_info:
+        await client.get_balance()
+
+    err = exc_info.value
+    assert err.status == "http_error"
+    assert "500" in err.message
+    # The credentials must not appear anywhere in the raised exception.
+    assert "testpass" not in str(err)
+    assert "api_password" not in str(err)
+    assert exc_info.value.__cause__ is None
+
+
+@pytest.mark.asyncio
 async def test_get_registration_status_success(client, monkeypatch):
     mock_response = httpx.Response(
         200,

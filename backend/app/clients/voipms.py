@@ -72,7 +72,17 @@ class VoipMsClient:
             **params,
         }
         response = await self._http.get(BASE_URL, params=params_with_auth)
-        response.raise_for_status()
+        try:
+            response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            # HTTPStatusError stringifies the full request URL, which carries
+            # api_username/api_password in the query string. Convert it to a
+            # credential-free domain error at the source so nothing downstream
+            # logs the URL. `from None` drops the chained httpx exception.
+            raise VoipMsError(
+                status="http_error",
+                message=f"VoIP.ms returned HTTP {exc.response.status_code}",
+            ) from None
         data = response.json()
         if data.get("status") != "success":
             # VoIP.ms may return error details in message, description, or both
@@ -81,7 +91,11 @@ class VoipMsClient:
                 data.get("description", ""),
             ]
             message = " — ".join(p for p in parts if p)
-            logger.debug("VoIP.ms error response: %s", data)
+            # Log only the status code, never the full response (it can carry
+            # sub-account names, DIDs, and voicemail emails).
+            logger.debug(
+                "VoIP.ms API returned non-success status: %s", data.get("status")
+            )
             raise VoipMsError(
                 status=data.get("status", "unknown"),
                 message=message,
