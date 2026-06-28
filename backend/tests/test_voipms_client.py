@@ -229,3 +229,12 @@ class TestCdrDatetimeToUtc:
         with caplog.at_level("WARNING", logger="app.clients.voipms"):
             assert cdr_datetime_to_utc("not-a-date") == "not-a-date"
         assert "Unparseable CDR date" in caplog.text
+
+    def test_dst_transition_boundary_is_binary(self):
+        # US 2026 fall-back is Nov 1, 02:00 EDT -> 01:00 EST (= 06:00 UTC). The
+        # DST component is binary, so the conversion flips exactly at that point:
+        # before it the value is still over-added by 1h, after it it's identity.
+        # (The ~1h just before fall-back is the documented worst-case error
+        # window — a value that reads as post-transition no longer gets the -1h.)
+        assert cdr_datetime_to_utc("2026-11-01 05:30:00") == "2026-11-01T04:30:00Z"
+        assert cdr_datetime_to_utc("2026-11-01 06:30:00") == "2026-11-01T06:30:00Z"
