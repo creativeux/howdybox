@@ -404,14 +404,8 @@ class TestPasswordAuthGuard:
 
 
 class TestRateLimiting:
-    @pytest.fixture(autouse=True)
-    def _reset_limiter(self):
-        """Isolate this class's counters from (and for) the rest of the suite."""
-        from app.rate_limit import limiter
-
-        limiter.reset()
-        yield
-        limiter.reset()
+    # Counter isolation is handled globally by the autouse _reset_rate_limiter
+    # fixture in conftest.py.
 
     @patch("app.routers.auth.create_access_token")
     @patch("app.routers.auth.AuthService")

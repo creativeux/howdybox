@@ -35,9 +35,12 @@ def test_empty_string():
 def test_tampered_ciphertext_rejected():
     """A modified ciphertext must fail authentication, not decrypt silently."""
     ciphertext = encrypt("MySecretPassword123!")
-    # Flip a character in the token body to simulate tampering/corruption.
-    flipped = "A" if ciphertext[-2] != "A" else "B"
-    tampered = ciphertext[:-2] + flipped + ciphertext[-1]
+    # Flip a character mid-token (inside the IV/ciphertext/HMAC body) to
+    # simulate tampering. Avoid the trailing base64 padding, where some low
+    # bits are discarded on decode and a flip can round-trip unchanged.
+    mid = len(ciphertext) // 2
+    flipped = "A" if ciphertext[mid] != "A" else "B"
+    tampered = ciphertext[:mid] + flipped + ciphertext[mid + 1 :]
     assert tampered != ciphertext
 
     with pytest.raises(InvalidToken):

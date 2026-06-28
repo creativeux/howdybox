@@ -237,15 +237,22 @@ describe("NumberStep", () => {
 
     await user.click(await screen.findByText("+1 (303) 555-1234"));
 
-    // Make only the purchase request fail.
+    // Fail only the purchase request, routed by URL so an unrelated background
+    // refetch can't accidentally consume a one-shot mock.
     const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>;
-    fetchMock.mockImplementationOnce(() =>
-      Promise.resolve({
-        ok: false,
-        status: 400,
-        json: () => Promise.resolve({ detail: "Number no longer available" }),
-      }),
-    );
+    fetchMock.mockImplementation((url: string) => {
+      if (String(url).includes("purchase-number")) {
+        return Promise.resolve({
+          ok: false,
+          status: 400,
+          json: () => Promise.resolve({ detail: "Number no longer available" }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve(mockNumbers),
+      });
+    });
 
     await user.click(screen.getByRole("button", { name: "Get This Number" }));
 
