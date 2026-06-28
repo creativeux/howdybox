@@ -5,12 +5,12 @@ It should be updated whenever a significant change occurs in the architecture, r
 
 ## Project Overview
 **Mission**: [MISSION.md](/MISSION.md) — A management application that makes VoIP-based home phones accessible for families, providing screen-free communication for kids with parental controls.
-**Current Phase**: Planning
+**Current Phase**: Active development — v1.0 MVP complete and deployed to Railway (staging + production); now in post-MVP iteration
 
 ## Architecture
 **Stack**: FastAPI (Python 3.12+) + React/Vite (TypeScript) + PostgreSQL + SQLModel/Alembic
 **Type sharing**: Pydantic → OpenAPI → orval → TypeScript types + React Query hooks
-**Auth**: Auth.js (OAuth — Google, Facebook, Apple)
+**Auth**: FastAPI authlib — JWT (email/password + Google & Facebook OAuth), tokens in httpOnly SameSite=Lax cookies, refresh-token rotation. No Apple. (Not Auth.js.)
 **Deployment**: Docker Compose (local dev), Railway (staging auto-deploy + production manual deploy)
 **Full details**: [TECH_STACK.md](/TECH_STACK.md)
 
@@ -22,25 +22,25 @@ It should be updated whenever a significant change occurs in the architecture, r
     -   Full stack deployment (backend + frontend + Postgres) to Railway. Two environments: staging (auto-deploy on push to `main`) and production (manual `workflow_dispatch` deploying a git tag via Railway CLI). Config-as-code (`railway.toml`), dynamic port binding, nginx template, Alembic pre-deploy migrations, custom domains on production.
 
 ### 0. Codebase Boilerplate
--   [ ] **Project scaffolding**: Planning — `specs/2026-03-04_feature_codebaseBoilerplate/`
+-   [x] **Project scaffolding**: Done — `specs/2026-03-04_feature_codebaseBoilerplate/`
     -   Backend (FastAPI + SQLModel + Alembic), Frontend (React + Vite + Tailwind), type generation (orval), Docker Compose (backend + frontend + Postgres), CI (GitHub Actions)
 
 ### 0.5. Diagnostic Tooling
--   [ ] **VoIP Diagnostic Tool**: Planning — `specs/2026-03-05_feature_voipDiagnostic/`
+-   [x] **VoIP Diagnostic Tool**: Done — `specs/2026-03-05_feature_voipDiagnostic/`
     -   Exhaustive VoIP.ms state snapshot for a DID + sub-account, rendered as a structured configuration report with anomaly flags. Triggered from phone status card on dashboard + dedicated `/diagnostic` page. Forces VoIP.ms client API coverage. Pluggable analyzers (inbound call failure, etc.) are future work on top of this data.
 
 ### 1. MVP — "First Dial Tone"
--   [ ] **Guided Setup Wizard**: Spec complete, ready for implementation — `specs/2026-03-06_feature_guidedSetupWizard/`
+-   [x] **Guided Setup Wizard**: Done — `specs/2026-03-06_feature_guidedSetupWizard/`
     -   8-step wizard: welcome → account connection → hardware guide → DID purchase → sub-account → ATA config → E911 → test call. Full VoIP.ms API automation, inline hardware guide, mandatory E911. Self-hosted only for MVP. 18 API endpoints, 3 DB tables (VoipmsAccount, Phone, WizardSession), Fernet encryption for credentials. Depends on codebase boilerplate.
--   [ ] **Balance & Credit Visibility**: Not started
--   [ ] **Call Log Dashboard**: Spec complete, ready for implementation — `specs/2026-03-04_feature_callLoggingDashboard/`
+-   [x] **Balance & Credit Visibility**: Done
+-   [x] **Call Log Dashboard**: Done — `specs/2026-03-04_feature_callLoggingDashboard/`
 -   *v0.1 "Dial Tone" release point — functional managed home phone*
 -   [ ] **Spam & Robocall Protection**: Spec captured (`specs/2026-03-04_feature_spam-protection/`)
--   [ ] **Parental Controls**: Spec complete, ready for implementation — `specs/2026-03-05_feature_parentalControls/`
+-   [x] **Parental Controls**: Done — `specs/2026-03-05_feature_parentalControls/` (allowed contacts + timezone-aware day-of-week schedules + per-contact emergency override; see also `specs/2026-06-28_feature_timezoneAndTrustedCallers/`)
     -   Allowlist-only inbound filtering via CallerIDFiltering, weekday/weekend schedules via TimeCondition, international lock via sub-account. Non-allowlisted → voicemail. Our DB is SoT, VoIP.ms is push-only target. Transactional rollback on push failure.
 
 ### 1.5. Account & Family Management
--   [ ] **Invite a Family Member**: Spec complete, ready for implementation — `specs/2026-03-09_feature_inviteFamilyMember/`
+-   [x] **Invite a Family Member**: Done — `specs/2026-03-09_feature_inviteFamilyMember/`
     -   Introduces `Account` entity (household), pivoting tenancy from user-scoped to account-scoped. Invite by email — existing users linked immediately, new users auto-linked on registration (no email delivery yet). Equal-access parents, no permission tiers. 3 new DB tables, 5 API endpoints, 11 new files, 17 modified files. 3 phases: Account migration → Invitation + auto-linking → Frontend.
 
 ### 2. Backlog / Upcoming
@@ -60,18 +60,30 @@ See `product-knowledge/philosophies/separation-of-concerns.md` for the guiding p
 
 ## Compliance Debt
 
-Tracked in `product-knowledge/compliance-debt.md`. Philosophy: `product-knowledge/philosophies/compliance-awareness.md`.
-- CD-001: No auth/RBAC (P1)
-- CD-002: Plaintext secrets in .env (P2)
-- CD-003: No structured logging/audit (P1)
+Tracked in `product-knowledge/compliance-debt.md` (source of truth). Philosophy: `product-knowledge/philosophies/compliance-awareness.md`. Summary as of 2026-06-28:
+
+Open:
+- CD-003: No structured logging/audit trail (P1)
 - CD-004: No encryption at rest (P2)
-- CD-005: No data retention/deletion (P2)
+- CD-005: No data retention/deletion policy (P2)
+- CD-007: TS API types hand-written, not yet orval-generated (P2)
+- CD-012: No audit logging for auth events (P1)
+- CD-013: No password reset/change flow (P2)
+- CD-014: Test-stack deprecation + CI/local dependency drift (P3)
+
+Partially resolved:
+- CD-002: `ENCRYPTION_KEY` still in `.env` (per-user VoIP.ms creds now Fernet-encrypted in DB) (P2)
+- CD-006: Schedule timezone — backend + management selector shipped; onboarding capture deferred (P2)
+
+Resolved: CD-001 (JWT auth/RBAC), CD-008 (placeholder user id), CD-009 (token revocation/refresh rotation), CD-010 (auth rate limiting), CD-011 (JWT moved to httpOnly cookie).
 
 ## Known Issues / Technical Debt
-- Auth.js integration with Vite SPA may need evaluation — fallback to Lucia Auth or FastAPI authlib if awkward
+- Auth resolved: FastAPI authlib JWT (httpOnly cookies, Google/Facebook OAuth) shipped — the earlier Auth.js/Lucia evaluation is closed. Apple OAuth not implemented.
+- orval TS codegen pipeline incomplete — API types are hand-written in `frontend/src/types/` (CD-007)
 - Nomorobo API access/pricing needs research before spam protection implementation
 
 ## Recent Changes
+- 2026-06-28: Recombobulate (documentation reconciliation) — reconciled this status doc, `ROADMAP.md`, and the `standards/` set against the deployed codebase: corrected the project phase, auth strategy (authlib JWT, no Apple), feature checkboxes, and compliance-debt summary; documented the shipped per-DID timezone solution; flagged orval/type-flow as aspirational (CD-007); updated the backend layered-architecture standard to the evolved repo-as-translator pattern. See `specs/2026-06-28_recombobulate/report.md`
 - 2026-06-28: Line timezone UI & emergency callers — per-contact `emergency` flag (rings any hour; allowed contacts subject to operating hours), per-tier CallerID routing (verified VoIP.ms `tc:` filter support), `PUT /timezone` + `GET /timezones` + management timezone selector. Completes CD-006 frontend selector. Onboarding timezone capture deferred (needs `Phone.timezone` plumbing). See `specs/2026-06-28_feature_timezoneAndTrustedCallers/`
 - 2026-06-27: Fixed schedule timezone bug — in-hours calls went to voicemail because naive schedule windows were pushed to VoIP.ms (which evaluates Time Conditions in US Eastern). Added per-line IANA `timezone`, conversion to Eastern before push, unique 15-char TC names, and tz-aware/overnight `_is_in_active_window`. Resolves CD-006 (backend). Production stopgap applied + migration verified on local DB. See `specs/2026-06-27_bugfix_scheduleTimezone/`
 - 2026-03-09: Invite a Family Member feature spec complete — Account entity, invitation + auto-linking, member management. Standards gate passed. See `specs/2026-03-09_feature_inviteFamilyMember/`

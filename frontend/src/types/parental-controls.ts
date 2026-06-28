@@ -31,14 +31,6 @@ export interface TimezoneOption {
   label: string;
 }
 
-export interface SetTimezoneRequest {
-  timezone: string;
-}
-
-export interface SetContactEmergencyRequest {
-  emergency: boolean;
-}
-
 export interface ContactListResponse {
   contacts: ContactResponse[];
   total: number;
@@ -58,10 +50,6 @@ export interface ScheduleInput {
   schedule_type: "weekday" | "weekend";
   active_start: string;
   active_end: string;
-}
-
-export interface SetSchedulesRequest {
-  schedules: ScheduleInput[];
 }
 
 export interface DIDOption {
