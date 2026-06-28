@@ -5,16 +5,405 @@
  * OpenAPI spec version: 0.1.0
  */
 import type {
+  ATAConfigResponse,
   AccountBalance,
+  AccountConnectionResponse,
+  AddContactRequest,
+  AuthConfigResponse,
+  AvailableNumbersResponse,
   CallLogResponse,
+  CaptureSnapshotApiDiagnosticsSnapshotGetParams,
+  CheckRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalStatusGetParams,
+  ConfigureE911Request,
+  ConnectAccountRequest,
+  ContactListResponse,
+  ContactResponse,
+  ControlsStatusResponse,
+  CreateSubAccountRequest,
+  DIDOption,
   DiagnosticsResponse,
+  E911AddressTypesResponse,
+  E911ConfigResponse,
+  EnableControlsRequest,
+  FixRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalPostParams,
+  GetAvailableNumbersApiV1WizardAvailableNumbersGetParams,
   GetCallsApiCallsGetParams,
   GetDiagnosticsApiDiagnosticsGetParams,
+  GetLocationsApiV1WizardLocationsGetParams,
+  GetRateCentersApiV1WizardRateCentersGetParams,
   HTTPValidationError,
   HealthResponse,
+  ListSnapshotsApiDiagnosticsSnapshotsGetParams,
+  LocationsResponse,
+  LoginRequest,
+  PurchaseNumberRequest,
+  PurchaseNumberResponse,
+  RateCentersResponse,
+  RegisterRequest,
+  RegistrationIntervalStatus,
+  RegistrationStatusResponse,
+  RemediationResult,
+  ScheduleResponse,
+  ServerIPResponse,
+  ServersResponse,
+  SetAfterHoursActionRequest,
+  SetAllowAllCallersRequest,
+  SetContactEmergencyRequest,
+  SetLockInternationalRequest,
+  SetSchedulesRequest,
+  SetTimezoneRequest,
+  SkipE911Request,
+  SnapshotReport,
+  SnapshotSummary,
+  StartWizardRequest,
+  SubAccountResponse,
+  SyncParentalControlsApiDiagnosticsRemediateParentalControlsSyncPostParams,
+  TimezoneOption,
+  TokenExchangeRequest,
+  TokenResponse,
+  UserResponse,
+  VoicemailOption,
+  WizardCompleteResponse,
+  WizardStatusResponse,
 } from "../models";
 
 import { apiFetch } from "../../client";
+
+/**
+ * @summary Login
+ */
+export type loginAuthLoginProviderGetResponse200 = {
+  data: unknown;
+  status: 200;
+};
+
+export type loginAuthLoginProviderGetResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type loginAuthLoginProviderGetResponseSuccess =
+  loginAuthLoginProviderGetResponse200 & {
+    headers: Headers;
+  };
+export type loginAuthLoginProviderGetResponseError =
+  loginAuthLoginProviderGetResponse422 & {
+    headers: Headers;
+  };
+
+export type loginAuthLoginProviderGetResponse =
+  | loginAuthLoginProviderGetResponseSuccess
+  | loginAuthLoginProviderGetResponseError;
+
+export const getLoginAuthLoginProviderGetUrl = (provider: string) => {
+  return `/auth/login/${provider}`;
+};
+
+export const loginAuthLoginProviderGet = async (
+  provider: string,
+  options?: RequestInit,
+): Promise<loginAuthLoginProviderGetResponse> => {
+  return apiFetch<loginAuthLoginProviderGetResponse>(
+    getLoginAuthLoginProviderGetUrl(provider),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+/**
+ * @summary Auth Callback
+ */
+export type authCallbackAuthCallbackProviderGetResponse200 = {
+  data: unknown;
+  status: 200;
+};
+
+export type authCallbackAuthCallbackProviderGetResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type authCallbackAuthCallbackProviderGetResponseSuccess =
+  authCallbackAuthCallbackProviderGetResponse200 & {
+    headers: Headers;
+  };
+export type authCallbackAuthCallbackProviderGetResponseError =
+  authCallbackAuthCallbackProviderGetResponse422 & {
+    headers: Headers;
+  };
+
+export type authCallbackAuthCallbackProviderGetResponse =
+  | authCallbackAuthCallbackProviderGetResponseSuccess
+  | authCallbackAuthCallbackProviderGetResponseError;
+
+export const getAuthCallbackAuthCallbackProviderGetUrl = (provider: string) => {
+  return `/auth/callback/${provider}`;
+};
+
+export const authCallbackAuthCallbackProviderGet = async (
+  provider: string,
+  options?: RequestInit,
+): Promise<authCallbackAuthCallbackProviderGetResponse> => {
+  return apiFetch<authCallbackAuthCallbackProviderGetResponse>(
+    getAuthCallbackAuthCallbackProviderGetUrl(provider),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+/**
+ * @summary Auth Config
+ */
+export type authConfigAuthConfigGetResponse200 = {
+  data: AuthConfigResponse;
+  status: 200;
+};
+
+export type authConfigAuthConfigGetResponseSuccess =
+  authConfigAuthConfigGetResponse200 & {
+    headers: Headers;
+  };
+export type authConfigAuthConfigGetResponse =
+  authConfigAuthConfigGetResponseSuccess;
+
+export const getAuthConfigAuthConfigGetUrl = () => {
+  return `/auth/config`;
+};
+
+export const authConfigAuthConfigGet = async (
+  options?: RequestInit,
+): Promise<authConfigAuthConfigGetResponse> => {
+  return apiFetch<authConfigAuthConfigGetResponse>(
+    getAuthConfigAuthConfigGetUrl(),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+/**
+ * @summary Register
+ */
+export type registerAuthRegisterPostResponse200 = {
+  data: TokenResponse;
+  status: 200;
+};
+
+export type registerAuthRegisterPostResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type registerAuthRegisterPostResponseSuccess =
+  registerAuthRegisterPostResponse200 & {
+    headers: Headers;
+  };
+export type registerAuthRegisterPostResponseError =
+  registerAuthRegisterPostResponse422 & {
+    headers: Headers;
+  };
+
+export type registerAuthRegisterPostResponse =
+  | registerAuthRegisterPostResponseSuccess
+  | registerAuthRegisterPostResponseError;
+
+export const getRegisterAuthRegisterPostUrl = () => {
+  return `/auth/register`;
+};
+
+export const registerAuthRegisterPost = async (
+  registerRequest: RegisterRequest,
+  options?: RequestInit,
+): Promise<registerAuthRegisterPostResponse> => {
+  return apiFetch<registerAuthRegisterPostResponse>(
+    getRegisterAuthRegisterPostUrl(),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(registerRequest),
+    },
+  );
+};
+
+/**
+ * @summary Login Password
+ */
+export type loginPasswordAuthLoginPostResponse200 = {
+  data: TokenResponse;
+  status: 200;
+};
+
+export type loginPasswordAuthLoginPostResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type loginPasswordAuthLoginPostResponseSuccess =
+  loginPasswordAuthLoginPostResponse200 & {
+    headers: Headers;
+  };
+export type loginPasswordAuthLoginPostResponseError =
+  loginPasswordAuthLoginPostResponse422 & {
+    headers: Headers;
+  };
+
+export type loginPasswordAuthLoginPostResponse =
+  | loginPasswordAuthLoginPostResponseSuccess
+  | loginPasswordAuthLoginPostResponseError;
+
+export const getLoginPasswordAuthLoginPostUrl = () => {
+  return `/auth/login`;
+};
+
+export const loginPasswordAuthLoginPost = async (
+  loginRequest: LoginRequest,
+  options?: RequestInit,
+): Promise<loginPasswordAuthLoginPostResponse> => {
+  return apiFetch<loginPasswordAuthLoginPostResponse>(
+    getLoginPasswordAuthLoginPostUrl(),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(loginRequest),
+    },
+  );
+};
+
+/**
+ * @summary Exchange Token
+ */
+export type exchangeTokenAuthTokenPostResponse200 = {
+  data: TokenResponse;
+  status: 200;
+};
+
+export type exchangeTokenAuthTokenPostResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type exchangeTokenAuthTokenPostResponseSuccess =
+  exchangeTokenAuthTokenPostResponse200 & {
+    headers: Headers;
+  };
+export type exchangeTokenAuthTokenPostResponseError =
+  exchangeTokenAuthTokenPostResponse422 & {
+    headers: Headers;
+  };
+
+export type exchangeTokenAuthTokenPostResponse =
+  | exchangeTokenAuthTokenPostResponseSuccess
+  | exchangeTokenAuthTokenPostResponseError;
+
+export const getExchangeTokenAuthTokenPostUrl = () => {
+  return `/auth/token`;
+};
+
+export const exchangeTokenAuthTokenPost = async (
+  tokenExchangeRequest: TokenExchangeRequest,
+  options?: RequestInit,
+): Promise<exchangeTokenAuthTokenPostResponse> => {
+  return apiFetch<exchangeTokenAuthTokenPostResponse>(
+    getExchangeTokenAuthTokenPostUrl(),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(tokenExchangeRequest),
+    },
+  );
+};
+
+/**
+ * @summary Refresh Token
+ */
+export type refreshTokenAuthRefreshPostResponse200 = {
+  data: TokenResponse;
+  status: 200;
+};
+
+export type refreshTokenAuthRefreshPostResponseSuccess =
+  refreshTokenAuthRefreshPostResponse200 & {
+    headers: Headers;
+  };
+export type refreshTokenAuthRefreshPostResponse =
+  refreshTokenAuthRefreshPostResponseSuccess;
+
+export const getRefreshTokenAuthRefreshPostUrl = () => {
+  return `/auth/refresh`;
+};
+
+export const refreshTokenAuthRefreshPost = async (
+  options?: RequestInit,
+): Promise<refreshTokenAuthRefreshPostResponse> => {
+  return apiFetch<refreshTokenAuthRefreshPostResponse>(
+    getRefreshTokenAuthRefreshPostUrl(),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+/**
+ * @summary Get Me
+ */
+export type getMeAuthMeGetResponse200 = {
+  data: UserResponse;
+  status: 200;
+};
+
+export type getMeAuthMeGetResponseSuccess = getMeAuthMeGetResponse200 & {
+  headers: Headers;
+};
+export type getMeAuthMeGetResponse = getMeAuthMeGetResponseSuccess;
+
+export const getGetMeAuthMeGetUrl = () => {
+  return `/auth/me`;
+};
+
+export const getMeAuthMeGet = async (
+  options?: RequestInit,
+): Promise<getMeAuthMeGetResponse> => {
+  return apiFetch<getMeAuthMeGetResponse>(getGetMeAuthMeGetUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+/**
+ * @summary Logout
+ */
+export type logoutAuthLogoutPostResponse204 = {
+  data: void;
+  status: 204;
+};
+
+export type logoutAuthLogoutPostResponseSuccess =
+  logoutAuthLogoutPostResponse204 & {
+    headers: Headers;
+  };
+export type logoutAuthLogoutPostResponse = logoutAuthLogoutPostResponseSuccess;
+
+export const getLogoutAuthLogoutPostUrl = () => {
+  return `/auth/logout`;
+};
+
+export const logoutAuthLogoutPost = async (
+  options?: RequestInit,
+): Promise<logoutAuthLogoutPostResponse> => {
+  return apiFetch<logoutAuthLogoutPostResponse>(getLogoutAuthLogoutPostUrl(), {
+    ...options,
+    method: "POST",
+  });
+};
 
 /**
  * @summary Health Check
@@ -185,6 +574,1915 @@ export const getDiagnosticsApiDiagnosticsGet = async (
 ): Promise<getDiagnosticsApiDiagnosticsGetResponse> => {
   return apiFetch<getDiagnosticsApiDiagnosticsGetResponse>(
     getGetDiagnosticsApiDiagnosticsGetUrl(params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+/**
+ * SSE endpoint: streams progress events, then the complete report.
+ * @summary Capture Snapshot
+ */
+export type captureSnapshotApiDiagnosticsSnapshotGetResponse200 = {
+  data: unknown;
+  status: 200;
+};
+
+export type captureSnapshotApiDiagnosticsSnapshotGetResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type captureSnapshotApiDiagnosticsSnapshotGetResponseSuccess =
+  captureSnapshotApiDiagnosticsSnapshotGetResponse200 & {
+    headers: Headers;
+  };
+export type captureSnapshotApiDiagnosticsSnapshotGetResponseError =
+  captureSnapshotApiDiagnosticsSnapshotGetResponse422 & {
+    headers: Headers;
+  };
+
+export type captureSnapshotApiDiagnosticsSnapshotGetResponse =
+  | captureSnapshotApiDiagnosticsSnapshotGetResponseSuccess
+  | captureSnapshotApiDiagnosticsSnapshotGetResponseError;
+
+export const getCaptureSnapshotApiDiagnosticsSnapshotGetUrl = (
+  params?: CaptureSnapshotApiDiagnosticsSnapshotGetParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/diagnostics/snapshot?${stringifiedParams}`
+    : `/api/diagnostics/snapshot`;
+};
+
+export const captureSnapshotApiDiagnosticsSnapshotGet = async (
+  params?: CaptureSnapshotApiDiagnosticsSnapshotGetParams,
+  options?: RequestInit,
+): Promise<captureSnapshotApiDiagnosticsSnapshotGetResponse> => {
+  return apiFetch<captureSnapshotApiDiagnosticsSnapshotGetResponse>(
+    getCaptureSnapshotApiDiagnosticsSnapshotGetUrl(params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+/**
+ * @summary Check Registration Interval
+ */
+export type checkRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalStatusGetResponse200 =
+  {
+    data: RegistrationIntervalStatus;
+    status: 200;
+  };
+
+export type checkRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalStatusGetResponse422 =
+  {
+    data: HTTPValidationError;
+    status: 422;
+  };
+
+export type checkRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalStatusGetResponseSuccess =
+  checkRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalStatusGetResponse200 & {
+    headers: Headers;
+  };
+export type checkRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalStatusGetResponseError =
+  checkRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalStatusGetResponse422 & {
+    headers: Headers;
+  };
+
+export type checkRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalStatusGetResponse =
+
+    | checkRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalStatusGetResponseSuccess
+    | checkRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalStatusGetResponseError;
+
+export const getCheckRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalStatusGetUrl =
+  (
+    params?: CheckRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalStatusGetParams,
+  ) => {
+    const normalizedParams = new URLSearchParams();
+
+    Object.entries(params || {}).forEach(([key, value]) => {
+      if (value !== undefined) {
+        normalizedParams.append(
+          key,
+          value === null ? "null" : value.toString(),
+        );
+      }
+    });
+
+    const stringifiedParams = normalizedParams.toString();
+
+    return stringifiedParams.length > 0
+      ? `/api/diagnostics/remediate/registration-interval/status?${stringifiedParams}`
+      : `/api/diagnostics/remediate/registration-interval/status`;
+  };
+
+export const checkRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalStatusGet =
+  async (
+    params?: CheckRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalStatusGetParams,
+    options?: RequestInit,
+  ): Promise<checkRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalStatusGetResponse> => {
+    return apiFetch<checkRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalStatusGetResponse>(
+      getCheckRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalStatusGetUrl(
+        params,
+      ),
+      {
+        ...options,
+        method: "GET",
+      },
+    );
+  };
+
+/**
+ * @summary Fix Registration Interval
+ */
+export type fixRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalPostResponse200 =
+  {
+    data: RemediationResult;
+    status: 200;
+  };
+
+export type fixRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalPostResponse422 =
+  {
+    data: HTTPValidationError;
+    status: 422;
+  };
+
+export type fixRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalPostResponseSuccess =
+  fixRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalPostResponse200 & {
+    headers: Headers;
+  };
+export type fixRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalPostResponseError =
+  fixRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalPostResponse422 & {
+    headers: Headers;
+  };
+
+export type fixRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalPostResponse =
+
+    | fixRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalPostResponseSuccess
+    | fixRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalPostResponseError;
+
+export const getFixRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalPostUrl =
+  (
+    params?: FixRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalPostParams,
+  ) => {
+    const normalizedParams = new URLSearchParams();
+
+    Object.entries(params || {}).forEach(([key, value]) => {
+      if (value !== undefined) {
+        normalizedParams.append(
+          key,
+          value === null ? "null" : value.toString(),
+        );
+      }
+    });
+
+    const stringifiedParams = normalizedParams.toString();
+
+    return stringifiedParams.length > 0
+      ? `/api/diagnostics/remediate/registration-interval?${stringifiedParams}`
+      : `/api/diagnostics/remediate/registration-interval`;
+  };
+
+export const fixRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalPost =
+  async (
+    params?: FixRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalPostParams,
+    options?: RequestInit,
+  ): Promise<fixRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalPostResponse> => {
+    return apiFetch<fixRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalPostResponse>(
+      getFixRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalPostUrl(
+        params,
+      ),
+      {
+        ...options,
+        method: "POST",
+      },
+    );
+  };
+
+/**
+ * @summary Sync Parental Controls
+ */
+export type syncParentalControlsApiDiagnosticsRemediateParentalControlsSyncPostResponse200 =
+  {
+    data: RemediationResult;
+    status: 200;
+  };
+
+export type syncParentalControlsApiDiagnosticsRemediateParentalControlsSyncPostResponse422 =
+  {
+    data: HTTPValidationError;
+    status: 422;
+  };
+
+export type syncParentalControlsApiDiagnosticsRemediateParentalControlsSyncPostResponseSuccess =
+  syncParentalControlsApiDiagnosticsRemediateParentalControlsSyncPostResponse200 & {
+    headers: Headers;
+  };
+export type syncParentalControlsApiDiagnosticsRemediateParentalControlsSyncPostResponseError =
+  syncParentalControlsApiDiagnosticsRemediateParentalControlsSyncPostResponse422 & {
+    headers: Headers;
+  };
+
+export type syncParentalControlsApiDiagnosticsRemediateParentalControlsSyncPostResponse =
+
+    | syncParentalControlsApiDiagnosticsRemediateParentalControlsSyncPostResponseSuccess
+    | syncParentalControlsApiDiagnosticsRemediateParentalControlsSyncPostResponseError;
+
+export const getSyncParentalControlsApiDiagnosticsRemediateParentalControlsSyncPostUrl =
+  (
+    params: SyncParentalControlsApiDiagnosticsRemediateParentalControlsSyncPostParams,
+  ) => {
+    const normalizedParams = new URLSearchParams();
+
+    Object.entries(params || {}).forEach(([key, value]) => {
+      if (value !== undefined) {
+        normalizedParams.append(
+          key,
+          value === null ? "null" : value.toString(),
+        );
+      }
+    });
+
+    const stringifiedParams = normalizedParams.toString();
+
+    return stringifiedParams.length > 0
+      ? `/api/diagnostics/remediate/parental-controls-sync?${stringifiedParams}`
+      : `/api/diagnostics/remediate/parental-controls-sync`;
+  };
+
+export const syncParentalControlsApiDiagnosticsRemediateParentalControlsSyncPost =
+  async (
+    params: SyncParentalControlsApiDiagnosticsRemediateParentalControlsSyncPostParams,
+    options?: RequestInit,
+  ): Promise<syncParentalControlsApiDiagnosticsRemediateParentalControlsSyncPostResponse> => {
+    return apiFetch<syncParentalControlsApiDiagnosticsRemediateParentalControlsSyncPostResponse>(
+      getSyncParentalControlsApiDiagnosticsRemediateParentalControlsSyncPostUrl(
+        params,
+      ),
+      {
+        ...options,
+        method: "POST",
+      },
+    );
+  };
+
+/**
+ * @summary List Snapshots
+ */
+export type listSnapshotsApiDiagnosticsSnapshotsGetResponse200 = {
+  data: SnapshotSummary[];
+  status: 200;
+};
+
+export type listSnapshotsApiDiagnosticsSnapshotsGetResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type listSnapshotsApiDiagnosticsSnapshotsGetResponseSuccess =
+  listSnapshotsApiDiagnosticsSnapshotsGetResponse200 & {
+    headers: Headers;
+  };
+export type listSnapshotsApiDiagnosticsSnapshotsGetResponseError =
+  listSnapshotsApiDiagnosticsSnapshotsGetResponse422 & {
+    headers: Headers;
+  };
+
+export type listSnapshotsApiDiagnosticsSnapshotsGetResponse =
+  | listSnapshotsApiDiagnosticsSnapshotsGetResponseSuccess
+  | listSnapshotsApiDiagnosticsSnapshotsGetResponseError;
+
+export const getListSnapshotsApiDiagnosticsSnapshotsGetUrl = (
+  params?: ListSnapshotsApiDiagnosticsSnapshotsGetParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/diagnostics/snapshots?${stringifiedParams}`
+    : `/api/diagnostics/snapshots`;
+};
+
+export const listSnapshotsApiDiagnosticsSnapshotsGet = async (
+  params?: ListSnapshotsApiDiagnosticsSnapshotsGetParams,
+  options?: RequestInit,
+): Promise<listSnapshotsApiDiagnosticsSnapshotsGetResponse> => {
+  return apiFetch<listSnapshotsApiDiagnosticsSnapshotsGetResponse>(
+    getListSnapshotsApiDiagnosticsSnapshotsGetUrl(params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+/**
+ * @summary Get Snapshot
+ */
+export type getSnapshotApiDiagnosticsSnapshotsSnapshotIdGetResponse200 = {
+  data: SnapshotReport;
+  status: 200;
+};
+
+export type getSnapshotApiDiagnosticsSnapshotsSnapshotIdGetResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type getSnapshotApiDiagnosticsSnapshotsSnapshotIdGetResponseSuccess =
+  getSnapshotApiDiagnosticsSnapshotsSnapshotIdGetResponse200 & {
+    headers: Headers;
+  };
+export type getSnapshotApiDiagnosticsSnapshotsSnapshotIdGetResponseError =
+  getSnapshotApiDiagnosticsSnapshotsSnapshotIdGetResponse422 & {
+    headers: Headers;
+  };
+
+export type getSnapshotApiDiagnosticsSnapshotsSnapshotIdGetResponse =
+  | getSnapshotApiDiagnosticsSnapshotsSnapshotIdGetResponseSuccess
+  | getSnapshotApiDiagnosticsSnapshotsSnapshotIdGetResponseError;
+
+export const getGetSnapshotApiDiagnosticsSnapshotsSnapshotIdGetUrl = (
+  snapshotId: string,
+) => {
+  return `/api/diagnostics/snapshots/${snapshotId}`;
+};
+
+export const getSnapshotApiDiagnosticsSnapshotsSnapshotIdGet = async (
+  snapshotId: string,
+  options?: RequestInit,
+): Promise<getSnapshotApiDiagnosticsSnapshotsSnapshotIdGetResponse> => {
+  return apiFetch<getSnapshotApiDiagnosticsSnapshotsSnapshotIdGetResponse>(
+    getGetSnapshotApiDiagnosticsSnapshotsSnapshotIdGetUrl(snapshotId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+/**
+ * @summary Get Controls
+ */
+export type getControlsApiV1PhonesDidControlsGetResponse200 = {
+  data: ControlsStatusResponse;
+  status: 200;
+};
+
+export type getControlsApiV1PhonesDidControlsGetResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type getControlsApiV1PhonesDidControlsGetResponseSuccess =
+  getControlsApiV1PhonesDidControlsGetResponse200 & {
+    headers: Headers;
+  };
+export type getControlsApiV1PhonesDidControlsGetResponseError =
+  getControlsApiV1PhonesDidControlsGetResponse422 & {
+    headers: Headers;
+  };
+
+export type getControlsApiV1PhonesDidControlsGetResponse =
+  | getControlsApiV1PhonesDidControlsGetResponseSuccess
+  | getControlsApiV1PhonesDidControlsGetResponseError;
+
+export const getGetControlsApiV1PhonesDidControlsGetUrl = (did: string) => {
+  return `/api/v1/phones/${did}/controls`;
+};
+
+export const getControlsApiV1PhonesDidControlsGet = async (
+  did: string,
+  options?: RequestInit,
+): Promise<getControlsApiV1PhonesDidControlsGetResponse> => {
+  return apiFetch<getControlsApiV1PhonesDidControlsGetResponse>(
+    getGetControlsApiV1PhonesDidControlsGetUrl(did),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+/**
+ * @summary Enable Controls
+ */
+export type enableControlsApiV1PhonesDidControlsEnablePostResponse200 = {
+  data: ControlsStatusResponse;
+  status: 200;
+};
+
+export type enableControlsApiV1PhonesDidControlsEnablePostResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type enableControlsApiV1PhonesDidControlsEnablePostResponseSuccess =
+  enableControlsApiV1PhonesDidControlsEnablePostResponse200 & {
+    headers: Headers;
+  };
+export type enableControlsApiV1PhonesDidControlsEnablePostResponseError =
+  enableControlsApiV1PhonesDidControlsEnablePostResponse422 & {
+    headers: Headers;
+  };
+
+export type enableControlsApiV1PhonesDidControlsEnablePostResponse =
+  | enableControlsApiV1PhonesDidControlsEnablePostResponseSuccess
+  | enableControlsApiV1PhonesDidControlsEnablePostResponseError;
+
+export const getEnableControlsApiV1PhonesDidControlsEnablePostUrl = (
+  did: string,
+) => {
+  return `/api/v1/phones/${did}/controls/enable`;
+};
+
+export const enableControlsApiV1PhonesDidControlsEnablePost = async (
+  did: string,
+  enableControlsRequest: EnableControlsRequest,
+  options?: RequestInit,
+): Promise<enableControlsApiV1PhonesDidControlsEnablePostResponse> => {
+  return apiFetch<enableControlsApiV1PhonesDidControlsEnablePostResponse>(
+    getEnableControlsApiV1PhonesDidControlsEnablePostUrl(did),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(enableControlsRequest),
+    },
+  );
+};
+
+/**
+ * @summary Disable Controls
+ */
+export type disableControlsApiV1PhonesDidControlsDisablePostResponse200 = {
+  data: ControlsStatusResponse;
+  status: 200;
+};
+
+export type disableControlsApiV1PhonesDidControlsDisablePostResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type disableControlsApiV1PhonesDidControlsDisablePostResponseSuccess =
+  disableControlsApiV1PhonesDidControlsDisablePostResponse200 & {
+    headers: Headers;
+  };
+export type disableControlsApiV1PhonesDidControlsDisablePostResponseError =
+  disableControlsApiV1PhonesDidControlsDisablePostResponse422 & {
+    headers: Headers;
+  };
+
+export type disableControlsApiV1PhonesDidControlsDisablePostResponse =
+  | disableControlsApiV1PhonesDidControlsDisablePostResponseSuccess
+  | disableControlsApiV1PhonesDidControlsDisablePostResponseError;
+
+export const getDisableControlsApiV1PhonesDidControlsDisablePostUrl = (
+  did: string,
+) => {
+  return `/api/v1/phones/${did}/controls/disable`;
+};
+
+export const disableControlsApiV1PhonesDidControlsDisablePost = async (
+  did: string,
+  options?: RequestInit,
+): Promise<disableControlsApiV1PhonesDidControlsDisablePostResponse> => {
+  return apiFetch<disableControlsApiV1PhonesDidControlsDisablePostResponse>(
+    getDisableControlsApiV1PhonesDidControlsDisablePostUrl(did),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+/**
+ * @summary Set After Hours Action
+ */
+export type setAfterHoursActionApiV1PhonesDidControlsAfterHoursPutResponse200 =
+  {
+    data: ControlsStatusResponse;
+    status: 200;
+  };
+
+export type setAfterHoursActionApiV1PhonesDidControlsAfterHoursPutResponse422 =
+  {
+    data: HTTPValidationError;
+    status: 422;
+  };
+
+export type setAfterHoursActionApiV1PhonesDidControlsAfterHoursPutResponseSuccess =
+  setAfterHoursActionApiV1PhonesDidControlsAfterHoursPutResponse200 & {
+    headers: Headers;
+  };
+export type setAfterHoursActionApiV1PhonesDidControlsAfterHoursPutResponseError =
+  setAfterHoursActionApiV1PhonesDidControlsAfterHoursPutResponse422 & {
+    headers: Headers;
+  };
+
+export type setAfterHoursActionApiV1PhonesDidControlsAfterHoursPutResponse =
+  | setAfterHoursActionApiV1PhonesDidControlsAfterHoursPutResponseSuccess
+  | setAfterHoursActionApiV1PhonesDidControlsAfterHoursPutResponseError;
+
+export const getSetAfterHoursActionApiV1PhonesDidControlsAfterHoursPutUrl = (
+  did: string,
+) => {
+  return `/api/v1/phones/${did}/controls/after-hours`;
+};
+
+export const setAfterHoursActionApiV1PhonesDidControlsAfterHoursPut = async (
+  did: string,
+  setAfterHoursActionRequest: SetAfterHoursActionRequest,
+  options?: RequestInit,
+): Promise<setAfterHoursActionApiV1PhonesDidControlsAfterHoursPutResponse> => {
+  return apiFetch<setAfterHoursActionApiV1PhonesDidControlsAfterHoursPutResponse>(
+    getSetAfterHoursActionApiV1PhonesDidControlsAfterHoursPutUrl(did),
+    {
+      ...options,
+      method: "PUT",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(setAfterHoursActionRequest),
+    },
+  );
+};
+
+/**
+ * @summary Set Allow All Callers
+ */
+export type setAllowAllCallersApiV1PhonesDidControlsAllowAllPutResponse200 = {
+  data: ControlsStatusResponse;
+  status: 200;
+};
+
+export type setAllowAllCallersApiV1PhonesDidControlsAllowAllPutResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type setAllowAllCallersApiV1PhonesDidControlsAllowAllPutResponseSuccess =
+  setAllowAllCallersApiV1PhonesDidControlsAllowAllPutResponse200 & {
+    headers: Headers;
+  };
+export type setAllowAllCallersApiV1PhonesDidControlsAllowAllPutResponseError =
+  setAllowAllCallersApiV1PhonesDidControlsAllowAllPutResponse422 & {
+    headers: Headers;
+  };
+
+export type setAllowAllCallersApiV1PhonesDidControlsAllowAllPutResponse =
+  | setAllowAllCallersApiV1PhonesDidControlsAllowAllPutResponseSuccess
+  | setAllowAllCallersApiV1PhonesDidControlsAllowAllPutResponseError;
+
+export const getSetAllowAllCallersApiV1PhonesDidControlsAllowAllPutUrl = (
+  did: string,
+) => {
+  return `/api/v1/phones/${did}/controls/allow-all`;
+};
+
+export const setAllowAllCallersApiV1PhonesDidControlsAllowAllPut = async (
+  did: string,
+  setAllowAllCallersRequest: SetAllowAllCallersRequest,
+  options?: RequestInit,
+): Promise<setAllowAllCallersApiV1PhonesDidControlsAllowAllPutResponse> => {
+  return apiFetch<setAllowAllCallersApiV1PhonesDidControlsAllowAllPutResponse>(
+    getSetAllowAllCallersApiV1PhonesDidControlsAllowAllPutUrl(did),
+    {
+      ...options,
+      method: "PUT",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(setAllowAllCallersRequest),
+    },
+  );
+};
+
+/**
+ * @summary Set Lock International
+ */
+export type setLockInternationalApiV1PhonesDidControlsLockInternationalPutResponse200 =
+  {
+    data: ControlsStatusResponse;
+    status: 200;
+  };
+
+export type setLockInternationalApiV1PhonesDidControlsLockInternationalPutResponse422 =
+  {
+    data: HTTPValidationError;
+    status: 422;
+  };
+
+export type setLockInternationalApiV1PhonesDidControlsLockInternationalPutResponseSuccess =
+  setLockInternationalApiV1PhonesDidControlsLockInternationalPutResponse200 & {
+    headers: Headers;
+  };
+export type setLockInternationalApiV1PhonesDidControlsLockInternationalPutResponseError =
+  setLockInternationalApiV1PhonesDidControlsLockInternationalPutResponse422 & {
+    headers: Headers;
+  };
+
+export type setLockInternationalApiV1PhonesDidControlsLockInternationalPutResponse =
+
+    | setLockInternationalApiV1PhonesDidControlsLockInternationalPutResponseSuccess
+    | setLockInternationalApiV1PhonesDidControlsLockInternationalPutResponseError;
+
+export const getSetLockInternationalApiV1PhonesDidControlsLockInternationalPutUrl =
+  (did: string) => {
+    return `/api/v1/phones/${did}/controls/lock-international`;
+  };
+
+export const setLockInternationalApiV1PhonesDidControlsLockInternationalPut =
+  async (
+    did: string,
+    setLockInternationalRequest: SetLockInternationalRequest,
+    options?: RequestInit,
+  ): Promise<setLockInternationalApiV1PhonesDidControlsLockInternationalPutResponse> => {
+    return apiFetch<setLockInternationalApiV1PhonesDidControlsLockInternationalPutResponse>(
+      getSetLockInternationalApiV1PhonesDidControlsLockInternationalPutUrl(did),
+      {
+        ...options,
+        method: "PUT",
+        headers: { "Content-Type": "application/json", ...options?.headers },
+        body: JSON.stringify(setLockInternationalRequest),
+      },
+    );
+  };
+
+/**
+ * @summary Get Timezones
+ */
+export type getTimezonesApiV1PhonesDidTimezonesGetResponse200 = {
+  data: TimezoneOption[];
+  status: 200;
+};
+
+export type getTimezonesApiV1PhonesDidTimezonesGetResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type getTimezonesApiV1PhonesDidTimezonesGetResponseSuccess =
+  getTimezonesApiV1PhonesDidTimezonesGetResponse200 & {
+    headers: Headers;
+  };
+export type getTimezonesApiV1PhonesDidTimezonesGetResponseError =
+  getTimezonesApiV1PhonesDidTimezonesGetResponse422 & {
+    headers: Headers;
+  };
+
+export type getTimezonesApiV1PhonesDidTimezonesGetResponse =
+  | getTimezonesApiV1PhonesDidTimezonesGetResponseSuccess
+  | getTimezonesApiV1PhonesDidTimezonesGetResponseError;
+
+export const getGetTimezonesApiV1PhonesDidTimezonesGetUrl = (did: string) => {
+  return `/api/v1/phones/${did}/timezones`;
+};
+
+export const getTimezonesApiV1PhonesDidTimezonesGet = async (
+  did: string,
+  options?: RequestInit,
+): Promise<getTimezonesApiV1PhonesDidTimezonesGetResponse> => {
+  return apiFetch<getTimezonesApiV1PhonesDidTimezonesGetResponse>(
+    getGetTimezonesApiV1PhonesDidTimezonesGetUrl(did),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+/**
+ * @summary Set Timezone
+ */
+export type setTimezoneApiV1PhonesDidTimezonePutResponse200 = {
+  data: ControlsStatusResponse;
+  status: 200;
+};
+
+export type setTimezoneApiV1PhonesDidTimezonePutResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type setTimezoneApiV1PhonesDidTimezonePutResponseSuccess =
+  setTimezoneApiV1PhonesDidTimezonePutResponse200 & {
+    headers: Headers;
+  };
+export type setTimezoneApiV1PhonesDidTimezonePutResponseError =
+  setTimezoneApiV1PhonesDidTimezonePutResponse422 & {
+    headers: Headers;
+  };
+
+export type setTimezoneApiV1PhonesDidTimezonePutResponse =
+  | setTimezoneApiV1PhonesDidTimezonePutResponseSuccess
+  | setTimezoneApiV1PhonesDidTimezonePutResponseError;
+
+export const getSetTimezoneApiV1PhonesDidTimezonePutUrl = (did: string) => {
+  return `/api/v1/phones/${did}/timezone`;
+};
+
+export const setTimezoneApiV1PhonesDidTimezonePut = async (
+  did: string,
+  setTimezoneRequest: SetTimezoneRequest,
+  options?: RequestInit,
+): Promise<setTimezoneApiV1PhonesDidTimezonePutResponse> => {
+  return apiFetch<setTimezoneApiV1PhonesDidTimezonePutResponse>(
+    getSetTimezoneApiV1PhonesDidTimezonePutUrl(did),
+    {
+      ...options,
+      method: "PUT",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(setTimezoneRequest),
+    },
+  );
+};
+
+/**
+ * @summary Get Contacts
+ */
+export type getContactsApiV1PhonesDidContactsGetResponse200 = {
+  data: ContactListResponse;
+  status: 200;
+};
+
+export type getContactsApiV1PhonesDidContactsGetResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type getContactsApiV1PhonesDidContactsGetResponseSuccess =
+  getContactsApiV1PhonesDidContactsGetResponse200 & {
+    headers: Headers;
+  };
+export type getContactsApiV1PhonesDidContactsGetResponseError =
+  getContactsApiV1PhonesDidContactsGetResponse422 & {
+    headers: Headers;
+  };
+
+export type getContactsApiV1PhonesDidContactsGetResponse =
+  | getContactsApiV1PhonesDidContactsGetResponseSuccess
+  | getContactsApiV1PhonesDidContactsGetResponseError;
+
+export const getGetContactsApiV1PhonesDidContactsGetUrl = (did: string) => {
+  return `/api/v1/phones/${did}/contacts`;
+};
+
+export const getContactsApiV1PhonesDidContactsGet = async (
+  did: string,
+  options?: RequestInit,
+): Promise<getContactsApiV1PhonesDidContactsGetResponse> => {
+  return apiFetch<getContactsApiV1PhonesDidContactsGetResponse>(
+    getGetContactsApiV1PhonesDidContactsGetUrl(did),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+/**
+ * @summary Add Contact
+ */
+export type addContactApiV1PhonesDidContactsPostResponse201 = {
+  data: ContactResponse;
+  status: 201;
+};
+
+export type addContactApiV1PhonesDidContactsPostResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type addContactApiV1PhonesDidContactsPostResponseSuccess =
+  addContactApiV1PhonesDidContactsPostResponse201 & {
+    headers: Headers;
+  };
+export type addContactApiV1PhonesDidContactsPostResponseError =
+  addContactApiV1PhonesDidContactsPostResponse422 & {
+    headers: Headers;
+  };
+
+export type addContactApiV1PhonesDidContactsPostResponse =
+  | addContactApiV1PhonesDidContactsPostResponseSuccess
+  | addContactApiV1PhonesDidContactsPostResponseError;
+
+export const getAddContactApiV1PhonesDidContactsPostUrl = (did: string) => {
+  return `/api/v1/phones/${did}/contacts`;
+};
+
+export const addContactApiV1PhonesDidContactsPost = async (
+  did: string,
+  addContactRequest: AddContactRequest,
+  options?: RequestInit,
+): Promise<addContactApiV1PhonesDidContactsPostResponse> => {
+  return apiFetch<addContactApiV1PhonesDidContactsPostResponse>(
+    getAddContactApiV1PhonesDidContactsPostUrl(did),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(addContactRequest),
+    },
+  );
+};
+
+/**
+ * @summary Set Contact Emergency
+ */
+export type setContactEmergencyApiV1PhonesDidContactsContactIdEmergencyPutResponse200 =
+  {
+    data: ContactResponse;
+    status: 200;
+  };
+
+export type setContactEmergencyApiV1PhonesDidContactsContactIdEmergencyPutResponse422 =
+  {
+    data: HTTPValidationError;
+    status: 422;
+  };
+
+export type setContactEmergencyApiV1PhonesDidContactsContactIdEmergencyPutResponseSuccess =
+  setContactEmergencyApiV1PhonesDidContactsContactIdEmergencyPutResponse200 & {
+    headers: Headers;
+  };
+export type setContactEmergencyApiV1PhonesDidContactsContactIdEmergencyPutResponseError =
+  setContactEmergencyApiV1PhonesDidContactsContactIdEmergencyPutResponse422 & {
+    headers: Headers;
+  };
+
+export type setContactEmergencyApiV1PhonesDidContactsContactIdEmergencyPutResponse =
+
+    | setContactEmergencyApiV1PhonesDidContactsContactIdEmergencyPutResponseSuccess
+    | setContactEmergencyApiV1PhonesDidContactsContactIdEmergencyPutResponseError;
+
+export const getSetContactEmergencyApiV1PhonesDidContactsContactIdEmergencyPutUrl =
+  (did: string, contactId: string) => {
+    return `/api/v1/phones/${did}/contacts/${contactId}/emergency`;
+  };
+
+export const setContactEmergencyApiV1PhonesDidContactsContactIdEmergencyPut =
+  async (
+    did: string,
+    contactId: string,
+    setContactEmergencyRequest: SetContactEmergencyRequest,
+    options?: RequestInit,
+  ): Promise<setContactEmergencyApiV1PhonesDidContactsContactIdEmergencyPutResponse> => {
+    return apiFetch<setContactEmergencyApiV1PhonesDidContactsContactIdEmergencyPutResponse>(
+      getSetContactEmergencyApiV1PhonesDidContactsContactIdEmergencyPutUrl(
+        did,
+        contactId,
+      ),
+      {
+        ...options,
+        method: "PUT",
+        headers: { "Content-Type": "application/json", ...options?.headers },
+        body: JSON.stringify(setContactEmergencyRequest),
+      },
+    );
+  };
+
+/**
+ * @summary Delete Contact
+ */
+export type deleteContactApiV1PhonesDidContactsContactIdDeleteResponse204 = {
+  data: void;
+  status: 204;
+};
+
+export type deleteContactApiV1PhonesDidContactsContactIdDeleteResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type deleteContactApiV1PhonesDidContactsContactIdDeleteResponseSuccess =
+  deleteContactApiV1PhonesDidContactsContactIdDeleteResponse204 & {
+    headers: Headers;
+  };
+export type deleteContactApiV1PhonesDidContactsContactIdDeleteResponseError =
+  deleteContactApiV1PhonesDidContactsContactIdDeleteResponse422 & {
+    headers: Headers;
+  };
+
+export type deleteContactApiV1PhonesDidContactsContactIdDeleteResponse =
+  | deleteContactApiV1PhonesDidContactsContactIdDeleteResponseSuccess
+  | deleteContactApiV1PhonesDidContactsContactIdDeleteResponseError;
+
+export const getDeleteContactApiV1PhonesDidContactsContactIdDeleteUrl = (
+  did: string,
+  contactId: string,
+) => {
+  return `/api/v1/phones/${did}/contacts/${contactId}`;
+};
+
+export const deleteContactApiV1PhonesDidContactsContactIdDelete = async (
+  did: string,
+  contactId: string,
+  options?: RequestInit,
+): Promise<deleteContactApiV1PhonesDidContactsContactIdDeleteResponse> => {
+  return apiFetch<deleteContactApiV1PhonesDidContactsContactIdDeleteResponse>(
+    getDeleteContactApiV1PhonesDidContactsContactIdDeleteUrl(did, contactId),
+    {
+      ...options,
+      method: "DELETE",
+    },
+  );
+};
+
+/**
+ * @summary Set Schedule
+ */
+export type setScheduleApiV1PhonesDidSchedulePutResponse200 = {
+  data: ScheduleResponse[];
+  status: 200;
+};
+
+export type setScheduleApiV1PhonesDidSchedulePutResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type setScheduleApiV1PhonesDidSchedulePutResponseSuccess =
+  setScheduleApiV1PhonesDidSchedulePutResponse200 & {
+    headers: Headers;
+  };
+export type setScheduleApiV1PhonesDidSchedulePutResponseError =
+  setScheduleApiV1PhonesDidSchedulePutResponse422 & {
+    headers: Headers;
+  };
+
+export type setScheduleApiV1PhonesDidSchedulePutResponse =
+  | setScheduleApiV1PhonesDidSchedulePutResponseSuccess
+  | setScheduleApiV1PhonesDidSchedulePutResponseError;
+
+export const getSetScheduleApiV1PhonesDidSchedulePutUrl = (did: string) => {
+  return `/api/v1/phones/${did}/schedule`;
+};
+
+export const setScheduleApiV1PhonesDidSchedulePut = async (
+  did: string,
+  setSchedulesRequest: SetSchedulesRequest,
+  options?: RequestInit,
+): Promise<setScheduleApiV1PhonesDidSchedulePutResponse> => {
+  return apiFetch<setScheduleApiV1PhonesDidSchedulePutResponse>(
+    getSetScheduleApiV1PhonesDidSchedulePutUrl(did),
+    {
+      ...options,
+      method: "PUT",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(setSchedulesRequest),
+    },
+  );
+};
+
+/**
+ * @summary Delete Schedule
+ */
+export type deleteScheduleApiV1PhonesDidScheduleDeleteResponse204 = {
+  data: void;
+  status: 204;
+};
+
+export type deleteScheduleApiV1PhonesDidScheduleDeleteResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type deleteScheduleApiV1PhonesDidScheduleDeleteResponseSuccess =
+  deleteScheduleApiV1PhonesDidScheduleDeleteResponse204 & {
+    headers: Headers;
+  };
+export type deleteScheduleApiV1PhonesDidScheduleDeleteResponseError =
+  deleteScheduleApiV1PhonesDidScheduleDeleteResponse422 & {
+    headers: Headers;
+  };
+
+export type deleteScheduleApiV1PhonesDidScheduleDeleteResponse =
+  | deleteScheduleApiV1PhonesDidScheduleDeleteResponseSuccess
+  | deleteScheduleApiV1PhonesDidScheduleDeleteResponseError;
+
+export const getDeleteScheduleApiV1PhonesDidScheduleDeleteUrl = (
+  did: string,
+) => {
+  return `/api/v1/phones/${did}/schedule`;
+};
+
+export const deleteScheduleApiV1PhonesDidScheduleDelete = async (
+  did: string,
+  options?: RequestInit,
+): Promise<deleteScheduleApiV1PhonesDidScheduleDeleteResponse> => {
+  return apiFetch<deleteScheduleApiV1PhonesDidScheduleDeleteResponse>(
+    getDeleteScheduleApiV1PhonesDidScheduleDeleteUrl(did),
+    {
+      ...options,
+      method: "DELETE",
+    },
+  );
+};
+
+/**
+ * @summary List Dids
+ */
+export type listDidsApiV1AccountDidsGetResponse200 = {
+  data: DIDOption[];
+  status: 200;
+};
+
+export type listDidsApiV1AccountDidsGetResponseSuccess =
+  listDidsApiV1AccountDidsGetResponse200 & {
+    headers: Headers;
+  };
+export type listDidsApiV1AccountDidsGetResponse =
+  listDidsApiV1AccountDidsGetResponseSuccess;
+
+export const getListDidsApiV1AccountDidsGetUrl = () => {
+  return `/api/v1/account/dids`;
+};
+
+export const listDidsApiV1AccountDidsGet = async (
+  options?: RequestInit,
+): Promise<listDidsApiV1AccountDidsGetResponse> => {
+  return apiFetch<listDidsApiV1AccountDidsGetResponse>(
+    getListDidsApiV1AccountDidsGetUrl(),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+/**
+ * @summary List Voicemails
+ */
+export type listVoicemailsApiV1AccountVoicemailsGetResponse200 = {
+  data: VoicemailOption[];
+  status: 200;
+};
+
+export type listVoicemailsApiV1AccountVoicemailsGetResponseSuccess =
+  listVoicemailsApiV1AccountVoicemailsGetResponse200 & {
+    headers: Headers;
+  };
+export type listVoicemailsApiV1AccountVoicemailsGetResponse =
+  listVoicemailsApiV1AccountVoicemailsGetResponseSuccess;
+
+export const getListVoicemailsApiV1AccountVoicemailsGetUrl = () => {
+  return `/api/v1/account/voicemails`;
+};
+
+export const listVoicemailsApiV1AccountVoicemailsGet = async (
+  options?: RequestInit,
+): Promise<listVoicemailsApiV1AccountVoicemailsGetResponse> => {
+  return apiFetch<listVoicemailsApiV1AccountVoicemailsGetResponse>(
+    getListVoicemailsApiV1AccountVoicemailsGetUrl(),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+/**
+ * @summary Start Wizard
+ */
+export type startWizardApiV1WizardStartPostResponse200 = {
+  data: WizardStatusResponse;
+  status: 200;
+};
+
+export type startWizardApiV1WizardStartPostResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type startWizardApiV1WizardStartPostResponseSuccess =
+  startWizardApiV1WizardStartPostResponse200 & {
+    headers: Headers;
+  };
+export type startWizardApiV1WizardStartPostResponseError =
+  startWizardApiV1WizardStartPostResponse422 & {
+    headers: Headers;
+  };
+
+export type startWizardApiV1WizardStartPostResponse =
+  | startWizardApiV1WizardStartPostResponseSuccess
+  | startWizardApiV1WizardStartPostResponseError;
+
+export const getStartWizardApiV1WizardStartPostUrl = () => {
+  return `/api/v1/wizard/start`;
+};
+
+export const startWizardApiV1WizardStartPost = async (
+  startWizardRequest: StartWizardRequest,
+  options?: RequestInit,
+): Promise<startWizardApiV1WizardStartPostResponse> => {
+  return apiFetch<startWizardApiV1WizardStartPostResponse>(
+    getStartWizardApiV1WizardStartPostUrl(),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(startWizardRequest),
+    },
+  );
+};
+
+/**
+ * @summary Get Status
+ */
+export type getStatusApiV1WizardStatusGetResponse200 = {
+  data: WizardStatusResponse;
+  status: 200;
+};
+
+export type getStatusApiV1WizardStatusGetResponseSuccess =
+  getStatusApiV1WizardStatusGetResponse200 & {
+    headers: Headers;
+  };
+export type getStatusApiV1WizardStatusGetResponse =
+  getStatusApiV1WizardStatusGetResponseSuccess;
+
+export const getGetStatusApiV1WizardStatusGetUrl = () => {
+  return `/api/v1/wizard/status`;
+};
+
+export const getStatusApiV1WizardStatusGet = async (
+  options?: RequestInit,
+): Promise<getStatusApiV1WizardStatusGetResponse> => {
+  return apiFetch<getStatusApiV1WizardStatusGetResponse>(
+    getGetStatusApiV1WizardStatusGetUrl(),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+/**
+ * @summary Restart Wizard
+ */
+export type restartWizardApiV1WizardRestartPostResponse200 = {
+  data: WizardStatusResponse;
+  status: 200;
+};
+
+export type restartWizardApiV1WizardRestartPostResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type restartWizardApiV1WizardRestartPostResponseSuccess =
+  restartWizardApiV1WizardRestartPostResponse200 & {
+    headers: Headers;
+  };
+export type restartWizardApiV1WizardRestartPostResponseError =
+  restartWizardApiV1WizardRestartPostResponse422 & {
+    headers: Headers;
+  };
+
+export type restartWizardApiV1WizardRestartPostResponse =
+  | restartWizardApiV1WizardRestartPostResponseSuccess
+  | restartWizardApiV1WizardRestartPostResponseError;
+
+export const getRestartWizardApiV1WizardRestartPostUrl = () => {
+  return `/api/v1/wizard/restart`;
+};
+
+export const restartWizardApiV1WizardRestartPost = async (
+  startWizardRequest: StartWizardRequest,
+  options?: RequestInit,
+): Promise<restartWizardApiV1WizardRestartPostResponse> => {
+  return apiFetch<restartWizardApiV1WizardRestartPostResponse>(
+    getRestartWizardApiV1WizardRestartPostUrl(),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(startWizardRequest),
+    },
+  );
+};
+
+/**
+ * @summary Complete Wizard
+ */
+export type completeWizardApiV1WizardCompletePostResponse200 = {
+  data: WizardCompleteResponse;
+  status: 200;
+};
+
+export type completeWizardApiV1WizardCompletePostResponseSuccess =
+  completeWizardApiV1WizardCompletePostResponse200 & {
+    headers: Headers;
+  };
+export type completeWizardApiV1WizardCompletePostResponse =
+  completeWizardApiV1WizardCompletePostResponseSuccess;
+
+export const getCompleteWizardApiV1WizardCompletePostUrl = () => {
+  return `/api/v1/wizard/complete`;
+};
+
+export const completeWizardApiV1WizardCompletePost = async (
+  options?: RequestInit,
+): Promise<completeWizardApiV1WizardCompletePostResponse> => {
+  return apiFetch<completeWizardApiV1WizardCompletePostResponse>(
+    getCompleteWizardApiV1WizardCompletePostUrl(),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+/**
+ * @summary Cancel Wizard
+ */
+export type cancelWizardApiV1WizardCancelPostResponse204 = {
+  data: void;
+  status: 204;
+};
+
+export type cancelWizardApiV1WizardCancelPostResponseSuccess =
+  cancelWizardApiV1WizardCancelPostResponse204 & {
+    headers: Headers;
+  };
+export type cancelWizardApiV1WizardCancelPostResponse =
+  cancelWizardApiV1WizardCancelPostResponseSuccess;
+
+export const getCancelWizardApiV1WizardCancelPostUrl = () => {
+  return `/api/v1/wizard/cancel`;
+};
+
+export const cancelWizardApiV1WizardCancelPost = async (
+  options?: RequestInit,
+): Promise<cancelWizardApiV1WizardCancelPostResponse> => {
+  return apiFetch<cancelWizardApiV1WizardCancelPostResponse>(
+    getCancelWizardApiV1WizardCancelPostUrl(),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+/**
+ * @summary Get Server Ip
+ */
+export type getServerIpApiV1WizardServerIpGetResponse200 = {
+  data: ServerIPResponse;
+  status: 200;
+};
+
+export type getServerIpApiV1WizardServerIpGetResponseSuccess =
+  getServerIpApiV1WizardServerIpGetResponse200 & {
+    headers: Headers;
+  };
+export type getServerIpApiV1WizardServerIpGetResponse =
+  getServerIpApiV1WizardServerIpGetResponseSuccess;
+
+export const getGetServerIpApiV1WizardServerIpGetUrl = () => {
+  return `/api/v1/wizard/server-ip`;
+};
+
+export const getServerIpApiV1WizardServerIpGet = async (
+  options?: RequestInit,
+): Promise<getServerIpApiV1WizardServerIpGetResponse> => {
+  return apiFetch<getServerIpApiV1WizardServerIpGetResponse>(
+    getGetServerIpApiV1WizardServerIpGetUrl(),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+/**
+ * @summary Connect Account
+ */
+export type connectAccountApiV1WizardConnectAccountPostResponse200 = {
+  data: AccountConnectionResponse;
+  status: 200;
+};
+
+export type connectAccountApiV1WizardConnectAccountPostResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type connectAccountApiV1WizardConnectAccountPostResponseSuccess =
+  connectAccountApiV1WizardConnectAccountPostResponse200 & {
+    headers: Headers;
+  };
+export type connectAccountApiV1WizardConnectAccountPostResponseError =
+  connectAccountApiV1WizardConnectAccountPostResponse422 & {
+    headers: Headers;
+  };
+
+export type connectAccountApiV1WizardConnectAccountPostResponse =
+  | connectAccountApiV1WizardConnectAccountPostResponseSuccess
+  | connectAccountApiV1WizardConnectAccountPostResponseError;
+
+export const getConnectAccountApiV1WizardConnectAccountPostUrl = () => {
+  return `/api/v1/wizard/connect-account`;
+};
+
+export const connectAccountApiV1WizardConnectAccountPost = async (
+  connectAccountRequest: ConnectAccountRequest,
+  options?: RequestInit,
+): Promise<connectAccountApiV1WizardConnectAccountPostResponse> => {
+  return apiFetch<connectAccountApiV1WizardConnectAccountPostResponse>(
+    getConnectAccountApiV1WizardConnectAccountPostUrl(),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(connectAccountRequest),
+    },
+  );
+};
+
+/**
+ * @summary Continue Account Step
+ */
+export type continueAccountStepApiV1WizardConnectAccountContinuePostResponse200 =
+  {
+    data: WizardStatusResponse;
+    status: 200;
+  };
+
+export type continueAccountStepApiV1WizardConnectAccountContinuePostResponseSuccess =
+  continueAccountStepApiV1WizardConnectAccountContinuePostResponse200 & {
+    headers: Headers;
+  };
+export type continueAccountStepApiV1WizardConnectAccountContinuePostResponse =
+  continueAccountStepApiV1WizardConnectAccountContinuePostResponseSuccess;
+
+export const getContinueAccountStepApiV1WizardConnectAccountContinuePostUrl =
+  () => {
+    return `/api/v1/wizard/connect-account/continue`;
+  };
+
+export const continueAccountStepApiV1WizardConnectAccountContinuePost = async (
+  options?: RequestInit,
+): Promise<continueAccountStepApiV1WizardConnectAccountContinuePostResponse> => {
+  return apiFetch<continueAccountStepApiV1WizardConnectAccountContinuePostResponse>(
+    getContinueAccountStepApiV1WizardConnectAccountContinuePostUrl(),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+/**
+ * @summary Hardware Complete
+ */
+export type hardwareCompleteApiV1WizardHardwareCompletePostResponse200 = {
+  data: WizardStatusResponse;
+  status: 200;
+};
+
+export type hardwareCompleteApiV1WizardHardwareCompletePostResponseSuccess =
+  hardwareCompleteApiV1WizardHardwareCompletePostResponse200 & {
+    headers: Headers;
+  };
+export type hardwareCompleteApiV1WizardHardwareCompletePostResponse =
+  hardwareCompleteApiV1WizardHardwareCompletePostResponseSuccess;
+
+export const getHardwareCompleteApiV1WizardHardwareCompletePostUrl = () => {
+  return `/api/v1/wizard/hardware-complete`;
+};
+
+export const hardwareCompleteApiV1WizardHardwareCompletePost = async (
+  options?: RequestInit,
+): Promise<hardwareCompleteApiV1WizardHardwareCompletePostResponse> => {
+  return apiFetch<hardwareCompleteApiV1WizardHardwareCompletePostResponse>(
+    getHardwareCompleteApiV1WizardHardwareCompletePostUrl(),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+/**
+ * @summary Get Locations
+ */
+export type getLocationsApiV1WizardLocationsGetResponse200 = {
+  data: LocationsResponse;
+  status: 200;
+};
+
+export type getLocationsApiV1WizardLocationsGetResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type getLocationsApiV1WizardLocationsGetResponseSuccess =
+  getLocationsApiV1WizardLocationsGetResponse200 & {
+    headers: Headers;
+  };
+export type getLocationsApiV1WizardLocationsGetResponseError =
+  getLocationsApiV1WizardLocationsGetResponse422 & {
+    headers: Headers;
+  };
+
+export type getLocationsApiV1WizardLocationsGetResponse =
+  | getLocationsApiV1WizardLocationsGetResponseSuccess
+  | getLocationsApiV1WizardLocationsGetResponseError;
+
+export const getGetLocationsApiV1WizardLocationsGetUrl = (
+  params: GetLocationsApiV1WizardLocationsGetParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/wizard/locations?${stringifiedParams}`
+    : `/api/v1/wizard/locations`;
+};
+
+export const getLocationsApiV1WizardLocationsGet = async (
+  params: GetLocationsApiV1WizardLocationsGetParams,
+  options?: RequestInit,
+): Promise<getLocationsApiV1WizardLocationsGetResponse> => {
+  return apiFetch<getLocationsApiV1WizardLocationsGetResponse>(
+    getGetLocationsApiV1WizardLocationsGetUrl(params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+/**
+ * @summary Get Rate Centers
+ */
+export type getRateCentersApiV1WizardRateCentersGetResponse200 = {
+  data: RateCentersResponse;
+  status: 200;
+};
+
+export type getRateCentersApiV1WizardRateCentersGetResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type getRateCentersApiV1WizardRateCentersGetResponseSuccess =
+  getRateCentersApiV1WizardRateCentersGetResponse200 & {
+    headers: Headers;
+  };
+export type getRateCentersApiV1WizardRateCentersGetResponseError =
+  getRateCentersApiV1WizardRateCentersGetResponse422 & {
+    headers: Headers;
+  };
+
+export type getRateCentersApiV1WizardRateCentersGetResponse =
+  | getRateCentersApiV1WizardRateCentersGetResponseSuccess
+  | getRateCentersApiV1WizardRateCentersGetResponseError;
+
+export const getGetRateCentersApiV1WizardRateCentersGetUrl = (
+  params: GetRateCentersApiV1WizardRateCentersGetParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/wizard/rate-centers?${stringifiedParams}`
+    : `/api/v1/wizard/rate-centers`;
+};
+
+export const getRateCentersApiV1WizardRateCentersGet = async (
+  params: GetRateCentersApiV1WizardRateCentersGetParams,
+  options?: RequestInit,
+): Promise<getRateCentersApiV1WizardRateCentersGetResponse> => {
+  return apiFetch<getRateCentersApiV1WizardRateCentersGetResponse>(
+    getGetRateCentersApiV1WizardRateCentersGetUrl(params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+/**
+ * @summary Get Available Numbers
+ */
+export type getAvailableNumbersApiV1WizardAvailableNumbersGetResponse200 = {
+  data: AvailableNumbersResponse;
+  status: 200;
+};
+
+export type getAvailableNumbersApiV1WizardAvailableNumbersGetResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type getAvailableNumbersApiV1WizardAvailableNumbersGetResponseSuccess =
+  getAvailableNumbersApiV1WizardAvailableNumbersGetResponse200 & {
+    headers: Headers;
+  };
+export type getAvailableNumbersApiV1WizardAvailableNumbersGetResponseError =
+  getAvailableNumbersApiV1WizardAvailableNumbersGetResponse422 & {
+    headers: Headers;
+  };
+
+export type getAvailableNumbersApiV1WizardAvailableNumbersGetResponse =
+  | getAvailableNumbersApiV1WizardAvailableNumbersGetResponseSuccess
+  | getAvailableNumbersApiV1WizardAvailableNumbersGetResponseError;
+
+export const getGetAvailableNumbersApiV1WizardAvailableNumbersGetUrl = (
+  params: GetAvailableNumbersApiV1WizardAvailableNumbersGetParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/wizard/available-numbers?${stringifiedParams}`
+    : `/api/v1/wizard/available-numbers`;
+};
+
+export const getAvailableNumbersApiV1WizardAvailableNumbersGet = async (
+  params: GetAvailableNumbersApiV1WizardAvailableNumbersGetParams,
+  options?: RequestInit,
+): Promise<getAvailableNumbersApiV1WizardAvailableNumbersGetResponse> => {
+  return apiFetch<getAvailableNumbersApiV1WizardAvailableNumbersGetResponse>(
+    getGetAvailableNumbersApiV1WizardAvailableNumbersGetUrl(params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+/**
+ * @summary Purchase Number
+ */
+export type purchaseNumberApiV1WizardPurchaseNumberPostResponse200 = {
+  data: PurchaseNumberResponse;
+  status: 200;
+};
+
+export type purchaseNumberApiV1WizardPurchaseNumberPostResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type purchaseNumberApiV1WizardPurchaseNumberPostResponseSuccess =
+  purchaseNumberApiV1WizardPurchaseNumberPostResponse200 & {
+    headers: Headers;
+  };
+export type purchaseNumberApiV1WizardPurchaseNumberPostResponseError =
+  purchaseNumberApiV1WizardPurchaseNumberPostResponse422 & {
+    headers: Headers;
+  };
+
+export type purchaseNumberApiV1WizardPurchaseNumberPostResponse =
+  | purchaseNumberApiV1WizardPurchaseNumberPostResponseSuccess
+  | purchaseNumberApiV1WizardPurchaseNumberPostResponseError;
+
+export const getPurchaseNumberApiV1WizardPurchaseNumberPostUrl = () => {
+  return `/api/v1/wizard/purchase-number`;
+};
+
+export const purchaseNumberApiV1WizardPurchaseNumberPost = async (
+  purchaseNumberRequest: PurchaseNumberRequest,
+  options?: RequestInit,
+): Promise<purchaseNumberApiV1WizardPurchaseNumberPostResponse> => {
+  return apiFetch<purchaseNumberApiV1WizardPurchaseNumberPostResponse>(
+    getPurchaseNumberApiV1WizardPurchaseNumberPostUrl(),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(purchaseNumberRequest),
+    },
+  );
+};
+
+/**
+ * @summary Get Servers
+ */
+export type getServersApiV1WizardServersGetResponse200 = {
+  data: ServersResponse;
+  status: 200;
+};
+
+export type getServersApiV1WizardServersGetResponseSuccess =
+  getServersApiV1WizardServersGetResponse200 & {
+    headers: Headers;
+  };
+export type getServersApiV1WizardServersGetResponse =
+  getServersApiV1WizardServersGetResponseSuccess;
+
+export const getGetServersApiV1WizardServersGetUrl = () => {
+  return `/api/v1/wizard/servers`;
+};
+
+export const getServersApiV1WizardServersGet = async (
+  options?: RequestInit,
+): Promise<getServersApiV1WizardServersGetResponse> => {
+  return apiFetch<getServersApiV1WizardServersGetResponse>(
+    getGetServersApiV1WizardServersGetUrl(),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+/**
+ * @summary Create Sub Account
+ */
+export type createSubAccountApiV1WizardCreateSubAccountPostResponse200 = {
+  data: SubAccountResponse;
+  status: 200;
+};
+
+export type createSubAccountApiV1WizardCreateSubAccountPostResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type createSubAccountApiV1WizardCreateSubAccountPostResponseSuccess =
+  createSubAccountApiV1WizardCreateSubAccountPostResponse200 & {
+    headers: Headers;
+  };
+export type createSubAccountApiV1WizardCreateSubAccountPostResponseError =
+  createSubAccountApiV1WizardCreateSubAccountPostResponse422 & {
+    headers: Headers;
+  };
+
+export type createSubAccountApiV1WizardCreateSubAccountPostResponse =
+  | createSubAccountApiV1WizardCreateSubAccountPostResponseSuccess
+  | createSubAccountApiV1WizardCreateSubAccountPostResponseError;
+
+export const getCreateSubAccountApiV1WizardCreateSubAccountPostUrl = () => {
+  return `/api/v1/wizard/create-sub-account`;
+};
+
+export const createSubAccountApiV1WizardCreateSubAccountPost = async (
+  createSubAccountRequest: CreateSubAccountRequest,
+  options?: RequestInit,
+): Promise<createSubAccountApiV1WizardCreateSubAccountPostResponse> => {
+  return apiFetch<createSubAccountApiV1WizardCreateSubAccountPostResponse>(
+    getCreateSubAccountApiV1WizardCreateSubAccountPostUrl(),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(createSubAccountRequest),
+    },
+  );
+};
+
+/**
+ * @summary Get Ata Config
+ */
+export type getAtaConfigApiV1WizardAtaConfigGetResponse200 = {
+  data: ATAConfigResponse;
+  status: 200;
+};
+
+export type getAtaConfigApiV1WizardAtaConfigGetResponseSuccess =
+  getAtaConfigApiV1WizardAtaConfigGetResponse200 & {
+    headers: Headers;
+  };
+export type getAtaConfigApiV1WizardAtaConfigGetResponse =
+  getAtaConfigApiV1WizardAtaConfigGetResponseSuccess;
+
+export const getGetAtaConfigApiV1WizardAtaConfigGetUrl = () => {
+  return `/api/v1/wizard/ata-config`;
+};
+
+export const getAtaConfigApiV1WizardAtaConfigGet = async (
+  options?: RequestInit,
+): Promise<getAtaConfigApiV1WizardAtaConfigGetResponse> => {
+  return apiFetch<getAtaConfigApiV1WizardAtaConfigGetResponse>(
+    getGetAtaConfigApiV1WizardAtaConfigGetUrl(),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+/**
+ * @summary Ata Complete
+ */
+export type ataCompleteApiV1WizardAtaCompletePostResponse200 = {
+  data: WizardStatusResponse;
+  status: 200;
+};
+
+export type ataCompleteApiV1WizardAtaCompletePostResponseSuccess =
+  ataCompleteApiV1WizardAtaCompletePostResponse200 & {
+    headers: Headers;
+  };
+export type ataCompleteApiV1WizardAtaCompletePostResponse =
+  ataCompleteApiV1WizardAtaCompletePostResponseSuccess;
+
+export const getAtaCompleteApiV1WizardAtaCompletePostUrl = () => {
+  return `/api/v1/wizard/ata-complete`;
+};
+
+export const ataCompleteApiV1WizardAtaCompletePost = async (
+  options?: RequestInit,
+): Promise<ataCompleteApiV1WizardAtaCompletePostResponse> => {
+  return apiFetch<ataCompleteApiV1WizardAtaCompletePostResponse>(
+    getAtaCompleteApiV1WizardAtaCompletePostUrl(),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+/**
+ * @summary Get E911 Address Types
+ */
+export type getE911AddressTypesApiV1WizardE911AddressTypesGetResponse200 = {
+  data: E911AddressTypesResponse;
+  status: 200;
+};
+
+export type getE911AddressTypesApiV1WizardE911AddressTypesGetResponseSuccess =
+  getE911AddressTypesApiV1WizardE911AddressTypesGetResponse200 & {
+    headers: Headers;
+  };
+export type getE911AddressTypesApiV1WizardE911AddressTypesGetResponse =
+  getE911AddressTypesApiV1WizardE911AddressTypesGetResponseSuccess;
+
+export const getGetE911AddressTypesApiV1WizardE911AddressTypesGetUrl = () => {
+  return `/api/v1/wizard/e911-address-types`;
+};
+
+export const getE911AddressTypesApiV1WizardE911AddressTypesGet = async (
+  options?: RequestInit,
+): Promise<getE911AddressTypesApiV1WizardE911AddressTypesGetResponse> => {
+  return apiFetch<getE911AddressTypesApiV1WizardE911AddressTypesGetResponse>(
+    getGetE911AddressTypesApiV1WizardE911AddressTypesGetUrl(),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+/**
+ * @summary Configure E911
+ */
+export type configureE911ApiV1WizardConfigureE911PostResponse200 = {
+  data: E911ConfigResponse;
+  status: 200;
+};
+
+export type configureE911ApiV1WizardConfigureE911PostResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type configureE911ApiV1WizardConfigureE911PostResponseSuccess =
+  configureE911ApiV1WizardConfigureE911PostResponse200 & {
+    headers: Headers;
+  };
+export type configureE911ApiV1WizardConfigureE911PostResponseError =
+  configureE911ApiV1WizardConfigureE911PostResponse422 & {
+    headers: Headers;
+  };
+
+export type configureE911ApiV1WizardConfigureE911PostResponse =
+  | configureE911ApiV1WizardConfigureE911PostResponseSuccess
+  | configureE911ApiV1WizardConfigureE911PostResponseError;
+
+export const getConfigureE911ApiV1WizardConfigureE911PostUrl = () => {
+  return `/api/v1/wizard/configure-e911`;
+};
+
+export const configureE911ApiV1WizardConfigureE911Post = async (
+  configureE911Request: ConfigureE911Request,
+  options?: RequestInit,
+): Promise<configureE911ApiV1WizardConfigureE911PostResponse> => {
+  return apiFetch<configureE911ApiV1WizardConfigureE911PostResponse>(
+    getConfigureE911ApiV1WizardConfigureE911PostUrl(),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(configureE911Request),
+    },
+  );
+};
+
+/**
+ * @summary Skip E911
+ */
+export type skipE911ApiV1WizardSkipE911PostResponse200 = {
+  data: WizardStatusResponse;
+  status: 200;
+};
+
+export type skipE911ApiV1WizardSkipE911PostResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type skipE911ApiV1WizardSkipE911PostResponseSuccess =
+  skipE911ApiV1WizardSkipE911PostResponse200 & {
+    headers: Headers;
+  };
+export type skipE911ApiV1WizardSkipE911PostResponseError =
+  skipE911ApiV1WizardSkipE911PostResponse422 & {
+    headers: Headers;
+  };
+
+export type skipE911ApiV1WizardSkipE911PostResponse =
+  | skipE911ApiV1WizardSkipE911PostResponseSuccess
+  | skipE911ApiV1WizardSkipE911PostResponseError;
+
+export const getSkipE911ApiV1WizardSkipE911PostUrl = () => {
+  return `/api/v1/wizard/skip-e911`;
+};
+
+export const skipE911ApiV1WizardSkipE911Post = async (
+  skipE911Request: SkipE911Request,
+  options?: RequestInit,
+): Promise<skipE911ApiV1WizardSkipE911PostResponse> => {
+  return apiFetch<skipE911ApiV1WizardSkipE911PostResponse>(
+    getSkipE911ApiV1WizardSkipE911PostUrl(),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(skipE911Request),
+    },
+  );
+};
+
+/**
+ * @summary Get Registration Status
+ */
+export type getRegistrationStatusApiV1WizardRegistrationStatusGetResponse200 = {
+  data: RegistrationStatusResponse;
+  status: 200;
+};
+
+export type getRegistrationStatusApiV1WizardRegistrationStatusGetResponseSuccess =
+  getRegistrationStatusApiV1WizardRegistrationStatusGetResponse200 & {
+    headers: Headers;
+  };
+export type getRegistrationStatusApiV1WizardRegistrationStatusGetResponse =
+  getRegistrationStatusApiV1WizardRegistrationStatusGetResponseSuccess;
+
+export const getGetRegistrationStatusApiV1WizardRegistrationStatusGetUrl =
+  () => {
+    return `/api/v1/wizard/registration-status`;
+  };
+
+export const getRegistrationStatusApiV1WizardRegistrationStatusGet = async (
+  options?: RequestInit,
+): Promise<getRegistrationStatusApiV1WizardRegistrationStatusGetResponse> => {
+  return apiFetch<getRegistrationStatusApiV1WizardRegistrationStatusGetResponse>(
+    getGetRegistrationStatusApiV1WizardRegistrationStatusGetUrl(),
     {
       ...options,
       method: "GET",
