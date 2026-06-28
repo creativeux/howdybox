@@ -110,6 +110,27 @@ export function useSetAllowAllCallers(did: string) {
   };
 }
 
+export function useSetTimezone(did: string) {
+  const queryClient = useQueryClient();
+  const mutation = useMutation<ControlsStatusResponse, Error, string>({
+    mutationFn: (timezone) =>
+      apiFetch<ControlsStatusResponse>(`/api/v1/phones/${did}/timezone`, {
+        method: "PUT",
+        body: JSON.stringify({ timezone }),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: controlsKey(did) });
+    },
+  });
+
+  return {
+    setTimezone: mutation.mutate,
+    isPending: mutation.isPending,
+    error: mutation.error,
+    reset: mutation.reset,
+  };
+}
+
 export function useSetLockInternational(did: string) {
   const queryClient = useQueryClient();
   const mutation = useMutation<ControlsStatusResponse, Error, boolean>({

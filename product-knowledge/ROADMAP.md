@@ -44,13 +44,13 @@ The minimum viable product delivers a complete guided experience from zero to a 
 > **Needs spec**: The filtering mode choice (whitelist-only, blacklist-first, tiered trust, etc.) shapes the entire contacts UX. Spec this before implementation — see `/glados:spec-feature`.
 
 - [ ] Filtering mode selection — upfront decision point in setup flow
-- [ ] Contact management (add/remove, name + phone number)
+- [x] Contact management (add/remove, name + phone number)
 - [ ] Configurable handling of unrecognized calls (reject, voicemail, parent notification)
 - [ ] Bulk import option (paste a list of contacts)
-- [ ] Time-of-day restrictions — allowed calling hours (e.g., 8am–8pm)
-- [ ] Per-day-of-week schedules (weekday vs weekend)
-- [ ] Calls outside allowed hours routed to voicemail or rejected
-- [ ] Override option for emergency/parent numbers
+- [x] Time-of-day restrictions — allowed calling hours (e.g., 8am–8pm) — timezone-correct (per-line IANA tz → US Eastern)
+- [x] Per-day-of-week schedules (weekday vs weekend)
+- [x] Calls outside allowed hours routed to voicemail or rejected
+- [x] Override option for emergency/parent numbers — per-contact `emergency` flag (rings any hour); see `specs/2026-06-28_feature_timezoneAndTrustedCallers/`
 
 
 ---

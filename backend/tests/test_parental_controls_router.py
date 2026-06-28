@@ -44,6 +44,7 @@ def _ok_status() -> ControlsStatusResponse:
         voicemail_id="101",
         after_hours_action="voicemail",
         allow_all_callers=False,
+        timezone="America/New_York",
         contacts=[],
         schedules=[],
     )
@@ -54,6 +55,7 @@ def _ok_contact() -> ContactResponse:
         id="abc-123",
         phone_number="5559876543",
         display_name="Grandma",
+        emergency=False,
         created_at="2026-03-05T00:00:00",
     )
 
