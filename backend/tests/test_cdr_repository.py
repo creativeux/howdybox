@@ -1,16 +1,22 @@
+from unittest.mock import AsyncMock, patch
+
+import httpx
+import pytest
+
+from app.clients.voipms import VoipMsClient, VoipMsError
 from app.models.cdr import (
     CallDirection,
     CallDisposition,
-    CallRecord,
     VoipMsCDREntry,
     VoipMsCDRResponse,
 )
-from app.repositories.cdr import CDRRepository, format_duration
+from app.repositories.cdr import VoipMsCdrRepository, _cdr_datetime_to_utc
+from app.repositories.protocols import CallLookupError
 
 
-def _make_entry(**overrides) -> VoipMsCDREntry:
+def _entry(**overrides) -> VoipMsCDREntry:
     defaults = {
-        "date": "2026-03-04 14:32:00",
+        "date": "2026-03-04 14:32:00",  # March = EST, so UTC identity
         "callerid": "JOHN SMITH 5551234567",
         "destination": "5559876543",
         "description": "Main Line",
@@ -26,156 +32,119 @@ def _make_entry(**overrides) -> VoipMsCDREntry:
     return VoipMsCDREntry(**defaults)
 
 
-class TestFormatDuration:
-    def test_zero_seconds(self):
-        assert format_duration(0) == "0s"
-
-    def test_under_minute(self):
-        assert format_duration(45) == "45s"
-
-    def test_minutes_and_seconds(self):
-        assert format_duration(154) == "2m 34s"
-
-    def test_hours_and_minutes(self):
-        assert format_duration(4980) == "1h 23m"
-
-    def test_exact_minute(self):
-        assert format_duration(60) == "1m 0s"
-
-    def test_exact_hour(self):
-        assert format_duration(3600) == "1h 0m"
-
-    def test_negative_treated_as_zero(self):
-        assert format_duration(-5) == "0s"
+def _resp(entries: list[VoipMsCDREntry]) -> VoipMsCDRResponse:
+    return VoipMsCDRResponse(status="success", cdr=entries)
 
 
-class TestCDRRepositoryToDomain:
-    def test_maps_incoming_entry(self):
-        entry = _make_entry()
-        raw = VoipMsCDRResponse(status="success", cdr=[entry])
-        repo = CDRRepository()
-        result = repo.to_domain(raw, CallDirection.INCOMING)
+def _repo(incoming=None, outgoing=None) -> tuple[VoipMsCdrRepository, AsyncMock]:
+    client = AsyncMock(spec=VoipMsClient)
+    client.get_cdr = AsyncMock(
+        side_effect=[_resp(incoming or []), _resp(outgoing or [])]
+    )
+    return VoipMsCdrRepository(client), client
 
-        assert len(result) == 1
-        call = result[0]
-        assert call.id == "abc123"
-        assert call.direction == CallDirection.INCOMING
-        assert call.phone_number == entry.callerid
-        assert call.disposition == CallDisposition.ANSWERED
-        assert call.duration_seconds == 154
-        assert call.duration_display == "2m 34s"
 
-    def test_date_normalized_to_utc_via_provider(self):
-        # The repository delegates timezone handling to the VoIP.ms provider
-        # (clients/voipms.py). A summer/EDT entry must come back shifted -1h to
-        # true UTC. The provider's own conversion is unit-tested in
-        # test_voipms_client.py::TestCdrDatetimeToUtc.
-        entry = _make_entry(date="2026-06-28 19:02:59")
-        raw = VoipMsCDRResponse(status="success", cdr=[entry])
-        result = CDRRepository().to_domain(raw, CallDirection.INCOMING)
-        assert result[0].date == "2026-06-28T18:02:59Z"
+class TestCdrDatetimeToUtc:
+    """timezone=0 is true UTC + the US-Eastern DST amount (verified end-to-end
+    against a controlled call 2026-06-28: a call at 18:02:59 UTC returned
+    19:02:59)."""
 
-    def test_maps_outgoing_entry(self):
-        entry = _make_entry()
-        raw = VoipMsCDRResponse(status="success", cdr=[entry])
-        repo = CDRRepository()
-        result = repo.to_domain(raw, CallDirection.OUTGOING)
+    def test_summer_edt_subtracts_one_hour(self):
+        assert _cdr_datetime_to_utc("2026-06-28 19:02:59") == "2026-06-28T18:02:59Z"
 
-        call = result[0]
-        assert call.direction == CallDirection.OUTGOING
-        assert call.phone_number == entry.destination
+    def test_winter_est_is_identity(self):
+        assert _cdr_datetime_to_utc("2026-01-15 14:32:00") == "2026-01-15T14:32:00Z"
 
-    def test_disposition_noanswer_maps_to_missed(self):
-        entry = _make_entry(disposition="NOANSWER")
-        raw = VoipMsCDRResponse(status="success", cdr=[entry])
-        repo = CDRRepository()
-        result = repo.to_domain(raw, CallDirection.INCOMING)
-        assert result[0].disposition == CallDisposition.MISSED
+    def test_dst_transition_boundary_is_binary(self):
+        # US 2026 fall-back: Nov 1, 02:00 EDT -> 01:00 EST (= 06:00 UTC).
+        assert _cdr_datetime_to_utc("2026-11-01 05:30:00") == "2026-11-01T04:30:00Z"
+        assert _cdr_datetime_to_utc("2026-11-01 06:30:00") == "2026-11-01T06:30:00Z"
 
-    def test_disposition_busy(self):
-        entry = _make_entry(disposition="BUSY")
-        raw = VoipMsCDRResponse(status="success", cdr=[entry])
-        repo = CDRRepository()
-        result = repo.to_domain(raw, CallDirection.INCOMING)
-        assert result[0].disposition == CallDisposition.BUSY
-
-    def test_unknown_disposition_defaults_to_failed_with_warning(self, caplog):
-        entry = _make_entry(disposition="SOMETHING_NEW")
-        raw = VoipMsCDRResponse(status="success", cdr=[entry])
-        repo = CDRRepository()
+    def test_unparseable_passes_through_with_warning(self, caplog):
         with caplog.at_level("WARNING", logger="app.repositories.cdr"):
-            result = repo.to_domain(raw, CallDirection.INCOMING)
-        assert result[0].disposition == CallDisposition.FAILED
-        assert "Unknown CDR disposition 'SOMETHING_NEW'" in caplog.text
-
-    def test_empty_cdr_list(self):
-        raw = VoipMsCDRResponse(status="success", cdr=[])
-        repo = CDRRepository()
-        result = repo.to_domain(raw, CallDirection.INCOMING)
-        assert result == []
+            assert _cdr_datetime_to_utc("not-a-date") == "not-a-date"
+        assert "Unparseable CDR date" in caplog.text
 
 
-class TestComputeStats:
-    def _make_call(self, **overrides) -> CallRecord:
-        defaults = {
-            "id": "1",
-            "date": "2026-03-04T14:00:00",
-            "direction": CallDirection.INCOMING,
-            "phone_number": "5551234567",
-            "caller_id": "JOHN",
-            "disposition": CallDisposition.ANSWERED,
-            "duration_seconds": 60,
-            "duration_display": "1m 0s",
-        }
-        defaults.update(overrides)
-        return CallRecord(**defaults)
+class TestFetchCalls:
+    @pytest.mark.asyncio
+    async def test_maps_incoming_and_outgoing(self):
+        repo, _ = _repo(
+            incoming=[_entry(uniqueid="in1")],
+            outgoing=[_entry(uniqueid="out1", destination="5550000000")],
+        )
+        calls = await repo.fetch_calls(
+            date_from="2026-03-04", date_to="2026-03-04", did=None
+        )
+        assert {c.id for c in calls} == {"in1", "out1"}
 
-    def test_totals(self):
-        calls = [
-            self._make_call(id="1", direction=CallDirection.INCOMING),
-            self._make_call(id="2", direction=CallDirection.OUTGOING),
-            self._make_call(
-                id="3",
-                direction=CallDirection.INCOMING,
-                disposition=CallDisposition.MISSED,
-                duration_seconds=0,
-            ),
-        ]
-        repo = CDRRepository()
-        stats = repo.compute_stats(calls)
+        inc = next(c for c in calls if c.id == "in1")
+        assert inc.direction == CallDirection.INCOMING
+        assert inc.phone_number == "JOHN SMITH 5551234567"
+        assert inc.disposition == CallDisposition.ANSWERED
+        assert inc.duration_display == "2m 34s"
+        assert inc.date == "2026-03-04T14:32:00Z"  # normalized to UTC
 
-        assert stats.total_calls == 3
-        assert stats.incoming_calls == 2
-        assert stats.outgoing_calls == 1
-        assert stats.missed_calls == 1
-        assert stats.total_talk_seconds == 120
-        assert stats.total_talk_display == "2m 0s"
+        out = next(c for c in calls if c.id == "out1")
+        assert out.direction == CallDirection.OUTGOING
+        assert out.phone_number == "5550000000"
 
-    def test_top_callers_sorted_by_count(self):
-        calls = [
-            self._make_call(id="1", phone_number="111"),
-            self._make_call(id="2", phone_number="222"),
-            self._make_call(id="3", phone_number="222"),
-            self._make_call(id="4", phone_number="222"),
-            self._make_call(id="5", phone_number="111"),
-        ]
-        repo = CDRRepository()
-        stats = repo.compute_stats(calls)
+    @pytest.mark.asyncio
+    async def test_requests_timezone_zero(self):
+        repo, client = _repo()
+        await repo.fetch_calls(date_from="2026-03-04", date_to="2026-03-04", did=None)
+        for call in client.get_cdr.call_args_list:
+            assert call.kwargs["timezone"] == 0
 
-        assert stats.top_callers[0].phone_number == "222"
-        assert stats.top_callers[0].call_count == 3
-        assert stats.top_callers[1].phone_number == "111"
-        assert stats.top_callers[1].call_count == 2
+    @pytest.mark.asyncio
+    async def test_noanswer_maps_to_missed(self):
+        repo, _ = _repo(incoming=[_entry(disposition="NOANSWER")])
+        calls = await repo.fetch_calls(date_from="d", date_to="d", did=None)
+        assert calls[0].disposition == CallDisposition.MISSED
 
-    def test_top_callers_limited_to_n(self):
-        calls = [self._make_call(id=str(i), phone_number=str(i)) for i in range(10)]
-        repo = CDRRepository()
-        stats = repo.compute_stats(calls, top_n=3)
-        assert len(stats.top_callers) == 3
+    @pytest.mark.asyncio
+    async def test_filters_incoming_by_did_and_scopes_outgoing_account(self):
+        keep = _entry(uniqueid="keep", destination="3035550101")
+        drop = _entry(uniqueid="drop", destination="9999999999")
+        repo, client = _repo(incoming=[keep, drop], outgoing=[])
+        with patch(
+            "app.repositories.cdr.resolve_did_to_sub_account",
+            AsyncMock(return_value="100000_SUB"),
+        ):
+            calls = await repo.fetch_calls(date_from="d", date_to="d", did="3035550101")
+        assert {c.id for c in calls} == {"keep"}
+        # outgoing fetch scoped to the resolved sub-account
+        assert client.get_cdr.call_args_list[1].kwargs["account"] == "100000_SUB"
 
-    def test_empty_calls(self):
-        repo = CDRRepository()
-        stats = repo.compute_stats([])
-        assert stats.total_calls == 0
-        assert stats.top_callers == []
-        assert stats.total_talk_display == "0s"
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "exc,kind",
+        [
+            (httpx.ReadTimeout("t"), "timeout"),
+            (VoipMsError(status="api_error"), "upstream"),
+            (httpx.ConnectError("c"), "unreachable"),
+        ],
+    )
+    async def test_provider_errors_become_call_lookup_error(self, exc, kind):
+        client = AsyncMock(spec=VoipMsClient)
+        client.get_cdr = AsyncMock(side_effect=exc)
+        with pytest.raises(CallLookupError) as ei:
+            await VoipMsCdrRepository(client).fetch_calls(
+                date_from="d", date_to="d", did=None
+            )
+        assert ei.value.kind == kind
+
+    @pytest.mark.asyncio
+    async def test_unexpected_error_propagates(self):
+        client = AsyncMock(spec=VoipMsClient)
+        client.get_cdr = AsyncMock(side_effect=ValueError("boom"))
+        with pytest.raises(ValueError):
+            await VoipMsCdrRepository(client).fetch_calls(
+                date_from="d", date_to="d", did=None
+            )
+
+    @pytest.mark.asyncio
+    async def test_close_delegates_to_client(self):
+        client = AsyncMock(spec=VoipMsClient)
+        await VoipMsCdrRepository(client).close()
+        client.close.assert_awaited_once()

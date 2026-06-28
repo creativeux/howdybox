@@ -1,27 +1,61 @@
-import asyncio
+"""Call-log service — HowdyBox business logic, provider-agnostic.
+
+Depends on the ``CdrRepository`` protocol; it never sees provider clients,
+methods, or response types. Owns the call-log policy (default window, sorting,
+disposition filtering, stats, response assembly).
+"""
+
 import logging
+from collections import Counter
 from datetime import date, timedelta
 
-from app.clients.voipms import VoipMsClient
+from app.duration import format_duration
 from app.models.cdr import (
     CallDirection,
     CallDisposition,
     CallLogResponse,
-    VoipMsCDRResponse,
+    CallRecord,
+    CallStats,
+    TopCaller,
 )
-from app.repositories.cdr import CDRRepository
-from app.services.routing import resolve_did_to_sub_account
+from app.repositories.protocols import CdrRepository
 
 logger = logging.getLogger(__name__)
 
+_DEFAULT_LOOKBACK_DAYS = 7
+
+
+def compute_stats(calls: list[CallRecord], top_n: int = 5) -> CallStats:
+    incoming = sum(1 for c in calls if c.direction == CallDirection.INCOMING)
+    outgoing = sum(1 for c in calls if c.direction == CallDirection.OUTGOING)
+    missed = sum(1 for c in calls if c.disposition == CallDisposition.MISSED)
+    total_seconds = sum(c.duration_seconds for c in calls)
+
+    counter: Counter[str] = Counter()
+    for c in calls:
+        counter[c.phone_number] += 1
+    top_callers = [
+        TopCaller(phone_number=num, contact_name=None, call_count=count)
+        for num, count in counter.most_common(top_n)
+    ]
+
+    return CallStats(
+        total_calls=len(calls),
+        incoming_calls=incoming,
+        outgoing_calls=outgoing,
+        missed_calls=missed,
+        total_talk_seconds=total_seconds,
+        total_talk_display=format_duration(total_seconds),
+        top_callers=top_callers,
+    )
+
 
 class CDRService:
-    def __init__(self, client: VoipMsClient) -> None:
-        self._client = client
-        self._repo = CDRRepository()
+    def __init__(self, repo: CdrRepository) -> None:
+        self._repo = repo
 
     async def close(self) -> None:
-        await self._client.close()
+        await self._repo.close()
 
     async def get_call_log(
         self,
@@ -32,70 +66,20 @@ class CDRService:
     ) -> CallLogResponse:
         today = date.today()
         if date_from is None:
-            date_from = (today - timedelta(days=7)).isoformat()
+            date_from = (today - timedelta(days=_DEFAULT_LOOKBACK_DAYS)).isoformat()
         if date_to is None:
             date_to = today.isoformat()
 
-        # Resolve DID to sub-account for VoIP.ms CDR filtering
-        account: str | None = None
-        if did:
-            account = await resolve_did_to_sub_account(self._client, did)
-
-        # Incoming calls: VoIP.ms doesn't associate them with a sub-account,
-        # so we fetch all incoming and filter by destination (the DID) in code.
-        # Outgoing calls: filter by sub-account at the API level.
-        #
-        # Always request timezone=0 so the source zone is fixed and known; the
-        # VoIP.ms client converts that to true UTC (timezone=0 is UTC+1 in
-        # summer — see clients/voipms.py::cdr_datetime_to_utc).
-        results = await asyncio.gather(
-            self._client.get_cdr(
-                date_from=date_from,
-                date_to=date_to,
-                timezone=0,
-                calltype="incoming",
-            ),
-            self._client.get_cdr(
-                date_from=date_from,
-                date_to=date_to,
-                timezone=0,
-                calltype="outgoing",
-                account=account,
-            ),
-            return_exceptions=True,
+        calls = await self._repo.fetch_calls(
+            date_from=date_from, date_to=date_to, did=did
         )
+        calls.sort(key=lambda c: c.date, reverse=True)
 
-        errors = [r for r in results if isinstance(r, BaseException)]
-        if errors:
-            if len(errors) > 1:
-                logger.debug("Multiple CDR fetch errors; secondary: %s", errors[1])
-            raise errors[0]
-
-        incoming_raw, outgoing_raw = results
-
-        # Filter incoming CDR entries by DID (destination field)
-        if did:
-            incoming_entries = [e for e in incoming_raw.cdr if e.destination == did]
-        else:
-            incoming_entries = incoming_raw.cdr
-
-        incoming = self._repo.to_domain(
-            VoipMsCDRResponse(status=incoming_raw.status, cdr=incoming_entries),
-            CallDirection.INCOMING,
-        )
-        outgoing = self._repo.to_domain(outgoing_raw, CallDirection.OUTGOING)
-
-        all_calls = sorted(incoming + outgoing, key=lambda c: c.date, reverse=True)
-
-        stats = self._repo.compute_stats(all_calls)
+        stats = compute_stats(calls)
 
         if disposition_filter is not None:
-            filtered = [c for c in all_calls if c.disposition == disposition_filter]
+            filtered = [c for c in calls if c.disposition == disposition_filter]
         else:
-            filtered = all_calls
+            filtered = calls
 
-        return CallLogResponse(
-            calls=filtered,
-            total=len(filtered),
-            stats=stats,
-        )
+        return CallLogResponse(calls=filtered, total=len(filtered), stats=stats)

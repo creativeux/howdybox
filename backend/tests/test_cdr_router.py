@@ -1,12 +1,11 @@
 from unittest.mock import AsyncMock, patch
 
-import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app.clients.voipms import VoipMsError
 from app.main import app
 from app.models.cdr import CallLogResponse, CallStats
+from app.repositories.protocols import CallLookupError
 
 client = TestClient(app)
 
@@ -86,11 +85,9 @@ class TestGetCallsSuccess:
 
 class TestGetCallsErrors:
     @patch("app.routers.cdr.CDRService")
-    def test_502_on_voipms_error(self, mock_cls):
+    def test_502_on_upstream_error(self, mock_cls):
         mock_service = AsyncMock()
-        mock_service.get_call_log = AsyncMock(
-            side_effect=VoipMsError(status="api_error")
-        )
+        mock_service.get_call_log = AsyncMock(side_effect=CallLookupError("upstream"))
         mock_cls.return_value = mock_service
 
         response = client.get(
@@ -103,9 +100,7 @@ class TestGetCallsErrors:
     @patch("app.routers.cdr.CDRService")
     def test_504_on_timeout(self, mock_cls):
         mock_service = AsyncMock()
-        mock_service.get_call_log = AsyncMock(
-            side_effect=httpx.ReadTimeout("timed out")
-        )
+        mock_service.get_call_log = AsyncMock(side_effect=CallLookupError("timeout"))
         mock_cls.return_value = mock_service
 
         response = client.get(
@@ -116,10 +111,10 @@ class TestGetCallsErrors:
         assert "timed out" in response.json()["detail"].lower()
 
     @patch("app.routers.cdr.CDRService")
-    def test_502_on_connect_error(self, mock_cls):
+    def test_502_on_unreachable(self, mock_cls):
         mock_service = AsyncMock()
         mock_service.get_call_log = AsyncMock(
-            side_effect=httpx.ConnectError("connection refused")
+            side_effect=CallLookupError("unreachable")
         )
         mock_cls.return_value = mock_service
 
@@ -142,9 +137,7 @@ class TestGetCallsErrors:
     @patch("app.routers.cdr.CDRService")
     def test_service_closed_on_error(self, mock_cls):
         mock_service = AsyncMock()
-        mock_service.get_call_log = AsyncMock(
-            side_effect=VoipMsError(status="api_error")
-        )
+        mock_service.get_call_log = AsyncMock(side_effect=CallLookupError("upstream"))
         mock_cls.return_value = mock_service
 
         client.get(
