@@ -394,14 +394,18 @@ class ParentalControlsService:
                 return f"tc:{s.voipms_tc_id}"
         return None
 
-    def _contact_routing(self, did: str, controls: ParentalControls, emergency: bool):
+    def _contact_routing(
+        self, did: str, controls: ParentalControls, emergency: bool
+    ) -> str:
         """Where a contact's CallerID filter should route.
 
         Emergency → straight to the sub-account (rings any hour). Otherwise →
         the operating-hours time condition (or the sub-account when there are no
-        schedules, i.e. always-on).
+        schedules, i.e. always-on). When controls are disabled the time
+        conditions don't exist in VoIP.ms (their tc ids are stale), so route to
+        the sub-account; re-enabling re-pushes filters to the live TCs.
         """
-        if not emergency:
+        if not emergency and controls.enabled:
             tc_routing = self._entry_tc_routing(did)
             if tc_routing:
                 return tc_routing
@@ -472,7 +476,9 @@ class ParentalControlsService:
 
         parsed_id = uuid.UUID(contact_id)
         contact = self._repo.get_contact_by_id(parsed_id)
-        if contact is None:
+        # Tenant isolation: the contact must belong to this DID (mirrors
+        # remove_contact). The route only proves the caller owns `did`.
+        if contact is None or contact.did != did:
             msg = "Contact not found"
             raise ValueError(msg)
 
@@ -501,7 +507,9 @@ class ParentalControlsService:
             raise
 
         updated = self._repo.get_contact_by_id(parsed_id)
-        assert updated is not None
+        if updated is None:
+            msg = "Contact not found"
+            raise ValueError(msg)
         return _contact_to_response(updated)
 
     async def remove_contact(self, did: str, contact_id: str) -> None:
