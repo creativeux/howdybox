@@ -1,43 +1,43 @@
 <!--
 GLaDOS-MANAGED DOCUMENT
-Last Updated: 2026-03-04
+Last Updated: 2026-06-28
 To modify: Edit directly.
 -->
 
 # Product Roadmap
 
-## MVP (v1.0) — "Safe Line"
+## MVP (v1.0) — "Safe Line" ✅ COMPLETE
 
-The minimum viable product delivers a complete guided experience from zero to a working, parent-controlled home phone.
+The minimum viable product delivers a complete guided experience from zero to a working, parent-controlled home phone. **The v1.0 MVP is complete and deployed to Railway (staging + production).**
 
 ### Guided Setup Wizard
-- [ ] Hardware preparation guide — what to buy (ATA, analog phone), where to source it, phone modification instructions (e.g., rotary phone wiring for ATA compatibility)
-- [ ] Account connection (flow forks by deployment mode):
+- [x] Hardware preparation guide — what to buy (ATA, analog phone), where to source it, phone modification instructions (e.g., rotary phone wiring for ATA compatibility)
+- [x] Account connection (flow forks by deployment mode):
   - **Self-hosted**: User enters VoIP.ms API credentials, guided through IP whitelisting in VoIP.ms portal
   - **Hosted/managed**: Account provisioned automatically (reseller API)
-- [ ] DID (phone number) purchase — area code selection, number preview
-- [ ] Sub-account creation for the phone
-- [ ] Grandstream HT801 ATA configuration guide (step-by-step with screenshots)
-- [ ] Test call — confirm everything works end-to-end
+- [x] DID (phone number) purchase — area code selection, number preview
+- [x] Sub-account creation for the phone
+- [x] Grandstream HT801 ATA configuration guide (step-by-step with screenshots)
+- [x] Test call — confirm everything works end-to-end
 
 ### Balance & Credit Visibility
-- [ ] Current VoIP.ms account balance display
-- [ ] Low-balance alerts/notifications
-- [ ] Usage summary (minutes used, estimated monthly cost)
-- [ ] Link to top-up (VoIP.ms portal)
+- [x] Current VoIP.ms account balance display
+- [x] Low-balance alerts/notifications
+- [x] Usage summary (minutes used, estimated monthly cost)
+- [x] Link to top-up (VoIP.ms portal)
 
 ### Call Log Dashboard
-- [ ] View incoming/outgoing call history with timestamps
-- [ ] Caller identification (matched against whitelist contacts)
-- [ ] Missed call visibility
-- [ ] Basic call duration and frequency stats
+- [x] View incoming/outgoing call history with timestamps
+- [x] Caller identification (matched against whitelist contacts)
+- [x] Missed call visibility
+- [x] Basic call duration and frequency stats
 
-> **Release milestone: v0.1 — "Dial Tone"**
+> **Release milestone: v0.1 — "Dial Tone" ✅ shipped**
 > A functional managed home phone: guided setup, balance visibility, and call log. Usable without parental controls.
 
 ### Spam & Robocall Protection
 - [ ] Do Not Call Registry — guided registration step in setup flow
-- [ ] VoIP.ms CallerID filtering integration (`setCallerIDFiltering` API)
+- [x] VoIP.ms CallerID filtering integration (`setCallerIDFiltering` API) — shipped as part of Parental Controls
 - [ ] Nomorobo integration research and implementation (if API access available)
 
 ### Parental Controls
@@ -74,7 +74,7 @@ Features that expand the product beyond basic phone management.
 - [ ] SMS/MMS controls (if hardware supports it via VoIP.ms)
 - [ ] Emergency number bypass (911 always allowed regardless of restrictions)
 - [ ] Call recording opt-in (with appropriate consent handling)
-- [ ] Shared family dashboard (both parents can manage)
+- [x] Shared family dashboard (both parents can manage) — effectively delivered by the Invite-a-Family-Member feature (account-scoped tenancy, equal-access parents); see `specs/2026-03-09_feature_inviteFamilyMember/`
 - [ ] Export call history (CSV)
 
 ## v2.0 — "Hosted Service"
@@ -82,7 +82,7 @@ Features that expand the product beyond basic phone management.
 Transition from open-source-only to a managed service option.
 
 - [ ] Multi-tenant architecture (VoIP.ms reseller integration)
-- [ ] User registration and OAuth login (Google, Facebook, Apple)
+- [x] User registration and OAuth login — email/password registration + Google & Facebook OAuth shipped (FastAPI authlib, JWT in httpOnly cookies). **Apple OAuth still pending.**
 - [ ] Stripe billing integration
 - [ ] Automated DID provisioning (no manual VoIP.ms account needed)
 - [ ] Managed sub-account lifecycle

@@ -44,7 +44,7 @@ export const dispositionConfig: Record<
   },
 };
 
-export function parseCallerName(callerId: string): string | null {
+function parseCallerName(callerId: string): string | null {
   const match = callerId.match(/^"([^"]+)"/);
   return match ? match[1] : null;
 }
