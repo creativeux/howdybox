@@ -61,11 +61,38 @@ describe("useDiagnostics", () => {
     );
   }
 
-  it("fetches diagnostics data", async () => {
+  it("fetches diagnostics data from /api/diagnostics", async () => {
     const { result } = renderHook(() => useDiagnostics(), { wrapper });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(result.current.data).toEqual(mockDiagnostics);
+    const [url] = (fetch as ReturnType<typeof vi.fn>).mock.calls[0];
+    expect(String(url)).toContain("/api/diagnostics");
+    expect(String(url)).not.toContain("?did=");
+  });
+
+  it("appends an encoded did query param when provided", async () => {
+    const { result } = renderHook(() => useDiagnostics("555 123"), { wrapper });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    const [url] = (fetch as ReturnType<typeof vi.fn>).mock.calls[0];
+    expect(String(url)).toContain("/api/diagnostics?did=555%20123");
+  });
+
+  it("surfaces an error when the request fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 502,
+        json: () => Promise.resolve({ detail: "Upstream unavailable" }),
+      }),
+    );
+
+    const { result } = renderHook(() => useDiagnostics(), { wrapper });
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.error?.message).toBe("Upstream unavailable");
   });
 });
