@@ -55,14 +55,16 @@ async def test_merges_incoming_and_outgoing():
     service = _make_service()
     service._client.get_cdr = AsyncMock(side_effect=[incoming, outgoing])
 
-    result = await service.get_call_log(
-        date_from="2026-03-04", date_to="2026-03-04", timezone=0
-    )
+    result = await service.get_call_log(date_from="2026-03-04", date_to="2026-03-04")
 
     assert result.total == 2
     # Sorted descending by date — outgoing (16:00) first
     assert result.calls[0].id == "out1"
     assert result.calls[1].id == "in1"
+    # Always requests UTC (timezone=0); getCDR's offset is GMT-based, so the
+    # repository can label the returned dates as UTC without any hour shift.
+    for call in service._client.get_cdr.call_args_list:
+        assert call.kwargs["timezone"] == 0
 
 
 @pytest.mark.asyncio
@@ -79,7 +81,6 @@ async def test_disposition_filter_applies_to_calls_not_stats():
     result = await service.get_call_log(
         date_from="2026-03-04",
         date_to="2026-03-04",
-        timezone=0,
         disposition_filter=CallDisposition.MISSED,
     )
 

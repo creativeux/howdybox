@@ -95,22 +95,19 @@ describe("useCallLog", () => {
     expect(url).toContain("disposition=missed");
   });
 
-  it("rounds timezone offset for half-hour zones", async () => {
+  it("does not send a timezone param (dates are absolute UTC)", async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: () => Promise.resolve(mockResponse),
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    // Simulate India (UTC+5:30) — getTimezoneOffset() returns -330
-    vi.spyOn(Date.prototype, "getTimezoneOffset").mockReturnValue(-330);
-
     const { result } = renderHook(() => useCallLog(), { wrapper });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     const url = fetchMock.mock.calls[0][0] as string;
-    expect(url).toContain("timezone=6");
+    expect(url).not.toContain("timezone");
   });
 
   it("handles error state", async () => {

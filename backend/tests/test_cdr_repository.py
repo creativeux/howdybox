@@ -65,6 +65,23 @@ class TestCDRRepositoryToDomain:
         assert call.duration_seconds == 154
         assert call.duration_display == "2m 34s"
 
+    def test_date_relabeled_as_utc_iso(self):
+        # getCDR is requested at timezone=0, which VoIP.ms returns in GMT, so
+        # the naive value is already UTC — we only relabel it as ISO 8601 'Z'
+        # (no hour shift, DST-independent since UTC has no DST).
+        entry = _make_entry(date="2026-03-04 14:32:00")
+        raw = VoipMsCDRResponse(status="success", cdr=[entry])
+        result = CDRRepository().to_domain(raw, CallDirection.INCOMING)
+        assert result[0].date == "2026-03-04T14:32:00Z"
+
+    def test_unparseable_date_passes_through_with_warning(self, caplog):
+        entry = _make_entry(date="not-a-date")
+        raw = VoipMsCDRResponse(status="success", cdr=[entry])
+        with caplog.at_level("WARNING", logger="app.repositories.cdr"):
+            result = CDRRepository().to_domain(raw, CallDirection.INCOMING)
+        assert result[0].date == "not-a-date"
+        assert "Unparseable CDR date" in caplog.text
+
     def test_maps_outgoing_entry(self):
         entry = _make_entry()
         raw = VoipMsCDRResponse(status="success", cdr=[entry])
