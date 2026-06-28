@@ -64,6 +64,84 @@ describe("apiFetch", () => {
     expect((err as ApiError).status).toBe(401);
   });
 
+  it("refreshes and retries once on 401, then returns the retried result", async () => {
+    let dataCalls = 0;
+    const fetchMock = vi.fn((url: string) => {
+      if (String(url).includes("/auth/refresh")) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({}),
+        });
+      }
+      dataCalls += 1;
+      if (dataCalls === 1) {
+        return Promise.resolve({
+          ok: false,
+          status: 401,
+          json: () => Promise.resolve({ detail: "Unauthorized" }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve({ data: "ok" }),
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await apiFetch<{ data: string }>("/api/balance");
+
+    expect(result).toEqual({ data: "ok" });
+    // refresh was attempted, and the original request ran twice (initial + retry).
+    expect(
+      fetchMock.mock.calls.some((c) => String(c[0]).includes("/auth/refresh")),
+    ).toBe(true);
+    expect(dataCalls).toBe(2);
+  });
+
+  it("does not retry when the refresh fails", async () => {
+    let dataCalls = 0;
+    const fetchMock = vi.fn((url: string) => {
+      if (String(url).includes("/auth/refresh")) {
+        return Promise.resolve({
+          ok: false,
+          status: 401,
+          json: () => Promise.resolve({}),
+        });
+      }
+      dataCalls += 1;
+      return Promise.resolve({
+        ok: false,
+        status: 401,
+        json: () => Promise.resolve({ detail: "Unauthorized" }),
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(apiFetch("/api/balance")).rejects.toThrow(ApiError);
+    // Original request ran once; refresh failed so there is no retry.
+    expect(dataCalls).toBe(1);
+  });
+
+  it("does not attempt refresh for auth endpoints (avoids loops)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 401,
+        json: () => Promise.resolve({ detail: "Unauthorized" }),
+      }),
+    );
+
+    await expect(apiFetch("/auth/me")).rejects.toThrow(ApiError);
+    const fetchMock = fetch as ReturnType<typeof vi.fn>;
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(
+      fetchMock.mock.calls.some((c) => String(c[0]).includes("/auth/refresh")),
+    ).toBe(false);
+  });
+
   it("returns undefined for 204 No Content", async () => {
     vi.stubGlobal(
       "fetch",
