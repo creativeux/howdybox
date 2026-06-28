@@ -44,6 +44,7 @@ It should be updated whenever a significant change occurs in the architecture, r
     -   Introduces `Account` entity (household), pivoting tenancy from user-scoped to account-scoped. Invite by email — existing users linked immediately, new users auto-linked on registration (no email delivery yet). Equal-access parents, no permission tiers. 3 new DB tables, 5 API endpoints, 11 new files, 17 modified files. 3 phases: Account migration → Invitation + auto-linking → Frontend.
 
 ### 2. Backlog / Upcoming
+-   [ ] **Provider-scoped repositories** — spec ready (`specs/2026-06-28_feature_providerScopedRepositories/`). Implement the CDR reference vertical + protocol + standard revision; migrate the other service/repository pairs opportunistically thereafter.
 -   [ ] Voicemail management
 -   [ ] Multiple phone support
 -   [ ] Hosted service (multi-tenant, Stripe billing)
@@ -83,6 +84,7 @@ Resolved: CD-001 (JWT auth/RBAC), CD-008 (placeholder user id), CD-009 (token re
 - Nomorobo API access/pricing needs research before spam protection implementation
 
 ## Recent Changes
+- 2026-06-28: Provider-scoped repositories — spec drafted (`specs/2026-06-28_feature_providerScopedRepositories/`). Restructures Service → Repository → Client so repositories are *provider-scoped translators* (own their client + provider→HowdyBox translation incl. timezone normalization, behind a `CdrRepository` protocol) and services are HowdyBox-centric/provider-agnostic. CDR is the reference vertical; behavior-preserving. **Revises the enforced `backend-layered-architecture.md` standard** (inverts "service owns I/O"). Relocates `cdr_datetime_to_utc` from the VoIP.ms client into the VoIP.ms CDR repository. To be implemented in a subsequent PR.
 - 2026-06-28: Recombobulate (documentation reconciliation) — reconciled this status doc, `ROADMAP.md`, and the `standards/` set against the deployed codebase: corrected the project phase, auth strategy (authlib JWT, no Apple), feature checkboxes, and compliance-debt summary; documented the shipped per-DID timezone solution; flagged orval/type-flow as aspirational (CD-007); updated the backend layered-architecture standard to the evolved repo-as-translator pattern. See `specs/2026-06-28_recombobulate/report.md`
 - 2026-06-28: Line timezone UI & emergency callers — per-contact `emergency` flag (rings any hour; allowed contacts subject to operating hours), per-tier CallerID routing (verified VoIP.ms `tc:` filter support), `PUT /timezone` + `GET /timezones` + management timezone selector. Completes CD-006 frontend selector. Onboarding timezone capture deferred (needs `Phone.timezone` plumbing). See `specs/2026-06-28_feature_timezoneAndTrustedCallers/`
 - 2026-06-27: Fixed schedule timezone bug — in-hours calls went to voicemail because naive schedule windows were pushed to VoIP.ms (which evaluates Time Conditions in US Eastern). Added per-line IANA `timezone`, conversion to Eastern before push, unique 15-char TC names, and tz-aware/overnight `_is_in_active_window`. Resolves CD-006 (backend). Production stopgap applied + migration verified on local DB. See `specs/2026-06-27_bugfix_scheduleTimezone/`
