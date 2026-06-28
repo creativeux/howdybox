@@ -8,12 +8,15 @@ import {
   useSetAfterHoursAction,
   useSetAllowAllCallers,
   useSetLockInternational,
+  useSetTimezone,
   useVoicemails,
 } from "../hooks/useParentalControls";
 import {
   useAllowedContacts,
   useAddContact,
   useRemoveContact,
+  useSetContactEmergency,
+  useSupportedTimezones,
 } from "../hooks/useAllowedContacts";
 import { useSetSchedules, useRemoveSchedules } from "../hooks/usePhoneSchedule";
 import { useSelectedPhone } from "../hooks/useSelectedPhone";
@@ -204,10 +207,14 @@ function ContactRow({
   contact,
   onRemove,
   isRemoving,
+  onSetEmergency,
+  isSettingEmergency,
 }: {
   contact: ContactResponse;
   onRemove: (id: string) => void;
   isRemoving: boolean;
+  onSetEmergency: (contactId: string, emergency: boolean) => void;
+  isSettingEmergency: boolean;
 }) {
   return (
     <div className="contact-card flex items-center justify-between rounded-xl border-[1.5px] border-[#e8e0d4] bg-white px-4 py-3">
@@ -216,22 +223,39 @@ function ContactRow({
           {contact.display_name.charAt(0).toUpperCase()}
         </div>
         <div>
-          <p className="text-sm font-medium text-[#2c2316]">
+          <p className="flex items-center gap-2 text-sm font-medium text-[#2c2316]">
             {contact.display_name}
+            {contact.emergency && (
+              <span className="rounded-full bg-[#fde9e4] px-2 py-0.5 text-[10px] font-semibold text-[#b83d2e]">
+                Emergency
+              </span>
+            )}
           </p>
           <p className="font-mono text-[11px] text-[#b0a494]">
             {formatPhoneNumber(contact.phone_number)}
           </p>
         </div>
       </div>
-      <button
-        type="button"
-        onClick={() => onRemove(contact.id)}
-        disabled={isRemoving}
-        className="rounded-lg px-2.5 py-1 text-[11px] font-medium text-[#b83d2e] transition-colors hover:bg-[#fdf5f0] disabled:opacity-40"
-      >
-        Remove
-      </button>
+      <div className="flex items-center gap-3">
+        <label className="flex items-center gap-1.5 text-[11px] text-[#8c7e6e]">
+          <span title="Emergency contacts ring any hour, bypassing the schedule.">
+            Any hour
+          </span>
+          <RockerToggle
+            checked={contact.emergency}
+            onChange={(val) => onSetEmergency(contact.id, val)}
+            disabled={isSettingEmergency}
+          />
+        </label>
+        <button
+          type="button"
+          onClick={() => onRemove(contact.id)}
+          disabled={isRemoving}
+          className="rounded-lg px-2.5 py-1 text-[11px] font-medium text-[#b83d2e] transition-colors hover:bg-[#fdf5f0] disabled:opacity-40"
+        >
+          Remove
+        </button>
+      </div>
     </div>
   );
 }
@@ -241,20 +265,27 @@ function AddContactForm({
   isPending,
   error,
 }: {
-  onSubmit: (phone: string, name: string, onSuccess: () => void) => void;
+  onSubmit: (
+    phone: string,
+    name: string,
+    emergency: boolean,
+    onSuccess: () => void,
+  ) => void;
   isPending: boolean;
   error: Error | null;
 }) {
   const [phone, setPhone] = useState("");
   const [name, setName] = useState("");
+  const [emergency, setEmergency] = useState(false);
   const phoneRef = useRef<HTMLInputElement>(null);
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!phone.trim() || !name.trim()) return;
-    onSubmit(phone.trim(), name.trim(), () => {
+    onSubmit(phone.trim(), name.trim(), emergency, () => {
       setPhone("");
       setName("");
+      setEmergency(false);
       phoneRef.current?.focus();
     });
   }
@@ -289,6 +320,15 @@ function AddContactForm({
           {isPending ? "..." : "Add"}
         </button>
       </div>
+      <label className="flex items-center gap-2 text-xs text-[#8c7e6e]">
+        <input
+          type="checkbox"
+          checked={emergency}
+          onChange={(e) => setEmergency(e.target.checked)}
+          className="h-3.5 w-3.5 rounded border-[#d5cec2] text-[#c27d0e] focus:ring-[#c27d0e]/30"
+        />
+        Emergency contact (can call any hour, bypassing the schedule)
+      </label>
       {error && <ErrorNote message={error.message} />}
     </form>
   );
@@ -306,6 +346,8 @@ function ContactsCard({ did, allowAll }: { did: string; allowAll: boolean }) {
     isPending: isRemoving,
     error: removeError,
   } = useRemoveContact(did);
+  const { setEmergency, isPending: isSettingEmergency } =
+    useSetContactEmergency(did);
   const {
     setAllowAllCallers,
     isPending: allowPending,
@@ -326,9 +368,9 @@ function ContactsCard({ did, allowAll }: { did: string; allowAll: boolean }) {
         </div>
 
         <AddContactForm
-          onSubmit={(phone, name, onSuccess) =>
+          onSubmit={(phone, name, emergency, onSuccess) =>
             addContact(
-              { phone_number: phone, display_name: name },
+              { phone_number: phone, display_name: name, emergency },
               { onSuccess },
             )
           }
@@ -369,6 +411,10 @@ function ContactsCard({ did, allowAll }: { did: string; allowAll: boolean }) {
                 contact={contact}
                 onRemove={removeContact}
                 isRemoving={isRemoving}
+                onSetEmergency={(contactId, emergency) =>
+                  setEmergency({ contactId, emergency })
+                }
+                isSettingEmergency={isSettingEmergency}
               />
             ))}
           </div>
@@ -495,14 +541,53 @@ function ScheduleRow({
   );
 }
 
+function TimezoneSelector({
+  did,
+  timezone,
+}: {
+  did: string;
+  timezone: string;
+}) {
+  const { data: zones } = useSupportedTimezones(did);
+  const { setTimezone, isPending, error } = useSetTimezone(did);
+
+  return (
+    <div className="mb-5">
+      <SectionLabel
+        label="Phone Timezone"
+        sub="Schedules use this phone's local time"
+      />
+      <select
+        value={timezone}
+        disabled={isPending}
+        onChange={(e) => setTimezone(e.target.value)}
+        className="mt-2 w-full rounded-lg border-[1.5px] border-[#e0d8ca] bg-[#faf7f2] px-3 py-2 text-sm text-[#2c2316] focus:border-[#c27d0e] focus:outline-none focus:ring-[3px] focus:ring-[#c27d0e]/12 disabled:opacity-50"
+      >
+        {/* Always show the current value even if the list is still loading */}
+        {!zones?.some((z) => z.id === timezone) && (
+          <option value={timezone}>{timezone}</option>
+        )}
+        {zones?.map((z) => (
+          <option key={z.id} value={z.id}>
+            {z.label}
+          </option>
+        ))}
+      </select>
+      {error && <ErrorNote message={error.message} />}
+    </div>
+  );
+}
+
 function ScheduleCard({
   did,
   currentSchedules,
   afterHoursAction,
+  timezone,
 }: {
   did: string;
   currentSchedules: ScheduleResponse[];
   afterHoursAction: "voicemail" | "busy";
+  timezone: string;
 }) {
   const [weekday, setWeekday] = useState<ScheduleInput | null>(() => {
     const existing = currentSchedules.find(
@@ -594,6 +679,7 @@ function ScheduleCard({
     <div className={PANEL}>
       {/* Active Hours */}
       <div className="p-6">
+        <TimezoneSelector did={did} timezone={timezone} />
         <div className="mb-5 flex items-center justify-between">
           <SectionLabel
             label="Active Hours"
@@ -948,6 +1034,7 @@ export function ParentalControls() {
                 did={did}
                 currentSchedules={controls.schedules}
                 afterHoursAction={controls.after_hours_action}
+                timezone={controls.timezone}
               />
             </div>
 

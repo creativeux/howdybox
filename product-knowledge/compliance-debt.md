@@ -53,7 +53,7 @@ Tracks architectural decisions that defer compliance requirements. Each entry mu
 - **Why**: MVP assumed the server is colocated with the phone. This never held in production (Railway/UTC server, Mountain phone, VoIP.ms/Eastern enforcement).
 - **Affects**: COPPA (accurate parental controls enforcement)
 - **Resolution (2026-06-27)**: Added per-line `timezone` field to `ParentalControls`. Schedule windows are converted from the line's IANA zone → US Eastern (`app/schedule_timezone.py`, `VOIPMS_REFERENCE_TZ`) before pushing time conditions. `_is_in_active_window` is now timezone-aware and overnight-capable. Migration backfills the original production line to `America/Denver`.
-- **Remaining**: Expose a timezone selector in onboarding + management UI (tracked in the trusted-tier `spec-feature`). New lines default to `America/New_York` until set. Non-DST zones (e.g. Arizona) need a scheduled re-push at DST transitions.
+- **Remaining**: Management timezone selector shipped (2026-06-28, `specs/2026-06-28_feature_timezoneAndTrustedCallers/`). Onboarding capture deferred (needs `Phone.timezone` applied at enable-time). New lines default to `America/New_York` until set. Non-DST zones (e.g. Arizona) need a scheduled re-push at DST transitions (separate ticket).
 - **Priority**: P2 — frontend selector should land before a multi-timezone user base
 
 ## CD-007: Hand-written TypeScript API types not yet generated via orval

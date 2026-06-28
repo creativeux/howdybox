@@ -1089,3 +1089,156 @@ class TestScheduleTimezoneConversion:
         kwargs = service._client.set_time_condition.call_args.kwargs
         assert kwargs["starthour"] == "08"
         assert kwargs["endhour"] == "20"
+
+
+def _tc_factory():
+    counter = {"n": 0}
+
+    def _make(*args, **kwargs):
+        counter["n"] += 1
+        return VoipMsSetTimeConditionResponse(
+            status="success", timecondition=f"tc_{counter['n']}"
+        )
+
+    return _make
+
+
+class TestEmergencyContactRouting:
+    """Per-contact emergency flag drives CallerID filter routing."""
+
+    async def _enable(self, service):
+        service._client.get_dids_info = AsyncMock(return_value=_mock_dids_info())
+        service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
+        service._client.get_voicemails = AsyncMock(return_value=_mock_voicemails(1))
+        service._client.set_did_routing = AsyncMock()
+        service._client.set_sub_account = AsyncMock()
+        await service.enable_controls("5551234567", voicemail_id="101")
+
+    async def _set_weekday_schedule(self, service):
+        from app.models.parental_controls import ScheduleInput
+
+        service._client.set_time_condition = AsyncMock(side_effect=_tc_factory())
+        service._client.del_time_condition = AsyncMock()
+        service._client.set_did_routing = AsyncMock()
+        service._client.set_caller_id_filtering = AsyncMock(
+            return_value=_mock_filtering()
+        )
+        await service.set_schedules(
+            "5551234567",
+            [
+                ScheduleInput(
+                    schedule_type="weekday", active_start="08:00", active_end="20:00"
+                )
+            ],
+        )
+
+    @pytest.mark.asyncio
+    async def test_emergency_contact_routes_to_account(self, session):
+        service = _make_service(session)
+        await self._enable(service)
+        service._client.set_caller_id_filtering = AsyncMock(
+            return_value=_mock_filtering()
+        )
+        await service.add_contact("5551234567", "5550001111", "Dad", emergency=True)
+        kwargs = service._client.set_caller_id_filtering.call_args.kwargs
+        assert kwargs["routing"] == "account:100000_VoIP"
+
+    @pytest.mark.asyncio
+    async def test_allowed_contact_routes_to_weekday_tc(self, session):
+        service = _make_service(session)
+        await self._enable(service)
+        await self._set_weekday_schedule(service)
+
+        service._client.set_caller_id_filtering = AsyncMock(
+            return_value=_mock_filtering()
+        )
+        await service.add_contact("5551234567", "5550002222", "Friend", emergency=False)
+        kwargs = service._client.set_caller_id_filtering.call_args.kwargs
+        assert kwargs["routing"].startswith("tc:")
+
+    @pytest.mark.asyncio
+    async def test_allowed_contact_no_schedule_routes_to_account(self, session):
+        service = _make_service(session)
+        await self._enable(service)
+        service._client.set_caller_id_filtering = AsyncMock(
+            return_value=_mock_filtering()
+        )
+        await service.add_contact("5551234567", "5550003333", "Friend", emergency=False)
+        kwargs = service._client.set_caller_id_filtering.call_args.kwargs
+        assert kwargs["routing"] == "account:100000_VoIP"
+
+    @pytest.mark.asyncio
+    async def test_toggle_emergency_repushes_filter(self, session):
+        service = _make_service(session)
+        await self._enable(service)
+        await self._set_weekday_schedule(service)
+
+        service._client.set_caller_id_filtering = AsyncMock(
+            return_value=_mock_filtering()
+        )
+        contact = await service.add_contact(
+            "5551234567", "5550004444", "Friend", emergency=False
+        )
+
+        # Toggle to emergency → re-push to account.
+        service._client.del_caller_id_filtering = AsyncMock()
+        service._client.set_caller_id_filtering = AsyncMock(
+            return_value=_mock_filtering()
+        )
+        result = await service.set_contact_emergency(
+            "5551234567", contact.id, emergency=True
+        )
+        assert result.emergency is True
+        kwargs = service._client.set_caller_id_filtering.call_args.kwargs
+        assert kwargs["routing"] == "account:100000_VoIP"
+
+    @pytest.mark.asyncio
+    async def test_schedule_change_refreshes_nonemergency_contact_filter(self, session):
+        service = _make_service(session)
+        await self._enable(service)
+
+        # Add a non-emergency contact while there are no schedules (→ account).
+        service._client.set_caller_id_filtering = AsyncMock(
+            return_value=_mock_filtering()
+        )
+        await service.add_contact("5551234567", "5550005555", "Friend", emergency=False)
+
+        # Now add a schedule; the contact's filter must be re-pushed to tc:.
+        service._client.del_caller_id_filtering = AsyncMock()
+        service._client.set_caller_id_filtering = AsyncMock(
+            return_value=_mock_filtering()
+        )
+        await self._set_weekday_schedule(service)
+        # The last filtering push (from _refresh_contact_filters) routes to tc:.
+        kwargs = service._client.set_caller_id_filtering.call_args.kwargs
+        assert kwargs["routing"].startswith("tc:")
+
+
+class TestSetTimezone:
+    async def _enable(self, service):
+        service._client.get_dids_info = AsyncMock(return_value=_mock_dids_info())
+        service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
+        service._client.get_voicemails = AsyncMock(return_value=_mock_voicemails(1))
+        service._client.set_did_routing = AsyncMock()
+        service._client.set_sub_account = AsyncMock()
+        await service.enable_controls("5551234567", voicemail_id="101")
+
+    @pytest.mark.asyncio
+    async def test_unsupported_timezone_raises(self, session):
+        service = _make_service(session)
+        await self._enable(service)
+        with pytest.raises(ValueError):
+            await service.set_timezone("5551234567", "Mars/Olympus_Mons")
+
+    @pytest.mark.asyncio
+    async def test_set_timezone_updates_status(self, session):
+        service = _make_service(session)
+        await self._enable(service)
+        service._client.set_did_routing = AsyncMock()
+        result = await service.set_timezone("5551234567", "America/Denver")
+        assert result.timezone == "America/Denver"
+
+    def test_get_supported_timezones_nonempty(self, session):
+        service = _make_service(session)
+        zones = service.get_supported_timezones()
+        assert any(z.id == "America/Denver" for z in zones)
