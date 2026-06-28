@@ -4,6 +4,7 @@ export interface ContactResponse {
   id: string;
   phone_number: string;
   display_name: string;
+  emergency: boolean;
   created_at: string;
 }
 
@@ -20,8 +21,22 @@ export interface ControlsStatusResponse {
   voicemail_id: string;
   after_hours_action: "voicemail" | "busy";
   allow_all_callers: boolean;
+  timezone: string;
   contacts: ContactResponse[];
   schedules: ScheduleResponse[];
+}
+
+export interface TimezoneOption {
+  id: string;
+  label: string;
+}
+
+export interface SetTimezoneRequest {
+  timezone: string;
+}
+
+export interface SetContactEmergencyRequest {
+  emergency: boolean;
 }
 
 export interface ContactListResponse {
@@ -36,6 +51,7 @@ export interface EnableControlsRequest {
 export interface AddContactRequest {
   phone_number: string;
   display_name: string;
+  emergency?: boolean;
 }
 
 export interface ScheduleInput {

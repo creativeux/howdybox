@@ -15,6 +15,7 @@ from app.dependencies import (
     get_voipms_client_for_phone,
 )
 from app.models.parental_controls import (
+    SUPPORTED_TIMEZONES,
     AddContactRequest,
     AlreadyDisabledError,
     AlreadyEnabledError,
@@ -29,8 +30,11 @@ from app.models.parental_controls import (
     ScheduleResponse,
     SetAfterHoursActionRequest,
     SetAllowAllCallersRequest,
+    SetContactEmergencyRequest,
     SetLockInternationalRequest,
     SetSchedulesRequest,
+    SetTimezoneRequest,
+    TimezoneOption,
     VoicemailOption,
 )
 from app.services.parental_controls import (
@@ -232,6 +236,32 @@ async def set_lock_international(
             raise HTTPException(404, detail=str(exc)) from exc
 
 
+@router.get("/timezones", response_model=list[TimezoneOption])
+async def get_timezones(
+    did: str = Path(pattern=r"^\d{10,15}$"),
+    account_id: uuid.UUID = Depends(get_current_account_id),
+) -> list[TimezoneOption]:
+    # Static curated list; no VoIP.ms call needed.
+    return SUPPORTED_TIMEZONES
+
+
+@router.put("/timezone", response_model=ControlsStatusResponse)
+async def set_timezone(
+    did: str = Path(pattern=r"^\d{10,15}$"),
+    *,
+    body: SetTimezoneRequest,
+    session: Session = Depends(get_session),
+    account_id: uuid.UUID = Depends(get_current_account_id),
+) -> ControlsStatusResponse:
+    async with parental_controls_service(session, account_id, did) as service:
+        try:
+            return await service.set_timezone(did=did, timezone=body.timezone)
+        except NotConfiguredError as exc:
+            raise HTTPException(404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(400, detail=str(exc)) from exc
+
+
 @router.get("/contacts", response_model=ContactListResponse)
 async def get_contacts(
     did: str = Path(pattern=r"^\d{10,15}$"),
@@ -263,6 +293,7 @@ async def add_contact(
                 did=did,
                 phone_number=body.phone_number,
                 display_name=body.display_name,
+                emergency=body.emergency,
             )
         except NotConfiguredError as exc:
             raise HTTPException(404, detail=str(exc)) from exc
@@ -270,6 +301,31 @@ async def add_contact(
             raise HTTPException(409, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(400, detail=str(exc)) from exc
+
+
+@router.put(
+    "/contacts/{contact_id}/emergency",
+    response_model=ContactResponse,
+)
+async def set_contact_emergency(
+    did: str = Path(pattern=r"^\d{10,15}$"),
+    *,
+    contact_id: str,
+    body: SetContactEmergencyRequest,
+    session: Session = Depends(get_session),
+    account_id: uuid.UUID = Depends(get_current_account_id),
+) -> ContactResponse:
+    async with parental_controls_service(session, account_id, did) as service:
+        try:
+            return await service.set_contact_emergency(
+                did=did,
+                contact_id=contact_id,
+                emergency=body.emergency,
+            )
+        except NotConfiguredError as exc:
+            raise HTTPException(404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(404, detail="Contact not found") from exc
 
 
 @router.delete("/contacts/{contact_id}", status_code=204)

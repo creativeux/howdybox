@@ -66,11 +66,13 @@ class ParentalControlsRepository:
         did: str,
         phone_number: str,
         display_name: str,
+        emergency: bool = False,
     ) -> AllowedContact:
         contact = AllowedContact(
             did=did,
             phone_number=phone_number,
             display_name=display_name,
+            emergency=emergency,
         )
         self._session.add(contact)
         try:
@@ -78,6 +80,18 @@ class ParentalControlsRepository:
         except IntegrityError as exc:
             self._session.rollback()
             raise DuplicateContactError() from exc
+        return contact
+
+    def update_contact_emergency(
+        self,
+        contact_id: uuid.UUID,
+        emergency: bool,
+    ) -> AllowedContact:
+        stmt = select(AllowedContact).where(AllowedContact.id == contact_id)
+        contact = self._session.exec(stmt).one()
+        contact.emergency = emergency
+        self._session.add(contact)
+        self._session.flush()
         return contact
 
     def update_contact_filtering_id(
@@ -164,6 +178,17 @@ class ParentalControlsRepository:
             msg = f"No controls for DID {did}"
             raise ValueError(msg)
         controls.allow_all_callers = allow_all_callers
+        controls.updated_at = datetime.now(UTC)
+        self._session.add(controls)
+        self._session.flush()
+        return controls
+
+    def update_timezone(self, did: str, timezone: str) -> ParentalControls:
+        controls = self.get_controls(did)
+        if controls is None:
+            msg = f"No controls for DID {did}"
+            raise ValueError(msg)
+        controls.timezone = timezone
         controls.updated_at = datetime.now(UTC)
         self._session.add(controls)
         self._session.flush()
