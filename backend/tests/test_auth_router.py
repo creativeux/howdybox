@@ -404,12 +404,42 @@ class TestPasswordAuthGuard:
 
 
 class TestRateLimiting:
-    def test_register_rate_limit(self):
-        """Rate-limited endpoints should return 429 after exceeding limit."""
-        # slowapi is installed; we just verify the limiter is attached
-        from app.main import app as _app
+    @pytest.fixture(autouse=True)
+    def _reset_limiter(self):
+        """Isolate this class's counters from (and for) the rest of the suite."""
+        from app.rate_limit import limiter
 
-        assert hasattr(_app.state, "limiter")
+        limiter.reset()
+        yield
+        limiter.reset()
+
+    @patch("app.routers.auth.create_access_token")
+    @patch("app.routers.auth.AuthService")
+    def test_register_rate_limited_after_limit(self, mock_cls, mock_create_token):
+        """/auth/register is capped at 5/minute; the 6th call returns 429."""
+        mock_service = MagicMock()
+        mock_user = MagicMock(spec=User)
+        mock_user.id = TEST_USER_ID
+        mock_service.register_with_refresh.return_value = (mock_user, "refresh-raw")
+        mock_cls.return_value = mock_service
+        mock_create_token.return_value = "jwt-token-here"
+
+        def _register(i):
+            return client.post(
+                "/auth/register",
+                json={"email": f"user{i}@example.com", "password": "pass1234"},
+                headers=CSRF_HEADERS,
+            )
+
+        # The limit is 5/minute, so the first five calls are allowed through.
+        for i in range(5):
+            assert _register(i).status_code == 200, f"call {i} should be allowed"
+
+        # The sixth call within the window is rejected by the limiter, not the
+        # service — register_with_refresh is never invoked for it.
+        sixth = _register(5)
+        assert sixth.status_code == 429
+        assert mock_service.register_with_refresh.call_count == 5
 
 
 # --- Validation ---

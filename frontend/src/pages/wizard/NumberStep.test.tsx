@@ -66,11 +66,13 @@ describe("NumberStep", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockImplementation((url: string) => {
-        let data = mockLocations;
+        let data: unknown = mockLocations;
         if (url.includes("rate-centers")) {
-          data = mockRateCenters as never;
+          data = mockRateCenters;
         } else if (url.includes("available-numbers")) {
-          data = mockNumbers as never;
+          data = mockNumbers;
+        } else if (url.includes("purchase-number")) {
+          data = { did: "3035551234", sub_account: "kitchen_100000" };
         }
         return Promise.resolve({
           ok: true,
@@ -83,6 +85,28 @@ describe("NumberStep", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
+
+  /** Drive the location picker far enough that the numbers grid renders. */
+  async function pickRateCenter(user: ReturnType<typeof userEvent.setup>) {
+    await waitFor(() => {
+      expect(screen.getByText("Colorado")).toBeInTheDocument();
+    });
+    await user.selectOptions(screen.getByLabelText("State"), "CO");
+    await waitFor(() => {
+      expect(screen.getByLabelText("City / Rate Center")).toBeInTheDocument();
+    });
+    await user.selectOptions(
+      screen.getByLabelText("City / Rate Center"),
+      "DENVER",
+    );
+  }
+
+  function purchaseCall() {
+    const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>;
+    return fetchMock.mock.calls.find((c) =>
+      String(c[0]).includes("purchase-number"),
+    );
+  }
 
   it("renders country toggle with US selected", () => {
     renderNumberStep();
@@ -127,5 +151,106 @@ describe("NumberStep", () => {
     await user.click(screen.getByRole("button", { name: "Canada" }));
 
     expect(screen.getByLabelText("Province")).toBeInTheDocument();
+  });
+
+  it("lists available numbers once a rate center is selected", async () => {
+    const user = userEvent.setup();
+    renderNumberStep();
+    await pickRateCenter(user);
+
+    expect(await screen.findByText("+1 (303) 555-1234")).toBeInTheDocument();
+    expect(screen.getByText("+1 (303) 555-5678")).toBeInTheDocument();
+  });
+
+  it("filters the number list by typed digits", async () => {
+    const user = userEvent.setup();
+    renderNumberStep();
+    await pickRateCenter(user);
+
+    await user.type(
+      await screen.findByPlaceholderText("Filter by number..."),
+      "1234",
+    );
+
+    expect(screen.getByText("+1 (303) 555-1234")).toBeInTheDocument();
+    expect(screen.queryByText("+1 (303) 555-5678")).not.toBeInTheDocument();
+  });
+
+  it("opens the detail view when a number is selected", async () => {
+    const user = userEvent.setup();
+    renderNumberStep();
+    await pickRateCenter(user);
+
+    await user.click(await screen.findByText("+1 (303) 555-1234"));
+
+    expect(screen.getByLabelText("Phone Name (optional)")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Get This Number" }),
+    ).toBeInTheDocument();
+  });
+
+  it("returns to the grid via 'Choose a different number'", async () => {
+    const user = userEvent.setup();
+    renderNumberStep();
+    await pickRateCenter(user);
+
+    await user.click(await screen.findByText("+1 (303) 555-1234"));
+    await user.click(
+      screen.getByRole("button", { name: "Choose a different number" }),
+    );
+
+    expect(
+      screen.getByPlaceholderText("Filter by number..."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Get This Number" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("purchases the selected number with the chosen billing type and name", async () => {
+    const user = userEvent.setup();
+    renderNumberStep();
+    await pickRateCenter(user);
+
+    await user.click(await screen.findByText("+1 (303) 555-1234"));
+    await user.type(
+      screen.getByLabelText("Phone Name (optional)"),
+      "Kitchen Rotary",
+    );
+    await user.click(screen.getByRole("button", { name: /Flat Rate/ }));
+    await user.click(screen.getByRole("button", { name: "Get This Number" }));
+
+    await waitFor(() => expect(purchaseCall()).toBeDefined());
+    const [, init] = purchaseCall()!;
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body)).toEqual({
+      did: "3035551234",
+      billing_type: "flat",
+      friendly_name: "Kitchen Rotary",
+    });
+  });
+
+  it("surfaces a purchase error", async () => {
+    const user = userEvent.setup();
+    renderNumberStep();
+    await pickRateCenter(user);
+
+    await user.click(await screen.findByText("+1 (303) 555-1234"));
+
+    // Make only the purchase request fail.
+    const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>;
+    fetchMock.mockImplementationOnce(() =>
+      Promise.resolve({
+        ok: false,
+        status: 400,
+        json: () => Promise.resolve({ detail: "Number no longer available" }),
+      }),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Get This Number" }));
+
+    expect(
+      await screen.findByText("Number no longer available"),
+    ).toBeInTheDocument();
   });
 });

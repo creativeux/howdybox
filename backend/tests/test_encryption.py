@@ -1,5 +1,5 @@
 import pytest
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet, InvalidToken
 
 from app.encryption import _get_fernet, decrypt, encrypt
 
@@ -30,6 +30,26 @@ def test_different_plaintexts_produce_different_ciphertexts():
 def test_empty_string():
     ciphertext = encrypt("")
     assert decrypt(ciphertext) == ""
+
+
+def test_tampered_ciphertext_rejected():
+    """A modified ciphertext must fail authentication, not decrypt silently."""
+    ciphertext = encrypt("MySecretPassword123!")
+    # Flip a character in the token body to simulate tampering/corruption.
+    flipped = "A" if ciphertext[-2] != "A" else "B"
+    tampered = ciphertext[:-2] + flipped + ciphertext[-1]
+    assert tampered != ciphertext
+
+    with pytest.raises(InvalidToken):
+        decrypt(tampered)
+
+
+def test_ciphertext_from_different_key_rejected():
+    """Ciphertext encrypted under another key must not decrypt under ours."""
+    foreign = Fernet(Fernet.generate_key()).encrypt(b"secret").decode()
+
+    with pytest.raises(InvalidToken):
+        decrypt(foreign)
 
 
 def test_invalid_key_raises(monkeypatch):
