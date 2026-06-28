@@ -37,7 +37,6 @@ def _validate_date(value: str, label: str) -> None:
 async def get_calls(
     date_from: str | None = None,
     date_to: str | None = None,
-    timezone: int = 0,
     disposition: CallDisposition | None = None,
     did: str | None = None,
     session: Session = Depends(get_session),
@@ -51,9 +50,6 @@ async def get_calls(
     if date_from is not None and date_to is not None and date_from > date_to:
         raise HTTPException(400, detail="Start date must be before end date")
 
-    if not (-12 <= timezone <= 13):
-        raise HTTPException(400, detail="Timezone offset must be between -12 and 13")
-
     client = (
         get_voipms_client_for_phone(session, did, account_id)
         if did
@@ -64,7 +60,6 @@ async def get_calls(
         return await service.get_call_log(
             date_from=date_from,
             date_to=date_to,
-            timezone=timezone,
             disposition_filter=disposition,
             did=did,
         )
