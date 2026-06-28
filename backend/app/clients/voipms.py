@@ -1,7 +1,5 @@
 import logging
-from datetime import UTC, datetime, timedelta
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -47,50 +45,6 @@ from app.models.voipms_wizard import (
 logger = logging.getLogger(__name__)
 
 BASE_URL = "https://voip.ms/api/v1/rest.php"
-
-
-# --- CDR timestamp normalization (VoIP.ms-provider-specific) ------------------
-#
-# This is the single home for "how VoIP.ms represents call times". The domain
-# contract is that ``CallRecord.date`` is always UTC ISO-8601; each provider's
-# adapter is responsible for converting ITS source timezone to UTC. A future CDR
-# provider declares its own normalization here-equivalent and nothing else in the
-# app needs to change.
-#
-# VoIP.ms does not document what the getCDR ``timezone`` offset is relative to
-# (it's just "offset -12..13", no stated base, no DST mention). We request
-# ``timezone=0`` and empirically — verified end-to-end against a controlled call
-# (2026-06-28, summer): a call truly placed at 18:02:59 UTC came back as
-# ``19:02:59`` — ``timezone=0`` is true UTC PLUS the US-Eastern DST amount:
-#   * EDT (summer): timezone=0 == UTC+1
-#   * EST (winter): timezone=0 == UTC
-# That matches VoIP.ms's one documented DST commitment — "all VoIP.ms servers are
-# set to Eastern Standard Time and follow USA/Canada daylight saving" (wiki:
-# Time Conditions): their GMT/0 base over-adds the Eastern DST delta in summer.
-# So we recover true UTC by subtracting the US-Eastern DST offset in effect on
-# the call's date (transitions follow US dates, which is why this is NOT modeled
-# as Europe/London — that would differ by an hour during the ~3 transition weeks
-# where US and UK DST disagree).
-_US_EASTERN = ZoneInfo("America/New_York")
-_CDR_DATETIME_FORMAT = "%Y-%m-%d %H:%M:%S"
-
-
-def cdr_datetime_to_utc(raw_date: str) -> str:
-    """Convert a VoIP.ms getCDR datetime (requested at timezone=0) to UTC ISO 8601.
-
-    Returns the input unchanged if it can't be parsed, so one malformed record
-    never breaks the whole call log.
-    """
-    try:
-        naive = datetime.strptime(raw_date, _CDR_DATETIME_FORMAT)
-    except ValueError:
-        logger.warning("Unparseable CDR date '%s'; passing through", raw_date)
-        return raw_date
-    # The naive value is within 1h of true UTC, so reading US-Eastern DST off it
-    # (treated as UTC) is correct except within ~1h of a DST transition.
-    approx = naive.replace(tzinfo=UTC)
-    dst_overadd = approx.astimezone(_US_EASTERN).dst() or timedelta(0)
-    return (approx - dst_overadd).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 class VoipMsError(Exception):

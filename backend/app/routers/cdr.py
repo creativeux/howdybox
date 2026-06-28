@@ -3,11 +3,9 @@ import re
 import uuid
 from datetime import date
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session
 
-from app.clients.voipms import VoipMsError
 from app.db import get_session
 from app.dependencies import (
     get_current_account_id,
@@ -15,6 +13,8 @@ from app.dependencies import (
     get_voipms_client_for_phone,
 )
 from app.models.cdr import CallDisposition, CallLogResponse
+from app.repositories.cdr import VoipMsCdrRepository
+from app.repositories.protocols import CallLookupError
 from app.services.cdr import CDRService
 
 logger = logging.getLogger(__name__)
@@ -55,7 +55,7 @@ async def get_calls(
         if did
         else get_voipms_client(session, account_id)
     )
-    service = CDRService(client)
+    service = CDRService(VoipMsCdrRepository(client))
     try:
         return await service.get_call_log(
             date_from=date_from,
@@ -63,17 +63,19 @@ async def get_calls(
             disposition_filter=disposition,
             did=did,
         )
-    except VoipMsError as exc:
-        raise HTTPException(502, detail="Unable to retrieve call history") from exc
-    except httpx.TimeoutException as exc:
-        raise HTTPException(
-            504, detail="Call history request timed out. Please try again."
-        ) from exc
-    except httpx.HTTPError as exc:
-        logger.error("VoIP.ms connection failure: %s", exc)
-        raise HTTPException(
-            502,
-            detail="Unable to reach phone service. Please try again later.",
+    except CallLookupError as exc:
+        if exc.kind == "timeout":
+            raise HTTPException(
+                504, detail="Call history request timed out. Please try again."
+            ) from exc
+        if exc.kind == "unreachable":
+            logger.error("Phone service unreachable while fetching call log")
+            raise HTTPException(
+                502,
+                detail="Unable to reach phone service. Please try again later.",
+            ) from exc
+        raise HTTPException(  # upstream
+            502, detail="Unable to retrieve call history"
         ) from exc
     except Exception as exc:
         logger.error("Unexpected error fetching call log: %s", exc)
