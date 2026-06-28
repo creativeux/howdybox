@@ -30,6 +30,9 @@ Component → Custom Hook → TanStack Query (server state)
 - Components never import `useQuery` or `useContext` directly
 
 ### orval Output Strategy
+
+> **⚠️ Target state, not yet fully implemented (CD-007).** The orval codegen pipeline is incomplete: API types are currently hand-written in `frontend/src/types/`, and hooks call a hand-written `apiFetch` directly rather than orval-generated request functions. The strategy below is the intended end state, tracked as CD-007 in `compliance-debt.md`.
+
 - orval generates **types + request functions only** (no hooks)
 - Output lives in `src/api/generated/` (do not edit)
 - `src/api/client.ts` provides the base HTTP client config (base URL, interceptors, auth headers)
@@ -41,3 +44,11 @@ Component → Custom Hook → TanStack Query (server state)
 - No prop drilling past 2 levels — extract a context or restructure
 - All data-fetching behavior defined in `src/hooks/` — one single place
 - Server state and client state never mixed in the same hook
+
+### Documented Exceptions
+
+The "components never import from `src/api/` directly" rule has these sanctioned exceptions:
+
+- **Type-only imports from `src/api/generated/`** are permitted in any module (they erase at compile time and carry no runtime/state coupling).
+- **The shared `ApiError` class** may be imported directly where error handling needs to discriminate on it.
+- **`AuthContext` fetching `/auth/me`** is a sanctioned session-state exception: the auth context performs this one server fetch inside the provider to bootstrap the session. This is client/session state by nature and is allowed to live in the context rather than a `src/hooks/` query.
