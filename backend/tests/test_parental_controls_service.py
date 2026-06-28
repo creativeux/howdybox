@@ -1017,6 +1017,53 @@ class TestScheduleTimezoneConversion:
         service._client.set_time_condition.assert_not_awaited()
 
     @pytest.mark.asyncio
+    async def test_after_hours_change_rejects_now_wrapping_window_no_writes(
+        self, session
+    ):
+        # A window stored as valid under Eastern becomes midnight-wrapping once
+        # the line's timezone changes. set_after_hours_action routes through
+        # _update_did_routing_for_schedules, which must reject before any writes.
+        service = _make_service(session)
+        await self._enable(service)  # default timezone = America/New_York
+
+        service._client.set_time_condition = AsyncMock(
+            return_value=_mock_time_condition()
+        )
+        service._client.del_time_condition = AsyncMock()
+        service._client.set_did_routing = AsyncMock()
+
+        from app.models.parental_controls import AfterHoursAction, ScheduleInput
+        from app.services.parental_controls import ScheduleWrapsMidnightError
+
+        # 16:00-22:30 is valid under Eastern (identity) and gets stored.
+        await service.set_schedules(
+            "5551234567",
+            [
+                ScheduleInput(
+                    schedule_type="weekday",
+                    active_start="16:00",
+                    active_end="22:30",
+                )
+            ],
+        )
+
+        # Flip the line to Denver: 16:00-22:30 -> Eastern 18:00-00:30 (wraps).
+        self._set_timezone(service, "America/Denver")
+
+        service._client.set_time_condition = AsyncMock(
+            return_value=_mock_time_condition()
+        )
+        service._client.del_time_condition = AsyncMock()
+        service._client.set_did_routing = AsyncMock()
+
+        with pytest.raises(ScheduleWrapsMidnightError):
+            await service.set_after_hours_action("5551234567", AfterHoursAction.BUSY)
+
+        # No partial VoIP.ms state — rejected before any del/set.
+        service._client.set_time_condition.assert_not_awaited()
+        service._client.del_time_condition.assert_not_awaited()
+
+    @pytest.mark.asyncio
     async def test_eastern_default_is_identity(self, session):
         service = _make_service(session)
         await self._enable(service)  # default timezone = America/New_York
