@@ -72,7 +72,7 @@ export function useSetContactEmergency(did: string) {
 
 export function useSupportedTimezones(did: string) {
   return useQuery({
-    queryKey: ["timezones"],
+    queryKey: ["timezones", did],
     queryFn: () =>
       apiFetch<TimezoneOption[]>(`/api/v1/phones/${did}/timezones`),
     enabled: !!did,

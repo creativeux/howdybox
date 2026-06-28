@@ -1213,6 +1213,37 @@ class TestEmergencyContactRouting:
         kwargs = service._client.set_caller_id_filtering.call_args.kwargs
         assert kwargs["routing"].startswith("tc:")
 
+    @pytest.mark.asyncio
+    async def test_set_emergency_rejects_contact_from_another_did(self, session):
+        service = _make_service(session)
+        await self._enable(service)
+
+        # A contact belonging to a different DID (tenant isolation).
+        other = service._repo.add_contact("9998887777", "5550009999", "Other")
+        session.commit()
+
+        with pytest.raises(ValueError):
+            await service.set_contact_emergency(
+                "5551234567", str(other.id), emergency=True
+            )
+
+    @pytest.mark.asyncio
+    async def test_disabled_controls_routes_contact_to_account(self, session):
+        service = _make_service(session)
+        await self._enable(service)
+        await self._set_weekday_schedule(service)
+        # Disable: VoIP.ms TCs are gone but phone_schedule rows keep stale tc ids.
+        service._repo.update_enabled("5551234567", False)
+        session.commit()
+
+        service._client.set_caller_id_filtering = AsyncMock(
+            return_value=_mock_filtering()
+        )
+        await service.add_contact("5551234567", "5550007777", "Friend", emergency=False)
+        kwargs = service._client.set_caller_id_filtering.call_args.kwargs
+        # Must NOT point at a now-deleted tc — route to the sub-account instead.
+        assert kwargs["routing"] == "account:100000_VoIP"
+
 
 class TestSetTimezone:
     async def _enable(self, service):
