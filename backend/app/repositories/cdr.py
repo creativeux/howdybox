@@ -1,5 +1,6 @@
 import logging
 from collections import Counter
+from datetime import datetime
 
 from app.models.cdr import (
     CallDirection,
@@ -12,6 +13,33 @@ from app.models.cdr import (
 )
 
 logger = logging.getLogger(__name__)
+
+# VoIP.ms getCDR returns naive "YYYY-MM-DD HH:MM:SS" strings whose timezone is
+# the offset we pass. We request timezone=0 (see CDRService), and that offset is
+# relative to GMT — verified live 2026-06-28: at timezone=0 the latest call's
+# wall-clock matched the current UTC clock, not Eastern. So the value is already
+# UTC; we just relabel it as ISO 8601 with a 'Z'. Without that marker the browser
+# reinterprets the naive string as local time, skewing relative-time labels and
+# making old calls read as "just now".
+#
+# (Note: VoIP.ms evaluates Time Conditions in US Eastern, but getCDR is GMT-based
+# — the two subsystems do NOT share a clock. See app/schedule_timezone.py.)
+_VOIPMS_DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
+
+
+def voipms_date_to_utc_iso(raw_date: str) -> str:
+    """Relabel a VoIP.ms CDR datetime (naive UTC, from timezone=0) as ISO 8601.
+
+    Returns the input unchanged if it can't be parsed, so a single malformed
+    record never breaks the whole call log.
+    """
+    try:
+        naive = datetime.strptime(raw_date, _VOIPMS_DATE_FORMAT)
+    except ValueError:
+        logger.warning("Unparseable CDR date '%s'; passing through", raw_date)
+        return raw_date
+    return naive.strftime("%Y-%m-%dT%H:%M:%SZ")
+
 
 DISPOSITION_MAP: dict[str, CallDisposition] = {
     "ANSWERED": CallDisposition.ANSWERED,
@@ -64,7 +92,7 @@ class CDRRepository:
         )
         return CallRecord(
             id=entry.uniqueid,
-            date=entry.date,
+            date=voipms_date_to_utc_iso(entry.date),
             direction=direction,
             phone_number=phone_number,
             caller_id=caller_id,
