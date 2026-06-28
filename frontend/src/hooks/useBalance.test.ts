@@ -39,11 +39,34 @@ describe("useBalance", () => {
     );
   }
 
-  it("fetches balance data", async () => {
+  it("fetches balance data from /api/balance", async () => {
     const { result } = renderHook(() => useBalance(), { wrapper });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(result.current.data).toEqual(mockBalance);
+    const [url] = (fetch as ReturnType<typeof vi.fn>).mock.calls[0];
+    expect(String(url)).toContain("/api/balance");
+  });
+
+  it("does not fetch when disabled", () => {
+    renderHook(() => useBalance(false), { wrapper });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("surfaces an error when the request fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 500,
+        json: () => Promise.resolve({ detail: "Balance unavailable" }),
+      }),
+    );
+
+    const { result } = renderHook(() => useBalance(), { wrapper });
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.error?.message).toBe("Balance unavailable");
   });
 });

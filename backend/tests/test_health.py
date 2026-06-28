@@ -2,7 +2,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import SQLAlchemyError
+from sqlmodel import Session
 
+from app.db import get_session
 from app.main import app
 
 client = TestClient(app)
@@ -48,3 +51,23 @@ def test_health_voipms_unavailable(mock_http_cls):
     assert data["status"] == "ok"
     assert data["database"] == "connected"
     assert data["voipms"] == "unavailable"
+
+
+@patch("app.routers.health.httpx.AsyncClient")
+def test_health_database_unavailable(mock_http_cls):
+    mock_http_cls.return_value = _mock_httpx()
+
+    failing_session = MagicMock(spec=Session)
+    failing_session.exec.side_effect = SQLAlchemyError("connection refused")
+
+    app.dependency_overrides[get_session] = lambda: failing_session
+    try:
+        response = client.get("/api/health")
+    finally:
+        app.dependency_overrides.pop(get_session, None)
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["database"] == "unavailable"
+    # VoIP.ms half is healthy, proving the two checks are independent.
+    assert data["voipms"] == "reachable"

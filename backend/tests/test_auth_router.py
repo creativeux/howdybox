@@ -404,12 +404,36 @@ class TestPasswordAuthGuard:
 
 
 class TestRateLimiting:
-    def test_register_rate_limit(self):
-        """Rate-limited endpoints should return 429 after exceeding limit."""
-        # slowapi is installed; we just verify the limiter is attached
-        from app.main import app as _app
+    # Counter isolation is handled globally by the autouse _reset_rate_limiter
+    # fixture in conftest.py.
 
-        assert hasattr(_app.state, "limiter")
+    @patch("app.routers.auth.create_access_token")
+    @patch("app.routers.auth.AuthService")
+    def test_register_rate_limited_after_limit(self, mock_cls, mock_create_token):
+        """/auth/register is capped at 5/minute; the 6th call returns 429."""
+        mock_service = MagicMock()
+        mock_user = MagicMock(spec=User)
+        mock_user.id = TEST_USER_ID
+        mock_service.register_with_refresh.return_value = (mock_user, "refresh-raw")
+        mock_cls.return_value = mock_service
+        mock_create_token.return_value = "jwt-token-here"
+
+        def _register(i):
+            return client.post(
+                "/auth/register",
+                json={"email": f"user{i}@example.com", "password": "pass1234"},
+                headers=CSRF_HEADERS,
+            )
+
+        # The limit is 5/minute, so the first five calls are allowed through.
+        for i in range(5):
+            assert _register(i).status_code == 200, f"call {i} should be allowed"
+
+        # The sixth call within the window is rejected by the limiter, not the
+        # service — register_with_refresh is never invoked for it.
+        sixth = _register(5)
+        assert sixth.status_code == 429
+        assert mock_service.register_with_refresh.call_count == 5
 
 
 # --- Validation ---
@@ -458,11 +482,9 @@ class TestRefreshToken:
         mock_cls.return_value = mock_service
         mock_create_token.return_value = "new-jwt-token"
 
-        resp = client.post(
-            "/auth/refresh",
-            cookies={"refresh_token": "old-raw-token"},
-            headers=CSRF_HEADERS,
-        )
+        fresh_client = TestClient(app)
+        fresh_client.cookies.set("refresh_token", "old-raw-token")
+        resp = fresh_client.post("/auth/refresh", headers=CSRF_HEADERS)
         assert resp.status_code == 200
         data = resp.json()
         assert data["expires_in"] > 0
@@ -484,11 +506,9 @@ class TestRefreshToken:
         mock_service.rotate_refresh_token.side_effect = InvalidRefreshTokenError()
         mock_cls.return_value = mock_service
 
-        resp = client.post(
-            "/auth/refresh",
-            cookies={"refresh_token": "bad-token"},
-            headers=CSRF_HEADERS,
-        )
+        fresh_client = TestClient(app)
+        fresh_client.cookies.set("refresh_token", "bad-token")
+        resp = fresh_client.post("/auth/refresh", headers=CSRF_HEADERS)
         assert resp.status_code == 401
         assert "Invalid or expired" in resp.json()["detail"]
 
@@ -504,10 +524,8 @@ class TestLogoutRevocation:
         mock_service = MagicMock()
         mock_cls.return_value = mock_service
 
-        resp = client.post(
-            "/auth/logout",
-            cookies={"access_token": "valid-jwt"},
-            headers=CSRF_HEADERS,
-        )
+        fresh_client = TestClient(app)
+        fresh_client.cookies.set("access_token", "valid-jwt")
+        resp = fresh_client.post("/auth/logout", headers=CSRF_HEADERS)
         assert resp.status_code == 204
         mock_service.revoke_user_refresh_tokens.assert_called_once_with(TEST_USER_ID)

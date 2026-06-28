@@ -108,3 +108,12 @@ Tracks architectural decisions that defer compliance requirements. Each entry mu
 - **Affects**: NIST (IA family — credential management), SOC 2 (access control)
 - **Remediation**: Add a `/auth/forgot-password` endpoint that sends a time-limited reset token via email (requires email sending infrastructure). Add an authenticated `/auth/change-password` endpoint for logged-in users. Both endpoints must be rate-limited.
 - **Priority**: P2 — must fix before public launch with password auth enabled
+
+## CD-014: Test-stack deprecation (httpx/Starlette TestClient) and CI/local dependency drift
+- **Status**: Open
+- **Phase**: Test-suite hardening (PR #17)
+- **What**: The backend test run emits a `StarletteDeprecationWarning` at import of `fastapi.testclient`: "Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead." It is library-level (not our code) and benign — the suite passes (654 tests). Notably it appears **in CI but not locally**: the local venv resolves starlette 0.52.1 / fastapi 0.135.1 / httpx 0.28.1 (no warning), while CI resolves a newer starlette that emits it. Root cause is that Python deps are not pinned to a lockfile, so CI and local environments diverge.
+- **Why**: Test-only warning with no functional or user-data impact; the real fix (httpx2 migration) is a dependency change that doesn't belong in a test-validity PR.
+- **Affects**: Reproducibility (CI vs local parity), future test-stack breakage when Starlette drops the `httpx`-backed TestClient.
+- **Remediation**: (1) Pin backend dependencies via a lockfile (uv/poetry) so CI and local resolve identically. (2) When migrating, evaluate `httpx2` (or whatever Starlette's TestClient then requires) and update accordingly. Stopgap if log noise becomes a problem: a targeted `filterwarnings` ignore in pytest config — but prefer pinning so the signal isn't masked.
+- **Priority**: P3 — cleanup; no functional impact, but the dependency pinning (1) is worth doing before the warning becomes a hard break.
