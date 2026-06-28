@@ -117,3 +117,12 @@ Tracks architectural decisions that defer compliance requirements. Each entry mu
 - **Affects**: Reproducibility (CI vs local parity), future test-stack breakage when Starlette drops the `httpx`-backed TestClient.
 - **Remediation**: (1) Pin backend dependencies via a lockfile (uv/poetry) so CI and local resolve identically. (2) When migrating, evaluate `httpx2` (or whatever Starlette's TestClient then requires) and update accordingly. Stopgap if log noise becomes a problem: a targeted `filterwarnings` ignore in pytest config — but prefer pinning so the signal isn't masked.
 - **Priority**: P3 — cleanup; no functional impact, but the dependency pinning (1) is worth doing before the warning becomes a hard break.
+
+## CD-015: VoIP.ms credentials / raw upstream errors could reach logs and clients
+- **Status**: Resolved (2026-06-28, `fix/voipms-error-leaks`)
+- **Phase**: Recombobulate 2026-06-28 (`specs/2026-06-28_recombobulate/`)
+- **What**: Three leak paths in the VoIP.ms integration. (1) Credentials are sent as GET query params; on an HTTP error `httpx.HTTPStatusError` stringifies the full request URL — including `api_password` — and routers logged that exception (`logger.error(..., exc)`). (2) The wizard `no_provision` branch interpolated the raw upstream error message into the client-facing 422 detail, contradicting its own adjacent comment. (3) The non-success DEBUG log dumped the entire response dict (sub-account names, DIDs, voicemail emails).
+- **Why**: Latent — VoIP.ms returns HTTP 200 + JSON status for API errors, so `raise_for_status` rarely fires; the wizard branch and DEBUG log were the live paths.
+- **Affects**: SOC 2 (confidentiality), NIST (credential handling), COPPA/FERPA (PII minimization in logs)
+- **Remediation (done)**: `_call` now converts `HTTPStatusError` to a credential-free `VoipMsError` at the source (`from None`); the wizard branch logs the detail server-side and returns a generic message; the DEBUG log records only the status code. Regression test `test_http_error_does_not_leak_credentials` asserts the secret never appears in the raised error.
+- **Priority**: P1 — resolved.
