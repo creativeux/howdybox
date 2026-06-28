@@ -5,6 +5,8 @@ keywords: [types, pydantic, openapi, orval, typescript, codegen]
 ---
 # Type Flow: Python → TypeScript
 
+> **⚠️ Target state, not yet fully implemented (CD-007).** Python remains the source of truth, but the orval codegen pipeline is incomplete: API TypeScript types are currently **hand-written** in `frontend/src/types/` to mirror the Pydantic models, not auto-generated. Wiring up orval and deleting the hand-written mirrors is tracked as CD-007 in `compliance-debt.md`. The rules below describe the intended end state; the no-hand-written-types rule is the goal, not current fact.
+
 ## Standard
 
 Types flow in one direction. Python is the source of truth.
