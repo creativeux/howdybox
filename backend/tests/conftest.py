@@ -7,6 +7,7 @@ from sqlmodel import Session
 from app.db import get_session
 from app.dependencies import get_current_account_id, get_current_user_id
 from app.main import app
+from app.rate_limit import limiter
 
 TEST_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
 TEST_ACCOUNT_ID = uuid.UUID("00000000-0000-0000-0000-000000000099")
@@ -18,6 +19,20 @@ def _mock_session():
     session = MagicMock(spec=Session)
     session.exec.return_value = None
     yield session
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limiter():
+    """Reset the module-singleton slowapi limiter between tests.
+
+    The limiter has a real in-memory 5/minute window keyed by client address.
+    Without this, register/login calls accumulated by one test could spuriously
+    trip a 429 in an unrelated test (and make ordering matter under
+    pytest-randomly).
+    """
+    limiter.reset()
+    yield
+    limiter.reset()
 
 
 @pytest.fixture(autouse=True)
