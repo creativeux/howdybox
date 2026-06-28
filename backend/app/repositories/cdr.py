@@ -1,6 +1,7 @@
 import logging
 from collections import Counter
-from datetime import datetime
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 from app.models.cdr import (
     CallDirection,
@@ -14,21 +15,29 @@ from app.models.cdr import (
 
 logger = logging.getLogger(__name__)
 
-# VoIP.ms getCDR returns naive "YYYY-MM-DD HH:MM:SS" strings whose timezone is
-# the offset we pass. We request timezone=0 (see CDRService), and that offset is
-# relative to GMT — verified live 2026-06-28: at timezone=0 the latest call's
-# wall-clock matched the current UTC clock, not Eastern. So the value is already
-# UTC; we just relabel it as ISO 8601 with a 'Z'. Without that marker the browser
-# reinterprets the naive string as local time, skewing relative-time labels and
-# making old calls read as "just now".
+# VoIP.ms getCDR returns naive "YYYY-MM-DD HH:MM:SS" strings in the zone implied
+# by the offset we pass. We request timezone=0 (see CDRService) — but timezone=0
+# is NOT pure UTC: it is GMT-with-DST, i.e. Europe/London (GMT in winter, BST in
+# summer).
 #
-# (Note: VoIP.ms evaluates Time Conditions in US Eastern, but getCDR is GMT-based
-# — the two subsystems do NOT share a clock. See app/schedule_timezone.py.)
+# Verified live against a known call (2026-06-28, summer): timezone=0 returned a
+# wall-clock exactly 1h ahead of the call's true UTC instant — the BST offset.
+# Relabeling that as 'Z' (the previous fix's assumption that timezone=0 == UTC)
+# left every call 1h too recent. Localizing as Europe/London and converting to
+# UTC resolves DST per-date and fixes it.
+#
+# Caveat: the BST (+1) leg is directly verified; the GMT (0) winter leg is
+# inferred from the Europe/London model. Re-verify after the next DST transition.
+#
+# (Unrelated subsystem: VoIP.ms evaluates Time Conditions in US Eastern. getCDR,
+# Time Conditions, and "true UTC" are three different clocks here. See
+# app/schedule_timezone.py.)
 _VOIPMS_DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
+_VOIPMS_CDR_ZONE = ZoneInfo("Europe/London")
 
 
 def voipms_date_to_utc_iso(raw_date: str) -> str:
-    """Relabel a VoIP.ms CDR datetime (naive UTC, from timezone=0) as ISO 8601.
+    """Convert a VoIP.ms CDR datetime (naive GMT/BST, from timezone=0) to UTC ISO.
 
     Returns the input unchanged if it can't be parsed, so a single malformed
     record never breaks the whole call log.
@@ -38,7 +47,8 @@ def voipms_date_to_utc_iso(raw_date: str) -> str:
     except ValueError:
         logger.warning("Unparseable CDR date '%s'; passing through", raw_date)
         return raw_date
-    return naive.strftime("%Y-%m-%dT%H:%M:%SZ")
+    aware = naive.replace(tzinfo=_VOIPMS_CDR_ZONE)
+    return aware.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 DISPOSITION_MAP: dict[str, CallDisposition] = {
