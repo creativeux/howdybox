@@ -12,11 +12,13 @@ This project wraps the [VoIP.ms](https://voip.ms) API to make that setup accessi
 
 ## What It Does
 
-- **Guided setup wizard** — from hardware sourcing through first test call
-- **Parental controls** — contact whitelisting, time-of-day restrictions, call filtering
-- **Spam & robocall protection** — VoIP.ms filtering, Do Not Call guidance, Nomorobo integration
-- **Call log dashboard** — incoming/outgoing history, caller identification, missed calls
-- **Balance visibility** — account balance, usage summary, low-balance alerts
+- **Guided setup wizard** — account, sub-account, phone numbers, ATA, and E911 setup from hardware sourcing through first test call
+- **Parental controls** — contact whitelisting, per-line time-of-day and day-of-week schedules (timezone-aware), and per-contact emergency override that rings through at any hour
+- **Call log dashboard** — incoming/outgoing call history with caller identification
+- **Balance visibility** — account balance and usage
+- **VoIP diagnostics** — health snapshots and anomaly checks for a configured line, with guided remediation
+- **Family sharing** — invite another parent/guardian to co-manage a line
+- **Spam & robocall protection** *(planned)* — VoIP.ms filtering, Do Not Call guidance, Nomorobo integration
 
 ## How It Works
 
@@ -37,6 +39,8 @@ This project wraps the [VoIP.ms](https://voip.ms) API to make that setup accessi
 - **Self-hosted (open source)**: Bring your own VoIP.ms account. Single `docker-compose up` deployment.
 - **Hosted service** (future): Bring your own device, we handle the VoIP. Managed accounts via VoIP.ms reseller API.
 
+The hosted app itself runs on [Railway](https://railway.app) (staging + production). See [DEPLOY.md](DEPLOY.md).
+
 ## Tech Stack
 
 | Layer | Choice |
@@ -45,18 +49,53 @@ This project wraps the [VoIP.ms](https://voip.ms) API to make that setup accessi
 | Backend | FastAPI (Python 3.12+) + Pydantic v2 |
 | Database | PostgreSQL + SQLModel + Alembic |
 | Type sharing | Pydantic → OpenAPI → orval → TypeScript |
-| Auth | Auth.js (Google, Facebook, Apple OAuth) |
+| Auth | JWT email/password + optional Google/Facebook OAuth (FastAPI + authlib) |
+| Deployment | Docker Compose (self-host) · Railway (hosted) |
 
-Full details in [TECH_STACK.md](TECH_STACK.md).
+Full details in [product-knowledge/TECH_STACK.md](product-knowledge/TECH_STACK.md).
 
 ## Getting Started
+
+The fastest way to run the full stack is Docker Compose. If you're working on the
+code, see [Local development](#local-development-manual) below.
+
+### Run with Docker Compose (recommended)
+
+**Prerequisites:** Docker, and a [VoIP.ms](https://voip.ms) account with API access enabled.
+
+**1. Clone and configure**
+
+```bash
+git clone <repo-url> && cd howdybox
+cp .env.example .env
+# Edit .env: generate ENCRYPTION_KEY, JWT_SECRET, and SESSION_SECRET
+# (the file has generation commands inline). OAuth keys are optional.
+# Leave DATABASE_URL as-is — Compose points the backend at its own database.
+```
+
+**2. Start everything**
+
+```bash
+docker compose up --build
+```
+
+This builds PostgreSQL, the backend, and the frontend (nginx), runs database
+migrations automatically, and serves the app at **`http://localhost:3000`**
+(backend at `:8000`).
+
+VoIP.ms credentials are **not** stored in `.env` — each user enters their own in
+the app, and they're encrypted at rest with `ENCRYPTION_KEY`.
+
+## Local development (manual)
+
+For working on the code directly, run the backend and frontend natively with hot reload.
 
 ### Prerequisites
 
 - Python 3.12+
 - Node.js 22+
 - pnpm 9+
-- PostgreSQL 16 (or Docker for the database)
+- PostgreSQL 16 (or Docker for just the database)
 - A [VoIP.ms](https://voip.ms) account with API access enabled
 
 ### 1. Clone and configure
@@ -64,7 +103,8 @@ Full details in [TECH_STACK.md](TECH_STACK.md).
 ```bash
 git clone <repo-url> && cd howdybox
 cp .env.example .env
-# Edit .env with your database URL and VoIP.ms credentials
+# Edit .env: set DATABASE_URL, and generate ENCRYPTION_KEY, JWT_SECRET, and
+# SESSION_SECRET (the file has generation commands inline). OAuth keys are optional.
 ```
 
 ### 2. Backend setup
@@ -114,14 +154,6 @@ pnpm dev
 
 The frontend runs at `http://localhost:5173` and proxies `/api` requests to the backend at `:8000`.
 
-### Alternative: Docker Compose (full stack)
-
-```bash
-docker compose up --build
-```
-
-This starts PostgreSQL, the backend, and the frontend (via nginx at `http://localhost:3000`).
-
 ### IDE Setup (IntelliJ)
 
 Run configurations are included in `.idea/runConfigurations/`:
@@ -145,11 +177,15 @@ howdybox/
 │   │   ├── clients/         # External API clients (raw HTTP, response-shaped models)
 │   │   ├── repositories/    # Translate external → domain models
 │   │   ├── services/        # Business logic (only layer routers call)
-│   │   └── routers/         # FastAPI route handlers
+│   │   └── routers/         # FastAPI route handlers (auth, account, balance,
+│   │                        #   cdr, diagnostics, parental_controls, wizard, health)
 │   ├── tests/
 │   ├── alembic/             # Database migrations
+│   ├── pyproject.toml
 │   ├── requirements.txt
-│   └── requirements-dev.txt
+│   ├── requirements-dev.txt
+│   ├── Dockerfile
+│   └── railway.toml
 ├── frontend/                # React + Vite + TypeScript
 │   ├── src/
 │   │   ├── api/
@@ -158,12 +194,18 @@ howdybox/
 │   │   ├── hooks/           # Custom hooks (useQuery/useMutation wrappers)
 │   │   ├── contexts/        # React Context (client state only)
 │   │   ├── components/      # Reusable UI components
-│   │   └── pages/           # Page-level components
+│   │   └── pages/           # Page-level components (+ pages/wizard/)
 │   ├── orval.config.ts
+│   ├── Dockerfile
+│   ├── railway.toml
 │   └── package.json
+├── product-knowledge/       # Mission, tech stack, roadmap, standards, status
+├── specs/                   # Dated feature/bugfix/analysis specifications
+├── docs/                    # VoIP.ms API + market-analysis reference
 ├── docker-compose.yml
+├── DEPLOY.md
 ├── .env.example
-└── .github/workflows/ci.yml
+└── .github/workflows/       # ci.yml, deploy-production.yml
 ```
 
 ### Backend architecture: Service → Repository → Client
@@ -221,6 +263,15 @@ GitHub Actions runs on push/PR to `main`:
 - Backend: ruff check, ruff format, pytest
 - Frontend: eslint, prettier, tsc, vitest
 
+## Deployment
+
+The app deploys to Railway with isolated staging and production environments:
+
+- **Staging** — auto-deploys on every push to `main` after CI passes
+- **Production** — manual deploy via the "Deploy to Production" GitHub Actions workflow, targeting a git tag
+
+Alembic migrations run pre-deploy; Railway health-checks each rollout and rolls back on failure. Full setup, environment variables, release, and rollback instructions are in [DEPLOY.md](DEPLOY.md).
+
 ## Hardware
 
 The minimum setup is:
@@ -235,18 +286,21 @@ Total hardware cost: **~$50-90**. No proprietary devices, no vendor lock-in.
 
 ## Project Status
 
-**Phase**: MVP scaffolding complete — backend, frontend, type pipeline, Docker, and CI are functional.
+**Active development.** Auth, parental controls (contacts, timezone-aware schedules, emergency override), call log, balance, VoIP diagnostics, family sharing, and the guided setup wizard are implemented, and the app is deployed to staging and production on Railway. Spam/robocall protection and parts of the wizard are still in progress. The product is pre-1.0 and evolving.
 
-See [ROADMAP.md](ROADMAP.md) for the full release plan.
+See [product-knowledge/ROADMAP.md](product-knowledge/ROADMAP.md) for the release plan and [product-knowledge/PROJECT_STATUS.md](product-knowledge/PROJECT_STATUS.md) for current state.
 
 ## Documentation
 
-- [MISSION.md](MISSION.md) — Product mission and competitive positioning
-- [TECH_STACK.md](TECH_STACK.md) — Architecture and technology choices
-- [ROADMAP.md](ROADMAP.md) — Release milestones and feature backlog
+- [product-knowledge/MISSION.md](product-knowledge/MISSION.md) — Product mission and competitive positioning
+- [product-knowledge/TECH_STACK.md](product-knowledge/TECH_STACK.md) — Architecture and technology choices
+- [product-knowledge/ROADMAP.md](product-knowledge/ROADMAP.md) — Release milestones and feature backlog
+- [DEPLOY.md](DEPLOY.md) — Railway deployment guide
 - [docs/voipms/](docs/voipms/) — VoIP.ms API reference
 - [docs/market-analysis/](docs/market-analysis/) — Competitive landscape research
 
 ## License
 
 TBD
+</content>
+</invoke>
