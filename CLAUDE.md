@@ -109,7 +109,7 @@ This project processes sensitive data about children's communications. Future co
 
 ## GLaDOS Integration
 
-This project uses GLaDOS custom commands (`.claude/commands/glados/`). Key commands:
+This project uses GLaDOS custom commands. They live in `.claude/commands/glados/` but are **externally managed** (installed and updated by GLaDOS) and are intentionally **not source-controlled in this repo** (`.gitignore`d). They are used by the repo but maintained outside its version history. Key commands:
 - `/glados:plan-product`, `/glados:spec-feature`, `/glados:plan-feature` — planning workflows
 - `/glados:implement-feature`, `/glados:implement-fix` — implementation workflows
 - `/glados:review-codebase`, `/glados:retrospect` — review workflows
