@@ -65,14 +65,21 @@ class TestCDRRepositoryToDomain:
         assert call.duration_seconds == 154
         assert call.duration_display == "2m 34s"
 
-    def test_date_relabeled_as_utc_iso(self):
-        # getCDR is requested at timezone=0, which VoIP.ms returns in GMT, so
-        # the naive value is already UTC — we only relabel it as ISO 8601 'Z'
-        # (no hour shift, DST-independent since UTC has no DST).
+    def test_date_winter_gmt_converted_to_utc(self):
+        # getCDR is requested at timezone=0, which VoIP.ms returns as GMT/BST
+        # (Europe/London). In winter London == UTC, so this is an identity shift.
         entry = _make_entry(date="2026-03-04 14:32:00")
         raw = VoipMsCDRResponse(status="success", cdr=[entry])
         result = CDRRepository().to_domain(raw, CallDirection.INCOMING)
         assert result[0].date == "2026-03-04T14:32:00Z"
+
+    def test_date_summer_bst_converted_to_utc(self):
+        # In summer London is BST (UTC+1), so noon BST is 11:00 UTC. This is the
+        # leg that fixes the "1h too recent" bug (verified live 2026-06-28).
+        entry = _make_entry(date="2026-07-01 12:00:00")
+        raw = VoipMsCDRResponse(status="success", cdr=[entry])
+        result = CDRRepository().to_domain(raw, CallDirection.INCOMING)
+        assert result[0].date == "2026-07-01T11:00:00Z"
 
     def test_unparseable_date_passes_through_with_warning(self, caplog):
         entry = _make_entry(date="not-a-date")
