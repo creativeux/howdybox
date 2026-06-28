@@ -2,8 +2,8 @@
 
 Adds a per-contact `emergency` flag: emergency contacts ring any hour (bypass
 operating hours), regular allowed contacts are subject to the schedule.
-Existing rows are backfilled to true to preserve current behavior (today all
-allowed contacts bypass hours).
+Existing rows default to false (regular allowed contacts); emergency status is
+an explicit opt-in upgrade via the per-contact toggle.
 
 Revision ID: l2m3n4o5p6q7
 Revises: k1l2m3n4o5p6
@@ -25,7 +25,7 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    """Add emergency column (default false), backfill existing rows to true."""
+    """Add emergency column defaulting to false (regular allowed contact)."""
     op.add_column(
         "allowed_contact",
         sa.Column(
@@ -35,7 +35,6 @@ def upgrade() -> None:
             server_default=sa.false(),
         ),
     )
-    op.execute("UPDATE allowed_contact SET emergency = true")
 
 
 def downgrade() -> None:
