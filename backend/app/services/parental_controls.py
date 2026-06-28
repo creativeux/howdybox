@@ -27,6 +27,7 @@ from app.models.parental_controls import (
 from app.repositories.parental_controls import (
     ParentalControlsRepository,
 )
+from app.schedule_timezone import to_reference_hhmm
 
 logger = logging.getLogger(__name__)
 
@@ -102,6 +103,53 @@ def _nomatch_routing(action: AfterHoursAction, voicemail_id: str) -> str:
     if action == AfterHoursAction.BUSY:
         return "sys:busy"
     return f"vm:{voicemail_id}"
+
+
+# VoIP.ms truncates time-condition names to 15 characters, so the weekday /
+# weekend discriminator must appear within the first 15 chars (placing it at
+# the end collides: "HB_<did>_weekday" and "_weekend" both truncate equal).
+_TC_NAME_MAX_LEN = 15
+
+
+def _tc_name(did: str, schedule_type: ScheduleType) -> str:
+    """Build a VoIP.ms time-condition name unique within 15 chars."""
+    disc = "wd" if schedule_type == ScheduleType.WEEKDAY else "we"
+    return f"HB{disc}_{did}"[:_TC_NAME_MAX_LEN]
+
+
+class ScheduleWrapsMidnightError(ValueError):
+    """A schedule window crosses midnight once converted to the VoIP.ms clock.
+
+    VoIP.ms time-condition wrap-around (start > end) is unverified, so rather
+    than push inverted hours that would silently misroute calls, we reject the
+    window. Tracked for proper overnight support (split into day segments) in
+    specs/2026-06-27_bugfix_scheduleTimezone/.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Active hours that extend close to midnight aren't supported yet "
+            "for this phone's timezone. Please choose an earlier end time."
+        )
+
+
+def _tc_hours(start: time, end: time, tz_name: str) -> dict[str, str]:
+    """Convert a line-local window to VoIP.ms reference-clock hour params.
+
+    Raises ScheduleWrapsMidnightError if the converted window crosses midnight
+    (start > end in the reference zone), which VoIP.ms cannot be relied on to
+    interpret as an overnight window.
+    """
+    sh, sm = to_reference_hhmm(start, tz_name)
+    eh, em = to_reference_hhmm(end, tz_name)
+    if (sh, sm) >= (eh, em):
+        raise ScheduleWrapsMidnightError
+    return {
+        "starthour": f"{sh:02d}",
+        "startminute": f"{sm:02d}",
+        "endhour": f"{eh:02d}",
+        "endminute": f"{em:02d}",
+    }
 
 
 class ParentalControlsService:
@@ -399,13 +447,20 @@ class ParentalControlsService:
         if controls is None:
             raise NotConfiguredError(did)
 
-        # Validate
+        # Validate before any writes (no partial VoIP.ms state on rejection)
         seen_types: set[str] = set()
         for si in schedule_inputs:
             if si.schedule_type in seen_types:
                 msg = "Duplicate schedule type"
                 raise ValueError(msg)
             seen_types.add(si.schedule_type)
+            # Raises ScheduleWrapsMidnightError if the window crosses midnight
+            # once converted to the VoIP.ms reference clock.
+            _tc_hours(
+                _parse_time(si.active_start),
+                _parse_time(si.active_end),
+                controls.timezone,
+            )
 
         try:
             schedules = []
@@ -432,13 +487,10 @@ class ParentalControlsService:
                 )
 
                 tc_result = await self._client.set_time_condition(
-                    name=f"HB_{did}_{si.schedule_type}",
+                    name=_tc_name(did, si.schedule_type),
                     routing_match=f"account:{controls.sub_account_id}",
                     routing_nomatch=nomatch,
-                    starthour=f"{start.hour:02d}",
-                    startminute=f"{start.minute:02d}",
-                    endhour=f"{end.hour:02d}",
-                    endminute=f"{end.minute:02d}",
+                    **_tc_hours(start, end, controls.timezone),
                     weekdaystart=wds,
                     weekdayend=wde,
                 )
@@ -664,6 +716,13 @@ class ParentalControlsService:
             await self._client.set_did_routing(did=did, routing=routing)
             return
 
+        # Convert every window up front so a midnight-wrapping schedule raises
+        # before any VoIP.ms del/set call — no partial state. This guards the
+        # entry points that don't pre-validate (set_after_hours_action,
+        # sync_config), not just set_schedules.
+        for sched in schedules:
+            _tc_hours(sched.active_start, sched.active_end, controls.timezone)
+
         after_hours = controls.after_hours_action
 
         # Single schedule: DID → tc:<id>
@@ -675,13 +734,10 @@ class ParentalControlsService:
             wds, wde = _weekday_params(sched.schedule_type)
             nomatch = _nomatch_routing(after_hours, vm_id)
             tc_result = await self._client.set_time_condition(
-                name=f"HB_{did}_{sched.schedule_type}",
+                name=_tc_name(did, sched.schedule_type),
                 routing_match=f"account:{sub_id}",
                 routing_nomatch=nomatch,
-                starthour=f"{sched.active_start.hour:02d}",
-                startminute=f"{sched.active_start.minute:02d}",
-                endhour=f"{sched.active_end.hour:02d}",
-                endminute=f"{sched.active_end.minute:02d}",
+                **_tc_hours(sched.active_start, sched.active_end, controls.timezone),
                 weekdaystart=wds,
                 weekdayend=wde,
             )
@@ -712,13 +768,14 @@ class ParentalControlsService:
                 await self._client.del_time_condition(weekend_sched.voipms_tc_id)
             wds_we, wde_we = _weekday_params(ScheduleType.WEEKEND)
             we_result = await self._client.set_time_condition(
-                name=f"HB_{did}_weekend",
+                name=_tc_name(did, ScheduleType.WEEKEND),
                 routing_match=f"account:{sub_id}",
                 routing_nomatch=final_nomatch,
-                starthour=f"{weekend_sched.active_start.hour:02d}",
-                startminute=f"{weekend_sched.active_start.minute:02d}",
-                endhour=f"{weekend_sched.active_end.hour:02d}",
-                endminute=f"{weekend_sched.active_end.minute:02d}",
+                **_tc_hours(
+                    weekend_sched.active_start,
+                    weekend_sched.active_end,
+                    controls.timezone,
+                ),
                 weekdaystart=wds_we,
                 weekdayend=wde_we,
             )
@@ -729,13 +786,14 @@ class ParentalControlsService:
                 await self._client.del_time_condition(weekday_sched.voipms_tc_id)
             wds, wde = _weekday_params(ScheduleType.WEEKDAY)
             tc_result = await self._client.set_time_condition(
-                name=f"HB_{did}_weekday",
+                name=_tc_name(did, ScheduleType.WEEKDAY),
                 routing_match=f"account:{sub_id}",
                 routing_nomatch=f"tc:{we_result.timecondition}",
-                starthour=f"{weekday_sched.active_start.hour:02d}",
-                startminute=f"{weekday_sched.active_start.minute:02d}",
-                endhour=f"{weekday_sched.active_end.hour:02d}",
-                endminute=f"{weekday_sched.active_end.minute:02d}",
+                **_tc_hours(
+                    weekday_sched.active_start,
+                    weekday_sched.active_end,
+                    controls.timezone,
+                ),
                 weekdaystart=wds,
                 weekdayend=wde,
             )

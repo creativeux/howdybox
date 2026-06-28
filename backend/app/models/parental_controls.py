@@ -39,6 +39,11 @@ class ParentalControls(SQLModel, table=True):
         default=AfterHoursAction.VOICEMAIL, sa_type=AutoString()
     )
     allow_all_callers: bool = Field(default=False)
+    # IANA timezone of the phone's physical location. Schedule windows are
+    # stored as naive local times in this zone and converted to VoIP.ms's
+    # reference clock (US Eastern) before pushing time conditions. See
+    # app/schedule_timezone.py and CD-006.
+    timezone: str = Field(default="America/New_York")
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
