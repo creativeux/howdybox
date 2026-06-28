@@ -16,6 +16,7 @@ from app.models.diagnostics import (
     VoipMsTimeCondition,
 )
 from app.models.parental_controls import AllowedContact, ParentalControls, PhoneSchedule
+from app.schedule_timezone import resolve_zone
 
 logger = logging.getLogger(__name__)
 
@@ -161,20 +162,20 @@ class DiagnosticsRepository:
     def _is_in_active_window(
         self,
         schedules: list[PhoneSchedule],
+        tz_name: str,
         now: datetime | None = None,
     ) -> bool:
         """Check if the current time falls within any schedule window.
 
-        Schedule times are naive local times entered by the user, so we
-        compare against server local time.  This assumes the server is
-        colocated with the phone.  For proper support, a per-DID timezone
-        field is needed — timezone should be based on where the phone is
-        physically located, not the server or the user's browser (see CD-006).
+        Schedule times are naive local times in the phone line's own timezone
+        (``tz_name``), so "now" is evaluated in that zone — not server time
+        (which on a UTC host is wrong) and not VoIP.ms's Eastern clock.
+        Overnight windows (start > end) are supported.
         """
         if not schedules:
             return True  # No schedules = always active
         if now is None:
-            now = datetime.now()
+            now = datetime.now(resolve_zone(tz_name))
         current_time = now.time()
         weekday = now.weekday()  # 0=Mon, 6=Sun
         is_weekend = weekday >= 5
@@ -185,7 +186,11 @@ class DiagnosticsRepository:
                 continue
             if stype == "weekend" and not is_weekend:
                 continue
-            if sched.active_start <= current_time < sched.active_end:
+            if sched.active_start <= sched.active_end:
+                if sched.active_start <= current_time < sched.active_end:
+                    return True
+            # Overnight window (e.g. 20:00–07:00): active across midnight.
+            elif current_time >= sched.active_start or current_time < sched.active_end:
                 return True
         return False
 
@@ -208,5 +213,5 @@ class DiagnosticsRepository:
                 for s in schedules
             ],
             after_hours_action=controls.after_hours_action,
-            in_active_window=self._is_in_active_window(schedules),
+            in_active_window=self._is_in_active_window(schedules, controls.timezone),
         )
