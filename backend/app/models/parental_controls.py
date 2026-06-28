@@ -60,6 +60,9 @@ class AllowedContact(SQLModel, table=True):
     did: str = Field(index=True)
     phone_number: str
     display_name: str
+    # Emergency contacts ring any hour (bypass the schedule); regular allowed
+    # contacts are subject to operating hours. See app/services/parental_controls.
+    emergency: bool = Field(default=False)
     voipms_filtering_id: str = Field(default="")
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
@@ -152,6 +155,7 @@ class AddContactRequest(BaseModel):
 
     phone_number: str = Field(min_length=1)
     display_name: str = Field(min_length=1, max_length=100)
+    emergency: bool = False
 
     @field_validator("phone_number", "display_name", mode="before")
     @classmethod
@@ -159,6 +163,18 @@ class AddContactRequest(BaseModel):
         if isinstance(v, str):
             return v.strip()
         return v
+
+
+class SetContactEmergencyRequest(BaseModel):
+    """Request body for PUT /contacts/{id}/emergency."""
+
+    emergency: bool
+
+
+class SetTimezoneRequest(BaseModel):
+    """Request body for PUT /timezone."""
+
+    timezone: str = Field(min_length=1)
 
 
 class ScheduleInput(BaseModel):
@@ -219,6 +235,7 @@ class ContactResponse(BaseModel):
     id: str
     phone_number: str
     display_name: str
+    emergency: bool
     created_at: str
 
 
@@ -239,8 +256,37 @@ class ControlsStatusResponse(BaseModel):
     voicemail_id: str
     after_hours_action: AfterHoursAction
     allow_all_callers: bool
+    timezone: str
     contacts: list[ContactResponse]
     schedules: list[ScheduleResponse]
+
+
+class TimezoneOption(BaseModel):
+    """A selectable phone-line timezone (IANA id + display label)."""
+
+    id: str
+    label: str
+
+
+# Curated North-American timezones (VoIP.ms serves US/Canada). Each id is an
+# IANA zone; conversion to VoIP.ms's US Eastern clock is handled at push time.
+SUPPORTED_TIMEZONES: list[TimezoneOption] = [
+    TimezoneOption(id="America/New_York", label="Eastern (New York)"),
+    TimezoneOption(id="America/Chicago", label="Central (Chicago)"),
+    TimezoneOption(id="America/Denver", label="Mountain (Denver)"),
+    TimezoneOption(id="America/Phoenix", label="Mountain - no DST (Phoenix)"),
+    TimezoneOption(id="America/Los_Angeles", label="Pacific (Los Angeles)"),
+    TimezoneOption(id="America/Anchorage", label="Alaska (Anchorage)"),
+    TimezoneOption(id="Pacific/Honolulu", label="Hawaii (Honolulu)"),
+    TimezoneOption(id="America/Toronto", label="Eastern - Canada (Toronto)"),
+    TimezoneOption(id="America/Winnipeg", label="Central - Canada (Winnipeg)"),
+    TimezoneOption(id="America/Edmonton", label="Mountain - Canada (Edmonton)"),
+    TimezoneOption(id="America/Vancouver", label="Pacific - Canada (Vancouver)"),
+    TimezoneOption(id="America/Halifax", label="Atlantic (Halifax)"),
+    TimezoneOption(id="America/St_Johns", label="Newfoundland (St. John's)"),
+]
+
+SUPPORTED_TIMEZONE_IDS: frozenset[str] = frozenset(tz.id for tz in SUPPORTED_TIMEZONES)
 
 
 class ContactListResponse(BaseModel):

@@ -7,6 +7,8 @@ from sqlmodel import Session
 
 from app.clients.voipms import VoipMsClient
 from app.models.parental_controls import (
+    SUPPORTED_TIMEZONE_IDS,
+    SUPPORTED_TIMEZONES,
     AfterHoursAction,
     AllowedContact,
     AlreadyDisabledError,
@@ -21,6 +23,7 @@ from app.models.parental_controls import (
     ScheduleInput,
     ScheduleResponse,
     ScheduleType,
+    TimezoneOption,
     VoicemailOption,
     normalize_phone_number,
 )
@@ -65,6 +68,7 @@ def _contact_to_response(contact: AllowedContact) -> ContactResponse:
         id=str(contact.id),
         phone_number=contact.phone_number,
         display_name=contact.display_name,
+        emergency=contact.emergency,
         created_at=contact.created_at.isoformat(),
     )
 
@@ -178,6 +182,7 @@ class ParentalControlsService:
             voicemail_id=controls.voicemail_id,
             after_hours_action=controls.after_hours_action,
             allow_all_callers=controls.allow_all_callers,
+            timezone=controls.timezone,
             contacts=[_contact_to_response(c) for c in contacts],
             schedules=[_schedule_to_response(s) for s in schedules],
         )
@@ -372,24 +377,80 @@ class ParentalControlsService:
             total=len(contacts),
         )
 
+    def _entry_tc_routing(self, did: str) -> str | None:
+        """Routing string for the DID's operating-hours entry time condition.
+
+        Returns ``tc:<id>`` for the weekday TC (or the single TC), or None when
+        no schedules exist (no hours to enforce).
+        """
+        schedules = self._repo.get_schedules(did)
+        if not schedules:
+            return None
+        if len(schedules) == 1:
+            tc_id = schedules[0].voipms_tc_id
+            return f"tc:{tc_id}" if tc_id else None
+        for s in schedules:
+            if s.schedule_type == ScheduleType.WEEKDAY and s.voipms_tc_id:
+                return f"tc:{s.voipms_tc_id}"
+        return None
+
+    def _contact_routing(
+        self, did: str, controls: ParentalControls, emergency: bool
+    ) -> str:
+        """Where a contact's CallerID filter should route.
+
+        Emergency → straight to the sub-account (rings any hour). Otherwise →
+        the operating-hours time condition (or the sub-account when there are no
+        schedules, i.e. always-on). When controls are disabled the time
+        conditions don't exist in VoIP.ms (their tc ids are stale), so route to
+        the sub-account; re-enabling re-pushes filters to the live TCs.
+        """
+        if not emergency and controls.enabled:
+            tc_routing = self._entry_tc_routing(did)
+            if tc_routing:
+                return tc_routing
+        return f"account:{controls.sub_account_id}"
+
+    async def _refresh_contact_filters(
+        self, did: str, controls: ParentalControls
+    ) -> None:
+        """Re-push every contact's CallerID filter to its correct routing.
+
+        Non-emergency filters must follow the current entry TC id, which changes
+        whenever schedules are recreated; emergency filters always hit the
+        sub-account. Called after the DID/time-condition routing is (re)built.
+        """
+        for contact in self._repo.get_contacts(did):
+            routing = self._contact_routing(did, controls, contact.emergency)
+            if contact.voipms_filtering_id:
+                await self._client.del_caller_id_filtering(contact.voipms_filtering_id)
+            result = await self._client.set_caller_id_filtering(
+                callerid=contact.phone_number,
+                did=did,
+                routing=routing,
+                note=contact.display_name,
+            )
+            self._repo.update_contact_filtering_id(contact.id, result.filtering)
+
     async def add_contact(
         self,
         did: str,
         phone_number: str,
         display_name: str,
+        emergency: bool = False,
     ) -> ContactResponse:
         controls = self._repo.get_controls(did)
         if controls is None:
             raise NotConfiguredError(did)
 
         normalized = normalize_phone_number(phone_number)
-        contact = self._repo.add_contact(did, normalized, display_name)
+        contact = self._repo.add_contact(did, normalized, display_name, emergency)
 
         try:
             result = await self._client.set_caller_id_filtering(
                 callerid=normalized,
                 did=did,
-                routing=f"account:{controls.sub_account_id}",
+                routing=self._contact_routing(did, controls, emergency),
                 note=display_name,
             )
             self._repo.update_contact_filtering_id(contact.id, result.filtering)
@@ -405,6 +466,51 @@ class ParentalControlsService:
             raise
 
         return _contact_to_response(contact)
+
+    async def set_contact_emergency(
+        self, did: str, contact_id: str, emergency: bool
+    ) -> ContactResponse:
+        controls = self._repo.get_controls(did)
+        if controls is None:
+            raise NotConfiguredError(did)
+
+        parsed_id = uuid.UUID(contact_id)
+        contact = self._repo.get_contact_by_id(parsed_id)
+        # Tenant isolation: the contact must belong to this DID (mirrors
+        # remove_contact). The route only proves the caller owns `did`.
+        if contact is None or contact.did != did:
+            msg = "Contact not found"
+            raise ValueError(msg)
+
+        try:
+            self._repo.update_contact_emergency(parsed_id, emergency)
+
+            # Re-push this contact's filter with the new routing.
+            if contact.voipms_filtering_id:
+                await self._client.del_caller_id_filtering(contact.voipms_filtering_id)
+            result = await self._client.set_caller_id_filtering(
+                callerid=contact.phone_number,
+                did=did,
+                routing=self._contact_routing(did, controls, emergency),
+                note=contact.display_name,
+            )
+            self._repo.update_contact_filtering_id(parsed_id, result.filtering)
+            self._session.commit()
+        except Exception:
+            self._session.rollback()
+            logger.warning(
+                "Failed during set_contact_emergency for DID %s; "
+                "VoIP.ms may have been partially modified",
+                did,
+                exc_info=True,
+            )
+            raise
+
+        updated = self._repo.get_contact_by_id(parsed_id)
+        if updated is None:
+            msg = "Contact not found"
+            raise ValueError(msg)
+        return _contact_to_response(updated)
 
     async def remove_contact(self, did: str, contact_id: str) -> None:
         controls = self._repo.get_controls(did)
@@ -654,6 +760,37 @@ class ParentalControlsService:
 
         return await self.get_status(did)
 
+    def get_supported_timezones(self) -> list[TimezoneOption]:
+        """Curated list of selectable phone-line timezones."""
+        return SUPPORTED_TIMEZONES
+
+    async def set_timezone(self, did: str, timezone: str) -> ControlsStatusResponse:
+        controls = self._repo.get_controls(did)
+        if controls is None:
+            raise NotConfiguredError(did)
+        if timezone not in SUPPORTED_TIMEZONE_IDS:
+            msg = "Unsupported timezone"
+            raise ValueError(msg)
+
+        try:
+            updated = self._repo.update_timezone(did, timezone)
+            # Re-push schedules converted to the new zone (also refreshes
+            # contact filters). Rejects windows that now wrap midnight.
+            if updated.enabled:
+                await self._update_did_routing_for_schedules(did, updated)
+            self._session.commit()
+        except Exception:
+            self._session.rollback()
+            logger.warning(
+                "Failed during set_timezone for DID %s; "
+                "VoIP.ms may have been partially modified",
+                did,
+                exc_info=True,
+            )
+            raise
+
+        return await self.get_status(did)
+
     async def sync_config(self, did: str) -> None:
         """Re-push full parental controls configuration to VoIP.ms.
 
@@ -714,6 +851,7 @@ class ParentalControlsService:
         if not schedules:
             routing = _no_schedule_routing(allow_all, sub_id, vm_id)
             await self._client.set_did_routing(did=did, routing=routing)
+            await self._refresh_contact_filters(did, controls)
             return
 
         # Convert every window up front so a midnight-wrapping schedule raises
@@ -745,6 +883,7 @@ class ParentalControlsService:
             await self._client.set_did_routing(
                 did=did, routing=f"tc:{tc_result.timecondition}"
             )
+            await self._refresh_contact_filters(did, controls)
             return
 
         # Two schedules (weekday + weekend):
@@ -804,6 +943,7 @@ class ParentalControlsService:
                 did=did,
                 routing=f"tc:{tc_result.timecondition}",
             )
+            await self._refresh_contact_filters(did, controls)
         else:
             logger.error(
                 "Unexpected schedule state for DID %s: weekday=%s, weekend=%s",

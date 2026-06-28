@@ -16,6 +16,7 @@
 - `2026-03-05` — VoIP.ms API analysis complete. Key APIs: CallerIDFiltering, TimeCondition, DID routing, sub-account lock_international.
 - `2026-03-05` — Key decision: allowlist-only mode for MVP. Inbound non-allowlisted → voicemail. Outbound restrictions deferred (rotary phone friction sufficient).
 - `2026-03-05` — Key decision: time-of-day applies to all calls (no bypass for specific contacts in MVP).
+  - **SUPERSEDED 2026-06-28** by `specs/2026-06-28_feature_timezoneAndTrustedCallers/`: contacts marked **emergency** bypass operating hours (ring any hour); regular allowed contacts remain subject to the schedule.
 - `2026-03-05` — Key decision: lock_international included in this feature scope.
 - `2026-03-05` — Requirements drafted → `requirements.md`
 - `2026-03-05` — High-level plan drafted → `plan.md`
