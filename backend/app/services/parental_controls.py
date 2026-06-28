@@ -716,6 +716,13 @@ class ParentalControlsService:
             await self._client.set_did_routing(did=did, routing=routing)
             return
 
+        # Convert every window up front so a midnight-wrapping schedule raises
+        # before any VoIP.ms del/set call — no partial state. This guards the
+        # entry points that don't pre-validate (set_after_hours_action,
+        # sync_config), not just set_schedules.
+        for sched in schedules:
+            _tc_hours(sched.active_start, sched.active_end, controls.timezone)
+
         after_hours = controls.after_hours_action
 
         # Single schedule: DID → tc:<id>
