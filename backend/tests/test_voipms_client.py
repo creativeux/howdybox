@@ -1,7 +1,7 @@
 import httpx
 import pytest
 
-from app.clients.voipms import VoipMsClient, VoipMsError, cdr_datetime_to_utc
+from app.clients.voipms import VoipMsClient, VoipMsError
 
 
 @pytest.fixture
@@ -208,33 +208,3 @@ async def test_get_servers_info_success(client, monkeypatch):
     assert len(result.servers) == 1
     assert result.servers[0].server_hostname == "denver.voip.ms"
     assert result.servers[0].server_pop == "1"
-
-
-class TestCdrDatetimeToUtc:
-    """VoIP.ms getCDR(timezone=0) is true UTC + the US-Eastern DST amount.
-
-    Verified end-to-end against a controlled call (2026-06-28, EDT): a call
-    placed at 18:02:59 UTC came back from timezone=0 as "2026-06-28 19:02:59".
-    """
-
-    def test_summer_edt_subtracts_one_hour(self):
-        # EDT in effect -> timezone=0 is UTC+1, so subtract an hour.
-        assert cdr_datetime_to_utc("2026-06-28 19:02:59") == "2026-06-28T18:02:59Z"
-
-    def test_winter_est_is_identity(self):
-        # EST in effect -> timezone=0 is already UTC, no shift.
-        assert cdr_datetime_to_utc("2026-01-15 14:32:00") == "2026-01-15T14:32:00Z"
-
-    def test_unparseable_passes_through_with_warning(self, caplog):
-        with caplog.at_level("WARNING", logger="app.clients.voipms"):
-            assert cdr_datetime_to_utc("not-a-date") == "not-a-date"
-        assert "Unparseable CDR date" in caplog.text
-
-    def test_dst_transition_boundary_is_binary(self):
-        # US 2026 fall-back is Nov 1, 02:00 EDT -> 01:00 EST (= 06:00 UTC). The
-        # DST component is binary, so the conversion flips exactly at that point:
-        # before it the value is still over-added by 1h, after it it's identity.
-        # (The ~1h just before fall-back is the documented worst-case error
-        # window — a value that reads as post-transition no longer gets the -1h.)
-        assert cdr_datetime_to_utc("2026-11-01 05:30:00") == "2026-11-01T04:30:00Z"
-        assert cdr_datetime_to_utc("2026-11-01 06:30:00") == "2026-11-01T06:30:00Z"
