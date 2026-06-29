@@ -8,6 +8,7 @@ normalization. Implements the provider-agnostic ``CdrRepository`` protocol.
 import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
+from typing import cast
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -22,7 +23,7 @@ from app.models.cdr import (
     VoipMsCDRResponse,
 )
 from app.repositories.protocols import CallLookupError, CdrRepository
-from app.services.routing import resolve_did_to_sub_account
+from app.repositories.voipms_routing import resolve_did_to_sub_account
 
 logger = logging.getLogger(__name__)
 
@@ -142,13 +143,22 @@ class VoipMsCdrRepository(CdrRepository):
 
         errors = [r for r in results if isinstance(r, BaseException)]
         if errors:
+            primary = errors[0]
+            # Provider failure detail belongs in logs only, never in the HTTP
+            # response (the router keeps responses generic).
+            logger.warning("CDR fetch failed: %s", primary)
             if len(errors) > 1:
                 logger.debug("Multiple CDR fetch errors; secondary: %s", errors[1])
-            raise _classify_error(errors[0]) or errors[0]
+            classified = _classify_error(primary)
+            if classified is not None:
+                raise classified from primary
+            raise primary
 
-        incoming_raw, outgoing_raw = results
-        assert isinstance(incoming_raw, VoipMsCDRResponse)  # narrowed by error check
-        assert isinstance(outgoing_raw, VoipMsCDRResponse)
+        # The error filter above guarantees both results are responses, not
+        # exceptions; cast to narrow for the type checker (no runtime effect, so
+        # unaffected by `python -O`, unlike a bare assert).
+        incoming_raw = cast(VoipMsCDRResponse, results[0])
+        outgoing_raw = cast(VoipMsCDRResponse, results[1])
 
         if did:
             incoming = [e for e in incoming_raw.cdr if e.destination == did]

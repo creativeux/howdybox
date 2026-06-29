@@ -1,4 +1,8 @@
-"""Shared helpers for resolving DID routing to sub-accounts."""
+"""VoIP.ms DID-routing helpers — provider-scoped translation, shared by repositories.
+
+Lives in the repository layer because it speaks VoIP.ms (routing strings, time
+conditions, ``VoipMsClient``); services consume it downward, never the reverse.
+"""
 
 import logging
 
