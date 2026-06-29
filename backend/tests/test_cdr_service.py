@@ -27,7 +27,7 @@ class FakeCdrRepository(CdrRepository):
     def __init__(self, calls: list[CallRecord]) -> None:
         self.calls = calls
         self.closed = False
-        self.fetch_kwargs: dict = {}
+        self.fetch_kwargs: dict[str, str | None] = {}
 
     async def fetch_calls(self, *, date_from, date_to, did) -> list[CallRecord]:
         self.fetch_kwargs = {"date_from": date_from, "date_to": date_to, "did": did}

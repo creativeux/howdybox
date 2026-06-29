@@ -17,7 +17,7 @@ from app.models.diagnostics import (
 )
 from app.repositories.diagnostics import DiagnosticsRepository, build_pop_map
 from app.repositories.parental_controls import ParentalControlsRepository
-from app.services.routing import resolve_did_to_sub_account
+from app.repositories.voipms_routing import resolve_did_to_sub_account
 
 logger = logging.getLogger(__name__)
 
