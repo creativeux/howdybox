@@ -1,0 +1,86 @@
+# Trace Log — Complete the Provider-Scoped Repository Rollout
+
+**Feature**: `providerScopedRollout`
+**Type**: refactor (architectural consistency)
+**Created**: 2026-06-29
+**Status**: Planning
+
+## Summary
+
+CDR was migrated to the provider-scoped layering as the reference vertical
+(spec `2026-06-28_feature_providerScopedRepositories`, shipped on
+`feat/provider-scoped-repositories` / PR #27). The enforced standard
+(`backend-layered-architecture.md`) has already been rewritten to the new model.
+The codebase is now in an **interim state**: CDR conforms, the standard says one
+thing, and six other service/repository pairs still follow the old "service owns
+the client" layering. This effort finishes the rollout so the standard is
+applied consistently everywhere.
+
+## Active Personas
+
+- **Architect** — layer boundaries, the write/command repository pattern (CDR
+  was read-only and left this undefined), ABC/protocol design, DI wiring.
+- **QA** — behavior-preservation strategy: provider-free service tests,
+  mocked-client repository tests, regression coverage for write-heavy paths.
+
+## Capabilities / Tools
+
+- No browser/UI work — backend-only refactor. `/api/*` contracts unchanged.
+- Quality gate per project memory: `ruff check` + `ruff format --check` + full
+  `pytest` suite must pass per wave (non-negotiable).
+
+## Key Decisions
+
+- **2026-06-29** — Scope: convert **all** remaining pairs (no permanent
+  deferral), sequenced **easy→hard in waves**, each wave its own PR. Chosen over
+  "defer the giants" and "all-at-once".
+- **2026-06-29** — `snapshot.py` stays **exempt** (deliberate raw-capture of
+  verbatim provider state), as already documented in the standard.
+- **2026-06-29** — The standard doc is already reconciled; this effort only
+  *extends* it with a write/command subsection and trims the migration note as
+  pairs convert.
+
+## Session Log
+
+- 2026-06-29 — Planning session opened. Inventoried interim state (6 pairs +
+  snapshot exemption). Personas: Architect, QA. Scope: phased easy→hard.
+  Drafted `requirements.md` and `plan.md`. Next: `/glados:spec-feature` per wave.
+- 2026-06-29 — Spec session: drafted `spec.md` for **Wave 1** (balance,
+  voipms_account→rename, diagnostics). Corrected the plan's framing — Wave 1 is
+  all reads, so the write/command pattern is *designed* here and *implemented* in
+  Wave 2. Surfaced the `AccountService` name collision. Ran persona review +
+  standards gate (below).
+
+## Persona Review — Wave 1 Spec
+
+**Architect**: Spec fits the established CDR pattern; ABCs in `protocols.py`,
+client-owning repos, provider-free services — consistent. One gap found and
+**fixed in-spec**: the diagnostics conversion must split the existing
+`DiagnosticsRepository` translation helpers by data source — *provider*
+translation moves into the VoIP.ms repo, but *DB-domain* translation
+(`to_parental_controls_summary` / timezone-aware `_is_in_active_window`) must
+stay on the service/DB side, not in a provider translator. Naming collision
+(`AccountService` ×2) correctly flagged for rename. `ProviderLookupError` vs
+`CallLookupError` overlap accepted as a documented follow-up (no CDR churn this
+wave). **Approves** with the fix applied.
+
+**QA**: Behavior-preservation strategy is sound — existing router tests as the
+regression oracle, unchanged. Correctly identifies the **coverage gaps**
+(no balance service/router tests, no voipms_account tests) and requires filling
+them. Highest-risk behavior — diagnostics graceful degradation under partial
+gather failure — is explicitly called out for an assertion. Adds: ensure a test
+covers `close()` firing on the error/`finally` path for each converted service.
+**Approves**; the `close()`-on-error assertion folded into the test plan intent.
+
+## Standards Gate Report (pre-implementation)
+
+| Standard | Scope | Severity | Verdict |
+|---|---|---|---|
+| backend-layered-architecture | backend | must | ✅ PASSES — this spec's purpose is to extend conformance; adds the writes/commands subsection |
+| timezone-strategy | backend | must | ✅ PASSES — diagnostics tz logic kept on DB/service side (per Architect fix), not moved into a provider repo |
+| quality-gate | all | must | ✅ PASSES — full ruff+pytest gate mandated per wave |
+| type-flow | api/backend/frontend | must | ✅ PASSES — no API types or response schema change; Python source of truth unchanged |
+| auth-strategy | backend/frontend/api | must | ✅ PASSES — not touched |
+| frontend-state-management | frontend | must | ➖ N/A — backend-only |
+
+No `❌ VIOLATION`. Gate **passes** → cleared for implementation.
