@@ -30,4 +30,6 @@
 - `2026-06-28` — **Verification**: full backend suite **659 passed**; `ruff check` + `ruff format --check` clean. Leak check: `services/cdr.py` has zero `VoipMs*`/`get_cdr`/`timezone`/`httpx` references. Live end-to-end via the new stack confirms correct UTC (12:02:59 PM MT call → `18:02:59Z`). No frontend/codegen change (response schema identical).
 - `2026-06-28` — **Follow-up noted**: `resolve_did_to_sub_account`/`extract_sub_account_from_routing` live in `services/routing.py` but are VoIP.ms provider helpers used by cdr/diagnostics/snapshot. The CDR repository imports them from `services/` (minor layering smell, no cycle). Relocate to a provider-helper module when migrating diagnostics/snapshot.
 
+- `2026-06-28` — **Interface enforcement (feedback)**: switched `CdrRepository` from `typing.Protocol` to an `abc.ABC` with `@abstractmethod`s so the contract is enforced at runtime (missing method ⇒ `TypeError` on instantiation, caught by pytest — the repo's gate runs no static type checker). `VoipMsCdrRepository` and the test `FakeCdrRepository` now explicitly subclass it; added `TestContractEnforcement` (subclass check + incomplete-impl rejection). Updated the standard + spec wording from "Protocol" to "ABC/interface". 661 passed.
+
 ## Status: IMPLEMENTED & VERIFIED — CDR reference vertical complete

@@ -113,23 +113,26 @@ faithfully.
 
 ## Reference Implementation: CDR Vertical
 
-### 1. Domain contract — `CdrRepository` protocol
+### 1. Domain contract — `CdrRepository` interface (ABC)
 
 New module `app/repositories/protocols.py` (home for HowdyBox-owned repository
-contracts):
+contracts). An `abc.ABC` is used (not `typing.Protocol`) so conformance is
+runtime-enforced — see Open Decisions:
 
 ```python
-from typing import Protocol
+from abc import ABC, abstractmethod
 from app.models.cdr import CallRecord
 
-class CdrRepository(Protocol):
+class CdrRepository(ABC):
     """Fetches call records for a line, already translated to HowdyBox UTC
     domain models. Implementations are provider-scoped."""
 
+    @abstractmethod
     async def fetch_calls(
         self, *, date_from: str, date_to: str, did: str | None
     ) -> list[CallRecord]: ...
 
+    @abstractmethod
     async def close(self) -> None: ...
 ```
 
@@ -314,8 +317,12 @@ the implementation PR, not this spec.
 
 ## Open Decisions (defaults chosen)
 
-- **Protocol vs ABC** → `typing.Protocol` (structural, lightweight, no inheritance
-  coupling). Use `@runtime_checkable` only if a runtime conformance test needs it.
+- **Protocol vs ABC** → `abc.ABC` with `@abstractmethod`. Chosen over
+  `typing.Protocol` for **runtime-enforced** conformance: a provider repository
+  must explicitly subclass and implement every method or Python refuses to
+  instantiate it (`TypeError`), which the pytest gate catches. (A bare `Protocol`
+  is only verified by a static type checker, which this repo's CI does not run.)
+  Concrete repos and the test fake subclass `CdrRepository`.
 - **Repository owns the fetch** (not just translation) → yes; the repository is
   the data gateway. This is the core inversion vs. the old standard.
 - **`compute_stats`/`format_duration` placement** → HowdyBox domain (service /

@@ -11,7 +11,7 @@ from app.models.cdr import (
     VoipMsCDRResponse,
 )
 from app.repositories.cdr import VoipMsCdrRepository, _cdr_datetime_to_utc
-from app.repositories.protocols import CallLookupError
+from app.repositories.protocols import CallLookupError, CdrRepository
 
 
 def _entry(**overrides) -> VoipMsCDREntry:
@@ -148,3 +148,20 @@ class TestFetchCalls:
         client = AsyncMock(spec=VoipMsClient)
         await VoipMsCdrRepository(client).close()
         client.close.assert_awaited_once()
+
+
+class TestContractEnforcement:
+    def test_voipms_repo_is_a_cdr_repository(self):
+        assert issubclass(VoipMsCdrRepository, CdrRepository)
+
+    def test_incomplete_implementation_cannot_be_instantiated(self):
+        # The ABC enforces the contract at runtime: a provider repository that
+        # forgets a method can't be constructed at all.
+        class BrokenCdrRepository(CdrRepository):
+            async def fetch_calls(self, *, date_from, date_to, did):
+                return []
+
+            # close() intentionally not implemented
+
+        with pytest.raises(TypeError, match="abstract"):
+            BrokenCdrRepository()
