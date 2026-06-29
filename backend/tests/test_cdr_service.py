@@ -1,6 +1,7 @@
 import pytest
 
 from app.models.cdr import CallDirection, CallDisposition, CallRecord
+from app.repositories.protocols import CdrRepository
 from app.services.cdr import CDRService, compute_stats
 
 
@@ -19,7 +20,7 @@ def _call(**overrides) -> CallRecord:
     return CallRecord(**defaults)
 
 
-class FakeCdrRepository:
+class FakeCdrRepository(CdrRepository):
     """In-memory CdrRepository — lets the service be tested with zero provider
     knowledge."""
 

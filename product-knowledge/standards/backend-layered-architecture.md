@@ -12,10 +12,10 @@ HowdyBox-centric** and **repositories are provider-scoped translators**:
 
 ```
 Router → Service (HowdyBox domain)
-              │  depends on a Protocol
+              │  depends on an interface (ABC)
               ▼
-        <Concern>Repository (Protocol)        ← HowdyBox-owned contract
-              ▲ implements
+        <Concern>Repository (ABC)             ← HowdyBox-owned contract
+              ▲ subclasses
         <Provider><Concern>Repository         ← provider-scoped
               │  owns
               ▼
@@ -42,15 +42,17 @@ protocol, with **zero service changes**.
 - Converts provider inputs (HowdyBox terms — a DID, a date range) into provider
   calls, and provider responses into **HowdyBox domain models**, including
   timezone normalization, unit conversion, and provider quirks.
-- Implements a **provider-agnostic Protocol** (in `app/repositories/protocols.py`)
-  that HowdyBox owns.
+- Subclasses a **provider-agnostic interface** — an `abc.ABC` with
+  `@abstractmethod`s, in `app/repositories/protocols.py` — that HowdyBox owns.
+  The ABC enforces the contract at runtime (a missing method ⇒ `TypeError` on
+  instantiation), so an incomplete provider repository fails in the test suite.
 - Raises **domain-level errors** (e.g., `CallLookupError`), never provider
   exceptions.
 - Handles DB reads/writes where a feature persists state.
 
 ### Service (`app/services/`)
-- **HowdyBox-centric business logic.** Depends only on a repository Protocol
-  (injected); never on a client or a provider type.
+- **HowdyBox-centric business logic.** Depends only on a repository interface
+  (the ABC, injected); never on a client or a provider type.
 - Owns policy, filtering, aggregation/stats, response assembly, and any
   cross-provider orchestration.
 - Contains **no** provider method names, `timezone=` arguments, or `VoipMs*`
@@ -63,14 +65,15 @@ protocol, with **zero service changes**.
 - `VoipMs*` (and any provider) request/response types appear **only** in that
   provider's client and its repositories — never in a service, router, or API
   response schema.
-- Services import repository **protocols**, not concrete repositories or clients.
+- Services import repository **interfaces** (the ABCs), not concrete repositories
+  or clients.
 - A repository may import its client; a service may **not** import a client.
 - Each layer is independently testable: services with a fake repository (no
   provider mocking), repositories with a mocked client.
 
 ## Worked example — CDR
 
-- `app/repositories/protocols.py` — `CdrRepository` protocol + `CallLookupError`.
+- `app/repositories/protocols.py` — `CdrRepository` ABC + `CallLookupError`.
 - `app/repositories/cdr.py::VoipMsCdrRepository` — owns `VoipMsClient`;
   `fetch_calls()` resolves the DID, requests `getCDR(timezone=0)`, filters,
   normalizes timestamps to UTC, and returns `CallRecord`s.
@@ -82,7 +85,7 @@ protocol, with **zero service changes**.
 ## Adding a provider
 
 1. Write `<Provider>Client` (raw I/O).
-2. Write `<Provider><Concern>Repository` implementing the existing protocol
+2. Write `<Provider><Concern>Repository` subclassing the existing interface (ABC)
    (translate its shapes → the same HowdyBox domain models; raise the same domain
    errors).
 3. Pick the provider in the router/DI. The service and routers are untouched.

@@ -1,11 +1,18 @@
 """HowdyBox-owned repository contracts (provider-agnostic).
 
-Services depend on these protocols, never on a concrete provider repository or
-client. Each provider supplies an implementation that translates its own source
-content into HowdyBox domain models.
+Services depend on these abstract base classes, never on a concrete provider
+repository or client. Each provider supplies a subclass that translates its own
+source content into HowdyBox domain models.
+
+These are ``abc.ABC`` interfaces, not ``typing.Protocol``: a provider repository
+must explicitly subclass and implement every ``@abstractmethod``, or Python
+refuses to instantiate it (``TypeError``). That makes the contract enforced at
+runtime — and therefore by the test suite — not merely checked by an external
+type checker.
 """
 
-from typing import Literal, Protocol
+from abc import ABC, abstractmethod
+from typing import Literal
 
 from app.models.cdr import CallRecord
 
@@ -26,10 +33,11 @@ class CallLookupError(Exception):
         super().__init__(f"call lookup failed: {kind}")
 
 
-class CdrRepository(Protocol):
+class CdrRepository(ABC):
     """Fetches call records for a line, already translated to HowdyBox UTC
     domain models. Implementations are provider-scoped and own their client."""
 
+    @abstractmethod
     async def fetch_calls(
         self, *, date_from: str, date_to: str, did: str | None
     ) -> list[CallRecord]:
@@ -39,4 +47,5 @@ class CdrRepository(Protocol):
         ``CallLookupError`` on source failure."""
         ...
 
+    @abstractmethod
     async def close(self) -> None: ...

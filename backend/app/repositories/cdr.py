@@ -21,7 +21,7 @@ from app.models.cdr import (
     VoipMsCDREntry,
     VoipMsCDRResponse,
 )
-from app.repositories.protocols import CallLookupError
+from app.repositories.protocols import CallLookupError, CdrRepository
 from app.services.routing import resolve_did_to_sub_account
 
 logger = logging.getLogger(__name__)
@@ -104,7 +104,7 @@ def _classify_error(exc: BaseException) -> CallLookupError | None:
     return None
 
 
-class VoipMsCdrRepository:
+class VoipMsCdrRepository(CdrRepository):
     """Implements ``CdrRepository`` against VoIP.ms."""
 
     def __init__(self, client: VoipMsClient) -> None:
