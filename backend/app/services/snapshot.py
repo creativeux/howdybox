@@ -22,7 +22,7 @@ from app.models.snapshot import (
 )
 from app.repositories.parental_controls import ParentalControlsRepository
 from app.repositories.snapshot import SnapshotRepository
-from app.services.routing import extract_sub_account_from_routing
+from app.repositories.voipms_routing import extract_sub_account_from_routing
 
 logger = logging.getLogger(__name__)
 

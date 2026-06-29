@@ -1,19 +1,31 @@
-import logging
-from collections import Counter
+"""VoIP.ms CDR repository — the provider-scoped translator for call records.
 
-from app.clients.voipms import cdr_datetime_to_utc
+Owns the VoIP.ms client for call-detail lookups and converts VoIP.ms's response
+shapes into HowdyBox domain models (``CallRecord``), including timezone
+normalization. Implements the provider-agnostic ``CdrRepository`` protocol.
+"""
+
+import asyncio
+import logging
+from datetime import UTC, datetime, timedelta
+from typing import cast
+from zoneinfo import ZoneInfo
+
+import httpx
+
+from app.clients.voipms import VoipMsClient, VoipMsError
+from app.duration import format_duration
 from app.models.cdr import (
     CallDirection,
     CallDisposition,
     CallRecord,
-    CallStats,
-    TopCaller,
     VoipMsCDREntry,
     VoipMsCDRResponse,
 )
+from app.repositories.protocols import CallLookupError, CdrRepository
+from app.repositories.voipms_routing import resolve_did_to_sub_account
 
 logger = logging.getLogger(__name__)
-
 
 DISPOSITION_MAP: dict[str, CallDisposition] = {
     "ANSWERED": CallDisposition.ANSWERED,
@@ -22,18 +34,41 @@ DISPOSITION_MAP: dict[str, CallDisposition] = {
     "FAILED": CallDisposition.FAILED,
 }
 
+# --- CDR timestamp normalization (VoIP.ms-specific translation) ---------------
+#
+# VoIP.ms does not document what the getCDR ``timezone`` offset is relative to
+# (just "offset -12..13", no stated base, no DST mention). We request
+# ``timezone=0`` and empirically — verified end-to-end against a controlled call
+# (2026-06-28, summer): a call truly placed at 18:02:59 UTC came back as
+# ``19:02:59`` — ``timezone=0`` is true UTC PLUS the US-Eastern DST amount:
+#   * EDT (summer): timezone=0 == UTC+1
+#   * EST (winter): timezone=0 == UTC
+# That matches VoIP.ms's one documented DST commitment — "all VoIP.ms servers are
+# set to Eastern Standard Time and follow USA/Canada daylight saving" (wiki:
+# Time Conditions): their GMT/0 base over-adds the Eastern DST delta in summer.
+# So we recover true UTC by subtracting the US-Eastern DST offset in effect on
+# the call's date (transitions follow US dates — NOT Europe/London, which would
+# differ by an hour during the ~3 weeks/year US and UK DST disagree).
+_US_EASTERN = ZoneInfo("America/New_York")
+_CDR_DATETIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 
-def format_duration(seconds: int) -> str:
-    if seconds < 0:
-        seconds = 0
-    if seconds < 60:
-        return f"{seconds}s"
-    if seconds < 3600:
-        m, s = divmod(seconds, 60)
-        return f"{m}m {s}s"
-    h, remainder = divmod(seconds, 3600)
-    m = remainder // 60
-    return f"{h}h {m}m"
+
+def _cdr_datetime_to_utc(raw_date: str) -> str:
+    """Convert a VoIP.ms getCDR datetime (requested at timezone=0) to UTC ISO 8601.
+
+    Returns the input unchanged if it can't be parsed, so one malformed record
+    never breaks the whole call log.
+    """
+    try:
+        naive = datetime.strptime(raw_date, _CDR_DATETIME_FORMAT)
+    except ValueError:
+        logger.warning("Unparseable CDR date '%s'; passing through", raw_date)
+        return raw_date
+    # The naive value is within 1h of true UTC, so reading US-Eastern DST off it
+    # (treated as UTC) is correct except within ~1h of a DST transition.
+    approx = naive.replace(tzinfo=UTC)
+    dst_overadd = approx.astimezone(_US_EASTERN).dst() or timedelta(0)
+    return (approx - dst_overadd).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _safe_seconds(entry: VoipMsCDREntry) -> int:
@@ -55,54 +90,98 @@ def _map_disposition(raw: str) -> CallDisposition:
     return mapped
 
 
-class CDRRepository:
-    def _entry_to_call_record(
-        self, entry: VoipMsCDREntry, direction: CallDirection
-    ) -> CallRecord:
+def _classify_error(exc: BaseException) -> CallLookupError | None:
+    """Translate a provider failure into a HowdyBox ``CallLookupError``.
+
+    Returns ``None`` for non-provider errors, which should propagate unchanged
+    (and surface as a generic 500 at the router).
+    """
+    if isinstance(exc, httpx.TimeoutException):
+        return CallLookupError("timeout")
+    if isinstance(exc, VoipMsError):
+        return CallLookupError("upstream")
+    if isinstance(exc, httpx.HTTPError):
+        return CallLookupError("unreachable")
+    return None
+
+
+class VoipMsCdrRepository(CdrRepository):
+    """Implements ``CdrRepository`` against VoIP.ms."""
+
+    def __init__(self, client: VoipMsClient) -> None:
+        self._client = client
+
+    async def close(self) -> None:
+        await self._client.close()
+
+    async def fetch_calls(
+        self, *, date_from: str, date_to: str, did: str | None
+    ) -> list[CallRecord]:
+        # Resolve the HowdyBox line (DID) to its VoIP.ms sub-account for outgoing
+        # filtering. Incoming calls aren't tied to a sub-account in VoIP.ms, so
+        # they're fetched whole and filtered by destination below.
+        account = await resolve_did_to_sub_account(self._client, did) if did else None
+
+        # Always request timezone=0 so the source zone is fixed and known; the
+        # value is then normalized to true UTC (see _cdr_datetime_to_utc).
+        results = await asyncio.gather(
+            self._client.get_cdr(
+                date_from=date_from,
+                date_to=date_to,
+                timezone=0,
+                calltype="incoming",
+            ),
+            self._client.get_cdr(
+                date_from=date_from,
+                date_to=date_to,
+                timezone=0,
+                calltype="outgoing",
+                account=account,
+            ),
+            return_exceptions=True,
+        )
+
+        errors = [r for r in results if isinstance(r, BaseException)]
+        if errors:
+            primary = errors[0]
+            # Provider failure detail belongs in logs only, never in the HTTP
+            # response (the router keeps responses generic).
+            logger.warning("CDR fetch failed: %s", primary)
+            if len(errors) > 1:
+                logger.debug("Multiple CDR fetch errors; secondary: %s", errors[1])
+            classified = _classify_error(primary)
+            if classified is not None:
+                raise classified from primary
+            raise primary
+
+        # The error filter above guarantees both results are responses, not
+        # exceptions; cast to narrow for the type checker (no runtime effect, so
+        # unaffected by `python -O`, unlike a bare assert).
+        incoming_raw = cast(VoipMsCDRResponse, results[0])
+        outgoing_raw = cast(VoipMsCDRResponse, results[1])
+
+        if did:
+            incoming = [e for e in incoming_raw.cdr if e.destination == did]
+        else:
+            incoming = incoming_raw.cdr
+
+        return [self._to_record(e, CallDirection.INCOMING) for e in incoming] + [
+            self._to_record(e, CallDirection.OUTGOING) for e in outgoing_raw.cdr
+        ]
+
+    def _to_record(self, entry: VoipMsCDREntry, direction: CallDirection) -> CallRecord:
         seconds = _safe_seconds(entry)
-        caller_id = entry.callerid.strip()
         phone_number = (
             entry.callerid if direction == CallDirection.INCOMING else entry.destination
         )
         return CallRecord(
             id=entry.uniqueid,
-            # The VoIP.ms provider owns the source-timezone conversion; the
-            # domain contract is that this is always UTC. See clients/voipms.py.
-            date=cdr_datetime_to_utc(entry.date),
+            date=_cdr_datetime_to_utc(entry.date),
             direction=direction,
             phone_number=phone_number,
-            caller_id=caller_id,
+            caller_id=entry.callerid.strip(),
             contact_name=None,
             disposition=_map_disposition(entry.disposition),
             duration_seconds=seconds,
             duration_display=format_duration(seconds),
-        )
-
-    def to_domain(
-        self, raw: VoipMsCDRResponse, direction: CallDirection
-    ) -> list[CallRecord]:
-        return [self._entry_to_call_record(e, direction) for e in raw.cdr]
-
-    def compute_stats(self, calls: list[CallRecord], top_n: int = 5) -> CallStats:
-        incoming = sum(1 for c in calls if c.direction == CallDirection.INCOMING)
-        outgoing = sum(1 for c in calls if c.direction == CallDirection.OUTGOING)
-        missed = sum(1 for c in calls if c.disposition == CallDisposition.MISSED)
-        total_seconds = sum(c.duration_seconds for c in calls)
-
-        counter: Counter[str] = Counter()
-        for c in calls:
-            counter[c.phone_number] += 1
-        top_callers = [
-            TopCaller(phone_number=num, contact_name=None, call_count=count)
-            for num, count in counter.most_common(top_n)
-        ]
-
-        return CallStats(
-            total_calls=len(calls),
-            incoming_calls=incoming,
-            outgoing_calls=outgoing,
-            missed_calls=missed,
-            total_talk_seconds=total_seconds,
-            total_talk_display=format_duration(total_seconds),
-            top_callers=top_callers,
         )
