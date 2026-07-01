@@ -138,7 +138,7 @@ class TestEnsureMaxExpiry:
 
         assert outcome.changed is True
         assert outcome.verified is False
-        assert outcome.actual == ""
+        assert outcome.actual is None
 
     @pytest.mark.asyncio
     async def test_raises_value_error_when_unknown(self):

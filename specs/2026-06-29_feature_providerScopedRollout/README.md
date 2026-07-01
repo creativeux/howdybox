@@ -226,8 +226,22 @@ standard, and clears when parental controls converts. This is the real shape of
 the injection approach — the service doesn't construct a client, but it must
 still handle the exceptions its unconverted collaborator raises.
 
+### PR #29 review (2026-06-29)
+
+Review found one **behavior-preservation defect** (fixed): the empty-accounts
+verification path collapsed two distinct detail strings into one, emitting
+`"...max_expiry is still  after update"` (double space) instead of the original
+`"...could not retrieve sub-account after update"` — an observable `/api` change.
+Fix: `MaxExpiryOutcome.actual` is now `str | None` (None = read-back returned no
+account); the service maps None → the "could not retrieve" string, mismatch →
+the "still {actual}" string. Restored the service-level empty-verify detail test
+(should-fix #2) and fixed the repo assertion. Nit: restored `exc_info=True` on
+the router's unreachable/upstream remediation log lines. Everything else
+confirmed correct (idempotency no-write, field exclusion, `verified` logic,
+error translation, sync-path catch equivalence, lifecycle). Full suite 708.
+
 ## Handoff
 
-Wave 1 shipped (PR #28); Wave 2 implemented, ready to PR off `main`. Next: Wave 3
-(parental controls + wizard) — which also clears the remediation sync-path
-transitional exception.
+Wave 1 shipped (PR #28); Wave 2 implemented + review fixes applied (PR #29).
+Next: Wave 3 (parental controls + wizard) — which also clears the remediation
+sync-path transitional exception.
