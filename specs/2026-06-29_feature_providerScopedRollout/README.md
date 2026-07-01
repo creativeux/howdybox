@@ -124,6 +124,25 @@ Notable decisions:
 - Diagnostics degrades gracefully and never raises provider errors, so the route
   no longer maps them; the removed router tests exercised an unreachable path.
 
+## Deferred follow-ups (from PR #28 review)
+
+Captured from the Wave 1 code review; not blocking, to be picked up in a later
+wave or the close-out:
+
+- **Deduplicate provider-error classification.** `repositories/cdr.py::_classify_error`
+  duplicates `protocols.py::classify_provider_error`. Left as-is this wave ("no
+  CDR churn"); fold CDR onto the shared helper (wrapping the kind in
+  `CallLookupError`) when CDR is next touched.
+- **Diagnostics route defense-in-depth.** `routers/diagnostics.py` dropped its
+  provider `except` clauses because the service degrades and never raises. Valid
+  today, but a future unguarded provider call on that path would surface as a
+  generic 500 rather than 502/504. Revisit if the diagnostics service grows a
+  new provider call outside the graceful-degradation gather.
+
+(PR #28 review nit #1 — repo-level graceful-degradation coverage — was addressed
+in this PR: `test_diagnostics_repository.py::TestFetchLineDiagnostics` now covers
+sub-account-fail, did-routing-fail, servers-info-fail, and all-four-fail.)
+
 ## Handoff
 
 Wave 1 ready to commit + PR off `main`. Next: `/glados:verify-feature`, then

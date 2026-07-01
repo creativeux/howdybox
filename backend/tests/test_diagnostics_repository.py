@@ -746,6 +746,74 @@ class TestFetchLineDiagnostics:
         assert line.did_routing is not None
 
     @pytest.mark.asyncio
+    async def test_sub_account_failure_degrades_to_none(self):
+        client = _ok_client()
+        client.get_sub_accounts = AsyncMock(side_effect=VoipMsError("sub boom"))
+        repo = VoipMsDiagnosticsRepository(client)
+
+        line = await repo.fetch_line_diagnostics(account="100000_VoIP", did=None)
+
+        assert line.sub_account is None
+        # other pieces unaffected
+        assert line.sip_registrations[0].status == RegistrationStatus.REGISTERED
+        assert line.did_routing is not None
+
+    @pytest.mark.asyncio
+    async def test_did_routing_failure_degrades_to_none(self):
+        client = _ok_client()
+        client.get_dids_info = AsyncMock(side_effect=httpx.ConnectError("down"))
+        repo = VoipMsDiagnosticsRepository(client)
+
+        line = await repo.fetch_line_diagnostics(account="100000_VoIP", did=None)
+
+        assert line.did_routing is None
+        assert line.sub_account is not None
+        assert line.sip_registrations[0].status == RegistrationStatus.REGISTERED
+
+    @pytest.mark.asyncio
+    async def test_servers_info_failure_yields_empty_pop_map(self):
+        """A failed servers-info call leaves POP IDs unresolved, never raises."""
+        client = _ok_client()
+        client.get_servers_info = AsyncMock(side_effect=VoipMsError("servers boom"))
+        client.get_sub_accounts = AsyncMock(
+            return_value=VoipMsSubAccountsResponse(
+                status="success",
+                accounts=[
+                    VoipMsSubAccount(
+                        account="100000_VoIP",
+                        username="100000_VoIP",
+                        description="HowdyBox Phone",
+                        pop_restriction="5",
+                        enable_pop_restriction="1",
+                    )
+                ],
+            )
+        )
+        repo = VoipMsDiagnosticsRepository(client)
+
+        line = await repo.fetch_line_diagnostics(account="100000_VoIP", did=None)
+
+        # POP id falls through unresolved (no hostname map available)
+        assert line.sub_account is not None
+        assert line.sub_account.pop_servers == ["5"]
+
+    @pytest.mark.asyncio
+    async def test_all_sub_calls_fail_returns_fully_degraded(self):
+        client = _ok_client()
+        error = VoipMsError("everything down")
+        client.get_registration_status = AsyncMock(side_effect=error)
+        client.get_sub_accounts = AsyncMock(side_effect=error)
+        client.get_dids_info = AsyncMock(side_effect=error)
+        client.get_servers_info = AsyncMock(side_effect=error)
+        repo = VoipMsDiagnosticsRepository(client)
+
+        line = await repo.fetch_line_diagnostics(account="100000_VoIP", did=None)
+
+        assert line.sip_registrations[0].status == RegistrationStatus.UNKNOWN
+        assert line.sub_account is None
+        assert line.did_routing is None
+
+    @pytest.mark.asyncio
     async def test_resolves_did_to_sub_account(self):
         from unittest.mock import patch
 
