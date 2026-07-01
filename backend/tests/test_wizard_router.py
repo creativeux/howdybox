@@ -13,6 +13,7 @@ from app.models.wizard import (
     IpNotWhitelistedError,
     NoActiveSessionError,
     PhoneStatus,
+    SubAccountUsernameTakenError,
     WizardCompleteResponse,
     WizardNotCancellableError,
     WizardPath,
@@ -156,6 +157,12 @@ class TestConnectAccount:
         # which provider call raised it.
         resp = self._post_connect(mock_cls, E911NotActivatableError())
         assert resp.status_code == 422
+
+    @patch("app.routers.wizard.WizardService")
+    def test_502_sub_account_username_exhausted(self, mock_cls):
+        # An exhausted sub-account username retry surfaces as a generic 502.
+        resp = self._post_connect(mock_cls, SubAccountUsernameTakenError())
+        assert resp.status_code == 502
 
 
 # --- POST /complete ---

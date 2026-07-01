@@ -278,7 +278,7 @@ def _translate(exc: BaseException) -> NoReturn:
             raise InvalidCredentialsError() from exc
         if exc.status == "ip_not_enabled":
             raise IpNotWhitelistedError() from exc
-        if "no_provision" in exc.status:
+        if exc.status == "no_provision":
             raise E911NotActivatableError() from exc
     kind = classify_provider_error(exc)
     if kind is not None:

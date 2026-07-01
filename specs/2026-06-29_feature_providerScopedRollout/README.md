@@ -443,7 +443,30 @@ All service/repository pairs are provider-scoped. Snapshot remains the sole
 | 3a | parental controls | #30 (merged) |
 | 3b | wizard | this branch |
 
+### PR #31 review (2026-06-29)
+
+Behavior-preservation review caught a **blocking regression** and a should-fix —
+both in status-specific error paths introduced by the domain-error mapping, both
+fixed:
+- **Blocking**: `configure_e911`'s provision step caught only `ProviderLookupError`,
+  so a status-specific provision failure (`no_provision` →
+  `E911NotActivatableError`, etc.) escaped and hit the router as **422/401**
+  instead of the origin's `E911ProvisioningError` (**502**). Fixed by broadening
+  the provision catch to wrap the status-specific domain errors too (validate's
+  mapping stays untouched). This is safety-relevant (E911).
+- **Should-fix**: an exhausted `used_username` retry re-raised
+  `SubAccountUsernameTakenError`, which nothing caught → **500** (origin: 502).
+  Fixed by mapping it → 502 in the router context manager.
+- **Nits**: `no_provision` reverted to `==` (byte-identical to origin); reworded
+  the misleading "cached" comment in `_provider_for`.
+- Added the two missing regression tests (E911 provision status-failure →
+  `E911ProvisioningError`; create-sub-account retry exhausted → propagates) plus
+  a router test for the exhausted-retry → 502 mapping.
+
+Full suite 742 passed. Both reviewers across the rollout confirmed no other
+behavior change survived.
+
 ## Handoff
 
-Wave 3b implemented, ready to PR off `main`. Merging it **closes the
+Wave 3b implemented + review fixes (PR #31). Merging it **closes the
 provider-scoped rollout**.
