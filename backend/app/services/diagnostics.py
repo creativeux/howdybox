@@ -1,35 +1,32 @@
-import asyncio
 import logging
 from datetime import UTC, datetime
 
-import httpx
 from sqlmodel import Session
 
-from app.clients.voipms import VoipMsClient, VoipMsError
 from app.models.diagnostics import (
     DiagnosticsResponse,
-    DIDRoutingInfo,
     ParentalControlsSummary,
-    RegistrationStatus,
     RoutingMode,
-    SipRegistration,
-    SubAccountStatus,
 )
-from app.repositories.diagnostics import DiagnosticsRepository, build_pop_map
+from app.repositories.diagnostics import build_parental_controls_summary
 from app.repositories.parental_controls import ParentalControlsRepository
-from app.repositories.voipms_routing import resolve_did_to_sub_account
+from app.repositories.protocols import DiagnosticsRepository
 
 logger = logging.getLogger(__name__)
 
 
 class DiagnosticsService:
-    def __init__(self, client: VoipMsClient, session: Session | None = None) -> None:
-        self._client = client
-        self._repo = DiagnosticsRepository()
+    """HowdyBox-centric diagnostics. Depends on a ``DiagnosticsRepository`` for
+    provider data and on the DB parental-controls repository for context."""
+
+    def __init__(
+        self, repo: DiagnosticsRepository, session: Session | None = None
+    ) -> None:
+        self._repo = repo
         self._pc_repo = ParentalControlsRepository(session) if session else None
 
     async def close(self) -> None:
-        await self._client.close()
+        await self._repo.close()
 
     def _get_parental_controls_summary(
         self, did: str
@@ -44,81 +41,14 @@ class DiagnosticsService:
             return None
         contacts = self._pc_repo.get_contacts(did)
         schedules = self._pc_repo.get_schedules(did)
-        return self._repo.to_parental_controls_summary(controls, contacts, schedules)
+        return build_parental_controls_summary(controls, contacts, schedules)
 
     async def run_diagnostics(
         self, account: str | None = None, did: str | None = None
     ) -> DiagnosticsResponse:
-        # When a DID is specified, resolve it to the correct sub-account first
-        if did and not account:
-            resolved = await resolve_did_to_sub_account(self._client, did)
-            if resolved:
-                account = resolved
-
-        # Empty string fetches all sub-accounts from VoIP.ms — acceptable
-        # degraded behavior when neither account param nor DID resolution
-        # provides a specific sub-account.
-        sub_account = account or ""
-
-        results = await asyncio.gather(
-            self._client.get_registration_status(sub_account),
-            self._client.get_sub_accounts(sub_account),
-            self._client.get_dids_info(did=did),
-            self._client.get_servers_info(),
-            return_exceptions=True,
-        )
-
-        reg_result, sub_result, did_result, servers_result = results
-
-        # Build POP ID → hostname map
-        pop_map: dict[str, str] = {}
-        if isinstance(servers_result, BaseException):
-            logger.warning("Servers info check failed: %s", servers_result)
-        else:
-            pop_map = build_pop_map(servers_result)
-
-        # SIP Registrations
-        sip_registrations: list[SipRegistration] = []
-        if isinstance(reg_result, BaseException):
-            logger.warning("Registration check failed: %s", reg_result)
-            sip_registrations = [SipRegistration(status=RegistrationStatus.UNKNOWN)]
-        else:
-            sip_registrations = self._repo.to_sip_registrations(reg_result)
-
-        # Sub-account
-        sub_account_status: SubAccountStatus | None = None
-        if isinstance(sub_result, BaseException):
-            logger.warning("Sub-account check failed: %s", sub_result)
-        else:
-            sub_account_status = self._repo.to_sub_account_status(
-                sub_result, sub_account, pop_map
-            )
-
-        # DID routing
-        did_routing: DIDRoutingInfo | None = None
-        if isinstance(did_result, BaseException):
-            logger.warning("DID routing check failed: %s", did_result)
-        else:
-            # NOTE: Only checks the first DID.
-            # Multi-DID support is a future enhancement.
-            did_routing = self._repo.to_did_routing(did_result, sub_account, pop_map)
-
-            # If routed via time condition, fetch TCs and re-evaluate
-            if did_routing and did_routing.routing_target.startswith("tc:"):
-                try:
-                    tc_result = await self._client.get_time_conditions()
-                    did_routing = self._repo.to_did_routing(
-                        did_result,
-                        sub_account,
-                        pop_map,
-                        tc_result.timeconditions,
-                    )
-                except (VoipMsError, httpx.HTTPError, httpx.TimeoutException):
-                    logger.warning(
-                        "Time conditions fetch failed; "
-                        "routes_to_sub_account may be inaccurate",
-                        exc_info=True,
-                    )
+        line = await self._repo.fetch_line_diagnostics(account=account, did=did)
+        sub_account_status = line.sub_account
+        did_routing = line.did_routing
 
         # Query parental controls for context and FILTERED_ONLY detection
         pc_summary: ParentalControlsSummary | None = None
@@ -141,7 +71,7 @@ class DiagnosticsService:
             )
 
         return DiagnosticsResponse(
-            sip_registrations=sip_registrations,
+            sip_registrations=line.sip_registrations,
             sub_account=sub_account_status,
             did_routing=did_routing,
             parental_controls=pc_summary,

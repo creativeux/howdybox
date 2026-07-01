@@ -37,10 +37,12 @@ from app.models.parental_controls import (
     TimezoneOption,
     VoicemailOption,
 )
+from app.repositories.line_directory import VoipMsLineDirectoryRepository
+from app.repositories.protocols import ProviderLookupError
+from app.services.line_directory import LineDirectoryService
 from app.services.parental_controls import (
     ParentalControlsService,
 )
-from app.services.voipms_account import AccountService
 
 logger = logging.getLogger(__name__)
 
@@ -84,30 +86,30 @@ async def parental_controls_service(
 
 
 @asynccontextmanager
-async def voipms_account_service(
+async def line_directory_service(
     session: Session,
     account_id: uuid.UUID,
-) -> AsyncGenerator[AccountService, None]:
-    """Yield an AccountService, handling common VoIP.ms errors."""
+) -> AsyncGenerator[LineDirectoryService, None]:
+    """Yield a LineDirectoryService, mapping provider read failures to HTTP."""
     client = get_voipms_client(session, account_id)
-    service = AccountService(client)
+    service = LineDirectoryService(VoipMsLineDirectoryRepository(client))
     try:
         yield service
-    except VoipMsError as exc:
-        logger.error("VoIP.ms API error: %s", exc.status, exc_info=True)
-        raise HTTPException(
+    except ProviderLookupError as exc:
+        if exc.kind == "timeout":
+            raise HTTPException(
+                504,
+                detail="Phone service request timed out. Please try again.",
+            ) from exc
+        if exc.kind == "unreachable":
+            logger.error("VoIP.ms connection failure while listing account directory")
+            raise HTTPException(
+                502,
+                detail="Unable to reach phone service. Please try again later.",
+            ) from exc
+        logger.error("VoIP.ms API error while listing account directory")
+        raise HTTPException(  # upstream
             502, detail="Unable to retrieve account information"
-        ) from exc
-    except httpx.TimeoutException as exc:
-        raise HTTPException(
-            504,
-            detail="Phone service request timed out. Please try again.",
-        ) from exc
-    except httpx.HTTPError as exc:
-        logger.error("VoIP.ms connection failure: %s", exc)
-        raise HTTPException(
-            502,
-            detail="Unable to reach phone service. Please try again later.",
         ) from exc
     finally:
         await service.close()
@@ -389,7 +391,7 @@ async def list_dids(
     session: Session = Depends(get_session),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> list[DIDOption]:
-    async with voipms_account_service(session, account_id) as service:
+    async with line_directory_service(session, account_id) as service:
         return await service.list_dids()
 
 
@@ -398,5 +400,5 @@ async def list_voicemails(
     session: Session = Depends(get_session),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> list[VoicemailOption]:
-    async with voipms_account_service(session, account_id) as service:
+    async with line_directory_service(session, account_id) as service:
         return await service.list_voicemails()

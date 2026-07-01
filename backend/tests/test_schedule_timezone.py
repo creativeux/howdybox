@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from app.models.parental_controls import PhoneSchedule, ScheduleType
-from app.repositories.diagnostics import DiagnosticsRepository
+from app.repositories.diagnostics import _is_in_active_window
 from app.schedule_timezone import (
     VOIPMS_REFERENCE_TZ,
     resolve_zone,
@@ -112,7 +112,6 @@ def _schedule(stype: ScheduleType, start: time, end: time) -> PhoneSchedule:
 
 
 class TestIsInActiveWindow:
-    repo = DiagnosticsRepository()
     tz = "America/Denver"
     # 2026-06-24 is a Wednesday; 2026-06-27 is a Saturday.
     WED = ZoneInfo("America/Denver")
@@ -121,39 +120,39 @@ class TestIsInActiveWindow:
         return datetime.combine(day, t, tzinfo=self.WED)
 
     def test_no_schedules_is_always_active(self):
-        assert self.repo._is_in_active_window([], self.tz) is True
+        assert _is_in_active_window([], self.tz) is True
 
     def test_inside_same_day_window(self):
         scheds = [_schedule(ScheduleType.WEEKDAY, time(7, 0), time(20, 30))]
         now = self._now(date(2026, 6, 24), time(18, 30))  # Wed 6:30pm
-        assert self.repo._is_in_active_window(scheds, self.tz, now) is True
+        assert _is_in_active_window(scheds, self.tz, now) is True
 
     def test_outside_same_day_window(self):
         scheds = [_schedule(ScheduleType.WEEKDAY, time(7, 0), time(20, 30))]
         now = self._now(date(2026, 6, 24), time(21, 0))  # Wed 9:00pm
-        assert self.repo._is_in_active_window(scheds, self.tz, now) is False
+        assert _is_in_active_window(scheds, self.tz, now) is False
 
     def test_overnight_window_active_before_midnight(self):
         scheds = [_schedule(ScheduleType.WEEKDAY, time(20, 0), time(7, 0))]
         now = self._now(date(2026, 6, 24), time(23, 0))
-        assert self.repo._is_in_active_window(scheds, self.tz, now) is True
+        assert _is_in_active_window(scheds, self.tz, now) is True
 
     def test_overnight_window_active_after_midnight(self):
         scheds = [_schedule(ScheduleType.WEEKDAY, time(20, 0), time(7, 0))]
         now = self._now(date(2026, 6, 24), time(3, 0))
-        assert self.repo._is_in_active_window(scheds, self.tz, now) is True
+        assert _is_in_active_window(scheds, self.tz, now) is True
 
     def test_overnight_window_inactive_midday(self):
         scheds = [_schedule(ScheduleType.WEEKDAY, time(20, 0), time(7, 0))]
         now = self._now(date(2026, 6, 24), time(12, 0))
-        assert self.repo._is_in_active_window(scheds, self.tz, now) is False
+        assert _is_in_active_window(scheds, self.tz, now) is False
 
     def test_weekday_schedule_ignored_on_weekend(self):
         scheds = [_schedule(ScheduleType.WEEKDAY, time(7, 0), time(20, 30))]
         now = self._now(date(2026, 6, 27), time(12, 0))  # Saturday
-        assert self.repo._is_in_active_window(scheds, self.tz, now) is False
+        assert _is_in_active_window(scheds, self.tz, now) is False
 
     def test_weekend_schedule_active_on_weekend(self):
         scheds = [_schedule(ScheduleType.WEEKEND, time(8, 0), time(21, 0))]
         now = self._now(date(2026, 6, 27), time(12, 0))  # Saturday
-        assert self.repo._is_in_active_window(scheds, self.tz, now) is True
+        assert _is_in_active_window(scheds, self.tz, now) is True
