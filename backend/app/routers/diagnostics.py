@@ -24,6 +24,7 @@ from app.models.snapshot import (
     SnapshotReport,
     SnapshotSummary,
 )
+from app.repositories.diagnostics import VoipMsDiagnosticsRepository
 from app.services.diagnostics import DiagnosticsService
 from app.services.remediation import RemediationService
 from app.services.snapshot import SnapshotService
@@ -48,21 +49,12 @@ async def get_diagnostics(
         if did
         else get_voipms_client(session, account_id)
     )
-    service = DiagnosticsService(client, session=session)
+    service = DiagnosticsService(VoipMsDiagnosticsRepository(client), session=session)
+    # run_diagnostics degrades gracefully on partial provider failure (see the
+    # repository's gather) and does not raise provider errors, so no provider
+    # exception mapping is needed here.
     try:
         return await service.run_diagnostics(account=account, did=did)
-    except VoipMsError as exc:
-        raise HTTPException(502, detail="Unable to retrieve diagnostics") from exc
-    except httpx.TimeoutException as exc:
-        raise HTTPException(
-            504, detail="Diagnostics request timed out. Please try again."
-        ) from exc
-    except httpx.HTTPError as exc:
-        logger.error("VoIP.ms connection failure: %s", exc, exc_info=True)
-        raise HTTPException(
-            502,
-            detail="Unable to reach phone service. Please try again later.",
-        ) from exc
     finally:
         await service.close()
 

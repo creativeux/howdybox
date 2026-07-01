@@ -1,323 +1,87 @@
-from unittest.mock import AsyncMock, MagicMock
+"""Service-level tests: DiagnosticsService business logic against a fake repo.
+
+Provider orchestration (gather, graceful degradation, time-condition
+re-evaluation) is exercised in test_diagnostics_repository.py. Here the repo is
+faked and we assert the HowdyBox logic: is_active derivation, FILTERED_ONLY
+detection, parental-controls summary, and response assembly.
+"""
+
+from datetime import time
+from unittest.mock import MagicMock
 
 import pytest
 
-from app.clients.voipms import VoipMsClient, VoipMsError
 from app.models.diagnostics import (
+    DIDRoutingInfo,
+    LineDiagnostics,
     RegistrationStatus,
     RoutingMode,
-    VoipMsDIDInfo,
-    VoipMsDIDsInfoResponse,
-    VoipMsRegistrationEntry,
-    VoipMsRegistrationStatusResponse,
-    VoipMsServersInfoResponse,
-    VoipMsSubAccount,
-    VoipMsSubAccountsResponse,
-    VoipMsTimeCondition,
-    VoipMsTimeConditionsResponse,
+    SipRegistration,
+    SubAccountStatus,
 )
+from app.repositories.protocols import DiagnosticsRepository
 from app.services.diagnostics import DiagnosticsService
 
 
-def _mock_registration(registered: str = "yes") -> VoipMsRegistrationStatusResponse:
-    entries = []
-    if registered == "yes":
-        entries = [
-            VoipMsRegistrationEntry(
-                server_name="sip1.voip.ms",
-                server_ip="1.2.3.4",
-                register_ip="192.168.1.5",
-            )
-        ]
-    return VoipMsRegistrationStatusResponse(
-        status="success",
-        registered=registered,
-        registrations=entries,
+class FakeDiagnosticsRepository(DiagnosticsRepository):
+    def __init__(self, line: LineDiagnostics) -> None:
+        self._line = line
+        self.closed = False
+        self.calls: list[tuple[str | None, str | None]] = []
+
+    async def fetch_line_diagnostics(
+        self, *, account: str | None, did: str | None
+    ) -> LineDiagnostics:
+        self.calls.append((account, did))
+        return self._line
+
+    async def close(self) -> None:
+        self.closed = True
+
+
+def _sub_account() -> SubAccountStatus:
+    return SubAccountStatus(
+        account="100000_VoIP",
+        description="HowdyBox Phone",
+        is_active=False,
     )
 
 
-def _mock_sub_accounts() -> VoipMsSubAccountsResponse:
-    return VoipMsSubAccountsResponse(
-        status="success",
-        accounts=[
-            VoipMsSubAccount(
-                id="1",
-                account="100000_VoIP",
-                username="100000_VoIP",
-                description="HowdyBox Phone",
-                nat="yes",
-                allowed_codecs="ulaw;g729",
-                internal_dialtime="60",
-                callerid_number="5551234567",
-            )
-        ],
+def _direct_routing() -> DIDRoutingInfo:
+    return DIDRoutingInfo(
+        did="5551234567",
+        routing_target="account:100000_VoIP",
+        routing_mode=RoutingMode.DIRECT,
+        routes_to_sub_account=True,
     )
 
 
-def _mock_dids() -> VoipMsDIDsInfoResponse:
-    return VoipMsDIDsInfoResponse(
-        status="success",
-        dids=[
-            VoipMsDIDInfo(
-                did="5551234567",
-                routing="account:100000_VoIP",
-                description="Main",
-                failover_busy="sys:busy",
-                failover_unreachable="sys:busy",
-                failover_noanswer="sys:busy",
-                dialtime="60",
-            )
-        ],
+def _vm_routing() -> DIDRoutingInfo:
+    return DIDRoutingInfo(
+        did="5551234567",
+        routing_target="vm:100",
+        routing_mode=RoutingMode.UNREACHABLE,
+        routes_to_sub_account=False,
     )
 
 
-def _mock_servers() -> VoipMsServersInfoResponse:
-    return VoipMsServersInfoResponse(status="success", servers=[])
-
-
-def _make_service() -> DiagnosticsService:
-    client = AsyncMock(spec=VoipMsClient)
-    service = DiagnosticsService(client)
-    return service
-
-
-@pytest.mark.asyncio
-async def test_all_checks_succeed():
-    service = _make_service()
-    service._client.get_registration_status = AsyncMock(
-        return_value=_mock_registration()
-    )
-    service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
-    service._client.get_dids_info = AsyncMock(return_value=_mock_dids())
-    service._client.get_servers_info = AsyncMock(return_value=_mock_servers())
-
-    result = await service.run_diagnostics(account="100000_VoIP")
-
-    assert len(result.sip_registrations) == 1
-    assert result.sip_registrations[0].status == RegistrationStatus.REGISTERED
-    assert result.sub_account is not None
-    assert result.sub_account.account == "100000_VoIP"
-    assert result.did_routing is not None
-    assert result.did_routing.routes_to_sub_account is True
-    assert result.did_routing.routing_mode == RoutingMode.DIRECT
-    assert result.checked_at is not None
-
-
-@pytest.mark.asyncio
-async def test_registration_failure_degrades_to_unknown():
-    service = _make_service()
-    service._client.get_registration_status = AsyncMock(
-        side_effect=VoipMsError(status="api_error")
-    )
-    service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
-    service._client.get_dids_info = AsyncMock(return_value=_mock_dids())
-    service._client.get_servers_info = AsyncMock(return_value=_mock_servers())
-
-    result = await service.run_diagnostics(account="100000_VoIP")
-
-    assert len(result.sip_registrations) == 1
-    assert result.sip_registrations[0].status == RegistrationStatus.UNKNOWN
-    assert result.sub_account is not None
-
-
-@pytest.mark.asyncio
-async def test_sub_account_failure_degrades_to_none():
-    service = _make_service()
-    service._client.get_registration_status = AsyncMock(
-        return_value=_mock_registration()
-    )
-    service._client.get_sub_accounts = AsyncMock(
-        side_effect=VoipMsError(status="api_error")
-    )
-    service._client.get_dids_info = AsyncMock(return_value=_mock_dids())
-    service._client.get_servers_info = AsyncMock(return_value=_mock_servers())
-
-    result = await service.run_diagnostics(account="100000_VoIP")
-
-    assert result.sub_account is None
-    assert len(result.sip_registrations) >= 1
-
-
-@pytest.mark.asyncio
-async def test_all_checks_fail_returns_degraded_response():
-    service = _make_service()
-    error = VoipMsError(status="api_error")
-    service._client.get_registration_status = AsyncMock(side_effect=error)
-    service._client.get_sub_accounts = AsyncMock(side_effect=error)
-    service._client.get_dids_info = AsyncMock(side_effect=error)
-    service._client.get_servers_info = AsyncMock(side_effect=error)
-
-    result = await service.run_diagnostics(account="100000_VoIP")
-
-    assert len(result.sip_registrations) == 1
-    assert result.sip_registrations[0].status == RegistrationStatus.UNKNOWN
-    assert result.sub_account is None
-    assert result.did_routing is None
-
-
-def _mock_dids_tc(tc_id: str = "123") -> VoipMsDIDsInfoResponse:
-    return VoipMsDIDsInfoResponse(
-        status="success",
-        dids=[
-            VoipMsDIDInfo(
-                did="5551234567",
-                routing=f"tc:{tc_id}",
-                description="Main",
-                failover_busy="sys:busy",
-                failover_unreachable="sys:busy",
-                failover_noanswer="sys:busy",
-                dialtime="60",
-            )
-        ],
+def _line(
+    *,
+    did_routing: DIDRoutingInfo | None = None,
+    sub_account: SubAccountStatus | None = None,
+) -> LineDiagnostics:
+    return LineDiagnostics(
+        sip_registrations=[SipRegistration(status=RegistrationStatus.REGISTERED)],
+        sub_account=sub_account,
+        did_routing=did_routing,
     )
 
 
-def _mock_time_conditions(
-    tcs: list[VoipMsTimeCondition],
-) -> VoipMsTimeConditionsResponse:
-    return VoipMsTimeConditionsResponse(status="success", timeconditions=tcs)
-
-
-@pytest.mark.asyncio
-async def test_routes_via_time_condition():
-    service = _make_service()
-    service._client.get_registration_status = AsyncMock(
-        return_value=_mock_registration()
-    )
-    service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
-    service._client.get_dids_info = AsyncMock(return_value=_mock_dids_tc("123"))
-    service._client.get_servers_info = AsyncMock(return_value=_mock_servers())
-    service._client.get_time_conditions = AsyncMock(
-        return_value=_mock_time_conditions(
-            [
-                VoipMsTimeCondition(
-                    timecondition="123",
-                    name="Weekday",
-                    routing_match="account:100000_VoIP",
-                    routing_nomatch="sys:noservice",
-                )
-            ]
-        )
-    )
-
-    result = await service.run_diagnostics(account="100000_VoIP")
-
-    assert result.did_routing is not None
-    assert result.did_routing.routes_to_sub_account is True
-    assert result.did_routing.routing_mode == RoutingMode.TIME_CONDITIONED
-    assert result.did_routing.routing_target == "tc:123"
-    assert result.sub_account is not None
-    assert result.sub_account.is_active is True
-
-
-@pytest.mark.asyncio
-async def test_routes_via_chained_time_conditions():
-    service = _make_service()
-    service._client.get_registration_status = AsyncMock(
-        return_value=_mock_registration()
-    )
-    service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
-    service._client.get_dids_info = AsyncMock(return_value=_mock_dids_tc("1"))
-    service._client.get_servers_info = AsyncMock(return_value=_mock_servers())
-    service._client.get_time_conditions = AsyncMock(
-        return_value=_mock_time_conditions(
-            [
-                VoipMsTimeCondition(
-                    timecondition="1",
-                    name="Weekday",
-                    routing_match="account:100000_VoIP",
-                    routing_nomatch="tc:2",
-                ),
-                VoipMsTimeCondition(
-                    timecondition="2",
-                    name="Weekend",
-                    routing_match="account:100000_VoIP",
-                    routing_nomatch="sys:noservice",
-                ),
-            ]
-        )
-    )
-
-    result = await service.run_diagnostics(account="100000_VoIP")
-
-    assert result.did_routing is not None
-    assert result.did_routing.routes_to_sub_account is True
-    assert result.did_routing.routing_mode == RoutingMode.TIME_CONDITIONED
-    assert result.sub_account is not None
-    assert result.sub_account.is_active is True
-
-
-@pytest.mark.asyncio
-async def test_tc_routing_no_match():
-    service = _make_service()
-    service._client.get_registration_status = AsyncMock(
-        return_value=_mock_registration()
-    )
-    service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
-    service._client.get_dids_info = AsyncMock(return_value=_mock_dids_tc("123"))
-    service._client.get_servers_info = AsyncMock(return_value=_mock_servers())
-    service._client.get_time_conditions = AsyncMock(
-        return_value=_mock_time_conditions(
-            [
-                VoipMsTimeCondition(
-                    timecondition="123",
-                    name="Other schedule",
-                    routing_match="account:other_sub",
-                    routing_nomatch="sys:noservice",
-                )
-            ]
-        )
-    )
-
-    result = await service.run_diagnostics(account="100000_VoIP")
-
-    assert result.did_routing is not None
-    assert result.did_routing.routes_to_sub_account is False
-    assert result.sub_account is not None
-    assert result.sub_account.is_active is False
-
-
-@pytest.mark.asyncio
-async def test_tc_fetch_failure_degrades():
-    service = _make_service()
-    service._client.get_registration_status = AsyncMock(
-        return_value=_mock_registration()
-    )
-    service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
-    service._client.get_dids_info = AsyncMock(return_value=_mock_dids_tc("123"))
-    service._client.get_servers_info = AsyncMock(return_value=_mock_servers())
-    service._client.get_time_conditions = AsyncMock(
-        side_effect=VoipMsError(status="api_error")
-    )
-
-    result = await service.run_diagnostics(account="100000_VoIP")
-
-    # TC fetch failed, so routes_to_sub_account stays False (graceful degradation)
-    assert result.did_routing is not None
-    assert result.did_routing.routes_to_sub_account is False
-    assert result.did_routing.routing_mode == RoutingMode.UNREACHABLE
-    assert result.sub_account is not None
-    assert result.sub_account.is_active is False
-
-
-# --- Parental controls scenarios ---
-
-
-def _mock_dids_vm(vm_id: str = "100") -> VoipMsDIDsInfoResponse:
-    return VoipMsDIDsInfoResponse(
-        status="success",
-        dids=[
-            VoipMsDIDInfo(
-                did="5551234567",
-                routing=f"vm:{vm_id}",
-                description="Main",
-                failover_busy="sys:busy",
-                failover_unreachable="sys:busy",
-                failover_noanswer="sys:busy",
-                dialtime="60",
-            )
-        ],
-    )
+def _service(line: LineDiagnostics, pc_repo: MagicMock | None = None):
+    repo = FakeDiagnosticsRepository(line)
+    service = DiagnosticsService(repo)
+    service._pc_repo = pc_repo
+    return service, repo
 
 
 def _mock_pc_repo(
@@ -327,10 +91,6 @@ def _mock_pc_repo(
     contact_count: int = 3,
     schedule_count: int = 0,
 ) -> MagicMock:
-    """Create a mock ParentalControlsRepository."""
-    from datetime import time
-    from unittest.mock import MagicMock
-
     from app.models.parental_controls import AfterHoursAction, ScheduleType
 
     repo = MagicMock()
@@ -341,6 +101,7 @@ def _mock_pc_repo(
     controls.voicemail_id = "100"
     controls.sub_account_id = "100000_VoIP"
     controls.after_hours_action = AfterHoursAction.VOICEMAIL
+    controls.timezone = "America/New_York"
     repo.get_controls.return_value = controls
 
     contacts = []
@@ -360,39 +121,56 @@ def _mock_pc_repo(
         s.active_end = time(20, 0)
         s.voipms_tc_id = "10"
         schedules.append(s)
-    if schedule_count >= 2:
-        s = MagicMock()
-        s.schedule_type = ScheduleType.WEEKEND
-        s.active_start = time(9, 0)
-        s.active_end = time(21, 0)
-        s.voipms_tc_id = "11"
-        schedules.append(s)
     repo.get_schedules.return_value = schedules
 
     return repo
 
 
-def _make_service_with_pc(
-    pc_repo: MagicMock | None = None,
-) -> DiagnosticsService:
-    service = _make_service()
-    service._pc_repo = pc_repo
-    return service
+@pytest.mark.asyncio
+async def test_forwards_account_and_did_to_repo():
+    service, repo = _service(
+        _line(did_routing=_direct_routing(), sub_account=_sub_account())
+    )
+    await service.run_diagnostics(account="100000_VoIP", did="5551234567")
+    assert repo.calls == [("100000_VoIP", "5551234567")]
 
 
 @pytest.mark.asyncio
-async def test_scenario4_filtered_only():
-    """Controls enabled, allow_all=false, no schedules → DID routes to vm.
-    But contacts exist, so routing_mode should be FILTERED_ONLY."""
-    pc_repo = _mock_pc_repo(enabled=True, allow_all=False, contact_count=3)
-    service = _make_service_with_pc(pc_repo)
-    service._client.get_registration_status = AsyncMock(
-        return_value=_mock_registration()
+async def test_is_active_derived_true_when_routes_to_sub_account():
+    service, _ = _service(
+        _line(did_routing=_direct_routing(), sub_account=_sub_account())
     )
-    service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
-    service._client.get_dids_info = AsyncMock(return_value=_mock_dids_vm("100"))
-    service._client.get_servers_info = AsyncMock(return_value=_mock_servers())
+    result = await service.run_diagnostics(account="100000_VoIP")
+    assert result.sub_account is not None
+    assert result.sub_account.is_active is True
+    assert result.checked_at is not None
 
+
+@pytest.mark.asyncio
+async def test_is_active_false_when_not_routing():
+    routing = _direct_routing()
+    routing.routes_to_sub_account = False
+    service, _ = _service(_line(did_routing=routing, sub_account=_sub_account()))
+    result = await service.run_diagnostics(account="100000_VoIP")
+    assert result.sub_account is not None
+    assert result.sub_account.is_active is False
+
+
+@pytest.mark.asyncio
+async def test_sub_account_none_is_tolerated():
+    service, _ = _service(_line(did_routing=_direct_routing(), sub_account=None))
+    result = await service.run_diagnostics(account="100000_VoIP")
+    assert result.sub_account is None
+    assert result.did_routing is not None
+
+
+@pytest.mark.asyncio
+async def test_filtered_only_detection():
+    """vm-routed + UNREACHABLE + controls enabled + contacts → FILTERED_ONLY."""
+    pc_repo = _mock_pc_repo(enabled=True, allow_all=False, contact_count=3)
+    service, _ = _service(
+        _line(did_routing=_vm_routing(), sub_account=_sub_account()), pc_repo
+    )
     result = await service.run_diagnostics(account="100000_VoIP")
 
     assert result.did_routing is not None
@@ -401,124 +179,53 @@ async def test_scenario4_filtered_only():
     assert result.sub_account is not None
     assert result.sub_account.is_active is True
     assert result.parental_controls is not None
-    assert result.parental_controls.enabled is True
     assert result.parental_controls.contact_count == 3
 
 
 @pytest.mark.asyncio
-async def test_scenario3_allow_all_no_schedule():
-    """Controls enabled, allow_all=true, no schedules → direct routing."""
-    pc_repo = _mock_pc_repo(
-        enabled=True, allow_all=True, contact_count=0, schedule_count=0
+async def test_no_filtered_only_when_no_contacts():
+    pc_repo = _mock_pc_repo(enabled=True, allow_all=False, contact_count=0)
+    service, _ = _service(
+        _line(did_routing=_vm_routing(), sub_account=_sub_account()), pc_repo
     )
-    service = _make_service_with_pc(pc_repo)
-    service._client.get_registration_status = AsyncMock(
-        return_value=_mock_registration()
-    )
-    service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
-    service._client.get_dids_info = AsyncMock(return_value=_mock_dids())
-    service._client.get_servers_info = AsyncMock(return_value=_mock_servers())
-
     result = await service.run_diagnostics(account="100000_VoIP")
-
     assert result.did_routing is not None
-    assert result.did_routing.routing_mode == RoutingMode.DIRECT
-    assert result.did_routing.routes_to_sub_account is True
+    assert result.did_routing.routing_mode == RoutingMode.UNREACHABLE
+
+
+@pytest.mark.asyncio
+async def test_pc_summary_absent_without_repo():
+    service, _ = _service(
+        _line(did_routing=_direct_routing(), sub_account=_sub_account())
+    )
+    result = await service.run_diagnostics(account="100000_VoIP")
+    assert result.parental_controls is None
+
+
+@pytest.mark.asyncio
+async def test_pc_summary_present_with_repo():
+    pc_repo = _mock_pc_repo(enabled=True, allow_all=True, contact_count=2)
+    service, _ = _service(
+        _line(did_routing=_direct_routing(), sub_account=_sub_account()), pc_repo
+    )
+    result = await service.run_diagnostics(account="100000_VoIP")
     assert result.parental_controls is not None
     assert result.parental_controls.enabled is True
     assert result.parental_controls.allow_all_callers is True
+    assert result.parental_controls.contact_count == 2
 
 
 @pytest.mark.asyncio
-async def test_scenario5_single_schedule():
-    """Controls enabled, 1 schedule → DID routes via TC → TIME_CONDITIONED."""
-    pc_repo = _mock_pc_repo(
-        enabled=True, allow_all=False, contact_count=2, schedule_count=1
-    )
-    service = _make_service_with_pc(pc_repo)
-    service._client.get_registration_status = AsyncMock(
-        return_value=_mock_registration()
-    )
-    service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
-    service._client.get_dids_info = AsyncMock(return_value=_mock_dids_tc("10"))
-    service._client.get_servers_info = AsyncMock(return_value=_mock_servers())
-    service._client.get_time_conditions = AsyncMock(
-        return_value=_mock_time_conditions(
-            [
-                VoipMsTimeCondition(
-                    timecondition="10",
-                    name="HB_weekday",
-                    routing_match="account:100000_VoIP",
-                    routing_nomatch="vm:100",
-                )
-            ]
-        )
-    )
-
+async def test_no_did_routing_skips_pc_lookup():
+    pc_repo = _mock_pc_repo()
+    service, _ = _service(_line(did_routing=None, sub_account=_sub_account()), pc_repo)
     result = await service.run_diagnostics(account="100000_VoIP")
-
-    assert result.did_routing is not None
-    assert result.did_routing.routing_mode == RoutingMode.TIME_CONDITIONED
-    assert result.did_routing.routes_to_sub_account is True
-    assert result.parental_controls is not None
-    assert result.parental_controls.schedules[0].schedule_type == "weekday"
-
-
-@pytest.mark.asyncio
-async def test_scenario6_two_schedules():
-    """Controls enabled, 2 schedules → DID routes via chained TCs."""
-    pc_repo = _mock_pc_repo(
-        enabled=True, allow_all=False, contact_count=2, schedule_count=2
-    )
-    service = _make_service_with_pc(pc_repo)
-    service._client.get_registration_status = AsyncMock(
-        return_value=_mock_registration()
-    )
-    service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
-    service._client.get_dids_info = AsyncMock(return_value=_mock_dids_tc("10"))
-    service._client.get_servers_info = AsyncMock(return_value=_mock_servers())
-    service._client.get_time_conditions = AsyncMock(
-        return_value=_mock_time_conditions(
-            [
-                VoipMsTimeCondition(
-                    timecondition="10",
-                    name="HB_weekday",
-                    routing_match="account:100000_VoIP",
-                    routing_nomatch="tc:11",
-                ),
-                VoipMsTimeCondition(
-                    timecondition="11",
-                    name="HB_weekend",
-                    routing_match="account:100000_VoIP",
-                    routing_nomatch="vm:100",
-                ),
-            ]
-        )
-    )
-
-    result = await service.run_diagnostics(account="100000_VoIP")
-
-    assert result.did_routing is not None
-    assert result.did_routing.routing_mode == RoutingMode.TIME_CONDITIONED
-    assert result.did_routing.routes_to_sub_account is True
-    assert result.parental_controls is not None
-    assert len(result.parental_controls.schedules) == 2
-
-
-@pytest.mark.asyncio
-async def test_no_controls_no_summary():
-    """No parental controls configured → parental_controls is None."""
-    service = _make_service()
-
-    service._client.get_registration_status = AsyncMock(
-        return_value=_mock_registration()
-    )
-    service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
-    service._client.get_dids_info = AsyncMock(return_value=_mock_dids())
-    service._client.get_servers_info = AsyncMock(return_value=_mock_servers())
-
-    result = await service.run_diagnostics(account="100000_VoIP")
-
     assert result.parental_controls is None
-    assert result.did_routing is not None
-    assert result.did_routing.routing_mode == RoutingMode.DIRECT
+    pc_repo.get_controls.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_close_delegates_to_repo():
+    service, repo = _service(_line())
+    await service.close()
+    assert repo.closed is True
