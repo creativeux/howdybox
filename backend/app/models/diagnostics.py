@@ -373,6 +373,19 @@ class DIDRoutingInfo(BaseModel):
     dialtime: str = ""
 
 
+class LineDiagnostics(BaseModel):
+    """Provider-derived diagnostics for a line, already translated to HowdyBox
+    domain models by a diagnostics repository.
+
+    Holds everything in ``DiagnosticsResponse`` *except* the DB-sourced parental
+    controls summary and the ``checked_at`` stamp, which the service adds.
+    """
+
+    sip_registrations: list[SipRegistration] = []
+    sub_account: SubAccountStatus | None = None
+    did_routing: DIDRoutingInfo | None = None
+
+
 class DiagnosticsResponse(BaseModel):
     """API response for GET /api/diagnostics."""
 

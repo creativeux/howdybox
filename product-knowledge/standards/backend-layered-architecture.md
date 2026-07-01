@@ -71,6 +71,26 @@ protocol, with **zero service changes**.
 - Each layer is independently testable: services with a fake repository (no
   provider mocking), repositories with a mocked client.
 
+## Repository writes / commands
+
+Reads translate provider responses into domain models; **writes** are exposed as
+**intent-named command methods** in HowdyBox terms — not thin pass-throughs of
+provider verbs.
+
+- Name commands for the HowdyBox intent (`apply_routing(did, policy)`,
+  `sync_allowed_contacts(did, contacts)`, `raise_registration_interval(sub)`),
+  **not** `set_did_routing` / `set_caller_id_filtering` / `order_did`.
+- The command owns the provider **choreography**: multi-call sequences and their
+  ordering (e.g. delete-then-set a time condition), provider quirks (e.g. the
+  15-char TC-name limit), and any set-then-verify or create-then-poll loop.
+- The **service** decides *what* to do and in what order (business policy); the
+  **repository** decides *how* to make the provider do it. No `set_*` / `del_*` /
+  `order_*` provider verb or `VoipMs*` type appears in a service.
+- Write failures translate to **domain errors** at the repository boundary, the
+  same as reads.
+- Services stay testable against a fake repository that records the intents it
+  was asked to perform.
+
 ## Worked example — CDR
 
 - `app/repositories/protocols.py` — `CdrRepository` ABC + `CallLookupError`.
@@ -93,9 +113,11 @@ protocol, with **zero service changes**.
 ## Migration note
 
 This standard was revised (2026-06-28) from an earlier "service owns I/O /
-repository is a stateless translator" model. Existing pairs not yet migrated
-(parental controls, diagnostics, snapshot, balance, routing, wizard) adopt this
-shape opportunistically when next touched. See
-`specs/2026-06-28_feature_providerScopedRepositories/`. Note: the diagnostics
-**snapshot** deliberately consumes the raw client (it captures verbatim API
-state) and is exempt from routing through a translating repository.
+repository is a stateless translator" model. The rollout is being completed in
+waves (`specs/2026-06-29_feature_providerScopedRollout/`): CDR was the reference,
+and Wave 1 migrated **balance**, the **line directory** (formerly the
+voipms-account service), and **diagnostics**. Pairs not yet migrated —
+**parental controls**, **remediation**, **wizard** — adopt this shape when their
+wave lands. Note: the diagnostics **snapshot** deliberately consumes the raw
+client (it captures verbatim API state) and is **exempt** from routing through a
+translating repository.

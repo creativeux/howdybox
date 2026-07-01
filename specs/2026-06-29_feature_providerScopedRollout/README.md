@@ -84,3 +84,47 @@ covers `close()` firing on the error/`finally` path for each converted service.
 | frontend-state-management | frontend | must | ➖ N/A — backend-only |
 
 No `❌ VIOLATION`. Gate **passes** → cleared for implementation.
+
+## Implementation Log — Wave 1 (2026-06-29)
+
+Implemented on `feat/provider-scoped-wave1`. Full backend suite **689 passed**
+(was 661; +28 net), `ruff check` + `ruff format --check` clean.
+
+Files changed:
+- `repositories/protocols.py` — added `ProviderLookupError(kind)` +
+  `classify_provider_error()`; `CallLookupError` now subclasses it; added
+  `BalanceRepository`, `LineDirectoryRepository`, `DiagnosticsRepository` ABCs.
+- **balance**: `repositories/balance.py` → `VoipMsBalanceRepository` (owns
+  client, error translation); `services/balance.py` → depends on ABC;
+  `routers/balance.py` maps `ProviderLookupError`. Tests: repository (rewritten,
+  mock client), + new `test_balance_service.py`, `test_balance_router.py`.
+- **line directory** (rename of voipms-account): new
+  `repositories/line_directory.py`, `services/line_directory.py`; deleted
+  `services/voipms_account.py`; rewired `routers/parental_controls.py`
+  (context manager `voipms_account_service` → `line_directory_service`). New
+  repo + service tests.
+- **diagnostics**: `models/diagnostics.py` +`LineDiagnostics`;
+  `repositories/diagnostics.py` → `VoipMsDiagnosticsRepository` (owns client +
+  gather + degradation + tc re-eval) with translation as pure module functions;
+  DB-summary translation kept as `build_parental_controls_summary` /
+  `_is_in_active_window` module functions for the service; `services/diagnostics.py`
+  → depends on ABC; `routers/diagnostics.py` drops the (unreachable) provider
+  `except` clauses. Repo test converted to module-function calls + orchestration
+  tests; service test rewritten with a fake repo; router test's three
+  impossible provider-error-mapping tests removed. `test_schedule_timezone.py`
+  updated to the module `_is_in_active_window`.
+- **standard**: `backend-layered-architecture.md` gained the *Repository writes /
+  commands* subsection; migration note trimmed to parental_controls, remediation,
+  wizard (snapshot exempt).
+
+Notable decisions:
+- Provider translation for diagnostics lives as **pure module functions** (like
+  the pre-existing `build_pop_map`), not private methods — keeps the granular
+  translation unit tests as plain function calls.
+- Diagnostics degrades gracefully and never raises provider errors, so the route
+  no longer maps them; the removed router tests exercised an unreachable path.
+
+## Handoff
+
+Wave 1 ready to commit + PR off `main`. Next: `/glados:verify-feature`, then
+`/glados:spec-feature` for Wave 2 (remediation — first real write command).

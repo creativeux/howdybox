@@ -14,23 +14,55 @@ type checker.
 from abc import ABC, abstractmethod
 from typing import Literal
 
+import httpx
+
+from app.clients.voipms import VoipMsError
+from app.models.balance import AccountBalance
 from app.models.cdr import CallRecord
+from app.models.diagnostics import LineDiagnostics
+from app.models.parental_controls import DIDOption, VoicemailOption
 
-# Why a call lookup failed, in HowdyBox terms — so the router can map to the
+# Why a provider read failed, in HowdyBox terms — so the router can map to the
 # right HTTP status/message without importing provider exception types.
-CallLookupErrorKind = Literal["timeout", "unreachable", "upstream"]
+ProviderErrorKind = Literal["timeout", "unreachable", "upstream"]
+
+# Backwards-compatible alias: CDR shipped with this name first.
+CallLookupErrorKind = ProviderErrorKind
 
 
-class CallLookupError(Exception):
-    """Raised by a CDR repository when calls can't be retrieved from its source.
+class ProviderLookupError(Exception):
+    """Raised by a repository when a provider read fails.
 
-    Wraps provider-specific failures so they never cross into the service or
-    router as provider types.
+    Wraps provider-specific failures (``VoipMsError``/``httpx`` errors) so they
+    never cross into a service or router as provider types.
     """
 
-    def __init__(self, kind: CallLookupErrorKind) -> None:
+    def __init__(self, kind: ProviderErrorKind) -> None:
         self.kind = kind
-        super().__init__(f"call lookup failed: {kind}")
+        super().__init__(f"provider lookup failed: {kind}")
+
+
+class CallLookupError(ProviderLookupError):
+    """Provider read failure specific to CDR lookups.
+
+    Subclasses ``ProviderLookupError`` so routers may catch either; kept as a
+    distinct type because the CDR vertical shipped with it.
+    """
+
+
+def classify_provider_error(exc: BaseException) -> ProviderErrorKind | None:
+    """Map a provider failure to a HowdyBox ``ProviderErrorKind``.
+
+    Returns ``None`` for non-provider errors, which should propagate unchanged
+    (and surface as a generic 500 at the router).
+    """
+    if isinstance(exc, httpx.TimeoutException):
+        return "timeout"
+    if isinstance(exc, VoipMsError):
+        return "upstream"
+    if isinstance(exc, httpx.HTTPError):
+        return "unreachable"
+    return None
 
 
 class CdrRepository(ABC):
@@ -46,6 +78,57 @@ class CdrRepository(ABC):
         unfiltered by disposition — those are HowdyBox concerns. Raises
         ``CallLookupError`` on source failure."""
         ...
+
+    @abstractmethod
+    async def close(self) -> None: ...
+
+
+class BalanceRepository(ABC):
+    """Fetches the account balance as a HowdyBox domain model.
+    Implementations are provider-scoped and own their client."""
+
+    @abstractmethod
+    async def fetch_balance(self) -> AccountBalance:
+        """Return the current account balance. Raises ``ProviderLookupError`` on
+        source failure."""
+        ...
+
+    @abstractmethod
+    async def close(self) -> None: ...
+
+
+class LineDirectoryRepository(ABC):
+    """Lists the lines (DIDs) and voicemail boxes available on the account, as
+    HowdyBox selection options. Implementations are provider-scoped."""
+
+    @abstractmethod
+    async def list_dids(self) -> list[DIDOption]:
+        """Return all DIDs as selection options. Raises ``ProviderLookupError``
+        on source failure."""
+        ...
+
+    @abstractmethod
+    async def list_voicemails(self) -> list[VoicemailOption]:
+        """Return all voicemail boxes as selection options. Raises
+        ``ProviderLookupError`` on source failure."""
+        ...
+
+    @abstractmethod
+    async def close(self) -> None: ...
+
+
+class DiagnosticsRepository(ABC):
+    """Fetches provider-derived line diagnostics, translated to HowdyBox domain
+    models. Implementations are provider-scoped and own their client.
+
+    Best-effort by contract: a partial provider failure degrades individual
+    fields (e.g. registration UNKNOWN) rather than raising, mirroring the live
+    diagnostics behavior."""
+
+    @abstractmethod
+    async def fetch_line_diagnostics(
+        self, *, account: str | None, did: str | None
+    ) -> LineDiagnostics: ...
 
     @abstractmethod
     async def close(self) -> None: ...
