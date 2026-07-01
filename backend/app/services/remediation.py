@@ -78,15 +78,21 @@ class RemediationService:
                 detail="Registration interval is already set to 120s",
             )
         if not outcome.verified:
+            if outcome.actual is None:
+                detail = (
+                    "Verification failed: could not retrieve sub-account after update"
+                )
+            else:
+                detail = (
+                    "Verification failed: max_expiry is still "
+                    f"{outcome.actual} after update"
+                )
             return RemediationResult(
                 action="fix_registration_interval",
                 success=False,
                 previous_value=outcome.previous,
                 new_value=TARGET_MAX_EXPIRY,
-                detail=(
-                    "Verification failed: max_expiry is still "
-                    f"{outcome.actual} after update"
-                ),
+                detail=detail,
             )
         return RemediationResult(
             action="fix_registration_interval",

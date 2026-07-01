@@ -90,7 +90,7 @@ class TestFixRegistrationInterval:
         assert "already" in result.detail
 
     @pytest.mark.asyncio
-    async def test_verification_failure_returns_not_success(self):
+    async def test_verification_mismatch_returns_not_success(self):
         repo = FakeRemediationRepository(
             outcome=_outcome(
                 previous="3600", changed=True, verified=False, actual="3600"
@@ -101,6 +101,19 @@ class TestFixRegistrationInterval:
 
         assert result.success is False
         assert "still 3600" in result.detail
+
+    @pytest.mark.asyncio
+    async def test_verification_empty_accounts_returns_not_success(self):
+        # actual=None distinguishes the "could not retrieve" failure from a
+        # value mismatch — the two detail strings must stay distinct.
+        repo = FakeRemediationRepository(
+            outcome=_outcome(previous="3600", changed=True, verified=False, actual=None)
+        )
+        service = RemediationService(repo=repo)
+        result = await service.fix_registration_interval(sub_account="100000_VoIP")
+
+        assert result.success is False
+        assert "could not retrieve" in result.detail
 
     @pytest.mark.asyncio
     async def test_raises_when_no_sub_account(self):

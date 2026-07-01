@@ -65,11 +65,13 @@ class VoipMsRemediationRepository(RemediationRepository):
         except Exception as exc:
             self._raise_domain(exc)
 
-        actual = verify.accounts[0].max_expiry if verify.accounts else ""
+        # None distinguishes "read-back returned no account" from a value
+        # mismatch — the two produce different failure messages downstream.
+        actual = verify.accounts[0].max_expiry if verify.accounts else None
         return MaxExpiryOutcome(
             previous=previous,
             changed=True,
-            verified=bool(verify.accounts) and actual == target,
+            verified=actual == target,
             actual=actual,
         )
 
