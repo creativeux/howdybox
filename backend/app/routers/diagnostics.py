@@ -27,6 +27,9 @@ from app.models.snapshot import (
 from app.repositories.diagnostics import VoipMsDiagnosticsRepository
 from app.repositories.protocols import ProviderLookupError
 from app.repositories.remediation import VoipMsRemediationRepository
+from app.repositories.voipms_parental_controls import (
+    VoipMsParentalControlsRepository,
+)
 from app.services.diagnostics import DiagnosticsService
 from app.services.parental_controls import ParentalControlsService
 from app.services.remediation import RemediationService
@@ -207,7 +210,11 @@ async def sync_parental_controls(
     client = get_voipms_client_for_phone(session, did, account_id)
     # sync_parental_controls converts provider failures into a RemediationResult
     # (success=False) itself, so no provider-error mapping is needed here.
-    service = RemediationService(pc_service=ParentalControlsService(session, client))
+    service = RemediationService(
+        pc_service=ParentalControlsService(
+            session, VoipMsParentalControlsRepository(client)
+        )
+    )
     try:
         return await service.sync_parental_controls(did=did)
     finally:

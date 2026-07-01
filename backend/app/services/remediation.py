@@ -1,14 +1,5 @@
 import logging
 
-import httpx
-
-# NOTE (transitional): the registration-interval concern below is fully
-# provider-free (it goes through RemediationRepository). The parental-controls
-# re-sync path still catches raw VoIP.ms exceptions because it delegates to the
-# not-yet-converted ParentalControlsService (Wave 3), which raises them directly.
-# When parental controls is converted, sync_config will raise ProviderLookupError
-# and these raw imports drop.
-from app.clients.voipms import VoipMsError
 from app.models.parental_controls import NotConfiguredError
 from app.models.remediation import (
     MaxExpiryOutcome,
@@ -135,7 +126,7 @@ class RemediationService:
                 new_value="",
                 detail="Parental controls not configured for this phone",
             )
-        except (ProviderLookupError, VoipMsError, httpx.HTTPError) as exc:
+        except ProviderLookupError as exc:
             logger.error(
                 "Failed to sync parental controls for DID %s: %s",
                 did,

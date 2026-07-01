@@ -157,3 +157,77 @@ class RemediationRepository(ABC):
 
     @abstractmethod
     async def close(self) -> None: ...
+
+
+# Opaque provider sub-account config the parental-controls service shuttles
+# between resolve/lock commands without inspecting its fields.
+SubAccountConfig = dict[str, str]
+
+
+class ParentalControlsProviderRepository(ABC):
+    """Provider-side provisioning for parental controls: DID routing, time
+    conditions, CallerID filtering, sub-account lock-international, and
+    voicemail. Provider-scoped and owns its client.
+
+    Distinct from the DB-backed ``ParentalControlsRepository`` (which persists
+    controls/contacts/schedules): this ABC only talks to the provider. Commands
+    raise ``ProviderLookupError`` on provider failure; ``resolve_sub_account``
+    raises ``ValueError`` when the DID/sub-account can't be found."""
+
+    @abstractmethod
+    async def resolve_sub_account(self, did: str) -> tuple[str, SubAccountConfig]:
+        """Resolve the DID to its sub-account username + config (fast path via
+        ``account:`` routing, else fallback match by callerid_number)."""
+        ...
+
+    @abstractmethod
+    async def get_sub_account_config(self, account: str) -> SubAccountConfig: ...
+
+    @abstractmethod
+    async def apply_did_routing(self, did: str, routing: str) -> None: ...
+
+    @abstractmethod
+    async def set_lock_international(
+        self, config: SubAccountConfig, lock: bool
+    ) -> None:
+        """Full-replace the sub-account with lock_international overridden."""
+        ...
+
+    @abstractmethod
+    async def list_voicemails(self) -> list[VoicemailOption]: ...
+
+    @abstractmethod
+    async def create_voicemail(self, digits: str, name: str, password: str) -> None: ...
+
+    @abstractmethod
+    async def set_caller_id_filter(
+        self, *, callerid: str, did: str, routing: str, note: str
+    ) -> str:
+        """Create a CallerID filter; returns the new filtering id."""
+        ...
+
+    @abstractmethod
+    async def delete_caller_id_filter(self, filtering_id: str) -> None: ...
+
+    @abstractmethod
+    async def create_time_condition(
+        self,
+        *,
+        name: str,
+        routing_match: str,
+        routing_nomatch: str,
+        starthour: str,
+        startminute: str,
+        endhour: str,
+        endminute: str,
+        weekdaystart: str,
+        weekdayend: str,
+    ) -> str:
+        """Create a time condition; returns the new timecondition id."""
+        ...
+
+    @abstractmethod
+    async def delete_time_condition(self, tc_id: str) -> None: ...
+
+    @abstractmethod
+    async def close(self) -> None: ...

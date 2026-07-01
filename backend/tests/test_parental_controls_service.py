@@ -21,6 +21,10 @@ from app.models.parental_controls import (
     VoipMsSetFilteringResponse,
     VoipMsSetTimeConditionResponse,
 )
+from app.repositories.protocols import ProviderLookupError
+from app.repositories.voipms_parental_controls import (
+    VoipMsParentalControlsRepository,
+)
 from app.services.parental_controls import (
     ParentalControlsService,
     _parse_time,
@@ -38,8 +42,14 @@ def session():
 def _make_service(
     session: Session,
 ) -> ParentalControlsService:
+    # Inject the real (thin) provider repository over a mocked client, and expose
+    # the client as `service._client` so the existing tests can configure and
+    # assert on the underlying VoIP.ms calls, which the thin commands pass
+    # through unchanged. Provider failures surface as ProviderLookupError.
     client = AsyncMock(spec=VoipMsClient)
-    return ParentalControlsService(session, client)
+    service = ParentalControlsService(session, VoipMsParentalControlsRepository(client))
+    service._client = client  # type: ignore[attr-defined]  # test handle
+    return service
 
 
 def _mock_voicemails(
@@ -198,7 +208,7 @@ class TestEnableControls:
         )
         service._client.set_sub_account = AsyncMock()
 
-        with pytest.raises(VoipMsError):
+        with pytest.raises(ProviderLookupError):
             await service.enable_controls("5551234567")
 
         # DB should have rolled back
@@ -713,7 +723,7 @@ class TestSetLockInternational:
             side_effect=VoipMsError("api_error")
         )
 
-        with pytest.raises(VoipMsError):
+        with pytest.raises(ProviderLookupError):
             await service.set_lock_international("5551234567", False)
 
         # DB should still show locked (rollback)
@@ -821,8 +831,19 @@ class TestWeekdayWeekendTCChaining:
                 status="success", timecondition=f"tc_{tc_counter['count']}"
             )
 
-        service._client.set_time_condition = AsyncMock(side_effect=_tc_factory)
-        service._client.del_time_condition = AsyncMock()
+        # Record del/set ordering across both calls on a shared timeline.
+        order: list[str] = []
+        orig_factory = _tc_factory
+
+        async def _set_tc(*args, **kwargs):
+            order.append("set")
+            return orig_factory(*args, **kwargs)
+
+        async def _del_tc(*args, **kwargs):
+            order.append("del")
+
+        service._client.set_time_condition = AsyncMock(side_effect=_set_tc)
+        service._client.del_time_condition = AsyncMock(side_effect=_del_tc)
         service._client.set_did_routing = AsyncMock()
 
         result = await service.set_schedules(
@@ -842,8 +863,31 @@ class TestWeekdayWeekendTCChaining:
         )
 
         assert len(result) == 2
-        # DID routing should be set (to the weekday TC)
-        service._client.set_did_routing.assert_awaited()
+
+        # Inspect the final routing wiring produced during _update_did_routing_.
+        wd_name = "HBwd_5551234567"[:15]
+        we_name = "HBwe_5551234567"[:15]
+        tc_calls = service._client.set_time_condition.await_args_list
+        # Map each create call to the tc id it returned (tc_1, tc_2, ... in order).
+        last_wd_id = last_we_id = None
+        last_wd_nomatch = None
+        for i, call in enumerate(tc_calls):
+            tc_id = f"tc_{i + 1}"
+            name = call.kwargs["name"]
+            if name == wd_name:
+                last_wd_id = tc_id
+                last_wd_nomatch = call.kwargs["routing_nomatch"]
+            elif name == we_name:
+                last_we_id = tc_id
+
+        # The weekday TC's nomatch must chain to the (latest) weekend TC...
+        assert last_wd_nomatch == f"tc:{last_we_id}"
+        # ...and the DID must route to the weekday TC (not the weekend TC).
+        final_routing = service._client.set_did_routing.await_args.kwargs["routing"]
+        assert final_routing == f"tc:{last_wd_id}"
+        # The re-created weekday TC is deleted immediately before being re-set
+        # (del-before-set — VoIP.ms has no update, only create/delete).
+        assert order[-2:] == ["del", "set"]
 
 
 class TestSyncConfig:
@@ -901,7 +945,7 @@ class TestDisableRollback:
             side_effect=VoipMsError(status="api_error")
         )
 
-        with pytest.raises(VoipMsError):
+        with pytest.raises(ProviderLookupError):
             await service.disable_controls("5551234567")
 
         # Controls should still be enabled (rolled back)
