@@ -1,10 +1,8 @@
 from unittest.mock import AsyncMock, patch
 
-import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app.clients.voipms import VoipMsError
 from app.main import app
 from app.models.parental_controls import (
     AfterHoursAction,
@@ -19,6 +17,7 @@ from app.models.parental_controls import (
     ScheduleResponse,
     VoicemailOption,
 )
+from app.repositories.protocols import ProviderLookupError
 from tests.conftest import CSRF_HEADERS
 
 client = TestClient(app)
@@ -169,7 +168,7 @@ class TestEnableControls:
     @patch("app.routers.parental_controls.ParentalControlsService")
     def test_502_voipms_error(self, mock_cls):
         svc = _mock_service()
-        svc.enable_controls = AsyncMock(side_effect=VoipMsError(status="api_error"))
+        svc.enable_controls = AsyncMock(side_effect=ProviderLookupError("upstream"))
         mock_cls.return_value = svc
 
         resp = client.post(
@@ -182,7 +181,7 @@ class TestEnableControls:
     @patch("app.routers.parental_controls.ParentalControlsService")
     def test_504_timeout(self, mock_cls):
         svc = _mock_service()
-        svc.enable_controls = AsyncMock(side_effect=httpx.ReadTimeout("timed out"))
+        svc.enable_controls = AsyncMock(side_effect=ProviderLookupError("timeout"))
         mock_cls.return_value = svc
 
         resp = client.post(
@@ -195,9 +194,7 @@ class TestEnableControls:
     @patch("app.routers.parental_controls.ParentalControlsService")
     def test_502_connect_error(self, mock_cls):
         svc = _mock_service()
-        svc.enable_controls = AsyncMock(
-            side_effect=httpx.ConnectError("connection refused")
-        )
+        svc.enable_controls = AsyncMock(side_effect=ProviderLookupError("unreachable"))
         mock_cls.return_value = svc
 
         resp = client.post(
@@ -340,7 +337,7 @@ class TestAddContact:
     @patch("app.routers.parental_controls.ParentalControlsService")
     def test_502_voipms_error(self, mock_cls):
         svc = _mock_service()
-        svc.add_contact = AsyncMock(side_effect=VoipMsError(status="api_error"))
+        svc.add_contact = AsyncMock(side_effect=ProviderLookupError("upstream"))
         mock_cls.return_value = svc
 
         resp = client.post(
@@ -379,7 +376,7 @@ class TestDeleteContact:
     @patch("app.routers.parental_controls.ParentalControlsService")
     def test_service_closed_on_error(self, mock_cls):
         svc = _mock_service()
-        svc.remove_contact = AsyncMock(side_effect=VoipMsError(status="api_error"))
+        svc.remove_contact = AsyncMock(side_effect=ProviderLookupError("upstream"))
         mock_cls.return_value = svc
 
         client.delete(f"{BASE}/contacts/abc-123", headers=CSRF_HEADERS)
@@ -457,7 +454,7 @@ class TestSetSchedule:
     @patch("app.routers.parental_controls.ParentalControlsService")
     def test_502_voipms_error(self, mock_cls):
         svc = _mock_service()
-        svc.set_schedules = AsyncMock(side_effect=VoipMsError(status="api_error"))
+        svc.set_schedules = AsyncMock(side_effect=ProviderLookupError("upstream"))
         mock_cls.return_value = svc
 
         resp = client.put(
@@ -579,7 +576,7 @@ class TestSetAllowAllCallers:
     def test_502_voipms_error(self, mock_cls):
         svc = _mock_service()
         svc.set_allow_all_callers = AsyncMock(
-            side_effect=VoipMsError(status="api_error")
+            side_effect=ProviderLookupError("upstream")
         )
         mock_cls.return_value = svc
 

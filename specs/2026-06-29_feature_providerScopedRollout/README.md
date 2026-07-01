@@ -240,8 +240,99 @@ the router's unreachable/upstream remediation log lines. Everything else
 confirmed correct (idempotency no-write, field exclusion, `verified` logic,
 error translation, sync-path catch equivalence, lifecycle). Full suite 708.
 
+## Wave 3a — Spec session (2026-06-29)
+
+Wave 2 shipped (PR #29, merged). Spec'd **Wave 3a (parental controls)** in
+`spec-wave3a-parental-controls.md`. Branch
+`feat/provider-scoped-wave3-parental-controls`.
+
+User decisions (via clarifying questions):
+- **Boundary = thin commands** (lower risk): new `VoipMsParentalControlsRepository`
+  wraps each VoIP.ms op as a command; the service keeps orchestration,
+  routing-string encoding, tz conversion, and DB round-trips. Provider-*type*-free
+  service; accepted provider-*encoding* leak (routing strings) in the service.
+- **Scope = behavior-preserving only**.
+- Bonus: clears the Wave 2 remediation transitional exception (PC service now
+  raises `ProviderLookupError`).
+
+### Persona Review — Wave 3a Spec
+
+**Architect**: Thin-commands boundary is coherent and matches the lower-risk
+intent — provider commands own client calls + translation, the service owns the
+battle-tested routing algorithm. Endorses keeping transaction management in the
+service (it owns the DB transaction spanning DB-repo + provider writes; provider
+commands are individual calls). NOTEs: (1) the accepted routing-string encoding
+leak and the tz→reference-clock conversion staying service-side are direct
+consequences of the chosen design — document them; (2) the opaque `SubAccountConfig`
+shuttled through the service is a minor smell but preserves call counts; (3) two
+similarly-named repos (`ParentalControlsRepository` DB vs
+`ParentalControlsProviderRepository`) — lean on clear docstrings. No blockers.
+**Approves.**
+
+**QA**: Behavior-preservation via the existing PC tests as oracle; the large
+service-test rewrite must re-express *every* existing assertion against a
+recording fake provider repo. Requires explicit sequence assertions for the
+highest-risk paths (del-before-set, 2-schedule TC chaining in
+`_update_did_routing_for_schedules`, `enable_controls`), a rollback-on-mid-
+choreography-failure assertion, and that the remediation sync tests replace the
+raw-exception cases with `ProviderLookupError` (removed, not left dangling).
+**Approves** with those in the plan (they are).
+
+### Standards Gate Report (pre-implementation, Wave 3a)
+
+| Standard | Scope | Severity | Verdict |
+|---|---|---|---|
+| backend-layered-architecture | backend | must | ✅ PASSES — repo owns client; service provider-type-free. ℹ️ NOTE: thin-commands variant leaves provider routing-string encoding in the service (deliberate, documented) |
+| timezone-strategy | backend | must | ✅ PASSES — tz→reference-clock conversion stays service-side business logic (consequence of thin-commands; correct behavior unchanged) |
+| quality-gate | all | must | ✅ PASSES — full ruff+pytest required |
+| type-flow | api/backend/frontend | must | ✅ PASSES — no API/schema change |
+| auth-strategy | backend/frontend/api | must | ➖ N/A |
+
+No `❌ VIOLATION`. Gate **passes** → cleared for implementation.
+
+## Implementation Log — Wave 3a (2026-06-29)
+
+Implemented on `feat/provider-scoped-wave3-parental-controls`. Full suite **718
+passed** (was 707; +11 net — a new repo test module, minus one collapsed
+parametrize case), `ruff check` + `ruff format --check` clean. Both leak gates
+clean: `services/parental_controls.py` **and** `services/remediation.py` are now
+fully provider-type-free.
+
+Files:
+- `protocols.py` — `ParentalControlsProviderRepository` ABC + `SubAccountConfig`
+  alias.
+- **New** `repositories/voipms_parental_controls.py` —
+  `VoipMsParentalControlsRepository`: thin command per VoIP.ms op
+  (`resolve_sub_account`, `apply_did_routing`, `set_lock_international`,
+  `list_voicemails`/`create_voicemail`, `set/delete_caller_id_filter`,
+  `create/delete_time_condition`), `NoReturn` error translation.
+- `services/parental_controls.py` — constructor now `(session, provider)`; every
+  `self._client.*` → `self._provider.*` command; all orchestration, routing-string
+  encoding, tz conversion, transactions, and helpers unchanged. Provider-free.
+- `routers/parental_controls.py` — context manager builds the provider repo and
+  maps `ProviderLookupError`; dropped `VoipMsError`/`httpx` imports.
+- `routers/diagnostics.py` — sync endpoint injects the provider-repo-backed PC
+  service.
+- **`services/remediation.py` — transitional exception CLEARED**: `sync_parental_controls`
+  now catches only `ProviderLookupError`; raw `VoipMsError`/`httpx` imports gone.
+- Tests: `test_parental_controls_service.py` injects the real thin provider repo
+  over a mock client and keeps a `service._client` handle — the existing ~55
+  behavioral assertions pass unchanged (thin commands pass through); only the 3
+  rollback tests now expect `ProviderLookupError`. New
+  `test_voipms_parental_controls_repository.py` (11 tests). `test_parental_controls_router.py`
+  error cases inject `ProviderLookupError`. Remediation sync tests reduced to
+  `ProviderLookupError` kinds.
+- Standard migration note updated; thin-command variant documented; transitional
+  paragraph removed.
+
+Notable decision (behavior-preservation over purity): the PC **service tests**
+were kept as integration-style tests routing through the *real* thin provider
+repo (+ mock client), rather than rewriting ~55 detailed assertions against a
+fake. This preserves exact behavioral coverage at low risk; the provider repo
+also has its own isolated unit test. A future cleanup could migrate them to a
+recording fake if a fully provider-free service-test suite is wanted.
+
 ## Handoff
 
-Wave 1 shipped (PR #28); Wave 2 implemented + review fixes applied (PR #29).
-Next: Wave 3 (parental controls + wizard) — which also clears the remediation
-sync-path transitional exception.
+Waves 1–2 shipped (PR #28, #29). Wave 3a implemented, ready to PR off `main`.
+Then Wave 3b (wizard) — the last pair.

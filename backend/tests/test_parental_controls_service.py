@@ -21,6 +21,10 @@ from app.models.parental_controls import (
     VoipMsSetFilteringResponse,
     VoipMsSetTimeConditionResponse,
 )
+from app.repositories.protocols import ProviderLookupError
+from app.repositories.voipms_parental_controls import (
+    VoipMsParentalControlsRepository,
+)
 from app.services.parental_controls import (
     ParentalControlsService,
     _parse_time,
@@ -38,8 +42,14 @@ def session():
 def _make_service(
     session: Session,
 ) -> ParentalControlsService:
+    # Inject the real (thin) provider repository over a mocked client, and expose
+    # the client as `service._client` so the existing tests can configure and
+    # assert on the underlying VoIP.ms calls, which the thin commands pass
+    # through unchanged. Provider failures surface as ProviderLookupError.
     client = AsyncMock(spec=VoipMsClient)
-    return ParentalControlsService(session, client)
+    service = ParentalControlsService(session, VoipMsParentalControlsRepository(client))
+    service._client = client  # type: ignore[attr-defined]  # test handle
+    return service
 
 
 def _mock_voicemails(
@@ -198,7 +208,7 @@ class TestEnableControls:
         )
         service._client.set_sub_account = AsyncMock()
 
-        with pytest.raises(VoipMsError):
+        with pytest.raises(ProviderLookupError):
             await service.enable_controls("5551234567")
 
         # DB should have rolled back
@@ -713,7 +723,7 @@ class TestSetLockInternational:
             side_effect=VoipMsError("api_error")
         )
 
-        with pytest.raises(VoipMsError):
+        with pytest.raises(ProviderLookupError):
             await service.set_lock_international("5551234567", False)
 
         # DB should still show locked (rollback)
@@ -901,7 +911,7 @@ class TestDisableRollback:
             side_effect=VoipMsError(status="api_error")
         )
 
-        with pytest.raises(VoipMsError):
+        with pytest.raises(ProviderLookupError):
             await service.disable_controls("5551234567")
 
         # Controls should still be enabled (rolled back)
