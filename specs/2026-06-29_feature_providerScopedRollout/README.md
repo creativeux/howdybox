@@ -332,7 +332,26 @@ fake. This preserves exact behavioral coverage at low risk; the provider repo
 also has its own isolated unit test. A future cleanup could migrate them to a
 recording fake if a fully provider-free service-test suite is wanted.
 
+### PR #30 review (2026-06-29)
+
+Behavior-preservation review found **no correctness defect** — provider call
+counts verified to map exactly (e.g. `set_time_condition`×4 → `create_time_condition`×4),
+sequences/orderings and the 2-schedule TC chaining preserved, error mapping and
+rollback semantics unchanged, remediation cleanup confirmed genuinely obsolete.
+Findings were coverage gaps, addressed:
+- **Should-fix**: strengthened `test_weekday_weekend_tc_chaining` — was asserting
+  only `len==2`; now asserts the weekday TC's `routing_nomatch` chains to the
+  weekend TC id, the DID routes to the *weekday* TC, and del-before-set on the
+  re-created weekday TC. Guards the two misrouting failure modes.
+- **Nit**: added repo tests for `get_sub_account_config` (found + not-found
+  `ValueError`), the delete commands' error translation, and `create_voicemail`.
+- Router log-detail nit: left as-is (aligns with the no-provider-detail-in-logs
+  compliance guidance). Standalone `set_lock_international` not-found → 500 is
+  identical to `main` (behavior-preserving, out of scope).
+
+Full suite 722 passed.
+
 ## Handoff
 
-Waves 1–2 shipped (PR #28, #29). Wave 3a implemented, ready to PR off `main`.
+Waves 1–2 shipped (PR #28, #29). Wave 3a implemented + review fixes (PR #30).
 Then Wave 3b (wizard) — the last pair.
