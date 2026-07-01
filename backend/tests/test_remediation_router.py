@@ -1,12 +1,11 @@
 from unittest.mock import AsyncMock, patch
 
-import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app.clients.voipms import VoipMsError
 from app.main import app
 from app.models.remediation import RegistrationIntervalStatus, RemediationResult
+from app.repositories.protocols import ProviderLookupError
 from tests.conftest import CSRF_HEADERS
 
 client = TestClient(app)
@@ -72,10 +71,10 @@ class TestCheckRegistrationIntervalEndpoint:
         assert body["needs_fix"] is False
 
     @patch("app.routers.diagnostics.RemediationService")
-    def test_502_on_voipms_error(self, mock_cls):
+    def test_502_on_upstream_error(self, mock_cls):
         mock_service = AsyncMock()
         mock_service.check_registration_interval = AsyncMock(
-            side_effect=VoipMsError("invalid_account")
+            side_effect=ProviderLookupError("upstream")
         )
         mock_cls.return_value = mock_service
 
@@ -132,10 +131,10 @@ class TestFixRegistrationIntervalEndpoint:
         assert "empty" in response.json()["detail"]
 
     @patch("app.routers.diagnostics.RemediationService")
-    def test_502_on_voipms_error(self, mock_cls):
+    def test_502_on_upstream_error(self, mock_cls):
         mock_service = AsyncMock()
         mock_service.fix_registration_interval = AsyncMock(
-            side_effect=VoipMsError("invalid_account")
+            side_effect=ProviderLookupError("upstream")
         )
         mock_cls.return_value = mock_service
 
@@ -152,7 +151,7 @@ class TestFixRegistrationIntervalEndpoint:
     def test_504_on_timeout(self, mock_cls):
         mock_service = AsyncMock()
         mock_service.fix_registration_interval = AsyncMock(
-            side_effect=httpx.ReadTimeout("timed out")
+            side_effect=ProviderLookupError("timeout")
         )
         mock_cls.return_value = mock_service
 

@@ -114,10 +114,15 @@ provider verbs.
 
 This standard was revised (2026-06-28) from an earlier "service owns I/O /
 repository is a stateless translator" model. The rollout is being completed in
-waves (`specs/2026-06-29_feature_providerScopedRollout/`): CDR was the reference,
-and Wave 1 migrated **balance**, the **line directory** (formerly the
-voipms-account service), and **diagnostics**. Pairs not yet migrated —
-**parental controls**, **remediation**, **wizard** — adopt this shape when their
-wave lands. Note: the diagnostics **snapshot** deliberately consumes the raw
-client (it captures verbatim API state) and is **exempt** from routing through a
-translating repository.
+waves (`specs/2026-06-29_feature_providerScopedRollout/`): CDR was the reference;
+Wave 1 migrated **balance**, the **line directory** (formerly the voipms-account
+service), and **diagnostics**; Wave 2 migrated **remediation** (the first write
+command, `ensure_max_expiry`). Pairs not yet migrated — **parental controls**,
+**wizard** — adopt this shape when their wave lands. Note: the diagnostics
+**snapshot** deliberately consumes the raw client (it captures verbatim API
+state) and is **exempt** from routing through a translating repository.
+
+> Transitional exception: `services/remediation.py::sync_parental_controls` still
+> catches raw VoIP.ms exceptions because it delegates to the not-yet-converted
+> `ParentalControlsService` (injected). This clears in the parental-controls wave,
+> when that service raises `ProviderLookupError` instead.
