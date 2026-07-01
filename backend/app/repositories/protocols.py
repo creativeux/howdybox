@@ -21,6 +21,7 @@ from app.models.balance import AccountBalance
 from app.models.cdr import CallRecord
 from app.models.diagnostics import LineDiagnostics
 from app.models.parental_controls import DIDOption, VoicemailOption
+from app.models.remediation import MaxExpiryOutcome
 
 # Why a provider read failed, in HowdyBox terms — so the router can map to the
 # right HTTP status/message without importing provider exception types.
@@ -129,6 +130,30 @@ class DiagnosticsRepository(ABC):
     async def fetch_line_diagnostics(
         self, *, account: str | None, did: str | None
     ) -> LineDiagnostics: ...
+
+    @abstractmethod
+    async def close(self) -> None: ...
+
+
+class RemediationRepository(ABC):
+    """Reads and repairs a sub-account's registration settings on the provider.
+    Provider-scoped and owns its client."""
+
+    @abstractmethod
+    async def get_max_expiry(self, sub_account: str) -> str:
+        """Return the sub-account's current registration ``max_expiry`` (seconds).
+        Raises ``ValueError`` if the sub-account is unknown; ``ProviderLookupError``
+        on source failure."""
+        ...
+
+    @abstractmethod
+    async def ensure_max_expiry(
+        self, sub_account: str, target: str
+    ) -> MaxExpiryOutcome:
+        """Idempotently drive ``max_expiry`` to ``target``: read config; if already
+        at ``target`` do no write; otherwise set and read-back verify. Raises
+        ``ValueError`` if unknown; ``ProviderLookupError`` on source failure."""
+        ...
 
     @abstractmethod
     async def close(self) -> None: ...

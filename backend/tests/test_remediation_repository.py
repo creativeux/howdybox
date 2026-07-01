@@ -1,9 +1,12 @@
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 
+from app.clients.voipms import VoipMsClient, VoipMsError
 from app.models.diagnostics import VoipMsSubAccount, VoipMsSubAccountsResponse
-from app.repositories.remediation import RemediationRepository
+from app.repositories.protocols import ProviderLookupError, RemediationRepository
+from app.repositories.remediation import VoipMsRemediationRepository
 
 _SAMPLE_CONFIG_FIELDS = {
     "id": "123456",
@@ -21,168 +24,139 @@ _SAMPLE_CONFIG_FIELDS = {
     "max_expiry": "3600",
 }
 
-_SAMPLE_SUB_ACCOUNT = VoipMsSubAccount(
-    **{
-        k: v
-        for k, v in _SAMPLE_CONFIG_FIELDS.items()
-        if k in VoipMsSubAccount.model_fields
-    }
-)
+
+def _sub(**overrides) -> VoipMsSubAccount:
+    fields = {**_SAMPLE_CONFIG_FIELDS, **overrides}
+    return VoipMsSubAccount(
+        **{k: v for k, v in fields.items() if k in VoipMsSubAccount.model_fields}
+    )
 
 
-def _mock_client(
+_SAMPLE_SUB_ACCOUNT = _sub()
+
+
+def _repo(
     accounts: list[VoipMsSubAccount] | None = None,
     verify_accounts: list[VoipMsSubAccount] | None = None,
-) -> AsyncMock:
-    client = AsyncMock()
+) -> tuple[VoipMsRemediationRepository, AsyncMock]:
+    client = AsyncMock(spec=VoipMsClient)
     initial = accounts if accounts is not None else [_SAMPLE_SUB_ACCOUNT]
     if verify_accounts is not None:
-        # First call returns initial, second call returns verified
-        client.get_sub_accounts.side_effect = [
-            VoipMsSubAccountsResponse(status="success", accounts=initial),
-            VoipMsSubAccountsResponse(status="success", accounts=verify_accounts),
-        ]
-    else:
-        client.get_sub_accounts.return_value = VoipMsSubAccountsResponse(
-            status="success",
-            accounts=initial,
+        client.get_sub_accounts = AsyncMock(
+            side_effect=[
+                VoipMsSubAccountsResponse(status="success", accounts=initial),
+                VoipMsSubAccountsResponse(status="success", accounts=verify_accounts),
+            ]
         )
-    client.set_sub_account.return_value = {"status": "success"}
-    return client
+    else:
+        client.get_sub_accounts = AsyncMock(
+            return_value=VoipMsSubAccountsResponse(status="success", accounts=initial)
+        )
+    client.set_sub_account = AsyncMock(return_value={"status": "success"})
+    return VoipMsRemediationRepository(client), client
 
 
-class TestGetSubAccountConfig:
+def test_conforms_to_protocol():
+    assert issubclass(VoipMsRemediationRepository, RemediationRepository)
+
+
+class TestGetMaxExpiry:
     @pytest.mark.asyncio
-    async def test_returns_first_account(self):
-        client = _mock_client()
-        repo = RemediationRepository()
-        config = await repo.get_sub_account_config(client, "100000_VoIP")
-
-        assert config["id"] == "123456"
-        assert config["max_expiry"] == "3600"
+    async def test_returns_current_value(self):
+        repo, client = _repo()
+        assert await repo.get_max_expiry("100000_VoIP") == "3600"
         client.get_sub_accounts.assert_awaited_once_with(account="100000_VoIP")
 
     @pytest.mark.asyncio
-    async def test_raises_when_no_accounts(self):
-        client = _mock_client(accounts=[])
-        repo = RemediationRepository()
-
+    async def test_raises_value_error_when_unknown(self):
+        repo, _ = _repo(accounts=[])
         with pytest.raises(ValueError, match="not found"):
-            await repo.get_sub_account_config(client, "missing_sub")
+            await repo.get_max_expiry("missing_sub")
 
-
-class TestSetSubAccountMaxExpiry:
     @pytest.mark.asyncio
-    async def test_passes_through_config_and_overrides_max_expiry(self):
-        updated_sub = VoipMsSubAccount(
-            **{
-                k: v
-                for k, v in {**_SAMPLE_CONFIG_FIELDS, "max_expiry": "120"}.items()
-                if k in VoipMsSubAccount.model_fields
-            }
-        )
-        client = _mock_client(verify_accounts=[updated_sub])
-        repo = RemediationRepository()
-        config = await repo.get_sub_account_config(client, "100000_VoIP")
+    async def test_translates_provider_error(self):
+        repo, client = _repo()
+        client.get_sub_accounts = AsyncMock(side_effect=VoipMsError("boom"))
+        with pytest.raises(ProviderLookupError) as excinfo:
+            await repo.get_max_expiry("100000_VoIP")
+        assert excinfo.value.kind == "upstream"
 
-        result = await repo.set_sub_account_max_expiry(client, config, "120")
 
-        assert result.success is True
-        assert result.action == "fix_registration_interval"
-        assert result.previous_value == "3600"
-        assert result.new_value == "120"
+class TestEnsureMaxExpiry:
+    @pytest.mark.asyncio
+    async def test_no_write_when_already_at_target(self):
+        repo, client = _repo(accounts=[_sub(max_expiry="120")])
+        outcome = await repo.ensure_max_expiry("100000_VoIP", "120")
+
+        assert outcome.changed is False
+        assert outcome.verified is True
+        assert outcome.previous == "120"
+        client.set_sub_account.assert_not_called()
+        client.get_sub_accounts.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_updates_and_verifies(self):
+        repo, client = _repo(verify_accounts=[_sub(max_expiry="120")])
+        outcome = await repo.ensure_max_expiry("100000_VoIP", "120")
+
+        assert outcome.changed is True
+        assert outcome.verified is True
+        assert outcome.previous == "3600"
+        assert outcome.actual == "120"
 
         kwargs = client.set_sub_account.call_args.kwargs
         assert kwargs["id"] == "123456"
         assert kwargs["max_expiry"] == "120"
         assert kwargs["nat"] == "route"
-        assert kwargs["allowed_codecs"] == "ulaw;g729"
-        assert kwargs["device_type"] == "1"
-
-    @pytest.mark.asyncio
-    async def test_excludes_read_only_fields(self):
-        updated_sub = VoipMsSubAccount(
-            **{
-                k: v
-                for k, v in {**_SAMPLE_CONFIG_FIELDS, "max_expiry": "120"}.items()
-                if k in VoipMsSubAccount.model_fields
-            }
-        )
-        client = _mock_client(verify_accounts=[updated_sub])
-        repo = RemediationRepository()
-        config = await repo.get_sub_account_config(client, "100000_VoIP")
-
-        await repo.set_sub_account_max_expiry(client, config, "120")
-
-        kwargs = client.set_sub_account.call_args.kwargs
+        # read-only fields excluded
         assert "account" not in kwargs
         assert "username" not in kwargs
 
     @pytest.mark.asyncio
     async def test_records_previous_value(self):
-        sub = VoipMsSubAccount(
-            **{
-                k: v
-                for k, v in {**_SAMPLE_CONFIG_FIELDS, "max_expiry": "600"}.items()
-                if k in VoipMsSubAccount.model_fields
-            }
+        repo, _ = _repo(
+            accounts=[_sub(max_expiry="600")],
+            verify_accounts=[_sub(max_expiry="120")],
         )
-        updated_sub = VoipMsSubAccount(
-            **{
-                k: v
-                for k, v in {**_SAMPLE_CONFIG_FIELDS, "max_expiry": "120"}.items()
-                if k in VoipMsSubAccount.model_fields
-            }
-        )
-        client = _mock_client(accounts=[sub], verify_accounts=[updated_sub])
-        repo = RemediationRepository()
-        config = await repo.get_sub_account_config(client, "100000_VoIP")
-
-        result = await repo.set_sub_account_max_expiry(client, config, "120")
-
-        assert result.previous_value == "600"
-        assert result.new_value == "120"
+        outcome = await repo.ensure_max_expiry("100000_VoIP", "120")
+        assert outcome.previous == "600"
 
     @pytest.mark.asyncio
-    async def test_handles_missing_max_expiry(self):
-        updated_sub = VoipMsSubAccount(
-            **{
-                k: v
-                for k, v in {**_SAMPLE_CONFIG_FIELDS, "max_expiry": "120"}.items()
-                if k in VoipMsSubAccount.model_fields
-            }
-        )
-        client = _mock_client(verify_accounts=[updated_sub])
-        repo = RemediationRepository()
-        # Get config then remove max_expiry to simulate missing field
-        config = await repo.get_sub_account_config(client, "100000_VoIP")
-        del config["max_expiry"]
+    async def test_verify_mismatch_not_verified(self):
+        # read-back still shows the old value
+        repo, _ = _repo(verify_accounts=[_SAMPLE_SUB_ACCOUNT])
+        outcome = await repo.ensure_max_expiry("100000_VoIP", "120")
 
-        result = await repo.set_sub_account_max_expiry(client, config, "120")
-
-        assert result.previous_value == "unknown"
+        assert outcome.changed is True
+        assert outcome.verified is False
+        assert outcome.actual == "3600"
 
     @pytest.mark.asyncio
-    async def test_verification_failure_returns_not_success(self):
-        """When read-back shows old value, result should indicate failure."""
-        # Verify call returns the old value (unchanged)
-        client = _mock_client(verify_accounts=[_SAMPLE_SUB_ACCOUNT])
-        repo = RemediationRepository()
-        config = await repo.get_sub_account_config(client, "100000_VoIP")
+    async def test_verify_empty_accounts_not_verified(self):
+        repo, _ = _repo(verify_accounts=[])
+        outcome = await repo.ensure_max_expiry("100000_VoIP", "120")
 
-        result = await repo.set_sub_account_max_expiry(client, config, "120")
-
-        assert result.success is False
-        assert "still 3600" in result.detail
+        assert outcome.changed is True
+        assert outcome.verified is False
+        assert outcome.actual == ""
 
     @pytest.mark.asyncio
-    async def test_verification_empty_accounts_returns_not_success(self):
-        """When verification returns no accounts, result should indicate failure."""
-        client = _mock_client(verify_accounts=[])
-        repo = RemediationRepository()
-        config = await repo.get_sub_account_config(client, "100000_VoIP")
+    async def test_raises_value_error_when_unknown(self):
+        repo, _ = _repo(accounts=[])
+        with pytest.raises(ValueError, match="not found"):
+            await repo.ensure_max_expiry("missing_sub", "120")
 
-        result = await repo.set_sub_account_max_expiry(client, config, "120")
+    @pytest.mark.asyncio
+    async def test_translates_provider_error_on_set(self):
+        repo, client = _repo()
+        client.set_sub_account = AsyncMock(side_effect=httpx.ConnectError("down"))
+        with pytest.raises(ProviderLookupError) as excinfo:
+            await repo.ensure_max_expiry("100000_VoIP", "120")
+        assert excinfo.value.kind == "unreachable"
 
-        assert result.success is False
-        assert "could not retrieve" in result.detail
+
+@pytest.mark.asyncio
+async def test_close_delegates_to_client():
+    repo, client = _repo()
+    await repo.close()
+    client.close.assert_awaited_once()

@@ -1,5 +1,19 @@
+"""VoIP.ms remediation repository — provider-scoped translator + commands.
+
+Owns the VoIP.ms client for sub-account registration settings: reads the current
+``max_expiry`` and drives it to a target via an idempotent set-then-verify
+command. Implements ``RemediationRepository``.
+"""
+
+from typing import NoReturn
+
 from app.clients.voipms import VoipMsClient
-from app.models.remediation import RemediationResult
+from app.models.remediation import MaxExpiryOutcome
+from app.repositories.protocols import (
+    ProviderLookupError,
+    RemediationRepository,
+    classify_provider_error,
+)
 
 # Fields from getSubAccounts that are read-only or not accepted by
 # setSubAccount. Everything else is passed through unchanged.
@@ -11,64 +25,66 @@ _EXCLUDED_FIELDS: frozenset[str] = frozenset(
 )
 
 
-class RemediationRepository:
-    async def get_sub_account_config(
-        self, client: VoipMsClient, sub_account: str
-    ) -> dict[str, str]:
-        """Fetch the current sub-account config from VoIP.ms."""
-        response = await client.get_sub_accounts(account=sub_account)
-        if not response.accounts:
-            msg = f"Sub-account '{sub_account}' not found"
-            raise ValueError(msg)
-        return response.accounts[0].model_dump()
+class VoipMsRemediationRepository(RemediationRepository):
+    """Implements ``RemediationRepository`` against VoIP.ms."""
 
-    async def set_sub_account_max_expiry(
-        self,
-        client: VoipMsClient,
-        config: dict[str, str],
-        new_expiry: str,
-    ) -> RemediationResult:
-        """Update max_expiry on the sub-account via setSubAccount."""
-        previous = config.get("max_expiry", "unknown")
+    def __init__(self, client: VoipMsClient) -> None:
+        self._client = client
 
-        # Pass through all config fields except read-only ones,
-        # overriding only max_expiry.
+    async def close(self) -> None:
+        await self._client.close()
+
+    async def get_max_expiry(self, sub_account: str) -> str:
+        config = await self._get_config(sub_account)
+        return str(config.get("max_expiry", ""))
+
+    async def ensure_max_expiry(
+        self, sub_account: str, target: str
+    ) -> MaxExpiryOutcome:
+        config = await self._get_config(sub_account)
+        previous = str(config.get("max_expiry", "unknown"))
+
+        # Idempotent: already at target ⇒ no write (preserves call count).
+        if previous == target:
+            return MaxExpiryOutcome(
+                previous=previous, changed=False, verified=True, actual=previous
+            )
+
+        # Pass through all config fields except read-only ones, overriding
+        # only max_expiry.
         params: dict[str, str] = {
             k: str(v) for k, v in config.items() if k not in _EXCLUDED_FIELDS
         }
-        params["max_expiry"] = new_expiry
+        params["max_expiry"] = target
 
-        await client.set_sub_account(**params)
-
-        # Read-back verification: confirm the change took effect
-        verify = await client.get_sub_accounts(account=config.get("account", ""))
-        if not verify.accounts:
-            return RemediationResult(
-                action="fix_registration_interval",
-                success=False,
-                previous_value=str(previous),
-                new_value=new_expiry,
-                detail=(
-                    "Verification failed: could not retrieve sub-account after update"
-                ),
+        try:
+            await self._client.set_sub_account(**params)
+            verify = await self._client.get_sub_accounts(
+                account=config.get("account", "")
             )
+        except Exception as exc:
+            self._raise_domain(exc)
 
-        actual = verify.accounts[0].max_expiry
-        if actual != new_expiry:
-            return RemediationResult(
-                action="fix_registration_interval",
-                success=False,
-                previous_value=str(previous),
-                new_value=new_expiry,
-                detail=(
-                    f"Verification failed: max_expiry is still {actual} after update"
-                ),
-            )
-
-        return RemediationResult(
-            action="fix_registration_interval",
-            success=True,
-            previous_value=str(previous),
-            new_value=new_expiry,
-            detail=(f"Registration interval updated from {previous}s to {new_expiry}s"),
+        actual = verify.accounts[0].max_expiry if verify.accounts else ""
+        return MaxExpiryOutcome(
+            previous=previous,
+            changed=True,
+            verified=bool(verify.accounts) and actual == target,
+            actual=actual,
         )
+
+    async def _get_config(self, sub_account: str) -> dict[str, str]:
+        try:
+            response = await self._client.get_sub_accounts(account=sub_account)
+        except Exception as exc:
+            self._raise_domain(exc)
+        if not response.accounts:
+            raise ValueError(f"Sub-account '{sub_account}' not found")
+        return response.accounts[0].model_dump()
+
+    @staticmethod
+    def _raise_domain(exc: BaseException) -> NoReturn:
+        kind = classify_provider_error(exc)
+        if kind is not None:
+            raise ProviderLookupError(kind) from exc
+        raise exc

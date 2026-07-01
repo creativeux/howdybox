@@ -1,91 +1,87 @@
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 
-from app.clients.voipms import VoipMsClient
-from app.models.diagnostics import VoipMsSubAccount, VoipMsSubAccountsResponse
+from app.clients.voipms import VoipMsError
+from app.models.parental_controls import NotConfiguredError
+from app.models.remediation import MaxExpiryOutcome
+from app.repositories.protocols import ProviderLookupError, RemediationRepository
 from app.services.remediation import RemediationService
 
-_SAMPLE_FIELDS = {
-    "id": "123456",
-    "account": "100000_VoIP",
-    "auth_type": "1",
-    "device_type": "1",
-    "lock_international": "1",
-    "international_route": "0",
-    "music_on_hold": "default",
-    "allowed_codecs": "ulaw;g729",
-    "dtmf_mode": "auto",
-    "nat": "route",
-    "max_expiry": "3600",
-}
 
-_SAMPLE_SUB_ACCOUNT = VoipMsSubAccount(
-    **{k: v for k, v in _SAMPLE_FIELDS.items() if k in VoipMsSubAccount.model_fields}
-)
+class FakeRemediationRepository(RemediationRepository):
+    def __init__(self, current="3600", outcome=None, error=None):
+        self._current = current
+        self._outcome = outcome
+        self._error = error
+        self.closed = False
+        self.ensure_calls: list[tuple[str, str]] = []
+
+    async def get_max_expiry(self, sub_account: str) -> str:
+        if self._error is not None:
+            raise self._error
+        return self._current
+
+    async def ensure_max_expiry(self, sub_account: str, target: str):
+        self.ensure_calls.append((sub_account, target))
+        if self._error is not None:
+            raise self._error
+        return self._outcome
+
+    async def close(self) -> None:
+        self.closed = True
 
 
-def _make_service() -> RemediationService:
-    client = AsyncMock(spec=VoipMsClient)
-    return RemediationService(client)
+def _outcome(**kw) -> MaxExpiryOutcome:
+    base = {"previous": "3600", "changed": True, "verified": True, "actual": "120"}
+    base.update(kw)
+    return MaxExpiryOutcome(**base)
 
 
-def _setup_client(
-    service: RemediationService,
-    sub: VoipMsSubAccount | None = None,
-    verified_sub: VoipMsSubAccount | None = None,
-):
-    """Configure mock client to return typed responses.
+class TestCheckRegistrationInterval:
+    @pytest.mark.asyncio
+    async def test_needs_fix_when_value_too_high(self):
+        service = RemediationService(repo=FakeRemediationRepository(current="3600"))
+        result = await service.check_registration_interval(sub_account="100000_VoIP")
+        assert result.current_value == "3600"
+        assert result.needs_fix is True
 
-    When verified_sub is provided, get_sub_accounts returns `sub` on
-    the first call and `verified_sub` on the second (verification) call.
-    """
-    account = sub or _SAMPLE_SUB_ACCOUNT
-    if verified_sub is not None:
-        service._client.get_sub_accounts.side_effect = [
-            VoipMsSubAccountsResponse(status="success", accounts=[account]),
-            VoipMsSubAccountsResponse(status="success", accounts=[verified_sub]),
-        ]
-    else:
-        service._client.get_sub_accounts.return_value = VoipMsSubAccountsResponse(
-            status="success",
-            accounts=[account],
-        )
-    service._client.set_sub_account.return_value = {"status": "success"}
+    @pytest.mark.asyncio
+    async def test_no_fix_needed_when_correct(self):
+        service = RemediationService(repo=FakeRemediationRepository(current="120"))
+        result = await service.check_registration_interval(sub_account="100000_VoIP")
+        assert result.current_value == "120"
+        assert result.needs_fix is False
+
+    @pytest.mark.asyncio
+    async def test_raises_when_no_sub_account(self):
+        service = RemediationService(repo=FakeRemediationRepository())
+        with pytest.raises(ValueError, match="Sub-account is required"):
+            await service.check_registration_interval()
 
 
 class TestFixRegistrationInterval:
     @pytest.mark.asyncio
     async def test_updates_when_value_too_high(self):
-        service = _make_service()
-        updated_sub = VoipMsSubAccount(
-            **{
-                k: v
-                for k, v in {**_SAMPLE_FIELDS, "max_expiry": "120"}.items()
-                if k in VoipMsSubAccount.model_fields
-            }
+        repo = FakeRemediationRepository(
+            outcome=_outcome(previous="3600", changed=True, verified=True)
         )
-        _setup_client(service, verified_sub=updated_sub)
-
+        service = RemediationService(repo=repo)
         result = await service.fix_registration_interval(sub_account="100000_VoIP")
 
         assert result.success is True
         assert result.previous_value == "3600"
         assert result.new_value == "120"
         assert "updated" in result.detail
+        assert repo.ensure_calls == [("100000_VoIP", "120")]
 
     @pytest.mark.asyncio
     async def test_skips_when_already_correct(self):
-        service = _make_service()
-        sub = VoipMsSubAccount(
-            **{
-                k: v
-                for k, v in {**_SAMPLE_FIELDS, "max_expiry": "120"}.items()
-                if k in VoipMsSubAccount.model_fields
-            }
+        repo = FakeRemediationRepository(
+            outcome=_outcome(previous="120", changed=False, verified=True, actual="120")
         )
-        _setup_client(service, sub=sub)
-
+        service = RemediationService(repo=repo)
         result = await service.fix_registration_interval(sub_account="100000_VoIP")
 
         assert result.success is True
@@ -93,51 +89,84 @@ class TestFixRegistrationInterval:
         assert result.new_value == "120"
         assert "already" in result.detail
 
-        # Should NOT have called set_sub_account
-        service._client.set_sub_account.assert_not_awaited()
+    @pytest.mark.asyncio
+    async def test_verification_failure_returns_not_success(self):
+        repo = FakeRemediationRepository(
+            outcome=_outcome(
+                previous="3600", changed=True, verified=False, actual="3600"
+            )
+        )
+        service = RemediationService(repo=repo)
+        result = await service.fix_registration_interval(sub_account="100000_VoIP")
+
+        assert result.success is False
+        assert "still 3600" in result.detail
 
     @pytest.mark.asyncio
     async def test_raises_when_no_sub_account(self):
-        service = _make_service()
-
+        service = RemediationService(repo=FakeRemediationRepository())
         with pytest.raises(ValueError, match="Sub-account is required"):
             await service.fix_registration_interval()
 
     @pytest.mark.asyncio
-    async def test_propagates_api_errors(self):
-        service = _make_service()
-        from app.clients.voipms import VoipMsError
-
-        service._client.get_sub_accounts.side_effect = VoipMsError("invalid_account")
-
-        with pytest.raises(VoipMsError):
+    async def test_propagates_provider_errors(self):
+        repo = FakeRemediationRepository(error=ProviderLookupError("upstream"))
+        service = RemediationService(repo=repo)
+        with pytest.raises(ProviderLookupError):
             await service.fix_registration_interval(sub_account="100000_VoIP")
 
 
-class TestCheckRegistrationInterval:
-    @pytest.mark.asyncio
-    async def test_needs_fix_when_value_too_high(self):
-        service = _make_service()
-        _setup_client(service)
-
-        result = await service.check_registration_interval(sub_account="100000_VoIP")
-
-        assert result.current_value == "3600"
-        assert result.needs_fix is True
+class TestSyncParentalControls:
+    def _pc(self, sync_side_effect=None) -> AsyncMock:
+        pc = AsyncMock()
+        pc.sync_config = AsyncMock(side_effect=sync_side_effect)
+        return pc
 
     @pytest.mark.asyncio
-    async def test_no_fix_needed_when_correct(self):
-        service = _make_service()
-        sub = VoipMsSubAccount(
-            **{
-                k: v
-                for k, v in {**_SAMPLE_FIELDS, "max_expiry": "120"}.items()
-                if k in VoipMsSubAccount.model_fields
-            }
+    async def test_success(self):
+        service = RemediationService(pc_service=self._pc())
+        result = await service.sync_parental_controls(did="5551234567")
+        assert result.success is True
+        assert "re-synced" in result.detail
+
+    @pytest.mark.asyncio
+    async def test_not_configured(self):
+        service = RemediationService(
+            pc_service=self._pc(sync_side_effect=NotConfiguredError("nope"))
         )
-        _setup_client(service, sub=sub)
+        result = await service.sync_parental_controls(did="5551234567")
+        assert result.success is False
+        assert "not configured" in result.detail
 
-        result = await service.check_registration_interval(sub_account="100000_VoIP")
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "exc",
+        [
+            VoipMsError("api"),
+            httpx.ConnectError("down"),
+            httpx.ReadTimeout("slow"),
+            ProviderLookupError("upstream"),
+        ],
+    )
+    async def test_provider_errors_become_failure_result(self, exc):
+        service = RemediationService(pc_service=self._pc(sync_side_effect=exc))
+        result = await service.sync_parental_controls(did="5551234567")
+        assert result.success is False
+        assert "Unable to sync" in result.detail
 
-        assert result.current_value == "120"
-        assert result.needs_fix is False
+    @pytest.mark.asyncio
+    async def test_no_pc_service_returns_session_required(self):
+        service = RemediationService()
+        result = await service.sync_parental_controls(did="5551234567")
+        assert result.success is False
+        assert "Database session required" in result.detail
+
+
+@pytest.mark.asyncio
+async def test_close_closes_provided_collaborators():
+    repo = FakeRemediationRepository()
+    pc = AsyncMock()
+    service = RemediationService(repo=repo, pc_service=pc)
+    await service.close()
+    assert repo.closed is True
+    pc.close.assert_awaited_once()
