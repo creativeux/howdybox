@@ -25,7 +25,10 @@ from app.models.snapshot import (
     SnapshotSummary,
 )
 from app.repositories.diagnostics import VoipMsDiagnosticsRepository
+from app.repositories.protocols import ProviderLookupError
+from app.repositories.remediation import VoipMsRemediationRepository
 from app.services.diagnostics import DiagnosticsService
+from app.services.parental_controls import ParentalControlsService
 from app.services.remediation import RemediationService
 from app.services.snapshot import SnapshotService
 
@@ -126,20 +129,25 @@ async def check_registration_interval(
         raise HTTPException(400, detail="Account parameter cannot be empty")
 
     client = get_voipms_client(session, account_id)
-    service = RemediationService(client)
+    service = RemediationService(repo=VoipMsRemediationRepository(client))
     try:
         return await service.check_registration_interval(sub_account=account)
-    except VoipMsError as exc:
-        raise HTTPException(
+    except ProviderLookupError as exc:
+        if exc.kind == "timeout":
+            raise HTTPException(
+                504, detail="Request timed out. Please try again."
+            ) from exc
+        if exc.kind == "unreachable":
+            logger.error(
+                "VoIP.ms connection failure checking registration interval",
+                exc_info=True,
+            )
+            raise HTTPException(
+                502,
+                detail="Unable to reach phone service. Please try again later.",
+            ) from exc
+        raise HTTPException(  # upstream
             502, detail="Unable to check registration interval"
-        ) from exc
-    except httpx.TimeoutException as exc:
-        raise HTTPException(504, detail="Request timed out. Please try again.") from exc
-    except httpx.HTTPError as exc:
-        logger.error("VoIP.ms connection failure: %s", exc, exc_info=True)
-        raise HTTPException(
-            502,
-            detail="Unable to reach phone service. Please try again later.",
         ) from exc
     except ValueError as exc:
         raise HTTPException(404, detail=str(exc)) from exc
@@ -160,21 +168,23 @@ async def fix_registration_interval(
         raise HTTPException(400, detail="Account parameter cannot be empty")
 
     client = get_voipms_client(session, account_id)
-    service = RemediationService(client)
+    service = RemediationService(repo=VoipMsRemediationRepository(client))
     try:
         return await service.fix_registration_interval(sub_account=account)
-    except VoipMsError as exc:
-        logger.error("VoIP.ms API error during remediation: %s", exc, exc_info=True)
-        raise HTTPException(
+    except ProviderLookupError as exc:
+        if exc.kind == "timeout":
+            raise HTTPException(
+                504, detail="Request timed out. Please try again."
+            ) from exc
+        if exc.kind == "unreachable":
+            logger.error("VoIP.ms connection failure during remediation", exc_info=True)
+            raise HTTPException(
+                502,
+                detail="Unable to reach phone service. Please try again later.",
+            ) from exc
+        logger.error("VoIP.ms API error during remediation", exc_info=True)
+        raise HTTPException(  # upstream
             502, detail="Unable to update registration interval"
-        ) from exc
-    except httpx.TimeoutException as exc:
-        raise HTTPException(504, detail="Request timed out. Please try again.") from exc
-    except httpx.HTTPError as exc:
-        logger.error("VoIP.ms connection failure: %s", exc, exc_info=True)
-        raise HTTPException(
-            502,
-            detail="Unable to reach phone service. Please try again later.",
         ) from exc
     except ValueError as exc:
         raise HTTPException(404, detail=str(exc)) from exc
@@ -195,19 +205,11 @@ async def sync_parental_controls(
         raise HTTPException(400, detail="DID parameter cannot be empty")
 
     client = get_voipms_client_for_phone(session, did, account_id)
-    service = RemediationService(client, session=session)
+    # sync_parental_controls converts provider failures into a RemediationResult
+    # (success=False) itself, so no provider-error mapping is needed here.
+    service = RemediationService(pc_service=ParentalControlsService(session, client))
     try:
         return await service.sync_parental_controls(did=did)
-    except VoipMsError as exc:
-        raise HTTPException(502, detail="Unable to sync parental controls") from exc
-    except httpx.TimeoutException as exc:
-        raise HTTPException(504, detail="Request timed out. Please try again.") from exc
-    except httpx.HTTPError as exc:
-        logger.error("VoIP.ms connection failure: %s", exc, exc_info=True)
-        raise HTTPException(
-            502,
-            detail="Unable to reach phone service. Please try again later.",
-        ) from exc
     finally:
         await service.close()
 

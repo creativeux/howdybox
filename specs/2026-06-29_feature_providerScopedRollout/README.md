@@ -143,7 +143,105 @@ wave or the close-out:
 in this PR: `test_diagnostics_repository.py::TestFetchLineDiagnostics` now covers
 sub-account-fail, did-routing-fail, servers-info-fail, and all-four-fail.)
 
+## Wave 2 — Spec session (2026-06-29)
+
+Wave 1 shipped (PR #28, merged). Spec'd **Wave 2 (remediation)** in
+`spec-wave2.md` — the first vertical with a real write, exercising the
+write/command pattern. Branch `feat/provider-scoped-wave2` off the merged `main`.
+
+Key design: `VoipMsRemediationRepository` owns the client and exposes
+`ensure_max_expiry(sub, target)` — an idempotent set-then-verify **command**
+(the already-at-target no-write check lives in the command to preserve provider
+call counts). Service maps a `MaxExpiryOutcome` → `RemediationResult`.
+
+**The wrinkle** (surfaced by reading the code): `sync_parental_controls`
+delegates into `ParentalControlsService`, a Wave 3 giant still coupled to the
+client. Resolution: **inject** the PC service (service→service composition) so
+`RemediationService` is provider-free now; only the router wiring changes when
+Wave 3 lands.
+
+### Persona Review — Wave 2 Spec
+
+**Architect**: Fits the established pattern — repo owns client, intent-named
+`ensure_max_expiry` command owns the choreography, service provider-free, API
+shaping (`RemediationResult`) kept in the service via an intermediate
+`MaxExpiryOutcome`. Endorses putting the idempotency check in the command (call
+counts preserved). The service→service injection for the sync path is a sound
+transitional seam; flags it as a **NOTE** (a service depending on a concrete
+service is acceptable here but Wave 3 should consider moving the sync capability
+behind the PC repository's command interface). No blockers. **Approves.**
+
+**QA**: Behavior-preservation strategy sound; the three-outcome `RemediationResult`
+mapping (already-set / updated / verify-failed) must reproduce the exact current
+detail strings — spec enumerates them. Requires: repo test asserting
+`set_sub_account` is **not** called on the already-at-target path (the
+idempotency guarantee), verify-mismatch and verify-empty both → `success=False`,
+the no-`pc_service` session-missing result, and the injected-service
+close-once/no-leak lifecycle. **Approves** with those in the test plan (they are).
+
+### Standards Gate Report (pre-implementation, Wave 2)
+
+| Standard | Scope | Severity | Verdict |
+|---|---|---|---|
+| backend-layered-architecture | backend | must | ✅ PASSES — repo owns client + write command; service provider-free. ℹ️ NOTE: service→service injection for the sync path (transitional; Wave 3 may refine) |
+| quality-gate | all | must | ✅ PASSES — full ruff+pytest gate required |
+| type-flow | api/backend/frontend | must | ✅ PASSES — API response models unchanged; `MaxExpiryOutcome` is internal domain |
+| timezone-strategy | backend | must | ➖ N/A — not touched |
+| auth-strategy | backend/frontend/api | must | ➖ N/A — not touched |
+
+No `❌ VIOLATION`. Gate **passes** → cleared for implementation.
+
+## Implementation Log — Wave 2 (2026-06-29)
+
+Implemented on `feat/provider-scoped-wave2`. Full backend suite **707 passed**
+(was 689; +18 net), `ruff check` + `ruff format --check` clean.
+
+Files:
+- `models/remediation.py` — `MaxExpiryOutcome` domain model.
+- `protocols.py` — `RemediationRepository` ABC (`get_max_expiry`,
+  `ensure_max_expiry`, `close`).
+- `repositories/remediation.py` — `VoipMsRemediationRepository` owns the client;
+  `ensure_max_expiry` is the idempotent set-then-verify command (no write when
+  already at target); provider errors → `ProviderLookupError`, `ValueError`
+  (unknown sub) propagates. `NoReturn`-typed `_raise_domain` helper.
+- `services/remediation.py` — provider-free registration-interval logic
+  (`MaxExpiryOutcome` → `RemediationResult`, three outcomes); `sync_parental_controls`
+  uses the **injected** `pc_service`.
+- `routers/diagnostics.py` — registration endpoints build
+  `RemediationService(repo=VoipMsRemediationRepository(client))` and map
+  `ProviderLookupError`; sync endpoint injects `ParentalControlsService` and
+  drops its (dead) provider `except` clauses.
+- Tests: all three remediation test modules rewritten (fake repo + stub
+  pc_service); added `sync_parental_controls` coverage that didn't exist before.
+- Standard migration note: remediation removed; transitional exception noted.
+
+**Honest correction to the spec's leak-gate claim.** `services/remediation.py`
+is *not* fully provider-free: `sync_parental_controls` still catches
+`VoipMsError`/`httpx` because it delegates to the **unconverted**
+`ParentalControlsService` (Wave 3), which raises those directly — catching only
+`ProviderLookupError` would have silently changed behavior. The
+**registration-interval concern (the actual Wave 2 conversion) is fully
+provider-free**; the residual sync-path import is documented in-code and in the
+standard, and clears when parental controls converts. This is the real shape of
+the injection approach — the service doesn't construct a client, but it must
+still handle the exceptions its unconverted collaborator raises.
+
+### PR #29 review (2026-06-29)
+
+Review found one **behavior-preservation defect** (fixed): the empty-accounts
+verification path collapsed two distinct detail strings into one, emitting
+`"...max_expiry is still  after update"` (double space) instead of the original
+`"...could not retrieve sub-account after update"` — an observable `/api` change.
+Fix: `MaxExpiryOutcome.actual` is now `str | None` (None = read-back returned no
+account); the service maps None → the "could not retrieve" string, mismatch →
+the "still {actual}" string. Restored the service-level empty-verify detail test
+(should-fix #2) and fixed the repo assertion. Nit: restored `exc_info=True` on
+the router's unreachable/upstream remediation log lines. Everything else
+confirmed correct (idempotency no-write, field exclusion, `verified` logic,
+error translation, sync-path catch equivalence, lifecycle). Full suite 708.
+
 ## Handoff
 
-Wave 1 ready to commit + PR off `main`. Next: `/glados:verify-feature`, then
-`/glados:spec-feature` for Wave 2 (remediation — first real write command).
+Wave 1 shipped (PR #28); Wave 2 implemented + review fixes applied (PR #29).
+Next: Wave 3 (parental controls + wizard) — which also clears the remediation
+sync-path transitional exception.
