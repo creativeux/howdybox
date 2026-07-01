@@ -1,0 +1,225 @@
+from unittest.mock import AsyncMock
+
+import httpx
+import pytest
+
+from app.clients.voipms import VoipMsClient, VoipMsError
+from app.models.diagnostics import (
+    VoipMsDIDInfo,
+    VoipMsDIDsInfoResponse,
+    VoipMsSubAccount,
+    VoipMsSubAccountsResponse,
+    VoipMsVoicemail,
+    VoipMsVoicemailsResponse,
+)
+from app.models.parental_controls import (
+    VoipMsSetFilteringResponse,
+    VoipMsSetTimeConditionResponse,
+)
+from app.repositories.protocols import (
+    ParentalControlsProviderRepository,
+    ProviderLookupError,
+)
+from app.repositories.voipms_parental_controls import VoipMsParentalControlsRepository
+
+
+def _repo() -> tuple[VoipMsParentalControlsRepository, AsyncMock]:
+    client = AsyncMock(spec=VoipMsClient)
+    return VoipMsParentalControlsRepository(client), client
+
+
+def test_conforms_to_protocol():
+    assert issubclass(
+        VoipMsParentalControlsRepository, ParentalControlsProviderRepository
+    )
+
+
+class TestResolveSubAccount:
+    @pytest.mark.asyncio
+    async def test_fast_path_account_routing(self):
+        repo, client = _repo()
+        client.get_dids_info = AsyncMock(
+            return_value=VoipMsDIDsInfoResponse(
+                status="success",
+                dids=[VoipMsDIDInfo(did="555", routing="account:100000_VoIP")],
+            )
+        )
+        client.get_sub_accounts = AsyncMock(
+            return_value=VoipMsSubAccountsResponse(
+                status="success",
+                accounts=[VoipMsSubAccount(id="1", account="100000_VoIP")],
+            )
+        )
+        username, config = await repo.resolve_sub_account("555")
+        assert username == "100000_VoIP"
+        assert config["account"] == "100000_VoIP"
+        client.get_sub_accounts.assert_awaited_once_with(account="100000_VoIP")
+
+    @pytest.mark.asyncio
+    async def test_fallback_by_callerid(self):
+        repo, client = _repo()
+        client.get_dids_info = AsyncMock(
+            return_value=VoipMsDIDsInfoResponse(
+                status="success",
+                dids=[VoipMsDIDInfo(did="555", routing="vm:101")],
+            )
+        )
+        client.get_sub_accounts = AsyncMock(
+            return_value=VoipMsSubAccountsResponse(
+                status="success",
+                accounts=[
+                    VoipMsSubAccount(id="1", account="other", callerid_number="999"),
+                    VoipMsSubAccount(id="2", account="mine", callerid_number="555"),
+                ],
+            )
+        )
+        username, _ = await repo.resolve_sub_account("555")
+        assert username == "mine"
+
+    @pytest.mark.asyncio
+    async def test_did_not_found_raises_value_error(self):
+        repo, client = _repo()
+        client.get_dids_info = AsyncMock(
+            return_value=VoipMsDIDsInfoResponse(status="success", dids=[])
+        )
+        with pytest.raises(ValueError, match="not found"):
+            await repo.resolve_sub_account("555")
+
+    @pytest.mark.asyncio
+    async def test_translates_provider_error(self):
+        repo, client = _repo()
+        client.get_dids_info = AsyncMock(side_effect=VoipMsError("boom"))
+        with pytest.raises(ProviderLookupError) as excinfo:
+            await repo.resolve_sub_account("555")
+        assert excinfo.value.kind == "upstream"
+
+
+class TestCommands:
+    @pytest.mark.asyncio
+    async def test_set_lock_international_excludes_identity_fields(self):
+        repo, client = _repo()
+        client.set_sub_account = AsyncMock()
+        config = {
+            "account": "100000_VoIP",
+            "username": "100000_VoIP",
+            "id": "1",
+            "nat": "route",
+            "lock_international": "0",
+        }
+        await repo.set_lock_international(config, lock=True)
+
+        kwargs = client.set_sub_account.call_args.kwargs
+        assert kwargs["lock_international"] == "1"
+        assert kwargs["id"] == "1"
+        assert "account" not in kwargs
+        assert "username" not in kwargs
+
+    @pytest.mark.asyncio
+    async def test_create_time_condition_returns_id(self):
+        repo, client = _repo()
+        client.set_time_condition = AsyncMock(
+            return_value=VoipMsSetTimeConditionResponse(
+                status="success", timecondition="tc_42"
+            )
+        )
+        tc_id = await repo.create_time_condition(
+            name="HBwd_555",
+            routing_match="account:sub",
+            routing_nomatch="vm:101",
+            starthour="08",
+            startminute="00",
+            endhour="20",
+            endminute="00",
+            weekdaystart="mon",
+            weekdayend="fri",
+        )
+        assert tc_id == "tc_42"
+
+    @pytest.mark.asyncio
+    async def test_set_caller_id_filter_returns_id(self):
+        repo, client = _repo()
+        client.set_caller_id_filtering = AsyncMock(
+            return_value=VoipMsSetFilteringResponse(status="success", filtering="f_7")
+        )
+        fid = await repo.set_caller_id_filter(
+            callerid="555", did="555", routing="account:sub", note="Gran"
+        )
+        assert fid == "f_7"
+
+    @pytest.mark.asyncio
+    async def test_list_voicemails_maps_options(self):
+        repo, client = _repo()
+        client.get_voicemails = AsyncMock(
+            return_value=VoipMsVoicemailsResponse(
+                status="success",
+                voicemails=[VoipMsVoicemail(mailbox="101", name="Kids")],
+            )
+        )
+        result = await repo.list_voicemails()
+        assert [(v.mailbox, v.name) for v in result] == [("101", "Kids")]
+
+    @pytest.mark.asyncio
+    async def test_get_sub_account_config_found(self):
+        repo, client = _repo()
+        client.get_sub_accounts = AsyncMock(
+            return_value=VoipMsSubAccountsResponse(
+                status="success",
+                accounts=[VoipMsSubAccount(id="1", account="sub", nat="route")],
+            )
+        )
+        config = await repo.get_sub_account_config("sub")
+        assert config["account"] == "sub"
+        assert config["nat"] == "route"
+
+    @pytest.mark.asyncio
+    async def test_get_sub_account_config_not_found_raises(self):
+        repo, client = _repo()
+        client.get_sub_accounts = AsyncMock(
+            return_value=VoipMsSubAccountsResponse(status="success", accounts=[])
+        )
+        with pytest.raises(ValueError, match="not found"):
+            await repo.get_sub_account_config("missing")
+
+    @pytest.mark.asyncio
+    async def test_apply_did_routing_translates_error(self):
+        repo, client = _repo()
+        client.set_did_routing = AsyncMock(side_effect=httpx.ConnectError("down"))
+        with pytest.raises(ProviderLookupError) as excinfo:
+            await repo.apply_did_routing("555", "account:sub")
+        assert excinfo.value.kind == "unreachable"
+
+    @pytest.mark.asyncio
+    async def test_delete_commands_translate_error(self):
+        repo, client = _repo()
+        client.del_time_condition = AsyncMock(side_effect=VoipMsError("boom"))
+        with pytest.raises(ProviderLookupError):
+            await repo.delete_time_condition("tc_1")
+
+        repo2, client2 = _repo()
+        client2.del_caller_id_filtering = AsyncMock(side_effect=VoipMsError("boom"))
+        with pytest.raises(ProviderLookupError):
+            await repo2.delete_caller_id_filter("f_1")
+
+    @pytest.mark.asyncio
+    async def test_create_voicemail_passthrough(self):
+        repo, client = _repo()
+        client.create_voicemail = AsyncMock()
+        await repo.create_voicemail(digits="101", name="HB", password="secret")
+        client.create_voicemail.assert_awaited_once_with(
+            digits="101", name="HB", password="secret"
+        )
+
+    @pytest.mark.asyncio
+    async def test_non_provider_error_propagates_unchanged(self):
+        # A programming error (not a provider failure) must NOT be reclassified
+        # to ProviderLookupError — it propagates as-is.
+        repo, client = _repo()
+        client.set_did_routing = AsyncMock(side_effect=KeyError("bug"))
+        with pytest.raises(KeyError):
+            await repo.apply_did_routing("555", "account:sub")
+
+    @pytest.mark.asyncio
+    async def test_close_delegates_to_client(self):
+        repo, client = _repo()
+        await repo.close()
+        client.close.assert_awaited_once()

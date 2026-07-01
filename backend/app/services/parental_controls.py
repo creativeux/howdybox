@@ -5,7 +5,6 @@ from datetime import time
 
 from sqlmodel import Session
 
-from app.clients.voipms import VoipMsClient
 from app.models.parental_controls import (
     SUPPORTED_TIMEZONE_IDS,
     SUPPORTED_TIMEZONES,
@@ -24,12 +23,12 @@ from app.models.parental_controls import (
     ScheduleResponse,
     ScheduleType,
     TimezoneOption,
-    VoicemailOption,
     normalize_phone_number,
 )
 from app.repositories.parental_controls import (
     ParentalControlsRepository,
 )
+from app.repositories.protocols import ParentalControlsProviderRepository
 from app.schedule_timezone import to_reference_hhmm
 
 logger = logging.getLogger(__name__)
@@ -157,13 +156,15 @@ def _tc_hours(start: time, end: time, tz_name: str) -> dict[str, str]:
 
 
 class ParentalControlsService:
-    def __init__(self, session: Session, client: VoipMsClient) -> None:
+    def __init__(
+        self, session: Session, provider: ParentalControlsProviderRepository
+    ) -> None:
         self._repo = ParentalControlsRepository(session)
-        self._client = client
+        self._provider = provider
         self._session = session
 
     async def close(self) -> None:
-        await self._client.close()
+        await self._provider.close()
 
     # --- Status ---
 
@@ -206,7 +207,9 @@ class ParentalControlsService:
             raise AlreadyEnabledError()
 
         # Resolve sub-account from DID routing
-        account_username, sub_account_config = await self._resolve_sub_account(did)
+        account_username, sub_account_config = await self._provider.resolve_sub_account(
+            did
+        )
 
         # Resolve voicemail — reuse existing if re-enabling
         if voicemail_id is None and existing is not None:
@@ -227,34 +230,25 @@ class ParentalControlsService:
             # Push routing to VoIP.ms
             allow_all = existing.allow_all_callers if existing else False
             routing = _no_schedule_routing(allow_all, account_username, resolved_vm_id)
-            await self._client.set_did_routing(
-                did=did,
-                routing=routing,
-            )
+            await self._provider.apply_did_routing(did, routing)
 
             # Lock international — pass through existing config
             # (setSubAccount is a full replace, not partial update)
-            sub_params = {
-                k: str(v)
-                for k, v in sub_account_config.items()
-                if k not in ("account", "username")
-            }
             lock_intl = existing.lock_international if existing else True
-            sub_params["lock_international"] = "1" if lock_intl else "0"
-            await self._client.set_sub_account(**sub_params)
+            await self._provider.set_lock_international(sub_account_config, lock_intl)
 
             # Re-push any existing contacts with empty
             # filtering IDs
             contacts = self._repo.get_contacts(did)
             for contact in contacts:
                 if not contact.voipms_filtering_id:
-                    result = await self._client.set_caller_id_filtering(
+                    filtering_id = await self._provider.set_caller_id_filter(
                         callerid=contact.phone_number,
                         did=did,
                         routing=f"account:{account_username}",
                         note=contact.display_name,
                     )
-                    self._repo.update_contact_filtering_id(contact.id, result.filtering)
+                    self._repo.update_contact_filtering_id(contact.id, filtering_id)
 
             self._session.commit()
         except Exception:
@@ -269,41 +263,6 @@ class ParentalControlsService:
 
         return await self.get_status(did)
 
-    async def _resolve_sub_account(self, did: str) -> tuple[str, dict[str, str]]:
-        """Resolve sub-account for this DID.
-
-        Strategy:
-        1. If DID routing is ``account:XXX``, look up that sub-account.
-        2. Otherwise (e.g. routing is ``vm:...`` or ``tc:...``), fall back
-           to finding the sub-account whose callerid_number matches the DID.
-
-        Returns (account_username, sub_account_config) tuple.
-        """
-        dids_resp = await self._client.get_dids_info(did=did)
-        if not dids_resp.dids:
-            msg = f"DID {did} not found in VoIP.ms account"
-            raise ValueError(msg)
-
-        routing = dids_resp.dids[0].routing
-
-        # Fast path: routing already points to a sub-account
-        if routing.startswith("account:"):
-            account_username = routing.removeprefix("account:")
-            sub_resp = await self._client.get_sub_accounts(
-                account=account_username,
-            )
-            if sub_resp.accounts:
-                return account_username, sub_resp.accounts[0].model_dump()
-
-        # Fallback: match by callerid_number across all sub-accounts
-        all_subs = await self._client.get_sub_accounts()
-        for sub in all_subs.accounts:
-            if sub.callerid_number == did:
-                return sub.account, sub.model_dump()
-
-        msg = f"No sub-account found for DID {did}"
-        raise ValueError(msg)
-
     async def disable_controls(self, did: str) -> ControlsStatusResponse:
         controls = self._repo.get_controls(did)
         if controls is None:
@@ -313,16 +272,15 @@ class ParentalControlsService:
 
         try:
             # Push routing change first
-            await self._client.set_did_routing(
-                did=did,
-                routing=f"account:{controls.sub_account_id}",
+            await self._provider.apply_did_routing(
+                did, f"account:{controls.sub_account_id}"
             )
 
             # Delete time conditions from VoIP.ms
             schedules = self._repo.get_schedules(did)
             for schedule in schedules:
                 if schedule.voipms_tc_id:
-                    await self._client.del_time_condition(schedule.voipms_tc_id)
+                    await self._provider.delete_time_condition(schedule.voipms_tc_id)
 
             # Update DB after successful pushes
             self._repo.update_enabled(did, enabled=False)
@@ -343,14 +301,13 @@ class ParentalControlsService:
         if voicemail_id is not None:
             return voicemail_id
 
-        vm_response = await self._client.get_voicemails()
-        voicemails = vm_response.voicemails
+        voicemails = await self._provider.list_voicemails()
 
         if len(voicemails) == 0:
             # Auto-create a voicemail box
             digits = "101"
             password = secrets.token_hex(4)[:8]
-            await self._client.create_voicemail(
+            await self._provider.create_voicemail(
                 digits=digits,
                 name="HowdyBox Voicemail",
                 password=password,
@@ -360,9 +317,7 @@ class ParentalControlsService:
         if len(voicemails) == 1:
             return voicemails[0].mailbox
 
-        raise MultipleVoicemailsError(
-            [VoicemailOption(mailbox=vm.mailbox, name=vm.name) for vm in voicemails]
-        )
+        raise MultipleVoicemailsError(list(voicemails))
 
     # --- Contacts ---
 
@@ -423,14 +378,16 @@ class ParentalControlsService:
         for contact in self._repo.get_contacts(did):
             routing = self._contact_routing(did, controls, contact.emergency)
             if contact.voipms_filtering_id:
-                await self._client.del_caller_id_filtering(contact.voipms_filtering_id)
-            result = await self._client.set_caller_id_filtering(
+                await self._provider.delete_caller_id_filter(
+                    contact.voipms_filtering_id
+                )
+            filtering_id = await self._provider.set_caller_id_filter(
                 callerid=contact.phone_number,
                 did=did,
                 routing=routing,
                 note=contact.display_name,
             )
-            self._repo.update_contact_filtering_id(contact.id, result.filtering)
+            self._repo.update_contact_filtering_id(contact.id, filtering_id)
 
     async def add_contact(
         self,
@@ -447,13 +404,13 @@ class ParentalControlsService:
         contact = self._repo.add_contact(did, normalized, display_name, emergency)
 
         try:
-            result = await self._client.set_caller_id_filtering(
+            filtering_id = await self._provider.set_caller_id_filter(
                 callerid=normalized,
                 did=did,
                 routing=self._contact_routing(did, controls, emergency),
                 note=display_name,
             )
-            self._repo.update_contact_filtering_id(contact.id, result.filtering)
+            self._repo.update_contact_filtering_id(contact.id, filtering_id)
             self._session.commit()
         except Exception:
             self._session.rollback()
@@ -487,14 +444,16 @@ class ParentalControlsService:
 
             # Re-push this contact's filter with the new routing.
             if contact.voipms_filtering_id:
-                await self._client.del_caller_id_filtering(contact.voipms_filtering_id)
-            result = await self._client.set_caller_id_filtering(
+                await self._provider.delete_caller_id_filter(
+                    contact.voipms_filtering_id
+                )
+            filtering_id = await self._provider.set_caller_id_filter(
                 callerid=contact.phone_number,
                 did=did,
                 routing=self._contact_routing(did, controls, emergency),
                 note=contact.display_name,
             )
-            self._repo.update_contact_filtering_id(parsed_id, result.filtering)
+            self._repo.update_contact_filtering_id(parsed_id, filtering_id)
             self._session.commit()
         except Exception:
             self._session.rollback()
@@ -530,7 +489,9 @@ class ParentalControlsService:
         try:
             # Delete from VoIP.ms first (if we have an ID)
             if contact.voipms_filtering_id:
-                await self._client.del_caller_id_filtering(contact.voipms_filtering_id)
+                await self._provider.delete_caller_id_filter(
+                    contact.voipms_filtering_id
+                )
 
             self._repo.remove_contact(parsed_id)
             self._session.commit()
@@ -584,7 +545,7 @@ class ParentalControlsService:
                 # Delete old TC then create new
                 # (VoIP.ms has no update, only create/delete)
                 if schedule.voipms_tc_id:
-                    await self._client.del_time_condition(schedule.voipms_tc_id)
+                    await self._provider.delete_time_condition(schedule.voipms_tc_id)
 
                 wds, wde = _weekday_params(si.schedule_type)
                 nomatch = _nomatch_routing(
@@ -592,7 +553,7 @@ class ParentalControlsService:
                     controls.voicemail_id,
                 )
 
-                tc_result = await self._client.set_time_condition(
+                tc_id = await self._provider.create_time_condition(
                     name=_tc_name(did, si.schedule_type),
                     routing_match=f"account:{controls.sub_account_id}",
                     routing_nomatch=nomatch,
@@ -600,7 +561,7 @@ class ParentalControlsService:
                     weekdaystart=wds,
                     weekdayend=wde,
                 )
-                self._repo.update_schedule_tc_id(schedule.id, tc_result.timecondition)
+                self._repo.update_schedule_tc_id(schedule.id, tc_id)
                 schedules.append(schedule)
 
             # Update DID routing to point to time
@@ -632,7 +593,7 @@ class ParentalControlsService:
             schedules = self._repo.get_schedules(did)
             for schedule in schedules:
                 if schedule.voipms_tc_id:
-                    await self._client.del_time_condition(schedule.voipms_tc_id)
+                    await self._provider.delete_time_condition(schedule.voipms_tc_id)
 
             # Revert DID routing (respects allow_all_callers)
             if controls.enabled:
@@ -641,10 +602,7 @@ class ParentalControlsService:
                     controls.sub_account_id,
                     controls.voicemail_id,
                 )
-                await self._client.set_did_routing(
-                    did=did,
-                    routing=routing,
-                )
+                await self._provider.apply_did_routing(did, routing)
 
             self._repo.remove_schedules(did)
             self._session.commit()
@@ -697,21 +655,10 @@ class ParentalControlsService:
 
         try:
             # Fetch current sub-account config (setSubAccount is a full replace)
-            sub_resp = await self._client.get_sub_accounts(
-                account=controls.sub_account_id,
+            config = await self._provider.get_sub_account_config(
+                controls.sub_account_id
             )
-            if not sub_resp.accounts:
-                msg = f"Sub-account {controls.sub_account_id} not found"
-                raise ValueError(msg)
-
-            sub_config = sub_resp.accounts[0].model_dump()
-            sub_params = {
-                k: str(v)
-                for k, v in sub_config.items()
-                if k not in ("account", "username")
-            }
-            sub_params["lock_international"] = "1" if lock_international else "0"
-            await self._client.set_sub_account(**sub_params)
+            await self._provider.set_lock_international(config, lock_international)
 
             self._repo.update_lock_international(did, lock_international)
             self._session.commit()
@@ -745,7 +692,7 @@ class ParentalControlsService:
                     controls.sub_account_id,
                     controls.voicemail_id,
                 )
-                await self._client.set_did_routing(did=did, routing=routing)
+                await self._provider.apply_did_routing(did, routing)
 
             self._session.commit()
         except Exception:
@@ -813,13 +760,13 @@ class ParentalControlsService:
             contacts = self._repo.get_contacts(did)
             for contact in contacts:
                 if not contact.voipms_filtering_id:
-                    result = await self._client.set_caller_id_filtering(
+                    filtering_id = await self._provider.set_caller_id_filter(
                         callerid=contact.phone_number,
                         did=did,
                         routing=f"account:{controls.sub_account_id}",
                         note=contact.display_name,
                     )
-                    self._repo.update_contact_filtering_id(contact.id, result.filtering)
+                    self._repo.update_contact_filtering_id(contact.id, filtering_id)
 
             self._session.commit()
         except Exception:
@@ -850,7 +797,7 @@ class ParentalControlsService:
 
         if not schedules:
             routing = _no_schedule_routing(allow_all, sub_id, vm_id)
-            await self._client.set_did_routing(did=did, routing=routing)
+            await self._provider.apply_did_routing(did, routing)
             await self._refresh_contact_filters(did, controls)
             return
 
@@ -868,10 +815,10 @@ class ParentalControlsService:
             # Re-create with current after_hours_action
             sched = schedules[0]
             if sched.voipms_tc_id:
-                await self._client.del_time_condition(sched.voipms_tc_id)
+                await self._provider.delete_time_condition(sched.voipms_tc_id)
             wds, wde = _weekday_params(sched.schedule_type)
             nomatch = _nomatch_routing(after_hours, vm_id)
-            tc_result = await self._client.set_time_condition(
+            tc_id = await self._provider.create_time_condition(
                 name=_tc_name(did, sched.schedule_type),
                 routing_match=f"account:{sub_id}",
                 routing_nomatch=nomatch,
@@ -879,10 +826,8 @@ class ParentalControlsService:
                 weekdaystart=wds,
                 weekdayend=wde,
             )
-            self._repo.update_schedule_tc_id(sched.id, tc_result.timecondition)
-            await self._client.set_did_routing(
-                did=did, routing=f"tc:{tc_result.timecondition}"
-            )
+            self._repo.update_schedule_tc_id(sched.id, tc_id)
+            await self._provider.apply_did_routing(did, f"tc:{tc_id}")
             await self._refresh_contact_filters(did, controls)
             return
 
@@ -904,9 +849,9 @@ class ParentalControlsService:
             # routing (what happens outside ALL active hours).
             final_nomatch = _nomatch_routing(after_hours, vm_id)
             if weekend_sched.voipms_tc_id:
-                await self._client.del_time_condition(weekend_sched.voipms_tc_id)
+                await self._provider.delete_time_condition(weekend_sched.voipms_tc_id)
             wds_we, wde_we = _weekday_params(ScheduleType.WEEKEND)
-            we_result = await self._client.set_time_condition(
+            we_tc_id = await self._provider.create_time_condition(
                 name=_tc_name(did, ScheduleType.WEEKEND),
                 routing_match=f"account:{sub_id}",
                 routing_nomatch=final_nomatch,
@@ -918,16 +863,16 @@ class ParentalControlsService:
                 weekdaystart=wds_we,
                 weekdayend=wde_we,
             )
-            self._repo.update_schedule_tc_id(weekend_sched.id, we_result.timecondition)
+            self._repo.update_schedule_tc_id(weekend_sched.id, we_tc_id)
 
             # Re-create weekday TC with nomatch → weekend TC
             if weekday_sched.voipms_tc_id:
-                await self._client.del_time_condition(weekday_sched.voipms_tc_id)
+                await self._provider.delete_time_condition(weekday_sched.voipms_tc_id)
             wds, wde = _weekday_params(ScheduleType.WEEKDAY)
-            tc_result = await self._client.set_time_condition(
+            tc_id = await self._provider.create_time_condition(
                 name=_tc_name(did, ScheduleType.WEEKDAY),
                 routing_match=f"account:{sub_id}",
-                routing_nomatch=f"tc:{we_result.timecondition}",
+                routing_nomatch=f"tc:{we_tc_id}",
                 **_tc_hours(
                     weekday_sched.active_start,
                     weekday_sched.active_end,
@@ -936,13 +881,10 @@ class ParentalControlsService:
                 weekdaystart=wds,
                 weekdayend=wde,
             )
-            self._repo.update_schedule_tc_id(weekday_sched.id, tc_result.timecondition)
+            self._repo.update_schedule_tc_id(weekday_sched.id, tc_id)
 
             # DID routes to weekday TC
-            await self._client.set_did_routing(
-                did=did,
-                routing=f"tc:{tc_result.timecondition}",
-            )
+            await self._provider.apply_did_routing(did, f"tc:{tc_id}")
             await self._refresh_contact_filters(did, controls)
         else:
             logger.error(

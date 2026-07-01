@@ -3,11 +3,9 @@ import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, Path
 from sqlmodel import Session
 
-from app.clients.voipms import VoipMsError
 from app.db import get_session
 from app.dependencies import (
     get_current_account_id,
@@ -39,6 +37,9 @@ from app.models.parental_controls import (
 )
 from app.repositories.line_directory import VoipMsLineDirectoryRepository
 from app.repositories.protocols import ProviderLookupError
+from app.repositories.voipms_parental_controls import (
+    VoipMsParentalControlsRepository,
+)
 from app.services.line_directory import LineDirectoryService
 from app.services.parental_controls import (
     ParentalControlsService,
@@ -62,24 +63,24 @@ async def parental_controls_service(
         if did
         else get_voipms_client(session, account_id)
     )
-    service = ParentalControlsService(session, client)
+    service = ParentalControlsService(session, VoipMsParentalControlsRepository(client))
     try:
         yield service
-    except VoipMsError as exc:
-        logger.error("VoIP.ms API error: %s", exc.status, exc_info=True)
-        raise HTTPException(
+    except ProviderLookupError as exc:
+        if exc.kind == "timeout":
+            raise HTTPException(
+                504,
+                detail="Phone service request timed out. Please try again.",
+            ) from exc
+        if exc.kind == "unreachable":
+            logger.error("VoIP.ms connection failure configuring phone restrictions")
+            raise HTTPException(
+                502,
+                detail="Unable to reach phone service. Please try again later.",
+            ) from exc
+        logger.error("VoIP.ms API error configuring phone restrictions")
+        raise HTTPException(  # upstream
             502, detail="Unable to configure phone restrictions"
-        ) from exc
-    except httpx.TimeoutException as exc:
-        raise HTTPException(
-            504,
-            detail="Phone service request timed out. Please try again.",
-        ) from exc
-    except httpx.HTTPError as exc:
-        logger.error("VoIP.ms connection failure: %s", exc)
-        raise HTTPException(
-            502,
-            detail="Unable to reach phone service. Please try again later.",
         ) from exc
     finally:
         await service.close()

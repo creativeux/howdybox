@@ -117,12 +117,15 @@ repository is a stateless translator" model. The rollout is being completed in
 waves (`specs/2026-06-29_feature_providerScopedRollout/`): CDR was the reference;
 Wave 1 migrated **balance**, the **line directory** (formerly the voipms-account
 service), and **diagnostics**; Wave 2 migrated **remediation** (the first write
-command, `ensure_max_expiry`). Pairs not yet migrated — **parental controls**,
-**wizard** — adopt this shape when their wave lands. Note: the diagnostics
-**snapshot** deliberately consumes the raw client (it captures verbatim API
-state) and is **exempt** from routing through a translating repository.
+command, `ensure_max_expiry`); Wave 3a migrated **parental controls** (thin
+provider commands over `VoipMsParentalControlsRepository`; the service keeps the
+routing orchestration). The only pair not yet migrated is **wizard**. Note: the
+diagnostics **snapshot** deliberately consumes the raw client (it captures
+verbatim API state) and is **exempt** from routing through a translating
+repository.
 
-> Transitional exception: `services/remediation.py::sync_parental_controls` still
-> catches raw VoIP.ms exceptions because it delegates to the not-yet-converted
-> `ParentalControlsService` (injected). This clears in the parental-controls wave,
-> when that service raises `ProviderLookupError` instead.
+> Thin-command variant (parental controls): when the provider choreography is
+> large and safety-critical, the repository may expose one intent-named command
+> per provider operation while the service retains the orchestration and provider
+> routing-string encoding. The service stays provider-*type*-free (no `VoipMs*`,
+> no client); the encoding is an accepted, deliberate leak.
