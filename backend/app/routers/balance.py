@@ -1,14 +1,14 @@
 import logging
 import uuid
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session
 
-from app.clients.voipms import VoipMsError
 from app.db import get_session
 from app.dependencies import get_current_account_id, get_voipms_client
 from app.models.balance import AccountBalance
+from app.repositories.balance import VoipMsBalanceRepository
+from app.repositories.protocols import ProviderLookupError
 from app.services.balance import BalanceService
 
 logger = logging.getLogger(__name__)
@@ -22,20 +22,22 @@ async def get_balance(
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> AccountBalance:
     client = get_voipms_client(session, account_id)
-    service = BalanceService(client)
+    service = BalanceService(VoipMsBalanceRepository(client))
     try:
         return await service.get_balance()
-    except VoipMsError as exc:
-        raise HTTPException(502, detail="Unable to retrieve account balance") from exc
-    except httpx.TimeoutException as exc:
-        raise HTTPException(
-            504, detail="Balance request timed out. Please try again."
-        ) from exc
-    except httpx.HTTPError as exc:
-        logger.error("VoIP.ms connection failure: %s", exc)
-        raise HTTPException(
-            502,
-            detail="Unable to reach phone service. Please try again later.",
+    except ProviderLookupError as exc:
+        if exc.kind == "timeout":
+            raise HTTPException(
+                504, detail="Balance request timed out. Please try again."
+            ) from exc
+        if exc.kind == "unreachable":
+            logger.error("VoIP.ms connection failure while fetching balance")
+            raise HTTPException(
+                502,
+                detail="Unable to reach phone service. Please try again later.",
+            ) from exc
+        raise HTTPException(  # upstream
+            502, detail="Unable to retrieve account balance"
         ) from exc
     except Exception as exc:
         logger.error("Unexpected error fetching balance: %s", exc)

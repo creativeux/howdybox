@@ -1,5 +1,10 @@
 from datetime import datetime, time
+from unittest.mock import AsyncMock
 
+import httpx
+import pytest
+
+from app.clients.voipms import VoipMsClient, VoipMsError
 from app.models.diagnostics import (
     RegistrationStatus,
     RoutingMode,
@@ -12,6 +17,7 @@ from app.models.diagnostics import (
     VoipMsSubAccount,
     VoipMsSubAccountsResponse,
     VoipMsTimeCondition,
+    VoipMsTimeConditionsResponse,
 )
 from app.models.parental_controls import (
     AfterHoursAction,
@@ -20,7 +26,17 @@ from app.models.parental_controls import (
     PhoneSchedule,
     ScheduleType,
 )
-from app.repositories.diagnostics import DiagnosticsRepository, build_pop_map
+from app.repositories.diagnostics import (
+    VoipMsDiagnosticsRepository,
+    _is_in_active_window,
+    _resolves_to_sub_account,
+    build_parental_controls_summary,
+    build_pop_map,
+    to_did_routing,
+    to_sip_registrations,
+    to_sub_account_status,
+)
+from app.repositories.protocols import DiagnosticsRepository
 
 
 def _pop_map() -> dict[str, str]:
@@ -84,8 +100,7 @@ class TestToSipRegistrations:
                 )
             ],
         )
-        repo = DiagnosticsRepository()
-        result = repo.to_sip_registrations(raw)
+        result = to_sip_registrations(raw)
 
         assert len(result) == 1
         assert result[0].status == RegistrationStatus.REGISTERED
@@ -109,8 +124,7 @@ class TestToSipRegistrations:
                 ),
             ],
         )
-        repo = DiagnosticsRepository()
-        result = repo.to_sip_registrations(raw)
+        result = to_sip_registrations(raw)
 
         assert len(result) == 2
         assert result[0].server_name == "atlanta1.voip.ms"
@@ -123,8 +137,7 @@ class TestToSipRegistrations:
             registered="no",
             registrations=[],
         )
-        repo = DiagnosticsRepository()
-        result = repo.to_sip_registrations(raw)
+        result = to_sip_registrations(raw)
 
         assert len(result) == 1
         assert result[0].status == RegistrationStatus.NOT_REGISTERED
@@ -136,8 +149,7 @@ class TestToSipRegistrations:
             registered="yes",
             registrations=[],
         )
-        repo = DiagnosticsRepository()
-        result = repo.to_sip_registrations(raw)
+        result = to_sip_registrations(raw)
 
         assert len(result) == 1
         assert result[0].status == RegistrationStatus.NOT_REGISTERED
@@ -162,8 +174,7 @@ class TestToSubAccountStatus:
                 ),
             ],
         )
-        repo = DiagnosticsRepository()
-        result = repo.to_sub_account_status(raw, "100000_VoIP")
+        result = to_sub_account_status(raw, "100000_VoIP")
 
         assert result is not None
         assert result.account == "100000_VoIP"
@@ -188,8 +199,7 @@ class TestToSubAccountStatus:
                 ),
             ],
         )
-        repo = DiagnosticsRepository()
-        result = repo.to_sub_account_status(raw, "100000_VoIP", _pop_map())
+        result = to_sub_account_status(raw, "100000_VoIP", _pop_map())
 
         assert result is not None
         assert result.pop_servers == ["denver.voip.ms", "chicago.voip.ms"]
@@ -207,8 +217,7 @@ class TestToSubAccountStatus:
                 ),
             ],
         )
-        repo = DiagnosticsRepository()
-        result = repo.to_sub_account_status(raw, "100000_VoIP", _pop_map())
+        result = to_sub_account_status(raw, "100000_VoIP", _pop_map())
 
         assert result is not None
         assert result.pop_servers == []
@@ -226,8 +235,7 @@ class TestToSubAccountStatus:
                 ),
             ],
         )
-        repo = DiagnosticsRepository()
-        result = repo.to_sub_account_status(raw, "100000_VoIP")
+        result = to_sub_account_status(raw, "100000_VoIP")
 
         assert result is not None
         assert result.pop_servers == ["1", "5"]
@@ -244,9 +252,8 @@ class TestToSubAccountStatus:
                 ),
             ],
         )
-        repo = DiagnosticsRepository()
         with caplog.at_level("WARNING", logger="app.repositories.diagnostics"):
-            result = repo.to_sub_account_status(raw, "100000_VoIP")
+            result = to_sub_account_status(raw, "100000_VoIP")
 
         assert result is None
         assert "not found" in caplog.text
@@ -256,9 +263,8 @@ class TestToSubAccountStatus:
             status="success",
             accounts=[],
         )
-        repo = DiagnosticsRepository()
         with caplog.at_level("WARNING", logger="app.repositories.diagnostics"):
-            result = repo.to_sub_account_status(raw, "100000_VoIP")
+            result = to_sub_account_status(raw, "100000_VoIP")
 
         assert result is None
 
@@ -279,8 +285,7 @@ class TestToDIDRouting:
                 )
             ],
         )
-        repo = DiagnosticsRepository()
-        result = repo.to_did_routing(raw, "100000_VoIP")
+        result = to_did_routing(raw, "100000_VoIP")
 
         assert result is not None
         assert result.did == "5551234567"
@@ -302,8 +307,7 @@ class TestToDIDRouting:
                 )
             ],
         )
-        repo = DiagnosticsRepository()
-        result = repo.to_did_routing(raw, "100000_VoIP", _pop_map())
+        result = to_did_routing(raw, "100000_VoIP", _pop_map())
 
         assert result is not None
         assert result.pop_server == "chicago.voip.ms"
@@ -319,8 +323,7 @@ class TestToDIDRouting:
                 )
             ],
         )
-        repo = DiagnosticsRepository()
-        result = repo.to_did_routing(raw, "100000_VoIP")
+        result = to_did_routing(raw, "100000_VoIP")
 
         assert result is not None
         assert result.pop_server == "5"
@@ -335,8 +338,7 @@ class TestToDIDRouting:
                 )
             ],
         )
-        repo = DiagnosticsRepository()
-        result = repo.to_did_routing(raw, "100000_VoIP", _pop_map())
+        result = to_did_routing(raw, "100000_VoIP", _pop_map())
 
         assert result is not None
         assert result.pop_server is None
@@ -352,8 +354,7 @@ class TestToDIDRouting:
                 )
             ],
         )
-        repo = DiagnosticsRepository()
-        result = repo.to_did_routing(raw, "100000_VoIP")
+        result = to_did_routing(raw, "100000_VoIP")
 
         assert result is not None
         assert result.routes_to_sub_account is False
@@ -369,8 +370,7 @@ class TestToDIDRouting:
                 )
             ],
         )
-        repo = DiagnosticsRepository()
-        result = repo.to_did_routing(raw, "VoIP")
+        result = to_did_routing(raw, "VoIP")
 
         assert result is not None
         assert result.routes_to_sub_account is False
@@ -380,8 +380,7 @@ class TestToDIDRouting:
             status="success",
             dids=[],
         )
-        repo = DiagnosticsRepository()
-        result = repo.to_did_routing(raw, "100000_VoIP")
+        result = to_did_routing(raw, "100000_VoIP")
 
         assert result is None
 
@@ -401,61 +400,50 @@ def _tc(
 
 class TestResolvesToSubAccount:
     def test_direct_routing(self):
-        repo = DiagnosticsRepository()
-        assert repo._resolves_to_sub_account("account:100000_VoIP", "100000_VoIP")
+        assert _resolves_to_sub_account("account:100000_VoIP", "100000_VoIP")
 
     def test_direct_routing_mismatch(self):
-        repo = DiagnosticsRepository()
-        assert not repo._resolves_to_sub_account("account:other_sub", "100000_VoIP")
+        assert not _resolves_to_sub_account("account:other_sub", "100000_VoIP")
 
     def test_tc_routing_match(self):
-        repo = DiagnosticsRepository()
         tcs = [_tc("123", "account:100000_VoIP")]
-        assert repo._resolves_to_sub_account("tc:123", "100000_VoIP", tcs)
+        assert _resolves_to_sub_account("tc:123", "100000_VoIP", tcs)
 
     def test_tc_routing_via_nomatch_path(self):
-        repo = DiagnosticsRepository()
         tcs = [_tc("123", "sys:noservice", "account:100000_VoIP")]
-        assert repo._resolves_to_sub_account("tc:123", "100000_VoIP", tcs)
+        assert _resolves_to_sub_account("tc:123", "100000_VoIP", tcs)
 
     def test_chained_tc_routing(self):
-        repo = DiagnosticsRepository()
         tcs = [
             _tc("1", "account:100000_VoIP", "tc:2"),
             _tc("2", "account:100000_VoIP"),
         ]
-        assert repo._resolves_to_sub_account("tc:1", "100000_VoIP", tcs)
+        assert _resolves_to_sub_account("tc:1", "100000_VoIP", tcs)
 
     def test_tc_routes_to_different_sub(self):
-        repo = DiagnosticsRepository()
         tcs = [_tc("123", "account:other_sub", "sys:noservice")]
-        assert not repo._resolves_to_sub_account("tc:123", "100000_VoIP", tcs)
+        assert not _resolves_to_sub_account("tc:123", "100000_VoIP", tcs)
 
     def test_missing_tc_id_returns_false(self):
-        repo = DiagnosticsRepository()
         tcs = [_tc("999", "account:100000_VoIP")]
-        assert not repo._resolves_to_sub_account("tc:123", "100000_VoIP", tcs)
+        assert not _resolves_to_sub_account("tc:123", "100000_VoIP", tcs)
 
     def test_cycle_protection(self):
-        repo = DiagnosticsRepository()
         tcs = [
             _tc("1", "tc:2", "sys:noservice"),
             _tc("2", "tc:1", "sys:noservice"),
         ]
-        assert not repo._resolves_to_sub_account("tc:1", "100000_VoIP", tcs)
+        assert not _resolves_to_sub_account("tc:1", "100000_VoIP", tcs)
 
     def test_tc_without_tc_list(self):
-        repo = DiagnosticsRepository()
-        assert not repo._resolves_to_sub_account("tc:123", "100000_VoIP")
+        assert not _resolves_to_sub_account("tc:123", "100000_VoIP")
 
     def test_non_account_non_tc_routing(self):
-        repo = DiagnosticsRepository()
-        assert not repo._resolves_to_sub_account("ivr:5", "100000_VoIP")
+        assert not _resolves_to_sub_account("ivr:5", "100000_VoIP")
 
 
 class TestToDIDRoutingWithTimeConditions:
     def test_tc_routing_resolves_with_tcs(self):
-        repo = DiagnosticsRepository()
         raw = VoipMsDIDsInfoResponse(
             status="success",
             dids=[
@@ -470,25 +458,23 @@ class TestToDIDRoutingWithTimeConditions:
             ],
         )
         tcs = [_tc("42", "account:100000_VoIP")]
-        result = repo.to_did_routing(raw, "100000_VoIP", time_conditions=tcs)
+        result = to_did_routing(raw, "100000_VoIP", time_conditions=tcs)
 
         assert result is not None
         assert result.routes_to_sub_account is True
         assert result.routing_target == "tc:42"
 
     def test_tc_routing_without_tcs_is_false(self):
-        repo = DiagnosticsRepository()
         raw = VoipMsDIDsInfoResponse(
             status="success",
             dids=[VoipMsDIDInfo(did="5551234567", routing="tc:42")],
         )
-        result = repo.to_did_routing(raw, "100000_VoIP")
+        result = to_did_routing(raw, "100000_VoIP")
 
         assert result is not None
         assert result.routes_to_sub_account is False
 
     def test_chained_tc_routing_resolves(self):
-        repo = DiagnosticsRepository()
         raw = VoipMsDIDsInfoResponse(
             status="success",
             dids=[VoipMsDIDInfo(did="5551234567", routing="tc:1")],
@@ -497,7 +483,7 @@ class TestToDIDRoutingWithTimeConditions:
             _tc("1", "account:100000_VoIP", "tc:2"),
             _tc("2", "account:100000_VoIP"),
         ]
-        result = repo.to_did_routing(raw, "100000_VoIP", time_conditions=tcs)
+        result = to_did_routing(raw, "100000_VoIP", time_conditions=tcs)
 
         assert result is not None
         assert result.routes_to_sub_account is True
@@ -505,64 +491,58 @@ class TestToDIDRoutingWithTimeConditions:
 
 class TestRoutingMode:
     def test_direct_routing_mode(self):
-        repo = DiagnosticsRepository()
         raw = VoipMsDIDsInfoResponse(
             status="success",
             dids=[VoipMsDIDInfo(did="5551234567", routing="account:100000_VoIP")],
         )
-        result = repo.to_did_routing(raw, "100000_VoIP")
+        result = to_did_routing(raw, "100000_VoIP")
         assert result is not None
         assert result.routing_mode == RoutingMode.DIRECT
 
     def test_tc_routing_mode(self):
-        repo = DiagnosticsRepository()
         raw = VoipMsDIDsInfoResponse(
             status="success",
             dids=[VoipMsDIDInfo(did="5551234567", routing="tc:42")],
         )
         tcs = [_tc("42", "account:100000_VoIP")]
-        result = repo.to_did_routing(raw, "100000_VoIP", time_conditions=tcs)
+        result = to_did_routing(raw, "100000_VoIP", time_conditions=tcs)
         assert result is not None
         assert result.routing_mode == RoutingMode.TIME_CONDITIONED
 
     def test_unreachable_vm_routing(self):
-        repo = DiagnosticsRepository()
         raw = VoipMsDIDsInfoResponse(
             status="success",
             dids=[VoipMsDIDInfo(did="5551234567", routing="vm:100")],
         )
-        result = repo.to_did_routing(raw, "100000_VoIP")
+        result = to_did_routing(raw, "100000_VoIP")
         assert result is not None
         assert result.routing_mode == RoutingMode.UNREACHABLE
 
     def test_unreachable_sys_routing(self):
-        repo = DiagnosticsRepository()
         raw = VoipMsDIDsInfoResponse(
             status="success",
             dids=[VoipMsDIDInfo(did="5551234567", routing="sys:busy")],
         )
-        result = repo.to_did_routing(raw, "100000_VoIP")
+        result = to_did_routing(raw, "100000_VoIP")
         assert result is not None
         assert result.routing_mode == RoutingMode.UNREACHABLE
 
     def test_tc_without_tcs_is_unreachable(self):
-        repo = DiagnosticsRepository()
         raw = VoipMsDIDsInfoResponse(
             status="success",
             dids=[VoipMsDIDInfo(did="5551234567", routing="tc:42")],
         )
-        result = repo.to_did_routing(raw, "100000_VoIP")
+        result = to_did_routing(raw, "100000_VoIP")
         assert result is not None
         assert result.routing_mode == RoutingMode.UNREACHABLE
 
     def test_tc_no_match_is_unreachable(self):
-        repo = DiagnosticsRepository()
         raw = VoipMsDIDsInfoResponse(
             status="success",
             dids=[VoipMsDIDInfo(did="5551234567", routing="tc:42")],
         )
         tcs = [_tc("42", "account:other_sub", "sys:busy")]
-        result = repo.to_did_routing(raw, "100000_VoIP", time_conditions=tcs)
+        result = to_did_routing(raw, "100000_VoIP", time_conditions=tcs)
         assert result is not None
         assert result.routing_mode == RoutingMode.UNREACHABLE
 
@@ -601,12 +581,11 @@ class TestToParentalControlsSummary:
         ]
 
     def test_basic_summary(self):
-        repo = DiagnosticsRepository()
         controls = self._make_controls()
         contacts = self._make_contacts(3)
         schedules = self._make_schedules()
 
-        result = repo.to_parental_controls_summary(controls, contacts, schedules)
+        result = build_parental_controls_summary(controls, contacts, schedules)
 
         assert result.enabled is True
         assert result.allow_all_callers is False
@@ -618,20 +597,18 @@ class TestToParentalControlsSummary:
         assert result.schedules[0].active_end == "20:00"
 
     def test_no_schedules(self):
-        repo = DiagnosticsRepository()
         controls = self._make_controls()
 
-        result = repo.to_parental_controls_summary(controls, [], [])
+        result = build_parental_controls_summary(controls, [], [])
 
         assert result.contact_count == 0
         assert result.schedules == []
 
     def test_allow_all_summary(self):
-        repo = DiagnosticsRepository()
         controls = self._make_controls()
         controls.allow_all_callers = True
 
-        result = repo.to_parental_controls_summary(controls, [], [])
+        result = build_parental_controls_summary(controls, [], [])
 
         assert result.allow_all_callers is True
 
@@ -657,42 +634,184 @@ class TestIsInActiveWindow:
 
     def test_weekday_match(self):
         """Wednesday 10:00 should match weekday schedule."""
-        repo = DiagnosticsRepository()
         schedules = [self._make_weekday_schedule()]
         # Wednesday = weekday 2
         now = datetime(2026, 3, 4, 10, 0)
-        assert repo._is_in_active_window(schedules, "America/New_York", now) is True
+        assert _is_in_active_window(schedules, "America/New_York", now) is True
 
     def test_weekend_match(self):
         """Saturday 10:00 should match weekend schedule."""
-        repo = DiagnosticsRepository()
         schedules = [self._make_weekend_schedule()]
         # Saturday = weekday 5
         now = datetime(2026, 3, 7, 10, 0)
-        assert repo._is_in_active_window(schedules, "America/New_York", now) is True
+        assert _is_in_active_window(schedules, "America/New_York", now) is True
 
     def test_boundary_time_start(self):
         """Exactly at start time should be active."""
-        repo = DiagnosticsRepository()
         schedules = [self._make_weekday_schedule()]
         now = datetime(2026, 3, 4, 8, 0)
-        assert repo._is_in_active_window(schedules, "America/New_York", now) is True
+        assert _is_in_active_window(schedules, "America/New_York", now) is True
 
     def test_boundary_time_end(self):
         """Exactly at end time should NOT be active (half-open interval)."""
-        repo = DiagnosticsRepository()
         schedules = [self._make_weekday_schedule()]
         now = datetime(2026, 3, 4, 20, 0)
-        assert repo._is_in_active_window(schedules, "America/New_York", now) is False
+        assert _is_in_active_window(schedules, "America/New_York", now) is False
 
     def test_no_schedules(self):
         """No schedules means always active."""
-        repo = DiagnosticsRepository()
-        assert repo._is_in_active_window([], "America/New_York") is True
+        assert _is_in_active_window([], "America/New_York") is True
 
     def test_wrong_day_type(self):
         """Weekday schedule on Saturday should not match."""
-        repo = DiagnosticsRepository()
         schedules = [self._make_weekday_schedule()]
         now = datetime(2026, 3, 7, 10, 0)  # Saturday
-        assert repo._is_in_active_window(schedules, "America/New_York", now) is False
+        assert _is_in_active_window(schedules, "America/New_York", now) is False
+
+
+# --- Orchestration: VoipMsDiagnosticsRepository.fetch_line_diagnostics --------
+
+
+def _ok_client() -> AsyncMock:
+    """A client whose four diagnostics calls all succeed (DID routes direct)."""
+    client = AsyncMock(spec=VoipMsClient)
+    client.get_registration_status = AsyncMock(
+        return_value=VoipMsRegistrationStatusResponse(
+            status="success",
+            registered="yes",
+            registrations=[
+                VoipMsRegistrationEntry(
+                    server_name="sip1.voip.ms",
+                    server_ip="1.2.3.4",
+                    register_ip="192.168.1.5",
+                )
+            ],
+        )
+    )
+    client.get_sub_accounts = AsyncMock(
+        return_value=VoipMsSubAccountsResponse(
+            status="success",
+            accounts=[
+                VoipMsSubAccount(
+                    account="100000_VoIP",
+                    username="100000_VoIP",
+                    description="HowdyBox Phone",
+                )
+            ],
+        )
+    )
+    client.get_dids_info = AsyncMock(
+        return_value=VoipMsDIDsInfoResponse(
+            status="success",
+            dids=[VoipMsDIDInfo(did="5551234567", routing="account:100000_VoIP")],
+        )
+    )
+    client.get_servers_info = AsyncMock(
+        return_value=VoipMsServersInfoResponse(status="success", servers=[])
+    )
+    return client
+
+
+class TestFetchLineDiagnostics:
+    def test_conforms_to_protocol(self):
+        assert issubclass(VoipMsDiagnosticsRepository, DiagnosticsRepository)
+
+    @pytest.mark.asyncio
+    async def test_maps_all_provider_pieces(self):
+        repo = VoipMsDiagnosticsRepository(_ok_client())
+        line = await repo.fetch_line_diagnostics(account="100000_VoIP", did=None)
+
+        assert line.sip_registrations[0].status == RegistrationStatus.REGISTERED
+        assert line.sub_account is not None
+        assert line.sub_account.account == "100000_VoIP"
+        # repo leaves is_active False — the service derives it
+        assert line.sub_account.is_active is False
+        assert line.did_routing is not None
+        assert line.did_routing.routes_to_sub_account is True
+
+    @pytest.mark.asyncio
+    async def test_degrades_on_partial_failure(self):
+        """A single failed sub-call yields a degraded field, never a raise."""
+        client = _ok_client()
+        client.get_registration_status = AsyncMock(
+            side_effect=VoipMsError("registration boom")
+        )
+        repo = VoipMsDiagnosticsRepository(client)
+
+        line = await repo.fetch_line_diagnostics(account="100000_VoIP", did=None)
+
+        assert line.sip_registrations[0].status == RegistrationStatus.UNKNOWN
+        # other pieces still populated
+        assert line.sub_account is not None
+        assert line.did_routing is not None
+
+    @pytest.mark.asyncio
+    async def test_resolves_did_to_sub_account(self):
+        from unittest.mock import patch
+
+        client = _ok_client()
+        repo = VoipMsDiagnosticsRepository(client)
+        with patch(
+            "app.repositories.diagnostics.resolve_did_to_sub_account",
+            AsyncMock(return_value="100000_VoIP"),
+        ) as resolver:
+            await repo.fetch_line_diagnostics(account=None, did="5551234567")
+
+        resolver.assert_awaited_once()
+        # resolved sub-account is passed to the registration/sub-account calls
+        assert client.get_registration_status.call_args.args[0] == "100000_VoIP"
+
+    @pytest.mark.asyncio
+    async def test_time_condition_reevaluation(self):
+        client = _ok_client()
+        client.get_dids_info = AsyncMock(
+            return_value=VoipMsDIDsInfoResponse(
+                status="success",
+                dids=[VoipMsDIDInfo(did="5551234567", routing="tc:42")],
+            )
+        )
+        client.get_time_conditions = AsyncMock(
+            return_value=VoipMsTimeConditionsResponse(
+                status="success",
+                timeconditions=[
+                    VoipMsTimeCondition(
+                        timecondition="42",
+                        name="TC 42",
+                        routing_match="account:100000_VoIP",
+                        routing_nomatch="sys:noservice",
+                    )
+                ],
+            )
+        )
+        repo = VoipMsDiagnosticsRepository(client)
+        line = await repo.fetch_line_diagnostics(account="100000_VoIP", did=None)
+
+        client.get_time_conditions.assert_awaited_once()
+        assert line.did_routing is not None
+        assert line.did_routing.routes_to_sub_account is True
+        assert line.did_routing.routing_mode == RoutingMode.TIME_CONDITIONED
+
+    @pytest.mark.asyncio
+    async def test_tc_fetch_failure_is_swallowed(self):
+        client = _ok_client()
+        client.get_dids_info = AsyncMock(
+            return_value=VoipMsDIDsInfoResponse(
+                status="success",
+                dids=[VoipMsDIDInfo(did="5551234567", routing="tc:42")],
+            )
+        )
+        client.get_time_conditions = AsyncMock(side_effect=httpx.ConnectError("down"))
+        repo = VoipMsDiagnosticsRepository(client)
+
+        line = await repo.fetch_line_diagnostics(account="100000_VoIP", did=None)
+
+        # No raise; routing stays unresolved (tc: without conditions)
+        assert line.did_routing is not None
+        assert line.did_routing.routes_to_sub_account is False
+
+    @pytest.mark.asyncio
+    async def test_close_delegates_to_client(self):
+        client = _ok_client()
+        repo = VoipMsDiagnosticsRepository(client)
+        await repo.close()
+        client.close.assert_awaited_once()
