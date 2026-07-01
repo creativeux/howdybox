@@ -228,6 +228,49 @@ class TestPurchaseNumber:
         assert phones[0].pop_server == "atlanta1.voip.ms"
         assert phones[0].status == PhoneStatus.PROVISIONING
 
+    @pytest.mark.asyncio
+    async def test_callerid_status_failure_does_not_fail_purchase(self, session):
+        """The post-purchase CallerID set is best-effort: a status-specific
+        provider failure there must NOT fail the purchase (the DID is already
+        persisted) — it is swallowed and logged."""
+        from app.encryption import encrypt
+
+        service = _make_service(session)
+        await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.HAS_HARDWARE)
+        service._account_repo.create(ACCOUNT_ID, "test@example.com", encrypt("pass"))
+        ws = service._wizard_repo.get_active_session(USER_ID)
+        service._wizard_repo.advance_step(
+            ws.id,
+            WizardStep.SUB_ACCOUNT,
+            step_data={
+                "sub_account_name": "kitchen_100000",
+                "sub_account_id": "555",
+                "encrypted_sub_account_password": encrypt("subpass"),
+                "pop_server": "atlanta1.voip.ms",
+                "server_pop": "atlanta1",
+            },
+        )
+        service._wizard_repo.set_current_step(ws.id, WizardStep.DID_PURCHASE)
+        session.commit()
+
+        service._client.get_balance = AsyncMock(return_value=_mock_balance("50.00"))
+        service._client.order_did = AsyncMock(
+            return_value=VoipMsOrderDIDResponse(
+                status="success", did="3035551234", order_id="99"
+            )
+        )
+        # CallerID set fails with a status-specific error → must be swallowed
+        service._client.set_sub_account = AsyncMock(
+            side_effect=VoipMsError(status="invalid_credentials")
+        )
+
+        result = await service.purchase_number(
+            USER_ID, ACCOUNT_ID, "3035551234", BillingType.PER_MINUTE, "Kitchen"
+        )
+
+        assert result.did == "3035551234"  # purchase succeeded despite CallerID fail
+        assert len(service._phone_repo.get_by_account(ACCOUNT_ID)) == 1
+
 
 class TestCompleteWizard:
     @pytest.mark.asyncio
@@ -403,6 +446,34 @@ class TestCancelWizard:
             await service.cancel_wizard(USER_ID, ACCOUNT_ID)
 
         # Session should still be deactivated
+        with pytest.raises(NoActiveSessionError):
+            await service.get_status(USER_ID, ACCOUNT_ID)
+
+    @pytest.mark.asyncio
+    async def test_cancel_swallows_status_specific_delete_error(self, session):
+        """A status-specific provider failure on delete (e.g. invalid_credentials
+        → InvalidCredentialsError) must still be swallowed so cancel completes —
+        not escape and leave the session active."""
+        from app.encryption import encrypt
+
+        service = _make_service(session)
+        await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.HAS_HARDWARE)
+        service._account_repo.create(ACCOUNT_ID, "test@example.com", encrypt("pass"))
+        ws = service._wizard_repo.get_active_session(USER_ID)
+        service._wizard_repo.advance_step(
+            ws.id,
+            WizardStep.SUB_ACCOUNT,
+            step_data={"sub_account_id": "999"},
+        )
+        service._wizard_repo.set_current_step(ws.id, WizardStep.SUB_ACCOUNT)
+        session.commit()
+
+        service._client.del_sub_account = AsyncMock(
+            side_effect=VoipMsError(status="invalid_credentials")
+        )
+
+        await service.cancel_wizard(USER_ID, ACCOUNT_ID)
+
         with pytest.raises(NoActiveSessionError):
             await service.get_status(USER_ID, ACCOUNT_ID)
 

@@ -54,6 +54,17 @@ from app.utils.phone import format_phone_number
 
 logger = logging.getLogger(__name__)
 
+# Every way a provider command can fail: the generic ProviderLookupError plus
+# the status-specific domain errors the provider repository raises. Best-effort
+# blocks (and E911 provision) swallow/wrap all of these so a mid-request provider
+# failure never leaks out where the old blanket `except VoipMsError` swallowed it.
+_PROVIDER_FAILURES = (
+    ProviderLookupError,
+    InvalidCredentialsError,
+    IpNotWhitelistedError,
+    E911NotActivatableError,
+)
+
 # Estimated minimum balance for setup (DID + E911 + buffer)
 MIN_BALANCE_ESTIMATE = "5.00"
 
@@ -247,7 +258,7 @@ class WizardService:
             try:
                 provider = self._provider_for(account_id)
                 await provider.delete_sub_account(sub_account_id)
-            except (ProviderLookupError, AccountNotConnectedError):
+            except (*_PROVIDER_FAILURES, AccountNotConnectedError):
                 logger.error(
                     "Failed to delete sub-account %s during wizard "
                     "cancel. Manual cleanup may be required.",
@@ -492,7 +503,7 @@ class WizardService:
                 canada_routing="1",
                 callerid_number=did,
             )
-        except ProviderLookupError:
+        except _PROVIDER_FAILURES:
             logger.error(
                 "Failed to set CallerID on sub-account %s after DID "
                 "purchase %s. CallerID may need manual configuration.",
@@ -665,12 +676,7 @@ class WizardService:
         # surface as E911ProvisioningError, not leak out as a 401/422.
         try:
             await provider.provision_e911(did=phone.did, **addr)
-        except (
-            ProviderLookupError,
-            E911NotActivatableError,
-            InvalidCredentialsError,
-            IpNotWhitelistedError,
-        ) as exc:
+        except _PROVIDER_FAILURES as exc:
             logger.error(
                 "E911 provision failed after successful validation "
                 "for DID %s. Address was validated but provisioning "
