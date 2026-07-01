@@ -351,7 +351,99 @@ Findings were coverage gaps, addressed:
 
 Full suite 722 passed.
 
+## Wave 3b — Spec session (2026-06-29)
+
+Wave 3a shipped (PR #30, merged). Spec'd **Wave 3b (wizard)** — the final pair —
+in `spec-wave3b-wizard.md`. Branch `feat/provider-scoped-wave3-wizard`.
+
+User decisions (clarifying questions), given the wizard's lazy/per-request client:
+- **Injected provider factory** — `WizardService(session, provider_factory)`;
+  fully provider-type-free service.
+- **from-credentials variant** + `validate_credentials()` for `connect_account`'s
+  transient unsaved-creds validation.
+- Scope: behavior-preserving only.
+
+### Persona Review — Wave 3b Spec
+
+**Architect**: Factory injection cleanly resolves the lazy/per-account_id client
+without leaking a client into the service. Endorses moving `to_*` translation
+into the provider repo (deleting the stateless `VoipmsProvisioningRepository`)
+and keeping wizard orchestration/transactions in the service. Key call it
+validates: provider-status-specific behavior stays correct by having commands
+raise **domain** errors — `order_did` → `DIDNotAvailableError`,
+`create_sub_account` → new `SubAccountUsernameTakenError` — while the service
+keeps the *retry policy*. NOTE: `connect_account` importing the concrete repo for
+`from_credentials` is a minor, documented seam (constructs no client). **Approves.**
+
+**QA**: Behavior-preservation via existing wizard tests. Requires: the retry loop
+tested via a fake that raises `SubAccountUsernameTakenError` once then succeeds;
+best-effort swallow paths (cancel del-sub, post-purchase CallerID, e911-provision
+failure) asserted to NOT lose DID/state; call-count preservation for the
+create→configure(max_expiry) pair; and the moved `to_*` mapping covered in the
+new provider-repo test. **Approves** with those in the plan.
+
+### Standards Gate Report (pre-implementation, Wave 3b)
+
+| Standard | Scope | Severity | Verdict |
+|---|---|---|---|
+| backend-layered-architecture | backend | must | ✅ PASSES — provider repo owns client; service type-free via injected factory. ℹ️ NOTE: documented `from_credentials` repo reference in connect_account |
+| quality-gate | all | must | ✅ PASSES — full ruff+pytest required |
+| type-flow | api/backend/frontend | must | ✅ PASSES — no API/schema change |
+| compliance-awareness | backend | (philosophy) | ✅ PASSES — credential handling unchanged; encrypted at rest; no creds in logs |
+| auth-strategy / timezone-strategy | backend | must | ➖ N/A |
+
+No `❌ VIOLATION`. Gate **passes** → cleared for implementation.
+
+## Implementation Log — Wave 3b (2026-06-29)
+
+Implemented on `feat/provider-scoped-wave3-wizard`. Full suite **739 passed**
+(was 714; +25 net — two new provider-repo tests, router error-mapping tests,
+minus the deleted stateless-provisioning test). `ruff check` + `format` clean.
+Leak gate clean for `services/wizard.py` (only the documented
+`VoipmsWizardProviderRepository.from_credentials` reference remains).
+
+Files:
+- `models/wizard.py` — `SubAccountCreateResult`, and domain errors
+  `SubAccountUsernameTakenError`, `InvalidCredentialsError`,
+  `IpNotWhitelistedError`, `E911NotActivatableError`.
+- `protocols.py` — `WizardProviderRepository` ABC.
+- **New** `repositories/voipms_wizard_provider.py` —
+  `VoipmsWizardProviderRepository` (owns client; `from_credentials` classmethod;
+  reads + write commands; absorbs the deleted `VoipmsProvisioningRepository`
+  `to_*` translation; status-aware `_translate` maps `not_available`/`used_username`/
+  `invalid_credentials`/`ip_not_enabled`/`no_provision` to domain errors, logs
+  provider detail server-side).
+- `services/wizard.py` — `WizardService(session, provider_factory)`; `_get_client`
+  → `_provider_for` (lazy, cached); every `client.*`+`to_*` → provider command;
+  `connect_account` uses `from_credentials` + `validate_credentials`; retry loop
+  now catches `SubAccountUsernameTakenError`. Provider-type-free.
+- `routers/wizard.py` — injects the factory; context manager maps the domain
+  errors + `ProviderLookupError` to the identical 401/422/502/504 responses.
+- **Deleted** `repositories/voipms_provisioning.py` +
+  `test_voipms_provisioning_repository.py`.
+- Tests: `test_wizard_service.py` injects the factory over a mock client with a
+  `service._client` handle (behavioral assertions unchanged; connect uses the
+  `from_credentials` patch); new `test_voipms_wizard_provider_repository.py` (20);
+  `test_wizard_router.py` adds context-manager error-mapping tests.
+
+Same behavior-preservation-over-purity call as Wave 3a: wizard **service** tests
+route through the real thin provider repo (+ mock client) rather than a rewrite
+against a fake; the provider repo has its own isolated test.
+
+## Rollout complete
+
+All service/repository pairs are provider-scoped. Snapshot remains the sole
+(documented) exemption. Standard migration note updated to "complete".
+
+| Wave | Pairs | PR |
+|---|---|---|
+| Reference | cdr | #27 (merged) |
+| 1 | balance, line directory, diagnostics | #28 (merged) |
+| 2 | remediation | #29 (merged) |
+| 3a | parental controls | #30 (merged) |
+| 3b | wizard | this branch |
+
 ## Handoff
 
-Waves 1–2 shipped (PR #28, #29). Wave 3a implemented + review fixes (PR #30).
-Then Wave 3b (wizard) — the last pair.
+Wave 3b implemented, ready to PR off `main`. Merging it **closes the
+provider-scoped rollout**.
