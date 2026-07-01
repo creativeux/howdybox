@@ -466,7 +466,26 @@ fixed:
 Full suite 742 passed. Both reviewers across the rollout confirmed no other
 behavior change survived.
 
+### PR #31 second-pass review (2026-06-29)
+
+Independent second reviewer confirmed both first-pass fixes are correct/complete
+(including that the E911 fix did **not** over-wrap the validate path, and that a
+provision *timeout* still → 502-E911 not 504). It found **one more instance of
+the same bug class** the first pass and I missed: the other two best-effort
+swallow blocks (`cancel_wizard` del-sub-account, `purchase_number` post-purchase
+CallerID) were narrowed to `ProviderLookupError` only, so a status-specific
+domain error would escape — worst case, cancel aborts and leaves the session
+active. Fixed by introducing a `_PROVIDER_FAILURES` tuple (all four
+provider-failure types) and using it in all three best-effort/wrap sites. Added
+two regression tests (status-specific delete error still cancels; status-specific
+CallerID error doesn't fail the purchase). Full suite 744 passed.
+
+The recurring lesson across #31: splitting provider failures into a coarse
+`ProviderLookupError` **plus** status-specific domain errors means every blanket
+`except VoipMsError` had to become an except of all of them — three sites, two
+found only on review.
+
 ## Handoff
 
-Wave 3b implemented + review fixes (PR #31). Merging it **closes the
+Wave 3b implemented + two review passes' fixes (PR #31). Merging it **closes the
 provider-scoped rollout**.
