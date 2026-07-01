@@ -831,8 +831,19 @@ class TestWeekdayWeekendTCChaining:
                 status="success", timecondition=f"tc_{tc_counter['count']}"
             )
 
-        service._client.set_time_condition = AsyncMock(side_effect=_tc_factory)
-        service._client.del_time_condition = AsyncMock()
+        # Record del/set ordering across both calls on a shared timeline.
+        order: list[str] = []
+        orig_factory = _tc_factory
+
+        async def _set_tc(*args, **kwargs):
+            order.append("set")
+            return orig_factory(*args, **kwargs)
+
+        async def _del_tc(*args, **kwargs):
+            order.append("del")
+
+        service._client.set_time_condition = AsyncMock(side_effect=_set_tc)
+        service._client.del_time_condition = AsyncMock(side_effect=_del_tc)
         service._client.set_did_routing = AsyncMock()
 
         result = await service.set_schedules(
@@ -852,8 +863,31 @@ class TestWeekdayWeekendTCChaining:
         )
 
         assert len(result) == 2
-        # DID routing should be set (to the weekday TC)
-        service._client.set_did_routing.assert_awaited()
+
+        # Inspect the final routing wiring produced during _update_did_routing_.
+        wd_name = "HBwd_5551234567"[:15]
+        we_name = "HBwe_5551234567"[:15]
+        tc_calls = service._client.set_time_condition.await_args_list
+        # Map each create call to the tc id it returned (tc_1, tc_2, ... in order).
+        last_wd_id = last_we_id = None
+        last_wd_nomatch = None
+        for i, call in enumerate(tc_calls):
+            tc_id = f"tc_{i + 1}"
+            name = call.kwargs["name"]
+            if name == wd_name:
+                last_wd_id = tc_id
+                last_wd_nomatch = call.kwargs["routing_nomatch"]
+            elif name == we_name:
+                last_we_id = tc_id
+
+        # The weekday TC's nomatch must chain to the (latest) weekend TC...
+        assert last_wd_nomatch == f"tc:{last_we_id}"
+        # ...and the DID must route to the weekday TC (not the weekend TC).
+        final_routing = service._client.set_did_routing.await_args.kwargs["routing"]
+        assert final_routing == f"tc:{last_wd_id}"
+        # The re-created weekday TC is deleted immediately before being re-set
+        # (del-before-set — VoIP.ms has no update, only create/delete).
+        assert order[-2:] == ["del", "set"]
 
 
 class TestSyncConfig:

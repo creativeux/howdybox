@@ -159,12 +159,55 @@ class TestCommands:
         assert [(v.mailbox, v.name) for v in result] == [("101", "Kids")]
 
     @pytest.mark.asyncio
+    async def test_get_sub_account_config_found(self):
+        repo, client = _repo()
+        client.get_sub_accounts = AsyncMock(
+            return_value=VoipMsSubAccountsResponse(
+                status="success",
+                accounts=[VoipMsSubAccount(id="1", account="sub", nat="route")],
+            )
+        )
+        config = await repo.get_sub_account_config("sub")
+        assert config["account"] == "sub"
+        assert config["nat"] == "route"
+
+    @pytest.mark.asyncio
+    async def test_get_sub_account_config_not_found_raises(self):
+        repo, client = _repo()
+        client.get_sub_accounts = AsyncMock(
+            return_value=VoipMsSubAccountsResponse(status="success", accounts=[])
+        )
+        with pytest.raises(ValueError, match="not found"):
+            await repo.get_sub_account_config("missing")
+
+    @pytest.mark.asyncio
     async def test_apply_did_routing_translates_error(self):
         repo, client = _repo()
         client.set_did_routing = AsyncMock(side_effect=httpx.ConnectError("down"))
         with pytest.raises(ProviderLookupError) as excinfo:
             await repo.apply_did_routing("555", "account:sub")
         assert excinfo.value.kind == "unreachable"
+
+    @pytest.mark.asyncio
+    async def test_delete_commands_translate_error(self):
+        repo, client = _repo()
+        client.del_time_condition = AsyncMock(side_effect=VoipMsError("boom"))
+        with pytest.raises(ProviderLookupError):
+            await repo.delete_time_condition("tc_1")
+
+        repo2, client2 = _repo()
+        client2.del_caller_id_filtering = AsyncMock(side_effect=VoipMsError("boom"))
+        with pytest.raises(ProviderLookupError):
+            await repo2.delete_caller_id_filter("f_1")
+
+    @pytest.mark.asyncio
+    async def test_create_voicemail_passthrough(self):
+        repo, client = _repo()
+        client.create_voicemail = AsyncMock()
+        await repo.create_voicemail(digits="101", name="HB", password="secret")
+        client.create_voicemail.assert_awaited_once_with(
+            digits="101", name="HB", password="secret"
+        )
 
     @pytest.mark.asyncio
     async def test_close_delegates_to_client(self):
