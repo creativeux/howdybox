@@ -44,7 +44,7 @@ It should be updated whenever a significant change occurs in the architecture, r
     -   Introduces `Account` entity (household), pivoting tenancy from user-scoped to account-scoped. Invite by email — existing users linked immediately, new users auto-linked on registration (no email delivery yet). Equal-access parents, no permission tiers. 3 new DB tables, 5 API endpoints, 11 new files, 17 modified files. 3 phases: Account migration → Invitation + auto-linking → Frontend.
 
 ### 2. Backlog / Upcoming
--   [~] **Provider-scoped repositories** — rollout in progress (`specs/2026-06-29_feature_providerScopedRollout/`), phased easy→hard. Shipped: CDR reference (PR #27), Wave 1 = balance + line directory + diagnostics (PR #28, merged). Wave 2 = remediation (`ensure_max_expiry` write command) shipped (PR #29, merged). Wave 3a = parental controls **implemented** on `feat/provider-scoped-wave3-parental-controls` (thin provider commands; 718 tests green; also cleared the remediation transitional exception — both services now fully provider-free). Remaining: Wave 3b = wizard (the last pair). Snapshot stays exempt (raw capture).
+-   [x] **Provider-scoped repositories** — **rollout complete** (`specs/2026-06-29_feature_providerScopedRollout/`). CDR reference (#27) → Wave 1 balance/line-directory/diagnostics (#28) → Wave 2 remediation (#29) → Wave 3a parental controls (#30) → Wave 3b wizard (in PR, 739 tests green). Every service/repository pair is now provider-scoped; the diagnostics snapshot is the sole documented exemption. `backend-layered-architecture.md` migration note marked complete.
 -   [ ] Voicemail management
 -   [ ] Multiple phone support
 -   [ ] Hosted service (multi-tenant, Stripe billing)

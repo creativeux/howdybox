@@ -19,12 +19,7 @@ from app.models.wizard import (
     WizardPath,
     WizardStep,
 )
-from app.repositories.phone import PhoneRepository
-from app.repositories.voipms_account import VoipmsAccountRepository
-from app.repositories.voipms_provisioning import (
-    VoipmsProvisioningRepository,
-)
-from app.repositories.wizard import WizardRepository
+from app.repositories.voipms_wizard_provider import VoipmsWizardProviderRepository
 from app.services.wizard import WizardService
 
 USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
@@ -49,15 +44,16 @@ def session():
 
 
 def _make_service(session: Session) -> WizardService:
-    with patch.object(WizardService, "__init__", lambda self, s: None):
-        service = WizardService(session)
-        service._account_repo = VoipmsAccountRepository(session)
-        service._phone_repo = PhoneRepository(session)
-        service._wizard_repo = WizardRepository(session)
-        service._provisioning_repo = VoipmsProvisioningRepository()
-        service._session = session
-        service._client = None
-        return service
+    # Inject a factory that wraps the real (thin) provider repository over a
+    # mock client, and expose the client as `service._client` so tests configure
+    # and assert the underlying VoIP.ms calls (the thin commands pass through).
+    client = AsyncMock()
+    service = WizardService(
+        session,
+        provider_factory=lambda aid: VoipmsWizardProviderRepository(client),
+    )
+    service._client = client  # type: ignore[attr-defined]  # test handle
+    return service
 
 
 def _mock_balance(balance: str = "50.00"):
@@ -114,15 +110,16 @@ class TestConnectAccount:
         service = _make_service(session)
         await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.FULL)
 
-        # Mock VoIP.ms calls
+        # Mock VoIP.ms calls (via the from-credentials provider repo)
         mock_client = AsyncMock()
         mock_client.get_balance.return_value = _mock_balance("50.00")
         mock_client.get_ip.return_value = _mock_ip()
         mock_client.close = AsyncMock()
 
-        with patch(
-            "app.services.wizard.VoipMsClient",
-            return_value=mock_client,
+        with patch.object(
+            VoipmsWizardProviderRepository,
+            "from_credentials",
+            return_value=VoipmsWizardProviderRepository(mock_client),
         ):
             result = await service.connect_account(
                 USER_ID, ACCOUNT_ID, "test@example.com", "api_pass"
@@ -148,9 +145,10 @@ class TestConnectAccount:
         mock_client.get_ip.return_value = _mock_ip()
         mock_client.close = AsyncMock()
 
-        with patch(
-            "app.services.wizard.VoipMsClient",
-            return_value=mock_client,
+        with patch.object(
+            VoipmsWizardProviderRepository,
+            "from_credentials",
+            return_value=VoipmsWizardProviderRepository(mock_client),
         ):
             result = await service.connect_account(
                 USER_ID, ACCOUNT_ID, "test@example.com", "api_pass"
@@ -198,8 +196,8 @@ class TestPurchaseNumber:
 
         with patch.object(
             service,
-            "_get_client",
-            return_value=mock_client,
+            "_provider_factory",
+            return_value=VoipmsWizardProviderRepository(mock_client),
         ):
             result = await service.purchase_number(
                 USER_ID,
@@ -321,7 +319,11 @@ class TestCancelWizard:
         mock_client.del_sub_account = AsyncMock()
         mock_client.close = AsyncMock()
 
-        with patch.object(service, "_get_client", return_value=mock_client):
+        with patch.object(
+            service,
+            "_provider_factory",
+            return_value=VoipmsWizardProviderRepository(mock_client),
+        ):
             await service.cancel_wizard(USER_ID, ACCOUNT_ID)
 
         mock_client.del_sub_account.assert_awaited_once_with(id="999")
@@ -389,7 +391,11 @@ class TestCancelWizard:
         )
         mock_client.close = AsyncMock()
 
-        with patch.object(service, "_get_client", return_value=mock_client):
+        with patch.object(
+            service,
+            "_provider_factory",
+            return_value=VoipmsWizardProviderRepository(mock_client),
+        ):
             await service.cancel_wizard(USER_ID, ACCOUNT_ID)
 
         # Session should still be deactivated

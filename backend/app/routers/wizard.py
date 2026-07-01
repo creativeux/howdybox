@@ -3,14 +3,16 @@ import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlmodel import Session
 from starlette.responses import Response
 
-from app.clients.voipms import VoipMsError
 from app.db import get_session
-from app.dependencies import get_current_account_id, get_current_user_id
+from app.dependencies import (
+    get_current_account_id,
+    get_current_user_id,
+    get_voipms_client,
+)
 from app.models.wizard import (
     AccountConnectionResponse,
     AccountNotConnectedError,
@@ -22,8 +24,11 @@ from app.models.wizard import (
     DIDNotAvailableError,
     E911AddressTypesResponse,
     E911ConfigResponse,
+    E911NotActivatableError,
     E911ProvisioningError,
     InsufficientBalanceError,
+    InvalidCredentialsError,
+    IpNotWhitelistedError,
     LocationsResponse,
     NoActiveSessionError,
     PurchaseNumberRequest,
@@ -41,6 +46,8 @@ from app.models.wizard import (
     WizardStatusResponse,
     WizardStep,
 )
+from app.repositories.protocols import ProviderLookupError
+from app.repositories.voipms_wizard_provider import VoipmsWizardProviderRepository
 from app.services.wizard import WizardService
 
 logger = logging.getLogger(__name__)
@@ -52,55 +59,44 @@ router = APIRouter(prefix="/api/v1/wizard")
 async def wizard_service(
     session: Session,
 ) -> AsyncGenerator[WizardService, None]:
-    service = WizardService(session)
+    service = WizardService(
+        session,
+        provider_factory=lambda aid: VoipmsWizardProviderRepository(
+            get_voipms_client(session, aid)
+        ),
+    )
     try:
         yield service
-    except VoipMsError as exc:
-        logger.error(
-            "VoIP.ms API error in wizard: %s",
-            exc.status,
-            exc_info=True,
-        )
-        if exc.status == "invalid_credentials":
+    except InvalidCredentialsError as exc:
+        raise HTTPException(
+            401,
+            detail=(
+                "Invalid credentials. Check your VoIP.ms API password "
+                "(this is separate from your portal login password)."
+            ),
+        ) from exc
+    except IpNotWhitelistedError as exc:
+        raise HTTPException(
+            502,
+            detail="Your server's IP address is not whitelisted in VoIP.ms.",
+        ) from exc
+    except E911NotActivatableError as exc:
+        raise HTTPException(422, detail="E911 could not be activated.") from exc
+    except ProviderLookupError as exc:
+        if exc.kind == "timeout":
             raise HTTPException(
-                401,
-                detail=(
-                    "Invalid credentials. Check your VoIP.ms API password "
-                    "(this is separate from your portal login password)."
-                ),
+                504,
+                detail="VoIP.ms request timed out. Please try again.",
             ) from exc
-        if exc.status == "ip_not_enabled":
+        if exc.kind == "unreachable":
+            logger.error("VoIP.ms connection failure in wizard")
             raise HTTPException(
                 502,
-                detail=("Your server's IP address is not whitelisted in VoIP.ms."),
+                detail="Unable to reach VoIP.ms. Please try again later.",
             ) from exc
-        if exc.status == "no_provision":
-            # Do not surface exc.message to the client — it may contain account
-            # identifiers or internal codes. Log it server-side instead.
-            if exc.message:
-                logger.error("VoIP.ms no_provision detail: %s", exc.message)
-            raise HTTPException(
-                422,
-                detail="E911 could not be activated.",
-            ) from exc
-        # Do not pass raw VoIP.ms error messages to the user —
-        # they may contain account identifiers or internal codes.
-        if exc.message:
-            logger.error("VoIP.ms error detail: %s", exc.message)
-        raise HTTPException(
+        raise HTTPException(  # upstream
             502,
             detail="A VoIP.ms error occurred. Please try again.",
-        ) from exc
-    except httpx.TimeoutException as exc:
-        raise HTTPException(
-            504,
-            detail="VoIP.ms request timed out. Please try again.",
-        ) from exc
-    except httpx.HTTPError as exc:
-        logger.error("VoIP.ms connection failure: %s", exc)
-        raise HTTPException(
-            502,
-            detail="Unable to reach VoIP.ms. Please try again later.",
         ) from exc
     except WizardStateError as exc:
         raise HTTPException(409, detail=str(exc)) from exc

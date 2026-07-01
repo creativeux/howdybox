@@ -22,6 +22,15 @@ from app.models.cdr import CallRecord
 from app.models.diagnostics import LineDiagnostics
 from app.models.parental_controls import DIDOption, VoicemailOption
 from app.models.remediation import MaxExpiryOutcome
+from app.models.wizard import (
+    AvailableNumber,
+    E911AddressType,
+    LocationOption,
+    RateCenterOption,
+    RegistrationStatusResponse,
+    ServerOption,
+    SubAccountCreateResult,
+)
 
 # Why a provider read failed, in HowdyBox terms — so the router can map to the
 # right HTTP status/message without importing provider exception types.
@@ -228,6 +237,83 @@ class ParentalControlsProviderRepository(ABC):
 
     @abstractmethod
     async def delete_time_condition(self, tc_id: str) -> None: ...
+
+    @abstractmethod
+    async def close(self) -> None: ...
+
+
+class WizardProviderRepository(ABC):
+    """Provider-side provisioning for the setup wizard: credential validation,
+    DID/location/rate-center/server catalogs, sub-account create/configure, DID
+    ordering, E911, and registration status. Provider-scoped and owns its client.
+
+    Commands raise ``ProviderLookupError`` on generic provider failure; a few
+    surface specific domain errors (``DIDNotAvailableError``,
+    ``SubAccountUsernameTakenError``) so the service can react."""
+
+    @abstractmethod
+    async def validate_credentials(self) -> tuple[str, str]:
+        """Validate the client's credentials; return (current_balance, server_ip)."""
+        ...
+
+    @abstractmethod
+    async def get_balance(self) -> str: ...
+
+    @abstractmethod
+    async def list_locations(self, country: str) -> list[LocationOption]: ...
+
+    @abstractmethod
+    async def list_rate_centers(
+        self, country: str, location: str
+    ) -> list[RateCenterOption]: ...
+
+    @abstractmethod
+    async def list_available_numbers(
+        self, country: str, location: str, rate_center: str
+    ) -> list[AvailableNumber]: ...
+
+    @abstractmethod
+    async def list_servers(self) -> list[ServerOption]: ...
+
+    @abstractmethod
+    async def get_registration_status(
+        self, sub_account: str
+    ) -> RegistrationStatusResponse: ...
+
+    @abstractmethod
+    async def list_e911_address_types(self) -> list[E911AddressType]: ...
+
+    @abstractmethod
+    async def order_did(
+        self,
+        *,
+        did: str,
+        routing: str,
+        pop: str,
+        dialtime: int,
+        cnam: int,
+        billing_type: int,
+    ) -> None:
+        """Order a DID. Raises ``DIDNotAvailableError`` if unavailable."""
+        ...
+
+    @abstractmethod
+    async def create_sub_account(self, **params: str) -> SubAccountCreateResult:
+        """Create a sub-account. Raises ``SubAccountUsernameTakenError`` if the
+        username is taken (the service retries with a new name)."""
+        ...
+
+    @abstractmethod
+    async def configure_sub_account(self, **params: str) -> None: ...
+
+    @abstractmethod
+    async def validate_e911(self, *, did: str, **addr: str) -> None: ...
+
+    @abstractmethod
+    async def provision_e911(self, *, did: str, **addr: str) -> None: ...
+
+    @abstractmethod
+    async def delete_sub_account(self, sub_account_id: str) -> None: ...
 
     @abstractmethod
     async def close(self) -> None: ...

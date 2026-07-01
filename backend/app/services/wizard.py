@@ -3,13 +3,13 @@ import re
 import secrets
 import string
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 
 import httpx
 from sqlmodel import Session
 
-from app.clients.voipms import VoipMsClient, VoipMsError
 from app.encryption import decrypt, encrypt
 from app.models.wizard import (
     AccountConnectionResponse,
@@ -18,7 +18,6 @@ from app.models.wizard import (
     AvailableNumbersResponse,
     BillingType,
     ConfigureE911Request,
-    DIDNotAvailableError,
     E911AddressTypesResponse,
     E911ConfigResponse,
     E911ProvisioningError,
@@ -33,6 +32,7 @@ from app.models.wizard import (
     ServerIPResponse,
     ServersResponse,
     SubAccountResponse,
+    SubAccountUsernameTakenError,
     WizardCompleteResponse,
     WizardNotCancellableError,
     WizardPath,
@@ -43,10 +43,9 @@ from app.models.wizard import (
     get_steps,
 )
 from app.repositories.phone import PhoneRepository
+from app.repositories.protocols import ProviderLookupError, WizardProviderRepository
 from app.repositories.voipms_account import VoipmsAccountRepository
-from app.repositories.voipms_provisioning import (
-    VoipmsProvisioningRepository,
-)
+from app.repositories.voipms_wizard_provider import VoipmsWizardProviderRepository
 from app.repositories.wizard import WizardRepository
 from app.utils.phone import format_phone_number
 
@@ -73,25 +72,28 @@ def _generate_password() -> str:
 
 
 class WizardService:
-    def __init__(self, session: Session):
+    def __init__(
+        self,
+        session: Session,
+        provider_factory: Callable[[uuid.UUID], WizardProviderRepository],
+    ):
         self._account_repo = VoipmsAccountRepository(session)
         self._phone_repo = PhoneRepository(session)
         self._wizard_repo = WizardRepository(session)
-        self._provisioning_repo = VoipmsProvisioningRepository()
+        self._provider_factory = provider_factory
         self._session = session
-        self._client: VoipMsClient | None = None
+        self._provider: WizardProviderRepository | None = None
 
     async def close(self) -> None:
-        if self._client is not None:
-            await self._client.close()
+        if self._provider is not None:
+            await self._provider.close()
 
-    def _get_client(self, account_id: uuid.UUID) -> VoipMsClient:
-        account = self._account_repo.get_by_account(account_id)
-        if account is None:
-            raise AccountNotConnectedError()
-        password = decrypt(account.encrypted_api_password)
-        self._client = VoipMsClient(account.api_username, password)
-        return self._client
+    def _provider_for(self, account_id: uuid.UUID) -> WizardProviderRepository:
+        # Built lazily per request (the factory raises AccountNotConnectedError
+        # when no account is connected, preserving the old _get_client behavior);
+        # cached so close() releases the client exactly once.
+        self._provider = self._provider_factory(account_id)
+        return self._provider
 
     def _get_active_session(self, user_id: uuid.UUID) -> WizardSession:
         ws = self._wizard_repo.get_active_session(user_id)
@@ -239,14 +241,9 @@ class WizardService:
         sub_account_id = sub_data.get("sub_account_id")
         if sub_account_id:
             try:
-                client = self._get_client(account_id)
-                await client.del_sub_account(id=sub_account_id)
-            except (
-                VoipMsError,
-                httpx.HTTPError,
-                httpx.TimeoutException,
-                AccountNotConnectedError,
-            ):
+                provider = self._provider_for(account_id)
+                await provider.delete_sub_account(sub_account_id)
+            except (ProviderLookupError, AccountNotConnectedError):
                 logger.error(
                     "Failed to delete sub-account %s during wizard "
                     "cancel. Manual cleanup may be required.",
@@ -302,15 +299,14 @@ class WizardService:
     ) -> AccountConnectionResponse:
         ws = self._get_active_session(user_id)
 
-        # Validate credentials by calling getBalance
-        client = VoipMsClient(api_username, api_password)
+        # Validate credentials against the provider (getBalance + getIP)
+        provider = VoipmsWizardProviderRepository.from_credentials(
+            api_username, api_password
+        )
         try:
-            balance_resp = await client.get_balance()
-            ip_resp = await client.get_ip()
+            balance, server_ip = await provider.validate_credentials()
         finally:
-            await client.close()
-
-        balance = balance_resp.balance.get("current_balance", "0.00")
+            await provider.close()
 
         # Store encrypted credentials
         encrypted = encrypt(api_password)
@@ -343,7 +339,7 @@ class WizardService:
             connected=True,
             balance=balance,
             low_balance_warning=low_balance,
-            server_ip=ip_resp.ip,
+            server_ip=server_ip,
         )
 
     # --- Step 3: Hardware Guide ---
@@ -371,13 +367,8 @@ class WizardService:
     async def get_locations(
         self, account_id: uuid.UUID, country: str
     ) -> LocationsResponse:
-        client = self._get_client(account_id)
-        if country == "US":
-            raw = await client.get_states()
-        else:
-            raw = await client.get_provinces()
-
-        locations = self._provisioning_repo.to_locations(raw)
+        provider = self._provider_for(account_id)
+        locations = await provider.list_locations(country)
         return LocationsResponse(country=country, locations=locations)
 
     async def get_rate_centers(
@@ -386,13 +377,8 @@ class WizardService:
         country: str,
         location: str,
     ) -> RateCentersResponse:
-        client = self._get_client(account_id)
-        if country == "US":
-            raw = await client.get_rate_centers_usa(location)
-        else:
-            raw = await client.get_rate_centers_can(location)
-
-        rate_centers = self._provisioning_repo.to_rate_centers(raw)
+        provider = self._provider_for(account_id)
+        rate_centers = await provider.list_rate_centers(country, location)
         return RateCentersResponse(rate_centers=rate_centers)
 
     async def get_available_numbers(
@@ -402,13 +388,8 @@ class WizardService:
         location: str,
         rate_center: str,
     ) -> AvailableNumbersResponse:
-        client = self._get_client(account_id)
-        if country == "US":
-            raw = await client.get_dids_usa(location, ratecenter=rate_center)
-        else:
-            raw = await client.get_dids_can(location, ratecenter=rate_center)
-
-        numbers = self._provisioning_repo.to_available_numbers(raw)
+        provider = self._provider_for(account_id)
+        numbers = await provider.list_available_numbers(country, location, rate_center)
         return AvailableNumbersResponse(numbers=numbers, total=len(numbers))
 
     async def purchase_number(
@@ -420,7 +401,7 @@ class WizardService:
         friendly_name: str = "",
     ) -> PurchaseNumberResponse:
         ws = self._get_active_session(user_id)
-        client = self._get_client(account_id)
+        provider = self._provider_for(account_id)
 
         # Read sub-account info from previous step
         sub_data = ws.step_data.get("sub_account", {})
@@ -431,8 +412,7 @@ class WizardService:
             )
 
         # Check balance
-        balance_resp = await client.get_balance()
-        balance = balance_resp.balance.get("current_balance", "0.00")
+        balance = await provider.get_balance()
         try:
             balance_dec = Decimal(balance)
         except InvalidOperation as exc:
@@ -441,21 +421,16 @@ class WizardService:
         if balance_dec < Decimal("1.00"):
             raise InsufficientBalanceError(balance, "1.00")
 
-        # Order DID — route to sub-account
+        # Order DID — route to sub-account (raises DIDNotAvailableError if taken)
         bt_code = 1 if billing_type == BillingType.PER_MINUTE else 2
-        try:
-            await client.order_did(
-                did=did,
-                routing=f"account:{sub_account_name}",
-                pop=sub_data.get("server_pop", ""),
-                dialtime=60,
-                cnam=0,
-                billing_type=bt_code,
-            )
-        except VoipMsError as exc:
-            if "not_available" in exc.status:
-                raise DIDNotAvailableError() from exc
-            raise
+        await provider.order_did(
+            did=did,
+            routing=f"account:{sub_account_name}",
+            pop=sub_data.get("server_pop", ""),
+            dialtime=60,
+            cnam=0,
+            billing_type=bt_code,
+        )
 
         # DID purchased — persist immediately so state is recoverable
         # even if subsequent operations fail
@@ -498,7 +473,7 @@ class WizardService:
         sub_account_id = sub_data.get("sub_account_id", "")
         sub_password = decrypt(sub_data.get("encrypted_sub_account_password", ""))
         try:
-            await client.set_sub_account(
+            await provider.configure_sub_account(
                 id=sub_account_id,
                 protocol="3",
                 auth_type="1",
@@ -513,7 +488,7 @@ class WizardService:
                 canada_routing="1",
                 callerid_number=did,
             )
-        except (VoipMsError, httpx.TimeoutException, httpx.HTTPError):
+        except ProviderLookupError:
             logger.error(
                 "Failed to set CallerID on sub-account %s after DID "
                 "purchase %s. CallerID may need manual configuration.",
@@ -533,9 +508,8 @@ class WizardService:
     # --- Step 5: Sub-Account ---
 
     async def get_servers(self, account_id: uuid.UUID) -> ServersResponse:
-        client = self._get_client(account_id)
-        raw = await client.get_servers_info()
-        servers = self._provisioning_repo.to_server_options(raw)
+        provider = self._provider_for(account_id)
+        servers = await provider.list_servers()
 
         default = next(
             (s.hostname for s in servers if s.recommended),
@@ -551,7 +525,7 @@ class WizardService:
         pop_server: str | None = None,
     ) -> SubAccountResponse:
         ws = self._get_active_session(user_id)
-        client = self._get_client(account_id)
+        provider = self._provider_for(account_id)
 
         # VoIP.ms requires alphanumeric usernames only
         if username:
@@ -575,7 +549,7 @@ class WizardService:
         max_attempts = 3
         for attempt in range(max_attempts):
             try:
-                result = await client.create_sub_account(
+                result = await provider.create_sub_account(
                     username=username,
                     protocol="3",
                     auth_type="1",
@@ -590,8 +564,8 @@ class WizardService:
                     canada_routing="1",
                 )
                 break
-            except VoipMsError as exc:
-                if "used_username" in exc.status and attempt < max_attempts - 1:
+            except SubAccountUsernameTakenError:
+                if attempt < max_attempts - 1:
                     username = f"phone{secrets.randbelow(9999):04d}"
                     logger.info("Username taken, retrying with %s", username)
                     continue
@@ -599,7 +573,7 @@ class WizardService:
 
         # Set max_expiry to 120s so NAT pinhole stays open
         # setSubAccount requires the same mandatory fields as createSubAccount
-        await client.set_sub_account(
+        await provider.configure_sub_account(
             id=result.id,
             protocol="3",
             auth_type="1",
@@ -663,9 +637,8 @@ class WizardService:
     async def get_e911_address_types(
         self, account_id: uuid.UUID
     ) -> E911AddressTypesResponse:
-        client = self._get_client(account_id)
-        raw = await client.e911_address_types()
-        address_types = self._provisioning_repo.to_e911_address_types(raw)
+        provider = self._provider_for(account_id)
+        address_types = await provider.list_e911_address_types()
         return E911AddressTypesResponse(address_types=address_types)
 
     async def configure_e911(
@@ -676,17 +649,17 @@ class WizardService:
     ) -> E911ConfigResponse:
         ws = self._get_active_session(user_id)
         phone = self._get_phone(ws)
-        client = self._get_client(account_id)
+        provider = self._provider_for(account_id)
 
         addr = address.model_dump()
 
         # Validate address with VoIP.ms
-        await client.e911_validate(did=phone.did, **addr)
+        await provider.validate_e911(did=phone.did, **addr)
 
         # Provision — separate handling since validation passed
         try:
-            await client.e911_provision(did=phone.did, **addr)
-        except (VoipMsError, httpx.TimeoutException, httpx.HTTPError) as exc:
+            await provider.provision_e911(did=phone.did, **addr)
+        except ProviderLookupError as exc:
             logger.error(
                 "E911 provision failed after successful validation "
                 "for DID %s. Address was validated but provisioning "
@@ -747,10 +720,9 @@ class WizardService:
     ) -> RegistrationStatusResponse:
         ws = self._get_active_session(user_id)
         phone = self._get_phone(ws)
-        client = self._get_client(account_id)
+        provider = self._provider_for(account_id)
 
-        raw = await client.get_registration_status(phone.sub_account_name)
-        return self._provisioning_repo.to_registration_status(raw)
+        return await provider.get_registration_status(phone.sub_account_name)
 
     # --- Complete ---
 
