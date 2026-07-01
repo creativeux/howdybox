@@ -210,6 +210,15 @@ class TestCommands:
         )
 
     @pytest.mark.asyncio
+    async def test_non_provider_error_propagates_unchanged(self):
+        # A programming error (not a provider failure) must NOT be reclassified
+        # to ProviderLookupError — it propagates as-is.
+        repo, client = _repo()
+        client.set_did_routing = AsyncMock(side_effect=KeyError("bug"))
+        with pytest.raises(KeyError):
+            await repo.apply_did_routing("555", "account:sub")
+
+    @pytest.mark.asyncio
     async def test_close_delegates_to_client(self):
         repo, client = _repo()
         await repo.close()
