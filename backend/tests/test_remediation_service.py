@@ -1,9 +1,7 @@
 from unittest.mock import AsyncMock
 
-import httpx
 import pytest
 
-from app.clients.voipms import VoipMsError
 from app.models.parental_controls import NotConfiguredError
 from app.models.remediation import MaxExpiryOutcome
 from app.repositories.protocols import ProviderLookupError, RemediationRepository
@@ -152,17 +150,13 @@ class TestSyncParentalControls:
         assert "not configured" in result.detail
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        "exc",
-        [
-            VoipMsError("api"),
-            httpx.ConnectError("down"),
-            httpx.ReadTimeout("slow"),
-            ProviderLookupError("upstream"),
-        ],
-    )
-    async def test_provider_errors_become_failure_result(self, exc):
-        service = RemediationService(pc_service=self._pc(sync_side_effect=exc))
+    @pytest.mark.parametrize("kind", ["timeout", "unreachable", "upstream"])
+    async def test_provider_errors_become_failure_result(self, kind):
+        # The (now provider-scoped) ParentalControlsService raises
+        # ProviderLookupError; remediation converts it to a failure result.
+        service = RemediationService(
+            pc_service=self._pc(sync_side_effect=ProviderLookupError(kind))
+        )
         result = await service.sync_parental_controls(did="5551234567")
         assert result.success is False
         assert "Unable to sync" in result.detail
