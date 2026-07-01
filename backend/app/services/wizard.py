@@ -20,8 +20,11 @@ from app.models.wizard import (
     ConfigureE911Request,
     E911AddressTypesResponse,
     E911ConfigResponse,
+    E911NotActivatableError,
     E911ProvisioningError,
     InsufficientBalanceError,
+    InvalidCredentialsError,
+    IpNotWhitelistedError,
     LocationsResponse,
     NoActiveSessionError,
     Phone,
@@ -90,8 +93,9 @@ class WizardService:
 
     def _provider_for(self, account_id: uuid.UUID) -> WizardProviderRepository:
         # Built lazily per request (the factory raises AccountNotConnectedError
-        # when no account is connected, preserving the old _get_client behavior);
-        # cached so close() releases the client exactly once.
+        # when no account is connected, preserving the old _get_client behavior).
+        # Stored on the instance so close() releases the last-built provider —
+        # mirrors _get_client, which likewise replaced self._client each call.
         self._provider = self._provider_factory(account_id)
         return self._provider
 
@@ -656,10 +660,17 @@ class WizardService:
         # Validate address with VoIP.ms
         await provider.validate_e911(did=phone.did, **addr)
 
-        # Provision — separate handling since validation passed
+        # Provision — separate handling since validation passed. ANY provider
+        # failure here (generic or status-specific, e.g. no_provision) must
+        # surface as E911ProvisioningError, not leak out as a 401/422.
         try:
             await provider.provision_e911(did=phone.did, **addr)
-        except ProviderLookupError as exc:
+        except (
+            ProviderLookupError,
+            E911NotActivatableError,
+            InvalidCredentialsError,
+            IpNotWhitelistedError,
+        ) as exc:
             logger.error(
                 "E911 provision failed after successful validation "
                 "for DID %s. Address was validated but provisioning "

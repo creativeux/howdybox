@@ -7,14 +7,18 @@ from sqlmodel import Session, SQLModel, create_engine
 
 from app.clients.voipms import VoipMsError
 from app.models.balance import VoipMsBalanceResponse
+from app.models.diagnostics import VoipMsServerInfo, VoipMsServersInfoResponse
 from app.models.voipms_wizard import (
     VoipMsIPResponse,
     VoipMsOrderDIDResponse,
 )
 from app.models.wizard import (
     BillingType,
+    ConfigureE911Request,
+    E911ProvisioningError,
     NoActiveSessionError,
     PhoneStatus,
+    SubAccountUsernameTakenError,
     WizardNotCancellableError,
     WizardPath,
     WizardStep,
@@ -426,6 +430,83 @@ class TestContinueAccountStep:
 
         with pytest.raises(AccountNotConnectedError):
             await service.continue_account_step(USER_ID, ACCOUNT_ID)
+
+
+class TestConfigureE911:
+    @pytest.mark.asyncio
+    async def test_provision_status_failure_becomes_e911_provisioning_error(
+        self, session
+    ):
+        """A status-specific provision failure (e.g. no_provision) must surface
+        as E911ProvisioningError (502), not leak out as a 422 — validation has
+        already passed at this point."""
+        from app.encryption import encrypt
+
+        service = _make_service(session)
+        await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.FULL)
+        service._account_repo.create(ACCOUNT_ID, "u@example.com", encrypt("p"))
+        phone = service._phone_repo.create(
+            ACCOUNT_ID, "3035551234", BillingType.PER_MINUTE
+        )
+        ws = service._wizard_repo.get_active_session(USER_ID)
+        service._wizard_repo.update_phone_id(ws.id, phone.id)
+        service._wizard_repo.set_current_step(ws.id, WizardStep.E911_SETUP)
+        session.commit()
+
+        service._client.e911_validate = AsyncMock()  # validation passes
+        service._client.e911_provision = AsyncMock(
+            side_effect=VoipMsError(status="no_provision")
+        )
+
+        addr = ConfigureE911Request(
+            full_name="A B",
+            street_number="1",
+            street_name="Main St",
+            city="Denver",
+            state="CO",
+            zip_code="80202",
+            email="a@b.com",
+            address_type="residential",
+        )
+        with pytest.raises(E911ProvisioningError):
+            await service.configure_e911(USER_ID, ACCOUNT_ID, addr)
+
+
+class TestCreateSubAccountRetry:
+    @pytest.mark.asyncio
+    async def test_retry_exhausted_raises_username_taken(self, session):
+        """When all attempts collide on a taken username, the error propagates
+        (the router maps it to 502)."""
+        from app.encryption import encrypt
+
+        service = _make_service(session)
+        await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.FULL)
+        service._account_repo.create(ACCOUNT_ID, "u@example.com", encrypt("p"))
+        ws = service._wizard_repo.get_active_session(USER_ID)
+        service._wizard_repo.set_current_step(ws.id, WizardStep.SUB_ACCOUNT)
+        session.commit()
+
+        service._client.get_servers_info = AsyncMock(
+            return_value=VoipMsServersInfoResponse(
+                status="success",
+                servers=[
+                    VoipMsServerInfo(
+                        server_hostname="atlanta1.voip.ms",
+                        server_name="Atlanta",
+                        server_pop="3",
+                        server_recommended="yes",
+                    )
+                ],
+            )
+        )
+        service._client.create_sub_account = AsyncMock(
+            side_effect=VoipMsError(status="used_username")
+        )
+
+        with pytest.raises(SubAccountUsernameTakenError):
+            await service.create_sub_account(USER_ID, ACCOUNT_ID)
+        # All 3 attempts were made
+        assert service._client.create_sub_account.await_count == 3
 
 
 class TestAutoAdvanceRemoved:

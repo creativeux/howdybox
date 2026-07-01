@@ -40,6 +40,7 @@ from app.models.wizard import (
     SkipE911Request,
     StartWizardRequest,
     SubAccountResponse,
+    SubAccountUsernameTakenError,
     WizardCompleteResponse,
     WizardNotCancellableError,
     WizardStateError,
@@ -95,6 +96,14 @@ async def wizard_service(
                 detail="Unable to reach VoIP.ms. Please try again later.",
             ) from exc
         raise HTTPException(  # upstream
+            502,
+            detail="A VoIP.ms error occurred. Please try again.",
+        ) from exc
+    except SubAccountUsernameTakenError as exc:
+        # All retry attempts collided on a taken username (matches the prior
+        # generic 502 for an exhausted retry).
+        logger.error("Sub-account username collisions exhausted")
+        raise HTTPException(
             502,
             detail="A VoIP.ms error occurred. Please try again.",
         ) from exc
