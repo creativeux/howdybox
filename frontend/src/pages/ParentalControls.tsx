@@ -216,45 +216,131 @@ function ContactRow({
   onSetEmergency: (contactId: string, emergency: boolean) => void;
   isSettingEmergency: boolean;
 }) {
+  const [open, setOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+
+    function handleClickOutside(e: MouseEvent) {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    }
+    function handleEscape(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
+
+    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [open]);
+
   return (
-    <div className="contact-card flex items-center justify-between rounded-xl border-[1.5px] border-[#e8e0d4] bg-white px-4 py-3">
-      <div className="flex items-center gap-3">
-        <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#f0ece4] text-[11px] font-semibold text-[#8c7e6e]">
-          {contact.display_name.charAt(0).toUpperCase()}
-        </div>
-        <div>
-          <p className="flex items-center gap-2 text-sm font-medium text-[#2c2316]">
-            {contact.display_name}
-            {contact.emergency && (
-              <span className="rounded-full bg-[#fde9e4] px-2 py-0.5 text-[10px] font-semibold text-[#b83d2e]">
-                Emergency
-              </span>
-            )}
-          </p>
-          <p className="font-mono text-[11px] text-[#b0a494]">
-            {formatPhoneNumber(contact.phone_number)}
-          </p>
-        </div>
+    <div
+      className={`contact-card flex items-center justify-between gap-2 rounded-xl border-[1.5px] border-[#e8e0d4] bg-white px-4 py-3${
+        // Lift the card (and its dropdown) above sibling cards while the menu is
+        // open — sibling :hover applies a transform, which creates a stacking
+        // context that would otherwise paint over the menu.
+        open ? " relative z-20" : ""
+      }`}
+    >
+      <div className="min-w-0">
+        <p className="flex items-center gap-2 text-sm font-medium text-[#2c2316]">
+          <span className="truncate">{contact.display_name}</span>
+          {contact.emergency && (
+            <span className="shrink-0 rounded-full bg-[#fde9e4] px-2 py-0.5 text-[10px] font-semibold text-[#b83d2e]">
+              Emergency
+            </span>
+          )}
+        </p>
+        <p className="font-mono text-[11px] text-[#b0a494]">
+          {formatPhoneNumber(contact.phone_number)}
+        </p>
       </div>
-      <div className="flex items-center gap-3">
-        <label className="flex items-center gap-1.5 text-[11px] text-[#8c7e6e]">
-          <span title="Emergency contacts ring any hour, bypassing the schedule.">
-            Any hour
-          </span>
-          <RockerToggle
-            checked={contact.emergency}
-            onChange={(val) => onSetEmergency(contact.id, val)}
-            disabled={isSettingEmergency}
-          />
-        </label>
+
+      <div ref={menuRef} className="relative shrink-0">
         <button
           type="button"
-          onClick={() => onRemove(contact.id)}
-          disabled={isRemoving}
-          className="rounded-lg px-2.5 py-1 text-[11px] font-medium text-[#b83d2e] transition-colors hover:bg-[#fdf5f0] disabled:opacity-40"
+          onClick={() => setOpen((prev) => !prev)}
+          aria-haspopup="true"
+          aria-expanded={open}
+          aria-label={`Actions for ${contact.display_name}`}
+          className="flex h-8 w-8 items-center justify-center rounded-lg text-[#8c7e6e] transition-colors hover:bg-[#f0ece4] hover:text-[#2c2316] focus:outline-none focus:ring-2 focus:ring-[#c27d0e]/40"
         >
-          Remove
+          <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
+            <circle cx="12" cy="5" r="1.6" />
+            <circle cx="12" cy="12" r="1.6" />
+            <circle cx="12" cy="19" r="1.6" />
+          </svg>
         </button>
+
+        {open && (
+          <div
+            role="menu"
+            className="absolute right-0 top-full z-50 mt-2 w-52 overflow-hidden rounded-xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9] shadow-[0_8px_24px_rgba(44,35,22,0.1),0_2px_6px_rgba(44,35,22,0.06)]"
+          >
+            <button
+              type="button"
+              role="menuitemcheckbox"
+              aria-checked={contact.emergency}
+              onClick={() => onSetEmergency(contact.id, !contact.emergency)}
+              disabled={isSettingEmergency}
+              title="Emergency contacts ring any hour, bypassing the schedule."
+              className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left text-sm text-[#2c2316] transition-colors hover:bg-[#faf7f2] disabled:opacity-40"
+            >
+              <span className="whitespace-nowrap">Emergency contact</span>
+              <span
+                aria-hidden="true"
+                className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors ${
+                  contact.emergency
+                    ? "border-[#c27d0e] bg-[#c27d0e] text-white"
+                    : "border-[#d8cfc0] bg-white text-transparent"
+                }`}
+              >
+                <svg
+                  className="h-3 w-3"
+                  viewBox="0 0 20 20"
+                  fill="currentColor"
+                >
+                  <path
+                    fillRule="evenodd"
+                    d="M16.704 5.29a1 1 0 010 1.42l-7.5 7.5a1 1 0 01-1.414 0l-3.5-3.5a1 1 0 111.414-1.42l2.793 2.794 6.793-6.794a1 1 0 011.414 0z"
+                    clipRule="evenodd"
+                  />
+                </svg>
+              </span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                onRemove(contact.id);
+              }}
+              disabled={isRemoving}
+              className="flex w-full items-center gap-2.5 border-t border-[#e0d8ca] px-3.5 py-2.5 text-left text-sm text-[#b83d2e] transition-colors hover:bg-[#fdf5f0] disabled:opacity-40"
+            >
+              <svg
+                className="h-4 w-4 shrink-0 opacity-70"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth={1.8}
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"
+                />
+              </svg>
+              Remove
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
