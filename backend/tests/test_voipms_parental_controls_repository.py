@@ -5,6 +5,8 @@ import pytest
 
 from app.clients.voipms import VoipMsClient, VoipMsError
 from app.models.diagnostics import (
+    VoipMsCallerIDFilter,
+    VoipMsCallerIDFilteringResponse,
     VoipMsDIDInfo,
     VoipMsDIDsInfoResponse,
     VoipMsSubAccount,
@@ -145,6 +147,145 @@ class TestCommands:
             callerid="555", did="555", routing="account:sub", note="Gran"
         )
         assert fid == "f_7"
+
+    @pytest.mark.asyncio
+    async def test_set_caller_id_filter_reuses_existing_on_used_filter(self):
+        # A filter for this number already exists on the (shared) account.
+        repo, client = _repo()
+        client.set_caller_id_filtering = AsyncMock(
+            side_effect=VoipMsError("used_filter")
+        )
+        client.get_caller_id_filtering = AsyncMock(
+            return_value=VoipMsCallerIDFilteringResponse(
+                status="success",
+                filtering=[
+                    VoipMsCallerIDFilter(
+                        filtering="f_existing",
+                        callerid="3035550199",
+                        did="3035550101",
+                        routing="account:sub",
+                    )
+                ],
+            )
+        )
+        fid = await repo.set_caller_id_filter(
+            callerid="3035550199",
+            did="3035550101",
+            routing="account:sub",
+            note="Gran",
+        )
+        assert fid == "f_existing"
+        client.get_caller_id_filtering.assert_awaited_once_with(did="3035550101")
+
+    @pytest.mark.asyncio
+    async def test_reuse_warns_when_routing_diverges(self, caplog):
+        repo, client = _repo()
+        client.set_caller_id_filtering = AsyncMock(
+            side_effect=VoipMsError("used_filter")
+        )
+        client.get_caller_id_filtering = AsyncMock(
+            return_value=VoipMsCallerIDFilteringResponse(
+                status="success",
+                filtering=[
+                    VoipMsCallerIDFilter(
+                        filtering="f_existing",
+                        callerid="3035550199",
+                        did="3035550101",
+                        routing="account:OTHER",
+                    )
+                ],
+            )
+        )
+        logger_name = "app.repositories.voipms.parental_controls"
+        with caplog.at_level("WARNING", logger=logger_name):
+            fid = await repo.set_caller_id_filter(
+                callerid="3035550199",
+                did="3035550101",
+                routing="tc:40523",
+                note="Gran",
+            )
+        assert fid == "f_existing"
+        assert "routing differs" in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_reuse_does_not_warn_when_routing_matches(self, caplog):
+        repo, client = _repo()
+        client.set_caller_id_filtering = AsyncMock(
+            side_effect=VoipMsError("used_filter")
+        )
+        client.get_caller_id_filtering = AsyncMock(
+            return_value=VoipMsCallerIDFilteringResponse(
+                status="success",
+                filtering=[
+                    VoipMsCallerIDFilter(
+                        filtering="f_existing",
+                        callerid="3035550199",
+                        did="3035550101",
+                        routing="account:sub",
+                    )
+                ],
+            )
+        )
+        logger_name = "app.repositories.voipms.parental_controls"
+        with caplog.at_level("WARNING", logger=logger_name):
+            await repo.set_caller_id_filter(
+                callerid="3035550199",
+                did="3035550101",
+                routing="account:sub",
+                note="Gran",
+            )
+        assert "routing differs" not in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_used_filter_matches_across_number_formatting(self):
+        # Stored filter carries a leading 1; the add uses the 10-digit form.
+        repo, client = _repo()
+        client.set_caller_id_filtering = AsyncMock(
+            side_effect=VoipMsError("used_filter")
+        )
+        client.get_caller_id_filtering = AsyncMock(
+            return_value=VoipMsCallerIDFilteringResponse(
+                status="success",
+                filtering=[
+                    VoipMsCallerIDFilter(
+                        filtering="f_existing",
+                        callerid="13035550199",
+                        did="3035550101",
+                    )
+                ],
+            )
+        )
+        fid = await repo.set_caller_id_filter(
+            callerid="3035550199", did="3035550101", routing="r", note="n"
+        )
+        assert fid == "f_existing"
+
+    @pytest.mark.asyncio
+    async def test_used_filter_no_match_translates(self):
+        repo, client = _repo()
+        client.set_caller_id_filtering = AsyncMock(
+            side_effect=VoipMsError("used_filter")
+        )
+        client.get_caller_id_filtering = AsyncMock(
+            return_value=VoipMsCallerIDFilteringResponse(status="no_filter")
+        )
+        with pytest.raises(ProviderLookupError) as exc_info:
+            await repo.set_caller_id_filter(
+                callerid="3035550199", did="3035550101", routing="r", note="n"
+            )
+        assert exc_info.value.kind == "upstream"
+
+    @pytest.mark.asyncio
+    async def test_used_filter_lookup_failure_translates_original(self):
+        repo, client = _repo()
+        client.set_caller_id_filtering = AsyncMock(
+            side_effect=VoipMsError("used_filter")
+        )
+        client.get_caller_id_filtering = AsyncMock(side_effect=VoipMsError("boom"))
+        with pytest.raises(ProviderLookupError):
+            await repo.set_caller_id_filter(
+                callerid="3035550199", did="3035550101", routing="r", note="n"
+            )
 
     @pytest.mark.asyncio
     async def test_list_voicemails_maps_options(self):

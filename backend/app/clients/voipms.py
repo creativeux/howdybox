@@ -171,10 +171,15 @@ class VoipMsClient:
         return VoipMsBalanceAdvancedResponse(**data)
 
     async def get_caller_id_filtering(
-        self, account: str
+        self, account: str | None = None, did: str | None = None
     ) -> VoipMsCallerIDFilteringResponse:
+        params: dict[str, str] = {}
+        if account:
+            params["account"] = account
+        if did:
+            params["did"] = did
         try:
-            data = await self._call("getCallerIDFiltering", account=account)
+            data = await self._call("getCallerIDFiltering", **params)
         except VoipMsError as exc:
             if exc.status in ("no_filtering", "no_filter"):
                 return VoipMsCallerIDFilteringResponse(status=exc.status)

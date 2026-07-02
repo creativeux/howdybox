@@ -10,9 +10,12 @@ Distinct from the DB-backed ``repositories/parental_controls.py`` — this speak
 only to the provider.
 """
 
+import logging
+import re
 from typing import NoReturn
 
-from app.clients.voipms import VoipMsClient
+from app.clients.voipms import VoipMsClient, VoipMsError
+from app.models.diagnostics import VoipMsCallerIDFilter
 from app.models.parental_controls import VoicemailOption
 from app.repositories.protocols import (
     ParentalControlsProviderRepository,
@@ -21,8 +24,18 @@ from app.repositories.protocols import (
     classify_provider_error,
 )
 
+logger = logging.getLogger(__name__)
+
 # Sub-account fields that setSubAccount does not accept (read-only identity).
 _EXCLUDED_SUB_FIELDS: frozenset[str] = frozenset({"account", "username"})
+
+
+def _match_key(value: str) -> str:
+    """Trailing significant digits of a phone/DID value, so a stored filter
+    matches regardless of formatting or a leading country code (e.g.
+    ``13035550199`` and ``3035550199`` compare equal)."""
+    digits = re.sub(r"\D", "", value)
+    return digits[-10:] if len(digits) >= 10 else digits
 
 
 class VoipMsParentalControlsRepository(ParentalControlsProviderRepository):
@@ -114,9 +127,55 @@ class VoipMsParentalControlsRepository(ParentalControlsProviderRepository):
             result = await self._client.set_caller_id_filtering(
                 callerid=callerid, did=did, routing=routing, note=note
             )
+        except VoipMsError as exc:
+            # ``used_filter`` means VoIP.ms already has a CallerID filter for this
+            # number on this DID — e.g. created in another environment that
+            # shares this VoIP.ms account, or left behind by a partially-failed
+            # add. Reuse the existing filter's id so the add is idempotent. We
+            # deliberately do NOT modify the existing filter: its id may be
+            # referenced by that other environment on the shared account.
+            if exc.status == "used_filter":
+                existing = await self._existing_filter(callerid, did)
+                if existing is not None:
+                    if existing.routing != routing:
+                        # Reuse is non-destructive, so the effective routing is
+                        # the existing filter's, not the one just requested. Flag
+                        # the divergence (id + DID only; routing targets can name
+                        # sub-accounts).
+                        logger.warning(
+                            "Reusing existing CallerID filter %s on DID %s whose "
+                            "routing differs from the requested routing; the "
+                            "existing routing is kept",
+                            existing.filtering,
+                            did,
+                        )
+                    return existing.filtering
+            _translate(exc)
         except Exception as exc:
             _translate(exc)
         return result.filtering
+
+    async def _existing_filter(
+        self, callerid: str, did: str
+    ) -> VoipMsCallerIDFilter | None:
+        """The already-configured CallerID filter for ``callerid`` on ``did``, or
+        ``None`` if it can't be found. A lookup failure returns ``None`` so the
+        caller surfaces the original ``used_filter`` error rather than a new
+        one."""
+        try:
+            resp = await self._client.get_caller_id_filtering(did=did)
+        except Exception:
+            logger.warning(
+                "Could not list CallerID filters to reconcile used_filter",
+                exc_info=True,
+            )
+            return None
+        for f in resp.filtering:
+            if _match_key(f.callerid) == _match_key(callerid) and _match_key(
+                f.did
+            ) == _match_key(did):
+                return f
+        return None
 
     async def delete_caller_id_filter(self, filtering_id: str) -> None:
         try:
