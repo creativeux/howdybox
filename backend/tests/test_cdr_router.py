@@ -148,7 +148,7 @@ class TestGetCallsErrors:
 
 
 class TestContactNameWiring:
-    @patch("app.routers.cdr.ParentalControlsRepository")
+    @patch("app.routers.cdr.ContactDirectoryService")
     @patch("app.routers.cdr.CDRService")
     def test_contact_name_map_passed_when_did_present(self, mock_cls, mock_repo_cls):
         mock_service = AsyncMock()
@@ -167,7 +167,7 @@ class TestContactNameWiring:
         _, kwargs = mock_service.get_call_log.call_args
         assert kwargs["contact_names"] == {"5559876543": "Grandma"}
 
-    @patch("app.routers.cdr.ParentalControlsRepository")
+    @patch("app.routers.cdr.ContactDirectoryService")
     @patch("app.routers.cdr.CDRService")
     def test_no_contact_lookup_without_did(self, mock_cls, mock_repo_cls):
         mock_service = AsyncMock()
