@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
+from app.models.provider import Provider
 from app.models.user import (
     EmailAlreadyRegisteredError,
     InvalidAuthCodeError,
@@ -18,8 +19,8 @@ from app.models.user import (
 )
 from app.password import hash_password, verify_password
 from app.repositories.account import AccountRepository
+from app.repositories.provider_account import ProviderAccountRepository
 from app.repositories.user import UserRepository
-from app.repositories.voipms.account import VoipMsAccountRepository
 from app.utils.email import normalize_email
 
 logger = logging.getLogger(__name__)
@@ -31,12 +32,14 @@ class AuthService:
         session: Session,
         *,
         user_repo: UserRepository | None = None,
-        voipms_repo: VoipMsAccountRepository | None = None,
+        provider_account_repo: ProviderAccountRepository | None = None,
         account_repo: AccountRepository | None = None,
     ):
         self._session = session
         self.repo = user_repo or UserRepository(session)
-        self.voipms_repo = voipms_repo or VoipMsAccountRepository(session)
+        self.provider_account_repo = provider_account_repo or ProviderAccountRepository(
+            session
+        )
         self._account_repo = account_repo or AccountRepository(session)
 
     # --- Internal helpers (no commit) ---
@@ -248,7 +251,8 @@ class AuthService:
         has_creds = False
         if membership:
             has_creds = (
-                self.voipms_repo.get_by_account(membership.account_id) is not None
+                self.provider_account_repo.get(membership.account_id, Provider.VOIPMS)
+                is not None
             )
 
         return UserResponse(

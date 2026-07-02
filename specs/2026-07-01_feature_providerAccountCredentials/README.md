@@ -89,7 +89,44 @@ multiple-per-household merge path. **Approves** with those in the plan (they are
 
 No `❌ VIOLATION`. Gate **passes** → cleared for implementation.
 
+## Implementation Log (2026-07-01)
+
+Implemented on `feat/provider-account-credentials`. Full suite **754 passed**
+(was 744; +10 new), `ruff check` + `ruff format --check` clean, migration
+round-trip + empty-DB upgrade-head both green.
+
+Files:
+- **New** `models/provider.py` — `Provider` StrEnum + `ProviderAccount`
+  (`provider_account` table).
+- `models/wizard.py` — removed `VoipMsAccount`; `Phone.voipms_account_id` →
+  `provider_account_id` (FK → `provider_account.id`).
+- **New** `repositories/provider_account.py` — provider-agnostic
+  `ProviderAccountRepository` (opaque blob, keyed by `(account_id, provider)`).
+- **New** `repositories/voipms/credentials.py` — `VoipMsCredentials` value object
+  (blob ↔ `{api_username, api_password}`, Fernet). Deleted
+  `repositories/voipms/account.py`.
+- **New migration** `n4o5p6q7r8s9_provider_account.py` — reversible; backfills by
+  decrypting the password and re-encrypting a JSON blob, **reusing row ids** so the
+  Phone FK is an id copy; drops `voipms_account`. Downgrade reverses.
+- Rewired consumers: `dependencies` (both client builders), `services/wizard.py`
+  (`_provider_account_repo`, connect via `VoipMsCredentials`, Phone FK),
+  `services/auth.py` (`provider_account_repo`, connected-check),
+  `repositories/account.py` (merge moves `ProviderAccount`), `alembic/env.py`.
+- Tests: `test_provider_account_repository.py`, `test_voipms_credentials.py`
+  (round-trip + blob-is-ciphertext), `test_migration_provider_account.py`
+  (round-trip asserting the blob decrypts to the original creds + Phone FK; +
+  empty-DB upgrade head). Existing wizard/auth/dependency tests pass unchanged
+  (the connect-account test now asserts creds round-trip through the blob).
+
+Honest note confirmed in implementation: the migration decrypts+re-encrypts (the
+shape genuinely changes) and so imports `app.encryption` + needs `ENCRYPTION_KEY`
+at run time — documented in the migration's module docstring. `api_username`
+moving from a plaintext column into the encrypted blob is a minor compliance
+improvement. Standard doc gained a "Provider credentials" section + updated
+"Adding a provider" (new provider = enum value + credential value object, no
+schema migration).
+
 ## Handoff
 
-Spec cleared the gate. Next: `/glados:implement-feature` on a new branch.
+Implemented + gate green. Ready to commit + PR. `/glados:verify-feature` optional.
 Foundation-only — no second provider is added.

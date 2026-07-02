@@ -11,6 +11,7 @@ import httpx
 from sqlmodel import Session
 
 from app.encryption import decrypt, encrypt
+from app.models.provider import Provider
 from app.models.wizard import (
     AccountConnectionResponse,
     AccountNotConnectedError,
@@ -47,7 +48,8 @@ from app.models.wizard import (
 )
 from app.repositories.phone import PhoneRepository
 from app.repositories.protocols import ProviderLookupError, WizardProviderRepository
-from app.repositories.voipms.account import VoipMsAccountRepository
+from app.repositories.provider_account import ProviderAccountRepository
+from app.repositories.voipms.credentials import VoipMsCredentials
 from app.repositories.voipms.wizard import VoipMsWizardProviderRepository
 from app.repositories.wizard import WizardRepository
 from app.utils.phone import format_phone_number
@@ -91,7 +93,7 @@ class WizardService:
         session: Session,
         provider_factory: Callable[[uuid.UUID], WizardProviderRepository],
     ):
-        self._account_repo = VoipMsAccountRepository(session)
+        self._provider_account_repo = ProviderAccountRepository(session)
         self._phone_repo = PhoneRepository(session)
         self._wizard_repo = WizardRepository(session)
         self._provider_factory = provider_factory
@@ -154,8 +156,13 @@ class WizardService:
         ws: WizardSession,
         account_id: uuid.UUID,
     ) -> WizardStatusResponse:
-        account = self._account_repo.get_by_account(account_id)
+        account = self._provider_account_repo.get(account_id, Provider.VOIPMS)
         phones = self._phone_repo.get_by_account(account_id)
+        account_username = (
+            VoipMsCredentials.from_provider_account(account).api_username
+            if account
+            else None
+        )
         return WizardStatusResponse(
             session_id=str(ws.id),
             path=ws.path,
@@ -163,7 +170,7 @@ class WizardService:
             phone_id=str(ws.phone_id) if ws.phone_id else None,
             step_data=self._sanitize_step_data(ws.step_data or {}),
             account_connected=account is not None,
-            account_username=account.api_username if account else None,
+            account_username=account_username,
             existing_phones=[p.did for p in phones if p.status == PhoneStatus.ACTIVE],
         )
 
@@ -276,7 +283,7 @@ class WizardService:
     ) -> WizardStatusResponse:
         """Advance past account_connection without re-validating credentials."""
         ws = self._get_active_session(user_id)
-        account = self._account_repo.get_by_account(account_id)
+        account = self._provider_account_repo.get(account_id, Provider.VOIPMS)
         if account is None:
             raise AccountNotConnectedError()
 
@@ -323,13 +330,21 @@ class WizardService:
         finally:
             await provider.close()
 
-        # Store encrypted credentials
-        encrypted = encrypt(api_password)
-        existing = self._account_repo.get_by_account(account_id)
+        # Store encrypted credentials (opaque JSON blob keyed by provider)
+        encrypted_credentials = VoipMsCredentials(
+            api_username=api_username, api_password=api_password
+        ).to_encrypted()
+        existing = self._provider_account_repo.get(account_id, Provider.VOIPMS)
         if existing is not None:
-            self._account_repo.update_credentials(account_id, api_username, encrypted)
+            self._provider_account_repo.update_credentials(
+                account_id, Provider.VOIPMS, encrypted_credentials
+            )
         else:
-            self._account_repo.create(account_id, api_username, encrypted)
+            self._provider_account_repo.create(
+                account_id,
+                Provider.VOIPMS,
+                encrypted_credentials=encrypted_credentials,
+            )
 
         # Advance wizard
         ws = self._wizard_repo.set_current_step(ws.id, WizardStep.ACCOUNT_CONNECTION)
@@ -449,14 +464,14 @@ class WizardService:
 
         # DID purchased — persist immediately so state is recoverable
         # even if subsequent operations fail
-        voipms_acct = self._account_repo.get_by_account(account_id)
+        pa = self._provider_account_repo.get(account_id, Provider.VOIPMS)
         monthly_cost = "0.85"  # default per-minute
         phone = self._phone_repo.create(
             account_id=account_id,
             did=did,
             billing_type=billing_type,
             friendly_name=friendly_name,
-            voipms_account_id=voipms_acct.id if voipms_acct else None,
+            provider_account_id=pa.id if pa else None,
         )
         self._phone_repo.update(
             phone.id,

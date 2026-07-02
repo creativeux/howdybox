@@ -45,7 +45,7 @@ It should be updated whenever a significant change occurs in the architecture, r
 
 ### 2. Backlog / Upcoming
 -   [x] **Provider-scoped repositories** — **rollout complete** (`specs/2026-06-29_feature_providerScopedRollout/`). CDR reference (#27) → Wave 1 balance/line-directory/diagnostics (#28) → Wave 2 remediation (#29) → Wave 3a parental controls (#30) → Wave 3b wizard (in PR, 739 tests green). Every service/repository pair is now provider-scoped; the diagnostics snapshot is the sole documented exemption. `backend-layered-architecture.md` migration note marked complete.
--   [ ] **Provider account credentials** — generic `provider_account` table (discriminator + encrypted-JSON creds) replacing `voipms_account`, so a future provider needs no schema migration. **Spec ready** (`specs/2026-07-01_feature_providerAccountCredentials/`, passed persona review + standards gate). Foundation-only / behavior-preserving; no second provider added. Next: `/glados:implement-feature`.
+-   [x] **Provider account credentials** — generic `provider_account` table (provider discriminator + encrypted-JSON opaque creds) replacing `voipms_account`; `Phone` has one FK to it; provider-agnostic `ProviderAccountRepository` + per-provider `VoipMsCredentials` value object. Adding a provider now needs no schema migration. **Implemented** on `feat/provider-account-credentials` (`specs/2026-07-01_feature_providerAccountCredentials/`; 754 tests, reversible migration round-trip green). Foundation-only / behavior-preserving.
 -   [ ] Voicemail management
 -   [ ] Multiple phone support
 -   [ ] Hosted service (multi-tenant, Stripe billing)
