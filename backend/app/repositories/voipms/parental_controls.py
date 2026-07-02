@@ -15,6 +15,7 @@ import re
 from typing import NoReturn
 
 from app.clients.voipms import VoipMsClient, VoipMsError
+from app.models.diagnostics import VoipMsCallerIDFilter
 from app.models.parental_controls import VoicemailOption
 from app.repositories.protocols import (
     ParentalControlsProviderRepository,
@@ -134,19 +135,33 @@ class VoipMsParentalControlsRepository(ParentalControlsProviderRepository):
             # deliberately do NOT modify the existing filter: its id may be
             # referenced by that other environment on the shared account.
             if exc.status == "used_filter":
-                existing = await self._existing_filter_id(callerid, did)
+                existing = await self._existing_filter(callerid, did)
                 if existing is not None:
-                    return existing
+                    if existing.routing != routing:
+                        # Reuse is non-destructive, so the effective routing is
+                        # the existing filter's, not the one just requested. Flag
+                        # the divergence (id + DID only; routing targets can name
+                        # sub-accounts).
+                        logger.warning(
+                            "Reusing existing CallerID filter %s on DID %s whose "
+                            "routing differs from the requested routing; the "
+                            "existing routing is kept",
+                            existing.filtering,
+                            did,
+                        )
+                    return existing.filtering
             _translate(exc)
         except Exception as exc:
             _translate(exc)
         return result.filtering
 
-    async def _existing_filter_id(self, callerid: str, did: str) -> str | None:
-        """Id of an already-configured CallerID filter for ``callerid`` on
-        ``did``, or ``None`` if it can't be found. A lookup failure returns
-        ``None`` so the caller surfaces the original ``used_filter`` error rather
-        than a new one."""
+    async def _existing_filter(
+        self, callerid: str, did: str
+    ) -> VoipMsCallerIDFilter | None:
+        """The already-configured CallerID filter for ``callerid`` on ``did``, or
+        ``None`` if it can't be found. A lookup failure returns ``None`` so the
+        caller surfaces the original ``used_filter`` error rather than a new
+        one."""
         try:
             resp = await self._client.get_caller_id_filtering(did=did)
         except Exception:
@@ -159,7 +174,7 @@ class VoipMsParentalControlsRepository(ParentalControlsProviderRepository):
             if _match_key(f.callerid) == _match_key(callerid) and _match_key(
                 f.did
             ) == _match_key(did):
-                return f.filtering
+                return f
         return None
 
     async def delete_caller_id_filter(self, filtering_id: str) -> None:
