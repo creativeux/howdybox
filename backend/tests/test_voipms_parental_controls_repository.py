@@ -178,6 +178,65 @@ class TestCommands:
         client.get_caller_id_filtering.assert_awaited_once_with(did="3035550101")
 
     @pytest.mark.asyncio
+    async def test_reuse_warns_when_routing_diverges(self, caplog):
+        repo, client = _repo()
+        client.set_caller_id_filtering = AsyncMock(
+            side_effect=VoipMsError("used_filter")
+        )
+        client.get_caller_id_filtering = AsyncMock(
+            return_value=VoipMsCallerIDFilteringResponse(
+                status="success",
+                filtering=[
+                    VoipMsCallerIDFilter(
+                        filtering="f_existing",
+                        callerid="3035550199",
+                        did="3035550101",
+                        routing="account:OTHER",
+                    )
+                ],
+            )
+        )
+        logger_name = "app.repositories.voipms.parental_controls"
+        with caplog.at_level("WARNING", logger=logger_name):
+            fid = await repo.set_caller_id_filter(
+                callerid="3035550199",
+                did="3035550101",
+                routing="tc:40523",
+                note="Gran",
+            )
+        assert fid == "f_existing"
+        assert "routing differs" in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_reuse_does_not_warn_when_routing_matches(self, caplog):
+        repo, client = _repo()
+        client.set_caller_id_filtering = AsyncMock(
+            side_effect=VoipMsError("used_filter")
+        )
+        client.get_caller_id_filtering = AsyncMock(
+            return_value=VoipMsCallerIDFilteringResponse(
+                status="success",
+                filtering=[
+                    VoipMsCallerIDFilter(
+                        filtering="f_existing",
+                        callerid="3035550199",
+                        did="3035550101",
+                        routing="account:sub",
+                    )
+                ],
+            )
+        )
+        logger_name = "app.repositories.voipms.parental_controls"
+        with caplog.at_level("WARNING", logger=logger_name):
+            await repo.set_caller_id_filter(
+                callerid="3035550199",
+                did="3035550101",
+                routing="account:sub",
+                note="Gran",
+            )
+        assert "routing differs" not in caplog.text
+
+    @pytest.mark.asyncio
     async def test_used_filter_matches_across_number_formatting(self):
         # Stored filter carries a leading 1; the add uses the 10-digit form.
         repo, client = _repo()
