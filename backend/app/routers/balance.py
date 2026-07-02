@@ -7,8 +7,8 @@ from sqlmodel import Session
 from app.db import get_session
 from app.dependencies import get_current_account_id, get_voipms_client
 from app.models.balance import AccountBalance
-from app.repositories.balance import VoipMsBalanceRepository
 from app.repositories.protocols import ProviderLookupError
+from app.repositories.voipms.balance import VoipMsBalanceRepository
 from app.services.balance import BalanceService
 
 logger = logging.getLogger(__name__)

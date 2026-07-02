@@ -13,8 +13,8 @@ from app.dependencies import (
     get_voipms_client_for_phone,
 )
 from app.models.cdr import CallDisposition, CallLogResponse
-from app.repositories.cdr import VoipMsCdrRepository
 from app.repositories.protocols import CallLookupError
+from app.repositories.voipms.cdr import VoipMsCdrRepository
 from app.services.cdr import CDRService
 
 logger = logging.getLogger(__name__)

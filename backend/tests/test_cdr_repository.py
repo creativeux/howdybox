@@ -10,8 +10,8 @@ from app.models.cdr import (
     VoipMsCDREntry,
     VoipMsCDRResponse,
 )
-from app.repositories.cdr import VoipMsCdrRepository, _cdr_datetime_to_utc
 from app.repositories.protocols import CallLookupError, CdrRepository
+from app.repositories.voipms.cdr import VoipMsCdrRepository, _cdr_datetime_to_utc
 
 
 def _entry(**overrides) -> VoipMsCDREntry:
@@ -61,7 +61,7 @@ class TestCdrDatetimeToUtc:
         assert _cdr_datetime_to_utc("2026-11-01 06:30:00") == "2026-11-01T06:30:00Z"
 
     def test_unparseable_passes_through_with_warning(self, caplog):
-        with caplog.at_level("WARNING", logger="app.repositories.cdr"):
+        with caplog.at_level("WARNING", logger="app.repositories.voipms.cdr"):
             assert _cdr_datetime_to_utc("not-a-date") == "not-a-date"
         assert "Unparseable CDR date" in caplog.text
 
@@ -108,7 +108,7 @@ class TestFetchCalls:
         drop = _entry(uniqueid="drop", destination="9999999999")
         repo, client = _repo(incoming=[keep, drop], outgoing=[])
         with patch(
-            "app.repositories.cdr.resolve_did_to_sub_account",
+            "app.repositories.voipms.cdr.resolve_did_to_sub_account",
             AsyncMock(return_value="100000_SUB"),
         ):
             calls = await repo.fetch_calls(date_from="d", date_to="d", did="7207221131")

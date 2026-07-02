@@ -47,8 +47,8 @@ from app.models.wizard import (
 )
 from app.repositories.phone import PhoneRepository
 from app.repositories.protocols import ProviderLookupError, WizardProviderRepository
-from app.repositories.voipms_account import VoipmsAccountRepository
-from app.repositories.voipms_wizard_provider import VoipmsWizardProviderRepository
+from app.repositories.voipms.account import VoipmsAccountRepository
+from app.repositories.voipms.wizard import VoipmsWizardProviderRepository
 from app.repositories.wizard import WizardRepository
 from app.utils.phone import format_phone_number
 

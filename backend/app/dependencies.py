@@ -11,7 +11,7 @@ from app.encryption import decrypt
 from app.jwt import decode_access_token
 from app.models.account import AccountMembership
 from app.models.wizard import AccountNotConnectedError, Phone, VoipmsAccount
-from app.repositories.voipms_account import VoipmsAccountRepository
+from app.repositories.voipms.account import VoipmsAccountRepository
 
 
 def get_current_user_id(request: Request) -> uuid.UUID:

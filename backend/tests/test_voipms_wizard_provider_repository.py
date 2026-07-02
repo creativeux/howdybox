@@ -30,7 +30,7 @@ from app.repositories.protocols import (
     ProviderLookupError,
     WizardProviderRepository,
 )
-from app.repositories.voipms_wizard_provider import VoipmsWizardProviderRepository
+from app.repositories.voipms.wizard import VoipmsWizardProviderRepository
 
 
 def _repo() -> tuple[VoipmsWizardProviderRepository, AsyncMock]:

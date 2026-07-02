@@ -8,9 +8,9 @@ from app.models.diagnostics import (
     ParentalControlsSummary,
     RoutingMode,
 )
-from app.repositories.diagnostics import build_parental_controls_summary
 from app.repositories.parental_controls import ParentalControlsRepository
 from app.repositories.protocols import DiagnosticsRepository
+from app.repositories.voipms.diagnostics import build_parental_controls_summary
 
 logger = logging.getLogger(__name__)
 

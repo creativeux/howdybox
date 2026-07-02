@@ -20,7 +20,7 @@ from app.repositories.protocols import (
     ParentalControlsProviderRepository,
     ProviderLookupError,
 )
-from app.repositories.voipms_parental_controls import VoipMsParentalControlsRepository
+from app.repositories.voipms.parental_controls import VoipMsParentalControlsRepository
 
 
 def _repo() -> tuple[VoipMsParentalControlsRepository, AsyncMock]:

@@ -1,3 +1,10 @@
+"""VoIP.ms account credentials — DB persistence (not a client-owning translator).
+
+Lives under ``repositories/voipms/`` because it is VoIP.ms-specific (it stores
+VoIP.ms API credentials), but unlike the translators here it owns a DB ``Session``,
+not a ``VoipMsClient``, and implements no provider ABC.
+"""
+
 import uuid
 from datetime import UTC, datetime
 
