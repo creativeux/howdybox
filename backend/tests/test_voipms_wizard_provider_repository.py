@@ -30,21 +30,21 @@ from app.repositories.protocols import (
     ProviderLookupError,
     WizardProviderRepository,
 )
-from app.repositories.voipms.wizard import VoipmsWizardProviderRepository
+from app.repositories.voipms.wizard import VoipMsWizardProviderRepository
 
 
-def _repo() -> tuple[VoipmsWizardProviderRepository, AsyncMock]:
+def _repo() -> tuple[VoipMsWizardProviderRepository, AsyncMock]:
     client = AsyncMock(spec=VoipMsClient)
-    return VoipmsWizardProviderRepository(client), client
+    return VoipMsWizardProviderRepository(client), client
 
 
 def test_conforms_to_protocol():
-    assert issubclass(VoipmsWizardProviderRepository, WizardProviderRepository)
+    assert issubclass(VoipMsWizardProviderRepository, WizardProviderRepository)
 
 
 def test_from_credentials_builds_repo():
-    repo = VoipmsWizardProviderRepository.from_credentials("user", "pass")
-    assert isinstance(repo, VoipmsWizardProviderRepository)
+    repo = VoipMsWizardProviderRepository.from_credentials("user", "pass")
+    assert isinstance(repo, VoipMsWizardProviderRepository)
 
 
 class TestReads:

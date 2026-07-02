@@ -47,8 +47,8 @@ from app.models.wizard import (
 )
 from app.repositories.phone import PhoneRepository
 from app.repositories.protocols import ProviderLookupError, WizardProviderRepository
-from app.repositories.voipms.account import VoipmsAccountRepository
-from app.repositories.voipms.wizard import VoipmsWizardProviderRepository
+from app.repositories.voipms.account import VoipMsAccountRepository
+from app.repositories.voipms.wizard import VoipMsWizardProviderRepository
 from app.repositories.wizard import WizardRepository
 from app.utils.phone import format_phone_number
 
@@ -91,7 +91,7 @@ class WizardService:
         session: Session,
         provider_factory: Callable[[uuid.UUID], WizardProviderRepository],
     ):
-        self._account_repo = VoipmsAccountRepository(session)
+        self._account_repo = VoipMsAccountRepository(session)
         self._phone_repo = PhoneRepository(session)
         self._wizard_repo = WizardRepository(session)
         self._provider_factory = provider_factory
@@ -315,7 +315,7 @@ class WizardService:
         ws = self._get_active_session(user_id)
 
         # Validate credentials against the provider (getBalance + getIP)
-        provider = VoipmsWizardProviderRepository.from_credentials(
+        provider = VoipMsWizardProviderRepository.from_credentials(
             api_username, api_password
         )
         try:

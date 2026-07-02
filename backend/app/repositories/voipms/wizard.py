@@ -3,7 +3,7 @@
 Owns the VoIP.ms client for setup-wizard provisioning: credential validation,
 catalog reads (locations, rate centers, available DIDs, servers, E911 address
 types, registration status), sub-account create/configure, DID ordering, and
-E911 validate/provision. Absorbs the former stateless ``VoipmsProvisioningRepository``
+E911 validate/provision. Absorbs the former stateless ``VoipMsProvisioningRepository``
 translation. Commands raise ``ProviderLookupError`` on generic provider failure;
 ``order_did``/``create_sub_account`` surface specific domain errors.
 """
@@ -43,7 +43,7 @@ from app.repositories.protocols import (
 from app.utils.phone import format_phone_number
 
 
-class VoipmsWizardProviderRepository(WizardProviderRepository):
+class VoipMsWizardProviderRepository(WizardProviderRepository):
     """Implements ``WizardProviderRepository`` against VoIP.ms."""
 
     def __init__(self, client: VoipMsClient) -> None:
@@ -52,7 +52,7 @@ class VoipmsWizardProviderRepository(WizardProviderRepository):
     @classmethod
     def from_credentials(
         cls, username: str, password: str
-    ) -> "VoipmsWizardProviderRepository":
+    ) -> "VoipMsWizardProviderRepository":
         """Build a repository over a transient client for the given credentials
         (used to validate unsaved credentials during account connection)."""
         return cls(VoipMsClient(username, password))
@@ -208,7 +208,7 @@ class VoipmsWizardProviderRepository(WizardProviderRepository):
         except Exception as exc:
             _translate(exc)
 
-    # --- Translation helpers (moved from VoipmsProvisioningRepository) ---
+    # --- Translation helpers (moved from VoipMsProvisioningRepository) ---
 
     def _to_locations(
         self, raw: VoipMsStatesResponse | VoipMsProvincesResponse

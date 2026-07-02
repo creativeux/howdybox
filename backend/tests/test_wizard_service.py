@@ -23,7 +23,7 @@ from app.models.wizard import (
     WizardPath,
     WizardStep,
 )
-from app.repositories.voipms.wizard import VoipmsWizardProviderRepository
+from app.repositories.voipms.wizard import VoipMsWizardProviderRepository
 from app.services.wizard import WizardService
 
 USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
@@ -54,7 +54,7 @@ def _make_service(session: Session) -> WizardService:
     client = AsyncMock()
     service = WizardService(
         session,
-        provider_factory=lambda aid: VoipmsWizardProviderRepository(client),
+        provider_factory=lambda aid: VoipMsWizardProviderRepository(client),
     )
     service._client = client  # type: ignore[attr-defined]  # test handle
     return service
@@ -121,9 +121,9 @@ class TestConnectAccount:
         mock_client.close = AsyncMock()
 
         with patch.object(
-            VoipmsWizardProviderRepository,
+            VoipMsWizardProviderRepository,
             "from_credentials",
-            return_value=VoipmsWizardProviderRepository(mock_client),
+            return_value=VoipMsWizardProviderRepository(mock_client),
         ):
             result = await service.connect_account(
                 USER_ID, ACCOUNT_ID, "test@example.com", "api_pass"
@@ -150,9 +150,9 @@ class TestConnectAccount:
         mock_client.close = AsyncMock()
 
         with patch.object(
-            VoipmsWizardProviderRepository,
+            VoipMsWizardProviderRepository,
             "from_credentials",
-            return_value=VoipmsWizardProviderRepository(mock_client),
+            return_value=VoipMsWizardProviderRepository(mock_client),
         ):
             result = await service.connect_account(
                 USER_ID, ACCOUNT_ID, "test@example.com", "api_pass"
@@ -201,7 +201,7 @@ class TestPurchaseNumber:
         with patch.object(
             service,
             "_provider_factory",
-            return_value=VoipmsWizardProviderRepository(mock_client),
+            return_value=VoipMsWizardProviderRepository(mock_client),
         ):
             result = await service.purchase_number(
                 USER_ID,
@@ -369,7 +369,7 @@ class TestCancelWizard:
         with patch.object(
             service,
             "_provider_factory",
-            return_value=VoipmsWizardProviderRepository(mock_client),
+            return_value=VoipMsWizardProviderRepository(mock_client),
         ):
             await service.cancel_wizard(USER_ID, ACCOUNT_ID)
 
@@ -441,7 +441,7 @@ class TestCancelWizard:
         with patch.object(
             service,
             "_provider_factory",
-            return_value=VoipmsWizardProviderRepository(mock_client),
+            return_value=VoipMsWizardProviderRepository(mock_client),
         ):
             await service.cancel_wizard(USER_ID, ACCOUNT_ID)
 

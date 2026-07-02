@@ -12,7 +12,7 @@ from app.models.account import (
 )
 from app.models.snapshot import DiagnosticSnapshot
 from app.models.user import User
-from app.models.wizard import Phone, VoipmsAccount
+from app.models.wizard import Phone, VoipMsAccount
 
 
 class AccountRepository:
@@ -165,12 +165,12 @@ class AccountRepository:
     ) -> None:
         """Move VoIP.ms creds, phones, and snapshots between accounts.
 
-        VoipmsAccount records move as-is (accounts can have multiple).
+        VoipMsAccount records move as-is (accounts can have multiple).
         Phones keep their voipms_account_id FK so they stay linked to
         the correct credentials.
         """
         voipms_accounts = self._session.exec(
-            select(VoipmsAccount).where(VoipmsAccount.account_id == from_account_id)
+            select(VoipMsAccount).where(VoipMsAccount.account_id == from_account_id)
         ).all()
         for va in voipms_accounts:
             va.account_id = to_account_id
