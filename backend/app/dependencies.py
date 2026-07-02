@@ -7,11 +7,12 @@ from starlette.requests import Request
 
 from app.clients.voipms import VoipMsClient
 from app.db import get_session
-from app.encryption import decrypt
 from app.jwt import decode_access_token
 from app.models.account import AccountMembership
-from app.models.wizard import AccountNotConnectedError, Phone, VoipMsAccount
-from app.repositories.voipms.account import VoipMsAccountRepository
+from app.models.provider import Provider
+from app.models.wizard import AccountNotConnectedError, Phone
+from app.repositories.provider_account import ProviderAccountRepository
+from app.repositories.voipms.credentials import VoipMsCredentials
 
 
 def get_current_user_id(request: Request) -> uuid.UUID:
@@ -58,12 +59,11 @@ def get_voipms_client(session: Session, account_id: uuid.UUID) -> VoipMsClient:
     For accounts with multiple VoIP.ms credential sets, returns the first one.
     Use get_voipms_client_for_phone() when you need the client for a specific phone.
     """
-    repo = VoipMsAccountRepository(session)
-    account = repo.get_by_account(account_id)
-    if account is None:
+    pa = ProviderAccountRepository(session).get(account_id, Provider.VOIPMS)
+    if pa is None:
         raise AccountNotConnectedError()
-    password = decrypt(account.encrypted_api_password)
-    return VoipMsClient(account.api_username, password)
+    creds = VoipMsCredentials.from_provider_account(pa)
+    return VoipMsClient(creds.api_username, creds.api_password)
 
 
 def get_voipms_client_for_phone(
@@ -75,10 +75,10 @@ def get_voipms_client_for_phone(
     phone = session.exec(
         select(Phone).where(Phone.did == did, Phone.account_id == account_id)
     ).first()
-    if phone and phone.voipms_account_id:
-        voipms_acct = session.get(VoipMsAccount, phone.voipms_account_id)
-        if voipms_acct:
-            password = decrypt(voipms_acct.encrypted_api_password)
-            return VoipMsClient(voipms_acct.api_username, password)
+    if phone and phone.provider_account_id:
+        pa = ProviderAccountRepository(session).get_by_id(phone.provider_account_id)
+        if pa is not None:
+            creds = VoipMsCredentials.from_provider_account(pa)
+            return VoipMsClient(creds.api_username, creds.api_password)
     # Fallback to account-level lookup (legacy phones without FK)
     return get_voipms_client(session, account_id)

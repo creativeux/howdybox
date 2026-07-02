@@ -41,20 +41,6 @@ class BillingType(StrEnum):
 # --- Database Models (SQLModel — Source of Truth) ---
 
 
-class VoipMsAccount(SQLModel, table=True):
-    """VoIP.ms API credentials linked to an account (household)."""
-
-    __tablename__ = "voipms_account"
-
-    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    account_id: uuid.UUID = Field(index=True)
-    api_username: str
-    encrypted_api_password: str
-    voipms_account_id: str = Field(default="")
-    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
-    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
-
-
 class Phone(SQLModel, table=True):
     """A configured phone line — one DID + one sub-account.
 
@@ -66,8 +52,8 @@ class Phone(SQLModel, table=True):
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     account_id: uuid.UUID = Field(index=True)
-    voipms_account_id: uuid.UUID | None = Field(
-        default=None, foreign_key="voipms_account.id", index=True
+    provider_account_id: uuid.UUID | None = Field(
+        default=None, foreign_key="provider_account.id", index=True
     )
     did: str = Field(index=True)
     friendly_name: str = Field(default="")

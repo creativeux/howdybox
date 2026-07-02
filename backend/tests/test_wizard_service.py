@@ -8,6 +8,7 @@ from sqlmodel import Session, SQLModel, create_engine
 from app.clients.voipms import VoipMsError
 from app.models.balance import VoipMsBalanceResponse
 from app.models.diagnostics import VoipMsServerInfo, VoipMsServersInfoResponse
+from app.models.provider import Provider
 from app.models.voipms_wizard import (
     VoipMsIPResponse,
     VoipMsOrderDIDResponse,
@@ -23,11 +24,21 @@ from app.models.wizard import (
     WizardPath,
     WizardStep,
 )
+from app.repositories.voipms.credentials import VoipMsCredentials
 from app.repositories.voipms.wizard import VoipMsWizardProviderRepository
 from app.services.wizard import WizardService
 
 USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
 ACCOUNT_ID = uuid.UUID("00000000-0000-0000-0000-000000000002")
+
+
+def _connect(service, email="test@example.com", password="pass"):
+    """Seed a connected VoIP.ms provider account for the household."""
+    service._provider_account_repo.create(
+        ACCOUNT_ID,
+        Provider.VOIPMS,
+        encrypted_credentials=VoipMsCredentials(email, password).to_encrypted(),
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -95,9 +106,8 @@ class TestStartWizard:
     async def test_stays_on_account_when_connected(self, session):
         service = _make_service(session)
         # Pre-connect account
-        from app.encryption import encrypt
 
-        service._account_repo.create(ACCOUNT_ID, "test@example.com", encrypt("pass"))
+        _connect(service)
         session.commit()
 
         # start_wizard advances past welcome but stays on account_connection
@@ -134,10 +144,12 @@ class TestConnectAccount:
         assert result.low_balance_warning is False
         assert result.server_ip == "174.132.203.114"
 
-        # Verify stored
-        account = service._account_repo.get_by_account(ACCOUNT_ID)
+        # Verify stored (credentials round-trip through the encrypted blob)
+        account = service._provider_account_repo.get(ACCOUNT_ID, Provider.VOIPMS)
         assert account is not None
-        assert account.api_username == "test@example.com"
+        creds = VoipMsCredentials.from_provider_account(account)
+        assert creds.api_username == "test@example.com"
+        assert creds.api_password == "api_pass"
 
     @pytest.mark.asyncio
     async def test_low_balance_warning(self, session):
@@ -170,7 +182,7 @@ class TestPurchaseNumber:
         # Connect account first
         from app.encryption import encrypt
 
-        service._account_repo.create(ACCOUNT_ID, "test@example.com", encrypt("pass"))
+        _connect(service)
         session.commit()
 
         # Simulate sub-account step completion (now comes before DID purchase)
@@ -237,7 +249,7 @@ class TestPurchaseNumber:
 
         service = _make_service(session)
         await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.HAS_HARDWARE)
-        service._account_repo.create(ACCOUNT_ID, "test@example.com", encrypt("pass"))
+        _connect(service)
         ws = service._wizard_repo.get_active_session(USER_ID)
         service._wizard_repo.advance_step(
             ws.id,
@@ -345,7 +357,7 @@ class TestCancelWizard:
 
         from app.encryption import encrypt
 
-        service._account_repo.create(ACCOUNT_ID, "test@example.com", encrypt("pass"))
+        _connect(service)
 
         ws = service._wizard_repo.get_active_session(USER_ID)
         service._wizard_repo.advance_step(
@@ -415,7 +427,7 @@ class TestCancelWizard:
 
         from app.encryption import encrypt
 
-        service._account_repo.create(ACCOUNT_ID, "test@example.com", encrypt("pass"))
+        _connect(service)
 
         ws = service._wizard_repo.get_active_session(USER_ID)
         service._wizard_repo.advance_step(
@@ -454,11 +466,10 @@ class TestCancelWizard:
         """A status-specific provider failure on delete (e.g. invalid_credentials
         → InvalidCredentialsError) must still be swallowed so cancel completes —
         not escape and leave the session active."""
-        from app.encryption import encrypt
 
         service = _make_service(session)
         await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.HAS_HARDWARE)
-        service._account_repo.create(ACCOUNT_ID, "test@example.com", encrypt("pass"))
+        _connect(service)
         ws = service._wizard_repo.get_active_session(USER_ID)
         service._wizard_repo.advance_step(
             ws.id,
@@ -484,9 +495,7 @@ class TestContinueAccountStep:
         service = _make_service(session)
         await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.FULL)
 
-        from app.encryption import encrypt
-
-        service._account_repo.create(ACCOUNT_ID, "test@example.com", encrypt("pass"))
+        _connect(service)
         session.commit()
 
         result = await service.continue_account_step(USER_ID, ACCOUNT_ID)
@@ -511,11 +520,10 @@ class TestConfigureE911:
         """A status-specific provision failure (e.g. no_provision) must surface
         as E911ProvisioningError (502), not leak out as a 422 — validation has
         already passed at this point."""
-        from app.encryption import encrypt
 
         service = _make_service(session)
         await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.FULL)
-        service._account_repo.create(ACCOUNT_ID, "u@example.com", encrypt("p"))
+        _connect(service, "u@example.com", "p")
         phone = service._phone_repo.create(
             ACCOUNT_ID, "3035551234", BillingType.PER_MINUTE
         )
@@ -548,11 +556,10 @@ class TestCreateSubAccountRetry:
     async def test_retry_exhausted_raises_username_taken(self, session):
         """When all attempts collide on a taken username, the error propagates
         (the router maps it to 502)."""
-        from app.encryption import encrypt
 
         service = _make_service(session)
         await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.FULL)
-        service._account_repo.create(ACCOUNT_ID, "u@example.com", encrypt("p"))
+        _connect(service, "u@example.com", "p")
         ws = service._wizard_repo.get_active_session(USER_ID)
         service._wizard_repo.set_current_step(ws.id, WizardStep.SUB_ACCOUNT)
         session.commit()
@@ -586,9 +593,7 @@ class TestAutoAdvanceRemoved:
         """Verify that start_wizard no longer auto-advances past account_connection."""
         service = _make_service(session)
 
-        from app.encryption import encrypt
-
-        service._account_repo.create(ACCOUNT_ID, "test@example.com", encrypt("pass"))
+        _connect(service)
         session.commit()
 
         result = await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.FULL)

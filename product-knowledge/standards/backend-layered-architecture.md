@@ -111,13 +111,31 @@ provider verbs.
 - `app/routers/cdr.py` — `CDRService(VoipMsCdrRepository(client))`; maps
   `CallLookupError.kind` → HTTP status.
 
+## Provider credentials
+
+Provider API credentials live in a single generic `provider_account` table
+(`app/models/provider.py`), **not** per-provider tables. Columns: `account_id`
+(household), a `Provider` enum discriminator, `provider_native_id` (the provider's
+own account id — an external identifier, not a secret), and an
+`encrypted_credentials` opaque Fernet-encrypted JSON blob whose shape is
+provider-defined. `Phone.provider_account_id` is a single real FK to it.
+
+- `ProviderAccountRepository` (top-level DB repo) is provider-agnostic — it deals
+  only in the opaque blob, keyed by `(account_id, provider)`.
+- Each provider owns a small credential value object mapping the blob ↔ its fields
+  (VoIP.ms: `repositories/voipms/credentials.py::VoipMsCredentials`).
+- Table-per-provider was rejected: it forces `Phone → account` into a polymorphic
+  FK with no DB-enforced integrity that degrades as providers grow.
+
 ## Adding a provider
 
 1. Write `<Provider>Client` (raw I/O).
 2. Write `<Provider><Concern>Repository` subclassing the existing interface (ABC)
    (translate its shapes → the same HowdyBox domain models; raise the same domain
    errors).
-3. Pick the provider in the router/DI. The service and routers are untouched.
+3. Add the `Provider` enum value + a credential value object (blob ↔ fields).
+   Credential storage reuses `provider_account` — **no schema migration**.
+4. Pick the provider in the router/DI. The service and routers are untouched.
 
 ## Migration note
 

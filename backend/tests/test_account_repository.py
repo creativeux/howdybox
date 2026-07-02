@@ -139,3 +139,38 @@ class TestInvitations:
         assert repo.count_pending_invitations(account.id) == 0
         repo.create_invitation(account.id, user.id, "a@example.com")
         assert repo.count_pending_invitations(account.id) == 1
+
+
+class TestMigrateAccountResources:
+    def test_moves_provider_accounts_and_phones(self, repo, db_session):
+        """Account merge reassigns ProviderAccount + Phone rows to the target
+        household while preserving the Phone→ProviderAccount FK link."""
+        from app.models.provider import Provider, ProviderAccount
+        from app.models.wizard import BillingType, Phone
+
+        src = repo.create_account("source")
+        dst = repo.create_account("dest")
+
+        pa = ProviderAccount(
+            account_id=src.id,
+            provider=Provider.VOIPMS,
+            encrypted_credentials="blob",
+        )
+        db_session.add(pa)
+        db_session.flush()
+        phone = Phone(
+            account_id=src.id,
+            provider_account_id=pa.id,
+            did="3035551234",
+            billing_type=BillingType.PER_MINUTE,
+        )
+        db_session.add(phone)
+        db_session.flush()
+
+        repo.migrate_account_resources(src.id, dst.id)
+
+        db_session.refresh(pa)
+        db_session.refresh(phone)
+        assert pa.account_id == dst.id
+        assert phone.account_id == dst.id
+        assert phone.provider_account_id == pa.id  # FK link preserved

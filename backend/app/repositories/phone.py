@@ -32,11 +32,11 @@ class PhoneRepository:
         did: str,
         billing_type: BillingType,
         friendly_name: str = "",
-        voipms_account_id: uuid.UUID | None = None,
+        provider_account_id: uuid.UUID | None = None,
     ) -> Phone:
         phone = Phone(
             account_id=account_id,
-            voipms_account_id=voipms_account_id,
+            provider_account_id=provider_account_id,
             did=did,
             billing_type=billing_type,
             friendly_name=friendly_name,
