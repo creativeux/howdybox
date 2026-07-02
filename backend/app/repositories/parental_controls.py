@@ -12,6 +12,7 @@ from app.models.parental_controls import (
     PhoneSchedule,
     ScheduleType,
 )
+from app.phone import phone_match_key
 
 
 class ParentalControlsRepository:
@@ -60,6 +61,20 @@ class ParentalControlsRepository:
             .order_by(AllowedContact.created_at)
         )
         return list(self._session.exec(stmt).all())
+
+    def contact_name_map(self, did: str) -> dict[str, str]:
+        """Map of phone match-key → display name for a DID's saved contacts.
+
+        Used to annotate the call log with contact names. Keyed by
+        ``phone_match_key`` so it lines up with CDR number matching. On a key
+        collision the later contact (by ``created_at``) wins.
+        """
+        names: dict[str, str] = {}
+        for contact in self.get_contacts(did):
+            key = phone_match_key(contact.phone_number)
+            if key is not None:
+                names[key] = contact.display_name
+        return names
 
     def add_contact(
         self,

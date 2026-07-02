@@ -29,4 +29,16 @@ describe("formatPhoneNumber", () => {
   it("passes through short numbers", () => {
     expect(formatPhoneNumber("911")).toBe("911");
   });
+
+  it("formats a SIP caller id, using the bracketed number", () => {
+    expect(formatPhoneNumber('"WIRELESS CALLER" <2038433390>')).toBe(
+      "+1 (203) 843-3390",
+    );
+  });
+
+  it("formats a SIP caller id even when the display name has digits", () => {
+    expect(formatPhoneNumber('"+12038433390" <2038433390>')).toBe(
+      "+1 (203) 843-3390",
+    );
+  });
 });

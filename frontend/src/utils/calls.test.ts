@@ -1,5 +1,51 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { relativeTime } from "./calls";
+import type { CallRecord } from "../hooks/useCallLog";
+import { callerDisplay, relativeTime } from "./calls";
+
+function makeCall(overrides: Partial<CallRecord> = {}): CallRecord {
+  return {
+    id: "1",
+    date: "2026-03-04T14:00:00Z",
+    direction: "incoming",
+    phone_number: "5551234567",
+    caller_id: "5551234567",
+    contact_name: null,
+    disposition: "answered",
+    duration_seconds: 60,
+    duration_display: "1m 0s",
+    ...overrides,
+  } as CallRecord;
+}
+
+describe("callerDisplay", () => {
+  it("shows the matched contact name for an incoming call", () => {
+    expect(callerDisplay(makeCall({ contact_name: "Grandma" }))).toBe(
+      "Grandma",
+    );
+  });
+
+  it("shows the matched contact name for an outgoing call too", () => {
+    expect(
+      callerDisplay(
+        makeCall({ direction: "outgoing", contact_name: "Grandma" }),
+      ),
+    ).toBe("Grandma");
+  });
+
+  it("falls back to a quoted CNAM in the caller id for incoming calls", () => {
+    expect(
+      callerDisplay(makeCall({ caller_id: '"JANE DOE" 5551234567' })),
+    ).toBe("JANE DOE");
+  });
+
+  it("returns null for an outgoing call with no matched contact", () => {
+    expect(callerDisplay(makeCall({ direction: "outgoing" }))).toBeNull();
+  });
+
+  it("returns null for an incoming call with no name available", () => {
+    expect(callerDisplay(makeCall({ caller_id: "5551234567" }))).toBeNull();
+  });
+});
 
 describe("relativeTime", () => {
   afterEach(() => {

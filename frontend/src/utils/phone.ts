@@ -1,5 +1,9 @@
 export function formatPhoneNumber(raw: string): string {
-  const digits = raw.replace(/\D/g, "");
+  // VoIP.ms caller ids arrive in SIP form: "Display Name" <number>. Prefer the
+  // bracketed number — the display name may itself contain digits, which naive
+  // stripping would concatenate into a garbage length.
+  const bracket = raw.match(/<([^>]*)>/);
+  const digits = (bracket ? bracket[1] : raw).replace(/\D/g, "");
 
   // North American: 10 digits or 11 starting with 1
   if (digits.length === 10) {
