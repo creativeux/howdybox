@@ -13,10 +13,10 @@ from app.dependencies import (
     get_voipms_client_for_phone,
 )
 from app.models.cdr import CallDisposition, CallLogResponse
-from app.repositories.parental_controls import ParentalControlsRepository
 from app.repositories.protocols import CallLookupError
 from app.repositories.voipms.cdr import VoipMsCdrRepository
 from app.services.cdr import CDRService
+from app.services.contacts import ContactDirectoryService
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +59,7 @@ async def get_calls(
     # Contact names are scoped to a line (DID); without one there's nothing to
     # match against, so skip the lookup.
     contact_names = (
-        ParentalControlsRepository(session).contact_name_map(did) if did else {}
+        ContactDirectoryService(session).contact_name_map(did) if did else {}
     )
     service = CDRService(VoipMsCdrRepository(client))
     try:

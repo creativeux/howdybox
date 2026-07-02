@@ -15,9 +15,15 @@ def phone_match_key(raw: str) -> str | None:
     ``"JOHN SMITH 5551234567"`` still keys off its trailing number. Numbers
     shorter than 10 digits key on their full digit string.
 
+    Limitation: keying on the trailing 10 digits can collide across country
+    codes for non-NANP numbers (e.g. a Mexican ``+52 55 1234 5678`` and a NANP
+    ``(551) 234-5678``). Acceptable here — this is a NANP-focused product and a
+    collision only mis-labels a call with a saved contact's name.
+
     Returns ``None`` when the input has no digits (nothing to match on).
     """
     digits = re.sub(r"\D", "", raw)
     if not digits:
         return None
-    return digits[-_MATCH_KEY_DIGITS:] if len(digits) >= _MATCH_KEY_DIGITS else digits
+    # Slicing already returns the whole string when shorter than the key length.
+    return digits[-_MATCH_KEY_DIGITS:]
