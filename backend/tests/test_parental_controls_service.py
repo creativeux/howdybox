@@ -22,7 +22,7 @@ from app.models.parental_controls import (
     VoipMsSetTimeConditionResponse,
 )
 from app.repositories.protocols import ProviderLookupError
-from app.repositories.voipms_parental_controls import (
+from app.repositories.voipms.parental_controls import (
     VoipMsParentalControlsRepository,
 )
 from app.services.parental_controls import (

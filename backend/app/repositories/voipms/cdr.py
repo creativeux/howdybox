@@ -23,7 +23,7 @@ from app.models.cdr import (
     VoipMsCDRResponse,
 )
 from app.repositories.protocols import CallLookupError, CdrRepository
-from app.repositories.voipms_routing import resolve_did_to_sub_account
+from app.repositories.voipms.routing import resolve_did_to_sub_account
 
 logger = logging.getLogger(__name__)
 

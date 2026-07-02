@@ -12,7 +12,7 @@ from app.models.account import (  # noqa: F401
 )
 from app.models.snapshot import DiagnosticSnapshot  # noqa: F401
 from app.models.user import AuthCode, OAuthAccount, RefreshToken, User  # noqa: F401
-from app.models.wizard import Phone, VoipmsAccount, WizardSession  # noqa: F401
+from app.models.wizard import Phone, VoipMsAccount, WizardSession  # noqa: F401
 
 config = context.config
 

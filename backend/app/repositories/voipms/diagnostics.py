@@ -36,7 +36,7 @@ from app.models.diagnostics import (
 )
 from app.models.parental_controls import AllowedContact, ParentalControls, PhoneSchedule
 from app.repositories.protocols import DiagnosticsRepository
-from app.repositories.voipms_routing import resolve_did_to_sub_account
+from app.repositories.voipms.routing import resolve_did_to_sub_account
 from app.schedule_timezone import resolve_zone
 
 logger = logging.getLogger(__name__)

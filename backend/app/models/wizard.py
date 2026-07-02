@@ -41,7 +41,7 @@ class BillingType(StrEnum):
 # --- Database Models (SQLModel — Source of Truth) ---
 
 
-class VoipmsAccount(SQLModel, table=True):
+class VoipMsAccount(SQLModel, table=True):
     """VoIP.ms API credentials linked to an account (household)."""
 
     __tablename__ = "voipms_account"

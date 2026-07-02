@@ -35,9 +35,9 @@ from app.models.parental_controls import (
     TimezoneOption,
     VoicemailOption,
 )
-from app.repositories.line_directory import VoipMsLineDirectoryRepository
 from app.repositories.protocols import ProviderLookupError
-from app.repositories.voipms_parental_controls import (
+from app.repositories.voipms.line_directory import VoipMsLineDirectoryRepository
+from app.repositories.voipms.parental_controls import (
     VoipMsParentalControlsRepository,
 )
 from app.services.line_directory import LineDirectoryService

@@ -26,7 +26,8 @@ from app.models.parental_controls import (
     PhoneSchedule,
     ScheduleType,
 )
-from app.repositories.diagnostics import (
+from app.repositories.protocols import DiagnosticsRepository
+from app.repositories.voipms.diagnostics import (
     VoipMsDiagnosticsRepository,
     _is_in_active_window,
     _resolves_to_sub_account,
@@ -36,7 +37,6 @@ from app.repositories.diagnostics import (
     to_sip_registrations,
     to_sub_account_status,
 )
-from app.repositories.protocols import DiagnosticsRepository
 
 
 def _pop_map() -> dict[str, str]:
@@ -252,7 +252,7 @@ class TestToSubAccountStatus:
                 ),
             ],
         )
-        with caplog.at_level("WARNING", logger="app.repositories.diagnostics"):
+        with caplog.at_level("WARNING", logger="app.repositories.voipms.diagnostics"):
             result = to_sub_account_status(raw, "100000_VoIP")
 
         assert result is None
@@ -263,7 +263,7 @@ class TestToSubAccountStatus:
             status="success",
             accounts=[],
         )
-        with caplog.at_level("WARNING", logger="app.repositories.diagnostics"):
+        with caplog.at_level("WARNING", logger="app.repositories.voipms.diagnostics"):
             result = to_sub_account_status(raw, "100000_VoIP")
 
         assert result is None
@@ -820,7 +820,7 @@ class TestFetchLineDiagnostics:
         client = _ok_client()
         repo = VoipMsDiagnosticsRepository(client)
         with patch(
-            "app.repositories.diagnostics.resolve_did_to_sub_account",
+            "app.repositories.voipms.diagnostics.resolve_did_to_sub_account",
             AsyncMock(return_value="100000_VoIP"),
         ) as resolver:
             await repo.fetch_line_diagnostics(account=None, did="5551234567")

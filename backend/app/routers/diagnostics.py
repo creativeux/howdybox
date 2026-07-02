@@ -24,12 +24,12 @@ from app.models.snapshot import (
     SnapshotReport,
     SnapshotSummary,
 )
-from app.repositories.diagnostics import VoipMsDiagnosticsRepository
 from app.repositories.protocols import ProviderLookupError
-from app.repositories.remediation import VoipMsRemediationRepository
-from app.repositories.voipms_parental_controls import (
+from app.repositories.voipms.diagnostics import VoipMsDiagnosticsRepository
+from app.repositories.voipms.parental_controls import (
     VoipMsParentalControlsRepository,
 )
+from app.repositories.voipms.remediation import VoipMsRemediationRepository
 from app.services.diagnostics import DiagnosticsService
 from app.services.parental_controls import ParentalControlsService
 from app.services.remediation import RemediationService

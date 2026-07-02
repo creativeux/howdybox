@@ -5,8 +5,8 @@ import pytest
 
 from app.clients.voipms import VoipMsClient, VoipMsError
 from app.models.balance import VoipMsBalanceResponse
-from app.repositories.balance import VoipMsBalanceRepository
 from app.repositories.protocols import BalanceRepository, ProviderLookupError
+from app.repositories.voipms.balance import VoipMsBalanceRepository
 
 
 def _repo(raw=None, side_effect=None) -> tuple[VoipMsBalanceRepository, AsyncMock]:

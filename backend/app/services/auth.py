@@ -19,7 +19,7 @@ from app.models.user import (
 from app.password import hash_password, verify_password
 from app.repositories.account import AccountRepository
 from app.repositories.user import UserRepository
-from app.repositories.voipms_account import VoipmsAccountRepository
+from app.repositories.voipms.account import VoipMsAccountRepository
 from app.utils.email import normalize_email
 
 logger = logging.getLogger(__name__)
@@ -31,12 +31,12 @@ class AuthService:
         session: Session,
         *,
         user_repo: UserRepository | None = None,
-        voipms_repo: VoipmsAccountRepository | None = None,
+        voipms_repo: VoipMsAccountRepository | None = None,
         account_repo: AccountRepository | None = None,
     ):
         self._session = session
         self.repo = user_repo or UserRepository(session)
-        self.voipms_repo = voipms_repo or VoipmsAccountRepository(session)
+        self.voipms_repo = voipms_repo or VoipMsAccountRepository(session)
         self._account_repo = account_repo or AccountRepository(session)
 
     # --- Internal helpers (no commit) ---

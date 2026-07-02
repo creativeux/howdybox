@@ -17,7 +17,7 @@ from app.models.user import (
     User,
     UserNotFoundError,
 )
-from app.models.wizard import VoipmsAccount  # noqa: F401 — registers table
+from app.models.wizard import VoipMsAccount  # noqa: F401 — registers table
 from app.repositories.user import UserRepository
 from app.services.auth import AuthService
 

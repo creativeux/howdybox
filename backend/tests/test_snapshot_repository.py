@@ -23,7 +23,7 @@ from app.models.diagnostics import (
     VoipMsVoicemailsResponse,
 )
 from app.models.snapshot import AnomalySeverity, SnapshotData
-from app.repositories.snapshot import (
+from app.repositories.voipms.snapshot import (
     SnapshotRepository,
     _check_high_inbound_failure_rate,
     _check_inbound_unreachable,
