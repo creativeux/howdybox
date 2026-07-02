@@ -6,7 +6,7 @@ import pytest
 from app.clients.voipms import VoipMsClient, VoipMsError
 from app.models.diagnostics import VoipMsSubAccount, VoipMsSubAccountsResponse
 from app.repositories.protocols import ProviderLookupError, RemediationRepository
-from app.repositories.remediation import VoipMsRemediationRepository
+from app.repositories.voipms.remediation import VoipMsRemediationRepository
 
 _SAMPLE_CONFIG_FIELDS = {
     "id": "123456",

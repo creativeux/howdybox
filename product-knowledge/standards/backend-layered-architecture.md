@@ -38,6 +38,15 @@ protocol, with **zero service changes**.
 ### Repository (`app/repositories/`)
 - **Provider-scoped data gateway + translator.** One repository per provider per
   concern (e.g., `VoipMsCdrRepository`).
+- **Folder layout:** all VoIP.ms-specific repositories live under a per-provider
+  subfolder — `app/repositories/voipms/`. That includes the client-owning
+  translators (which implement the ABCs) **and** the provider-specific non-
+  translators: the DB credentials store (`voipms/account.py`) and the exempt
+  raw-capture `voipms/snapshot.py` (each documented in-file as not implementing an
+  ABC). The base ABCs (`protocols.py`) and HowdyBox-domain/DB repositories
+  (accounts/memberships, phones, users, wizard sessions, parental-controls state)
+  stay at the top level of `app/repositories/`. Adding a second provider means a
+  new `app/repositories/<provider>/` folder implementing the same ABCs.
 - **Owns** its client and is the only place that calls it for that concern.
 - Converts provider inputs (HowdyBox terms — a DID, a date range) into provider
   calls, and provider responses into **HowdyBox domain models**, including
@@ -94,7 +103,7 @@ provider verbs.
 ## Worked example — CDR
 
 - `app/repositories/protocols.py` — `CdrRepository` ABC + `CallLookupError`.
-- `app/repositories/cdr.py::VoipMsCdrRepository` — owns `VoipMsClient`;
+- `app/repositories/voipms/cdr.py::VoipMsCdrRepository` — owns `VoipMsClient`;
   `fetch_calls()` resolves the DID, requests `getCDR(timezone=0)`, filters,
   normalizes timestamps to UTC, and returns `CallRecord`s.
 - `app/services/cdr.py::CDRService(repo: CdrRepository)` — default window, sort,

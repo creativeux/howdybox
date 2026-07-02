@@ -48,7 +48,7 @@ from app.models.wizard import (
     WizardStep,
 )
 from app.repositories.protocols import ProviderLookupError
-from app.repositories.voipms_wizard_provider import VoipmsWizardProviderRepository
+from app.repositories.voipms.wizard import VoipmsWizardProviderRepository
 from app.services.wizard import WizardService
 
 logger = logging.getLogger(__name__)

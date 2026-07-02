@@ -10,8 +10,8 @@ from app.models.diagnostics import (
     VoipMsVoicemail,
     VoipMsVoicemailsResponse,
 )
-from app.repositories.line_directory import VoipMsLineDirectoryRepository
 from app.repositories.protocols import LineDirectoryRepository, ProviderLookupError
+from app.repositories.voipms.line_directory import VoipMsLineDirectoryRepository
 
 
 def _repo() -> tuple[VoipMsLineDirectoryRepository, AsyncMock]:

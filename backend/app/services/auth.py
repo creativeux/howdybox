@@ -19,7 +19,7 @@ from app.models.user import (
 from app.password import hash_password, verify_password
 from app.repositories.account import AccountRepository
 from app.repositories.user import UserRepository
-from app.repositories.voipms_account import VoipmsAccountRepository
+from app.repositories.voipms.account import VoipmsAccountRepository
 from app.utils.email import normalize_email
 
 logger = logging.getLogger(__name__)

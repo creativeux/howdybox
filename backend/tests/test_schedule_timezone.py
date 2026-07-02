@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from app.models.parental_controls import PhoneSchedule, ScheduleType
-from app.repositories.diagnostics import _is_in_active_window
+from app.repositories.voipms.diagnostics import _is_in_active_window
 from app.schedule_timezone import (
     VOIPMS_REFERENCE_TZ,
     resolve_zone,

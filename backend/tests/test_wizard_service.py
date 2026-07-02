@@ -23,7 +23,7 @@ from app.models.wizard import (
     WizardPath,
     WizardStep,
 )
-from app.repositories.voipms_wizard_provider import VoipmsWizardProviderRepository
+from app.repositories.voipms.wizard import VoipmsWizardProviderRepository
 from app.services.wizard import WizardService
 
 USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
