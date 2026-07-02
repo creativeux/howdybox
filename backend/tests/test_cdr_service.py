@@ -90,6 +90,37 @@ class TestGetCallLog:
         await svc.close()
         assert repo.closed is True
 
+    @pytest.mark.asyncio
+    async def test_annotates_contact_name_when_number_matches(self):
+        repo = FakeCdrRepository(
+            [
+                _call(id="known", phone_number="5559876543"),
+                _call(id="unknown", phone_number="5550000000"),
+            ]
+        )
+        resp = await CDRService(repo).get_call_log(
+            date_from="d", date_to="d", contact_names={"5559876543": "Grandma"}
+        )
+        by_id = {c.id: c for c in resp.calls}
+        assert by_id["known"].contact_name == "Grandma"
+        assert by_id["unknown"].contact_name is None
+
+    @pytest.mark.asyncio
+    async def test_matches_across_number_formats(self):
+        # Incoming caller-id carries a name prefix + 11 digits; the contact map
+        # is keyed on the 10-digit significant number.
+        repo = FakeCdrRepository([_call(id="c", phone_number="JOHN SMITH 15559876543")])
+        resp = await CDRService(repo).get_call_log(
+            date_from="d", date_to="d", contact_names={"5559876543": "Grandma"}
+        )
+        assert resp.calls[0].contact_name == "Grandma"
+
+    @pytest.mark.asyncio
+    async def test_no_contact_names_leaves_names_none(self):
+        repo = FakeCdrRepository([_call(id="c", phone_number="5559876543")])
+        resp = await CDRService(repo).get_call_log(date_from="d", date_to="d")
+        assert resp.calls[0].contact_name is None
+
 
 class TestComputeStats:
     def test_totals(self):
@@ -135,3 +166,14 @@ class TestComputeStats:
         assert stats.total_calls == 0
         assert stats.top_callers == []
         assert stats.total_talk_display == "0s"
+
+    def test_top_callers_annotated_with_contact_name(self):
+        calls = [
+            _call(id="1", phone_number="5559876543"),
+            _call(id="2", phone_number="5559876543"),
+            _call(id="3", phone_number="5550000000"),
+        ]
+        stats = compute_stats(calls, contact_names={"5559876543": "Grandma"})
+        top = {c.phone_number: c for c in stats.top_callers}
+        assert top["5559876543"].contact_name == "Grandma"
+        assert top["5550000000"].contact_name is None

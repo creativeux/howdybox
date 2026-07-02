@@ -80,7 +80,9 @@ class TestFetchCalls:
 
         inc = next(c for c in calls if c.id == "in1")
         assert inc.direction == CallDirection.INCOMING
-        assert inc.phone_number == "JOHN SMITH 5551234567"
+        # phone_number is the extracted number; the raw caller id is preserved.
+        assert inc.phone_number == "5551234567"
+        assert inc.caller_id == "JOHN SMITH 5551234567"
         assert inc.disposition == CallDisposition.ANSWERED
         assert inc.duration_display == "2m 34s"
         assert inc.date == "2026-03-04T14:32:00Z"  # normalized to UTC
@@ -88,6 +90,34 @@ class TestFetchCalls:
         out = next(c for c in calls if c.id == "out1")
         assert out.direction == CallDirection.OUTGOING
         assert out.phone_number == "5550000000"
+
+    @pytest.mark.asyncio
+    async def test_incoming_caller_number_extracted_from_sip_format(self):
+        # SIP caller id whose display name itself contains digits — the bracketed
+        # number must win (naive digit-strip would concatenate both).
+        repo, _ = _repo(
+            incoming=[
+                _entry(uniqueid="a", callerid='"WIRELESS CALLER" <3035550199>'),
+                _entry(uniqueid="b", callerid='"+13035550199" <3035550199>'),
+            ]
+        )
+        calls = await repo.fetch_calls(
+            date_from="2026-03-04", date_to="2026-03-04", did=None
+        )
+        # Both formats normalize to the same number, so they group together.
+        assert {c.phone_number for c in calls} == {"3035550199"}
+        # The raw caller id is retained untouched.
+        assert next(c for c in calls if c.id == "b").caller_id == (
+            '"+13035550199" <3035550199>'
+        )
+
+    @pytest.mark.asyncio
+    async def test_incoming_anonymous_caller_preserved(self):
+        repo, _ = _repo(incoming=[_entry(uniqueid="anon", callerid="anonymous")])
+        calls = await repo.fetch_calls(
+            date_from="2026-03-04", date_to="2026-03-04", did=None
+        )
+        assert calls[0].phone_number == "anonymous"
 
     @pytest.mark.asyncio
     async def test_requests_timezone_zero(self):

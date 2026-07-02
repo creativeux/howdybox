@@ -13,6 +13,7 @@ from app.dependencies import (
     get_voipms_client_for_phone,
 )
 from app.models.cdr import CallDisposition, CallLogResponse
+from app.repositories.parental_controls import ParentalControlsRepository
 from app.repositories.protocols import CallLookupError
 from app.repositories.voipms.cdr import VoipMsCdrRepository
 from app.services.cdr import CDRService
@@ -55,6 +56,11 @@ async def get_calls(
         if did
         else get_voipms_client(session, account_id)
     )
+    # Contact names are scoped to a line (DID); without one there's nothing to
+    # match against, so skip the lookup.
+    contact_names = (
+        ParentalControlsRepository(session).contact_name_map(did) if did else {}
+    )
     service = CDRService(VoipMsCdrRepository(client))
     try:
         return await service.get_call_log(
@@ -62,6 +68,7 @@ async def get_calls(
             date_to=date_to,
             disposition_filter=disposition,
             did=did,
+            contact_names=contact_names,
         )
     except CallLookupError as exc:
         if exc.kind == "timeout":

@@ -7,6 +7,7 @@ normalization. Implements the provider-agnostic ``CdrRepository`` protocol.
 
 import asyncio
 import logging
+import re
 from datetime import UTC, datetime, timedelta
 from typing import cast
 from zoneinfo import ZoneInfo
@@ -33,6 +34,24 @@ DISPOSITION_MAP: dict[str, CallDisposition] = {
     "BUSY": CallDisposition.BUSY,
     "FAILED": CallDisposition.FAILED,
 }
+
+# VoIP.ms sends the incoming caller id in SIP form: ``"Display Name" <number>``.
+_CALLERID_BRACKET_RE = re.compile(r"<([^>]*)>")
+
+
+def _caller_number(callerid: str) -> str:
+    """Extract the dialable number from a raw VoIP.ms caller id.
+
+    Prefer the ``<number>`` inside the SIP angle brackets, because the display
+    name may itself contain digits (e.g. ``"+13035550199" <3035550199>`` —
+    naively stripping non-digits would concatenate both). Falls back to the
+    digits of the whole string, then to the stripped original when there are no
+    digits at all (e.g. an anonymous caller), so nothing is silently dropped.
+    """
+    match = _CALLERID_BRACKET_RE.search(callerid)
+    source = match.group(1) if match else callerid
+    return re.sub(r"\D", "", source) or callerid.strip()
+
 
 # --- CDR timestamp normalization (VoIP.ms-specific translation) ---------------
 #
@@ -171,8 +190,13 @@ class VoipMsCdrRepository(CdrRepository):
 
     def _to_record(self, entry: VoipMsCDREntry, direction: CallDirection) -> CallRecord:
         seconds = _safe_seconds(entry)
+        # Incoming: the other party is in the (SIP-formatted) caller id — extract
+        # the bare number so display and top-caller grouping are consistent. The
+        # raw string is preserved in ``caller_id`` for the CNAM-name fallback.
         phone_number = (
-            entry.callerid if direction == CallDirection.INCOMING else entry.destination
+            _caller_number(entry.callerid)
+            if direction == CallDirection.INCOMING
+            else entry.destination
         )
         return CallRecord(
             id=entry.uniqueid,

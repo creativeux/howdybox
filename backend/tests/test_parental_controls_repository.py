@@ -110,6 +110,20 @@ class TestContacts:
         assert len(contacts) == 1
         assert contacts[0].display_name == "Grandma"
 
+    def test_contact_name_map_keys_by_match_key(self, repo, session):
+        self._setup_controls(repo, session)
+        # Stored 11-digit; still keys off the 10-digit significant number.
+        repo.add_contact("5551234567", "15559876543", "Grandma")
+        repo.add_contact("5551234567", "5551112222", "Uncle")
+        session.commit()
+
+        names = repo.contact_name_map("5551234567")
+        assert names == {"5559876543": "Grandma", "5551112222": "Uncle"}
+
+    def test_contact_name_map_empty_for_did_without_contacts(self, repo, session):
+        self._setup_controls(repo, session)
+        assert repo.contact_name_map("5551234567") == {}
+
     def test_update_filtering_id(self, repo, session):
         self._setup_controls(repo, session)
 
