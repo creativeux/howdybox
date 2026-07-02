@@ -6,6 +6,7 @@ import pytest
 from sqlmodel import Session, create_engine
 
 from app.models.account import Account, AccountMembership
+from app.models.provider import ProviderAccount  # noqa: F401 — registers table
 from app.models.user import (
     AuthCode,
     EmailAlreadyRegisteredError,
@@ -17,7 +18,6 @@ from app.models.user import (
     User,
     UserNotFoundError,
 )
-from app.models.wizard import VoipMsAccount  # noqa: F401 — registers table
 from app.repositories.user import UserRepository
 from app.services.auth import AuthService
 
