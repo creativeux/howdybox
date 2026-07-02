@@ -208,3 +208,41 @@ async def test_get_servers_info_success(client, monkeypatch):
     assert len(result.servers) == 1
     assert result.servers[0].server_hostname == "denver.voip.ms"
     assert result.servers[0].server_pop == "1"
+
+
+@pytest.mark.asyncio
+async def test_get_caller_id_filtering_scopes_by_did(client, monkeypatch):
+    captured: dict[str, str] = {}
+
+    async def mock_get(url, **kwargs):
+        captured.update(kwargs.get("params", {}))
+        return httpx.Response(
+            200,
+            json={"status": "success", "filtering": []},
+            request=httpx.Request("GET", "https://voip.ms/api/v1/rest.php"),
+        )
+
+    monkeypatch.setattr(client._http, "get", mock_get)
+
+    await client.get_caller_id_filtering(did="7207221131")
+    assert captured["method"] == "getCallerIDFiltering"
+    assert captured["did"] == "7207221131"
+    assert "account" not in captured
+
+
+@pytest.mark.asyncio
+async def test_get_caller_id_filtering_no_filter_is_empty(client, monkeypatch):
+    mock_response = httpx.Response(
+        200,
+        json={"status": "no_filter"},
+        request=httpx.Request("GET", "https://voip.ms/api/v1/rest.php"),
+    )
+
+    async def mock_get(*args, **kwargs):
+        return mock_response
+
+    monkeypatch.setattr(client._http, "get", mock_get)
+
+    result = await client.get_caller_id_filtering(did="7207221131")
+    assert result.status == "no_filter"
+    assert result.filtering == []
