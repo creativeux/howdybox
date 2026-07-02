@@ -10,15 +10,15 @@ from datetime import UTC, datetime
 
 from sqlmodel import Session, select
 
-from app.models.wizard import VoipmsAccount
+from app.models.wizard import VoipMsAccount
 
 
-class VoipmsAccountRepository:
+class VoipMsAccountRepository:
     def __init__(self, session: Session):
         self._session = session
 
-    def get_by_account(self, account_id: uuid.UUID) -> VoipmsAccount | None:
-        stmt = select(VoipmsAccount).where(VoipmsAccount.account_id == account_id)
+    def get_by_account(self, account_id: uuid.UUID) -> VoipMsAccount | None:
+        stmt = select(VoipMsAccount).where(VoipMsAccount.account_id == account_id)
         return self._session.exec(stmt).first()
 
     def create(
@@ -26,8 +26,8 @@ class VoipmsAccountRepository:
         account_id: uuid.UUID,
         api_username: str,
         encrypted_password: str,
-    ) -> VoipmsAccount:
-        account = VoipmsAccount(
+    ) -> VoipMsAccount:
+        account = VoipMsAccount(
             account_id=account_id,
             api_username=api_username,
             encrypted_api_password=encrypted_password,
@@ -41,7 +41,7 @@ class VoipmsAccountRepository:
         account_id: uuid.UUID,
         api_username: str,
         encrypted_password: str,
-    ) -> VoipmsAccount:
+    ) -> VoipMsAccount:
         account = self.get_by_account(account_id)
         if account is None:
             msg = f"No VoIP.ms account for account {account_id}"

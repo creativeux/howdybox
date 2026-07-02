@@ -37,7 +37,7 @@ def upgrade() -> None:
             sa.Column("voipms_account_id", sa.Uuid(), nullable=True),
         )
 
-    # 3. Backfill: for each phone, find the VoipmsAccount with matching
+    # 3. Backfill: for each phone, find the VoipMsAccount with matching
     #    account_id (pre-migration there's at most one per account).
     #    Uses correlated subquery for SQLite + PostgreSQL compatibility.
     op.execute(

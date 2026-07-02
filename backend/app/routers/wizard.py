@@ -48,7 +48,7 @@ from app.models.wizard import (
     WizardStep,
 )
 from app.repositories.protocols import ProviderLookupError
-from app.repositories.voipms.wizard import VoipmsWizardProviderRepository
+from app.repositories.voipms.wizard import VoipMsWizardProviderRepository
 from app.services.wizard import WizardService
 
 logger = logging.getLogger(__name__)
@@ -62,7 +62,7 @@ async def wizard_service(
 ) -> AsyncGenerator[WizardService, None]:
     service = WizardService(
         session,
-        provider_factory=lambda aid: VoipmsWizardProviderRepository(
+        provider_factory=lambda aid: VoipMsWizardProviderRepository(
             get_voipms_client(session, aid)
         ),
     )
