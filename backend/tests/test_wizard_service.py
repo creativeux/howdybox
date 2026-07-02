@@ -7,24 +7,23 @@ from sqlmodel import Session, SQLModel, create_engine
 
 from app.clients.voipms import VoipMsError
 from app.models.balance import VoipMsBalanceResponse
+from app.models.diagnostics import VoipMsServerInfo, VoipMsServersInfoResponse
 from app.models.voipms_wizard import (
     VoipMsIPResponse,
     VoipMsOrderDIDResponse,
 )
 from app.models.wizard import (
     BillingType,
+    ConfigureE911Request,
+    E911ProvisioningError,
     NoActiveSessionError,
     PhoneStatus,
+    SubAccountUsernameTakenError,
     WizardNotCancellableError,
     WizardPath,
     WizardStep,
 )
-from app.repositories.phone import PhoneRepository
-from app.repositories.voipms_account import VoipmsAccountRepository
-from app.repositories.voipms_provisioning import (
-    VoipmsProvisioningRepository,
-)
-from app.repositories.wizard import WizardRepository
+from app.repositories.voipms_wizard_provider import VoipmsWizardProviderRepository
 from app.services.wizard import WizardService
 
 USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
@@ -49,15 +48,16 @@ def session():
 
 
 def _make_service(session: Session) -> WizardService:
-    with patch.object(WizardService, "__init__", lambda self, s: None):
-        service = WizardService(session)
-        service._account_repo = VoipmsAccountRepository(session)
-        service._phone_repo = PhoneRepository(session)
-        service._wizard_repo = WizardRepository(session)
-        service._provisioning_repo = VoipmsProvisioningRepository()
-        service._session = session
-        service._client = None
-        return service
+    # Inject a factory that wraps the real (thin) provider repository over a
+    # mock client, and expose the client as `service._client` so tests configure
+    # and assert the underlying VoIP.ms calls (the thin commands pass through).
+    client = AsyncMock()
+    service = WizardService(
+        session,
+        provider_factory=lambda aid: VoipmsWizardProviderRepository(client),
+    )
+    service._client = client  # type: ignore[attr-defined]  # test handle
+    return service
 
 
 def _mock_balance(balance: str = "50.00"):
@@ -114,15 +114,16 @@ class TestConnectAccount:
         service = _make_service(session)
         await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.FULL)
 
-        # Mock VoIP.ms calls
+        # Mock VoIP.ms calls (via the from-credentials provider repo)
         mock_client = AsyncMock()
         mock_client.get_balance.return_value = _mock_balance("50.00")
         mock_client.get_ip.return_value = _mock_ip()
         mock_client.close = AsyncMock()
 
-        with patch(
-            "app.services.wizard.VoipMsClient",
-            return_value=mock_client,
+        with patch.object(
+            VoipmsWizardProviderRepository,
+            "from_credentials",
+            return_value=VoipmsWizardProviderRepository(mock_client),
         ):
             result = await service.connect_account(
                 USER_ID, ACCOUNT_ID, "test@example.com", "api_pass"
@@ -148,9 +149,10 @@ class TestConnectAccount:
         mock_client.get_ip.return_value = _mock_ip()
         mock_client.close = AsyncMock()
 
-        with patch(
-            "app.services.wizard.VoipMsClient",
-            return_value=mock_client,
+        with patch.object(
+            VoipmsWizardProviderRepository,
+            "from_credentials",
+            return_value=VoipmsWizardProviderRepository(mock_client),
         ):
             result = await service.connect_account(
                 USER_ID, ACCOUNT_ID, "test@example.com", "api_pass"
@@ -198,8 +200,8 @@ class TestPurchaseNumber:
 
         with patch.object(
             service,
-            "_get_client",
-            return_value=mock_client,
+            "_provider_factory",
+            return_value=VoipmsWizardProviderRepository(mock_client),
         ):
             result = await service.purchase_number(
                 USER_ID,
@@ -225,6 +227,49 @@ class TestPurchaseNumber:
         assert phones[0].sub_account_name == "kitchen_100000"
         assert phones[0].pop_server == "atlanta1.voip.ms"
         assert phones[0].status == PhoneStatus.PROVISIONING
+
+    @pytest.mark.asyncio
+    async def test_callerid_status_failure_does_not_fail_purchase(self, session):
+        """The post-purchase CallerID set is best-effort: a status-specific
+        provider failure there must NOT fail the purchase (the DID is already
+        persisted) — it is swallowed and logged."""
+        from app.encryption import encrypt
+
+        service = _make_service(session)
+        await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.HAS_HARDWARE)
+        service._account_repo.create(ACCOUNT_ID, "test@example.com", encrypt("pass"))
+        ws = service._wizard_repo.get_active_session(USER_ID)
+        service._wizard_repo.advance_step(
+            ws.id,
+            WizardStep.SUB_ACCOUNT,
+            step_data={
+                "sub_account_name": "kitchen_100000",
+                "sub_account_id": "555",
+                "encrypted_sub_account_password": encrypt("subpass"),
+                "pop_server": "atlanta1.voip.ms",
+                "server_pop": "atlanta1",
+            },
+        )
+        service._wizard_repo.set_current_step(ws.id, WizardStep.DID_PURCHASE)
+        session.commit()
+
+        service._client.get_balance = AsyncMock(return_value=_mock_balance("50.00"))
+        service._client.order_did = AsyncMock(
+            return_value=VoipMsOrderDIDResponse(
+                status="success", did="3035551234", order_id="99"
+            )
+        )
+        # CallerID set fails with a status-specific error → must be swallowed
+        service._client.set_sub_account = AsyncMock(
+            side_effect=VoipMsError(status="invalid_credentials")
+        )
+
+        result = await service.purchase_number(
+            USER_ID, ACCOUNT_ID, "3035551234", BillingType.PER_MINUTE, "Kitchen"
+        )
+
+        assert result.did == "3035551234"  # purchase succeeded despite CallerID fail
+        assert len(service._phone_repo.get_by_account(ACCOUNT_ID)) == 1
 
 
 class TestCompleteWizard:
@@ -321,7 +366,11 @@ class TestCancelWizard:
         mock_client.del_sub_account = AsyncMock()
         mock_client.close = AsyncMock()
 
-        with patch.object(service, "_get_client", return_value=mock_client):
+        with patch.object(
+            service,
+            "_provider_factory",
+            return_value=VoipmsWizardProviderRepository(mock_client),
+        ):
             await service.cancel_wizard(USER_ID, ACCOUNT_ID)
 
         mock_client.del_sub_account.assert_awaited_once_with(id="999")
@@ -389,10 +438,42 @@ class TestCancelWizard:
         )
         mock_client.close = AsyncMock()
 
-        with patch.object(service, "_get_client", return_value=mock_client):
+        with patch.object(
+            service,
+            "_provider_factory",
+            return_value=VoipmsWizardProviderRepository(mock_client),
+        ):
             await service.cancel_wizard(USER_ID, ACCOUNT_ID)
 
         # Session should still be deactivated
+        with pytest.raises(NoActiveSessionError):
+            await service.get_status(USER_ID, ACCOUNT_ID)
+
+    @pytest.mark.asyncio
+    async def test_cancel_swallows_status_specific_delete_error(self, session):
+        """A status-specific provider failure on delete (e.g. invalid_credentials
+        → InvalidCredentialsError) must still be swallowed so cancel completes —
+        not escape and leave the session active."""
+        from app.encryption import encrypt
+
+        service = _make_service(session)
+        await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.HAS_HARDWARE)
+        service._account_repo.create(ACCOUNT_ID, "test@example.com", encrypt("pass"))
+        ws = service._wizard_repo.get_active_session(USER_ID)
+        service._wizard_repo.advance_step(
+            ws.id,
+            WizardStep.SUB_ACCOUNT,
+            step_data={"sub_account_id": "999"},
+        )
+        service._wizard_repo.set_current_step(ws.id, WizardStep.SUB_ACCOUNT)
+        session.commit()
+
+        service._client.del_sub_account = AsyncMock(
+            side_effect=VoipMsError(status="invalid_credentials")
+        )
+
+        await service.cancel_wizard(USER_ID, ACCOUNT_ID)
+
         with pytest.raises(NoActiveSessionError):
             await service.get_status(USER_ID, ACCOUNT_ID)
 
@@ -420,6 +501,83 @@ class TestContinueAccountStep:
 
         with pytest.raises(AccountNotConnectedError):
             await service.continue_account_step(USER_ID, ACCOUNT_ID)
+
+
+class TestConfigureE911:
+    @pytest.mark.asyncio
+    async def test_provision_status_failure_becomes_e911_provisioning_error(
+        self, session
+    ):
+        """A status-specific provision failure (e.g. no_provision) must surface
+        as E911ProvisioningError (502), not leak out as a 422 — validation has
+        already passed at this point."""
+        from app.encryption import encrypt
+
+        service = _make_service(session)
+        await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.FULL)
+        service._account_repo.create(ACCOUNT_ID, "u@example.com", encrypt("p"))
+        phone = service._phone_repo.create(
+            ACCOUNT_ID, "3035551234", BillingType.PER_MINUTE
+        )
+        ws = service._wizard_repo.get_active_session(USER_ID)
+        service._wizard_repo.update_phone_id(ws.id, phone.id)
+        service._wizard_repo.set_current_step(ws.id, WizardStep.E911_SETUP)
+        session.commit()
+
+        service._client.e911_validate = AsyncMock()  # validation passes
+        service._client.e911_provision = AsyncMock(
+            side_effect=VoipMsError(status="no_provision")
+        )
+
+        addr = ConfigureE911Request(
+            full_name="A B",
+            street_number="1",
+            street_name="Main St",
+            city="Denver",
+            state="CO",
+            zip_code="80202",
+            email="a@b.com",
+            address_type="residential",
+        )
+        with pytest.raises(E911ProvisioningError):
+            await service.configure_e911(USER_ID, ACCOUNT_ID, addr)
+
+
+class TestCreateSubAccountRetry:
+    @pytest.mark.asyncio
+    async def test_retry_exhausted_raises_username_taken(self, session):
+        """When all attempts collide on a taken username, the error propagates
+        (the router maps it to 502)."""
+        from app.encryption import encrypt
+
+        service = _make_service(session)
+        await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.FULL)
+        service._account_repo.create(ACCOUNT_ID, "u@example.com", encrypt("p"))
+        ws = service._wizard_repo.get_active_session(USER_ID)
+        service._wizard_repo.set_current_step(ws.id, WizardStep.SUB_ACCOUNT)
+        session.commit()
+
+        service._client.get_servers_info = AsyncMock(
+            return_value=VoipMsServersInfoResponse(
+                status="success",
+                servers=[
+                    VoipMsServerInfo(
+                        server_hostname="atlanta1.voip.ms",
+                        server_name="Atlanta",
+                        server_pop="3",
+                        server_recommended="yes",
+                    )
+                ],
+            )
+        )
+        service._client.create_sub_account = AsyncMock(
+            side_effect=VoipMsError(status="used_username")
+        )
+
+        with pytest.raises(SubAccountUsernameTakenError):
+            await service.create_sub_account(USER_ID, ACCOUNT_ID)
+        # All 3 attempts were made
+        assert service._client.create_sub_account.await_count == 3
 
 
 class TestAutoAdvanceRemoved:

@@ -8,14 +8,19 @@ from app.main import app
 from app.models.wizard import (
     AccountConnectionResponse,
     AccountNotConnectedError,
+    E911NotActivatableError,
+    InvalidCredentialsError,
+    IpNotWhitelistedError,
     NoActiveSessionError,
     PhoneStatus,
+    SubAccountUsernameTakenError,
     WizardCompleteResponse,
     WizardNotCancellableError,
     WizardPath,
     WizardStatusResponse,
     WizardStep,
 )
+from app.repositories.protocols import ProviderLookupError
 from tests.conftest import CSRF_HEADERS
 
 
@@ -114,6 +119,50 @@ class TestConnectAccount:
         )
         assert resp.status_code == 200
         assert resp.json()["connected"] is True
+
+    def _post_connect(self, mock_cls, error):
+        svc = AsyncMock()
+        svc.connect_account = AsyncMock(side_effect=error)
+        mock_cls.return_value = svc
+        return client.post(
+            f"{BASE}/connect-account",
+            json={"api_username": "u@example.com", "api_password": "p"},
+            headers=CSRF_HEADERS,
+        )
+
+    @patch("app.routers.wizard.WizardService")
+    def test_401_invalid_credentials(self, mock_cls):
+        resp = self._post_connect(mock_cls, InvalidCredentialsError())
+        assert resp.status_code == 401
+
+    @patch("app.routers.wizard.WizardService")
+    def test_502_ip_not_whitelisted(self, mock_cls):
+        resp = self._post_connect(mock_cls, IpNotWhitelistedError())
+        assert resp.status_code == 502
+        assert "whitelisted" in resp.json()["detail"]
+
+    @patch("app.routers.wizard.WizardService")
+    def test_504_on_timeout(self, mock_cls):
+        resp = self._post_connect(mock_cls, ProviderLookupError("timeout"))
+        assert resp.status_code == 504
+
+    @patch("app.routers.wizard.WizardService")
+    def test_502_on_generic_provider_error(self, mock_cls):
+        resp = self._post_connect(mock_cls, ProviderLookupError("upstream"))
+        assert resp.status_code == 502
+
+    @patch("app.routers.wizard.WizardService")
+    def test_422_e911_not_activatable(self, mock_cls):
+        # The context manager maps E911NotActivatableError → 422 regardless of
+        # which provider call raised it.
+        resp = self._post_connect(mock_cls, E911NotActivatableError())
+        assert resp.status_code == 422
+
+    @patch("app.routers.wizard.WizardService")
+    def test_502_sub_account_username_exhausted(self, mock_cls):
+        # An exhausted sub-account username retry surfaces as a generic 502.
+        resp = self._post_connect(mock_cls, SubAccountUsernameTakenError())
+        assert resp.status_code == 502
 
 
 # --- POST /complete ---
