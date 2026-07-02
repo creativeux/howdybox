@@ -21,8 +21,8 @@ from app.models.snapshot import (
     SnapshotSummary,
 )
 from app.repositories.parental_controls import ParentalControlsRepository
-from app.repositories.snapshot import SnapshotRepository
-from app.repositories.voipms_routing import extract_sub_account_from_routing
+from app.repositories.voipms.routing import extract_sub_account_from_routing
+from app.repositories.voipms.snapshot import SnapshotRepository
 
 logger = logging.getLogger(__name__)
 

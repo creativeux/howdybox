@@ -10,8 +10,8 @@ from app.db import get_session
 from app.encryption import decrypt
 from app.jwt import decode_access_token
 from app.models.account import AccountMembership
-from app.models.wizard import AccountNotConnectedError, Phone, VoipmsAccount
-from app.repositories.voipms_account import VoipmsAccountRepository
+from app.models.wizard import AccountNotConnectedError, Phone, VoipMsAccount
+from app.repositories.voipms.account import VoipMsAccountRepository
 
 
 def get_current_user_id(request: Request) -> uuid.UUID:
@@ -58,7 +58,7 @@ def get_voipms_client(session: Session, account_id: uuid.UUID) -> VoipMsClient:
     For accounts with multiple VoIP.ms credential sets, returns the first one.
     Use get_voipms_client_for_phone() when you need the client for a specific phone.
     """
-    repo = VoipmsAccountRepository(session)
+    repo = VoipMsAccountRepository(session)
     account = repo.get_by_account(account_id)
     if account is None:
         raise AccountNotConnectedError()
@@ -76,7 +76,7 @@ def get_voipms_client_for_phone(
         select(Phone).where(Phone.did == did, Phone.account_id == account_id)
     ).first()
     if phone and phone.voipms_account_id:
-        voipms_acct = session.get(VoipmsAccount, phone.voipms_account_id)
+        voipms_acct = session.get(VoipMsAccount, phone.voipms_account_id)
         if voipms_acct:
             password = decrypt(voipms_acct.encrypted_api_password)
             return VoipMsClient(voipms_acct.api_username, password)

@@ -1,6 +1,6 @@
 """Tests for parental controls anomaly checks in snapshot repository."""
 
-from app.repositories.snapshot import (
+from app.repositories.voipms.snapshot import (
     _check_missing_filtering_rules,
     _check_missing_time_conditions,
     _check_routing_config_drift,

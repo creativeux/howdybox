@@ -1,3 +1,13 @@
+"""VoIP.ms diagnostic snapshot — the documented exemption from the translator ABC.
+
+Unlike the provider-scoped translators here, the snapshot deliberately captures
+VoIP.ms's *verbatim* API state (it consumes the raw ``VoipMs*Response`` shapes) so
+diagnostics can inspect the actual provider config. It is therefore intentionally
+VoIP.ms-specific and does NOT implement a provider-agnostic ABC. It lives under
+``repositories/voipms/`` for that reason, flagged here so it isn't mistaken for a
+normal translator.
+"""
+
 import logging
 from decimal import Decimal, InvalidOperation
 from typing import Any
