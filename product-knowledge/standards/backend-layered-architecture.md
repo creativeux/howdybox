@@ -113,15 +113,14 @@ provider verbs.
 ## Migration note
 
 This standard was revised (2026-06-28) from an earlier "service owns I/O /
-repository is a stateless translator" model. The rollout is being completed in
-waves (`specs/2026-06-29_feature_providerScopedRollout/`): CDR was the reference;
-Wave 1 migrated **balance**, the **line directory** (formerly the voipms-account
-service), and **diagnostics**; Wave 2 migrated **remediation** (the first write
-command, `ensure_max_expiry`); Wave 3a migrated **parental controls** (thin
-provider commands over `VoipMsParentalControlsRepository`; the service keeps the
-routing orchestration). The only pair not yet migrated is **wizard**. Note: the
-diagnostics **snapshot** deliberately consumes the raw client (it captures
-verbatim API state) and is **exempt** from routing through a translating
+repository is a stateless translator" model. The rollout is **complete**
+(`specs/2026-06-29_feature_providerScopedRollout/`): CDR (reference), then Wave 1
+(**balance**, **line directory**, **diagnostics**), Wave 2 (**remediation** —
+first write command), Wave 3a (**parental controls** — thin commands), and
+Wave 3b (**wizard** — provider factory + from-credentials variant). Every
+service/repository pair now follows the provider-scoped model. The **only**
+exemption is the diagnostics **snapshot**, which deliberately consumes the raw
+client (it captures verbatim API state) and is not routed through a translating
 repository.
 
 > Thin-command variant (parental controls): when the provider choreography is

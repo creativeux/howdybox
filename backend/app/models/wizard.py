@@ -335,6 +335,32 @@ class DIDNotAvailableError(Exception):
         super().__init__("That number is no longer available.")
 
 
+class SubAccountUsernameTakenError(Exception):
+    """The requested sub-account username is already in use on the provider.
+
+    Raised by the provider repository so the service can retry with a fresh name.
+    """
+
+
+class InvalidCredentialsError(Exception):
+    """The provider rejected the API credentials (maps to 401)."""
+
+
+class IpNotWhitelistedError(Exception):
+    """The server's IP is not whitelisted with the provider (maps to 502)."""
+
+
+class E911NotActivatableError(Exception):
+    """The provider could not activate E911 for the address (maps to 422)."""
+
+
+class SubAccountCreateResult(BaseModel):
+    """Provider-agnostic result of creating a sub-account."""
+
+    id: str
+    account: str
+
+
 class E911ProvisioningError(Exception):
     def __init__(self, message: str = "") -> None:
         self.message = message
