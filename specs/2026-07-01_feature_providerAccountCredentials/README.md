@@ -126,7 +126,41 @@ improvement. Standard doc gained a "Provider credentials" section + updated
 "Adding a provider" (new provider = enum value + credential value object, no
 schema migration).
 
+## Verification (2026-07-01)
+
+Ran `/glados:verify-feature` — a **fresh, context-isolated evaluator** (no
+implementation knowledge) read the brief, ran the gate + migration round-trip,
+and independently scrutinized migration correctness, behavior preservation, the
+single-FK design, and compliance. Result in `evaluation.md`.
+
+**Verdict: PASS** — all 7 acceptance criteria met, 4 standards satisfied, gate
+green (ruff clean; 754 tests; migration round-trip 2/2). Independently confirmed:
+id-reuse so the Phone FK backfill is an id copy; symmetric downgrade (recreates
+`voipms_account` with the same non-unique index); backfill aborts loudly on a
+decrypt failure; single `provider_account_id` FK (not polymorphic); consumers
+build the identical client; no surviving plaintext credential column; no cred
+logging.
+
+Non-blocking notes acted on:
+1. **`migrate_account_resources` was untested** (pre-existing gap; now touches
+   `ProviderAccount`) → added `test_account_repository.py::TestMigrateAccountResources`
+   asserting the account-merge moves ProviderAccount + Phone rows and preserves
+   the FK link. (755 tests now.)
+2. Postgres native-uuid path exercised only on SQLite in CI — accepted (standard
+   pattern; low risk).
+3. Migration depends on `ENCRYPTION_KEY` at run time — documented in the
+   migration docstring + spec.
+
+### Retrospection / Test sync
+- **Spec alignment**: implementation matches `spec.md`; the "no re-encryption"
+  optimism was already corrected in-spec during implementation (the reshape
+  requires decrypt→re-encrypt). No further divergence.
+- **Standards audit**: no `voipms_account`/`VoipMsAccount` references remain in
+  `product-knowledge/standards/`; the "Provider credentials" + "Adding a provider"
+  sections are current.
+- **Test sync**: no stale refs; all new `ProviderAccountRepository` methods
+  covered; account-merge sibling gap closed. Full suite + ruff green.
+
 ## Handoff
 
-Implemented + gate green. Ready to commit + PR. `/glados:verify-feature` optional.
-Foundation-only — no second provider is added.
+Verified PASS. Ready to commit + push + PR. Foundation-only — no second provider.
