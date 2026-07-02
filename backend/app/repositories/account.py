@@ -10,9 +10,10 @@ from app.models.account import (
     AccountMembership,
     InvitationStatus,
 )
+from app.models.provider import ProviderAccount
 from app.models.snapshot import DiagnosticSnapshot
 from app.models.user import User
-from app.models.wizard import Phone, VoipMsAccount
+from app.models.wizard import Phone
 
 
 class AccountRepository:
@@ -163,18 +164,18 @@ class AccountRepository:
         from_account_id: uuid.UUID,
         to_account_id: uuid.UUID,
     ) -> None:
-        """Move VoIP.ms creds, phones, and snapshots between accounts.
+        """Move provider creds, phones, and snapshots between accounts.
 
-        VoipMsAccount records move as-is (accounts can have multiple).
-        Phones keep their voipms_account_id FK so they stay linked to
+        ProviderAccount records move as-is (accounts can have multiple).
+        Phones keep their provider_account_id FK so they stay linked to
         the correct credentials.
         """
-        voipms_accounts = self._session.exec(
-            select(VoipMsAccount).where(VoipMsAccount.account_id == from_account_id)
+        provider_accounts = self._session.exec(
+            select(ProviderAccount).where(ProviderAccount.account_id == from_account_id)
         ).all()
-        for va in voipms_accounts:
-            va.account_id = to_account_id
-            self._session.add(va)
+        for pa in provider_accounts:
+            pa.account_id = to_account_id
+            self._session.add(pa)
 
         phones = self._session.exec(
             select(Phone).where(Phone.account_id == from_account_id)
