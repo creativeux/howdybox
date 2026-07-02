@@ -7,6 +7,7 @@ disposition filtering, stats, response assembly).
 
 import logging
 from collections import Counter
+from collections.abc import Mapping
 from datetime import date, timedelta
 
 from app.duration import format_duration
@@ -18,6 +19,7 @@ from app.models.cdr import (
     CallStats,
     TopCaller,
 )
+from app.phone import phone_match_key
 from app.repositories.protocols import CdrRepository
 
 logger = logging.getLogger(__name__)
@@ -25,7 +27,23 @@ logger = logging.getLogger(__name__)
 _DEFAULT_LOOKBACK_DAYS = 7
 
 
-def compute_stats(calls: list[CallRecord], top_n: int = 5) -> CallStats:
+def _match_name(
+    phone_number: str, contact_names: Mapping[str, str] | None
+) -> str | None:
+    """Resolve a phone number to a saved contact's display name, or ``None``."""
+    if not contact_names:
+        return None
+    key = phone_match_key(phone_number)
+    if key is None:
+        return None
+    return contact_names.get(key)
+
+
+def compute_stats(
+    calls: list[CallRecord],
+    top_n: int = 5,
+    contact_names: Mapping[str, str] | None = None,
+) -> CallStats:
     incoming = sum(1 for c in calls if c.direction == CallDirection.INCOMING)
     outgoing = sum(1 for c in calls if c.direction == CallDirection.OUTGOING)
     missed = sum(1 for c in calls if c.disposition == CallDisposition.MISSED)
@@ -35,7 +53,11 @@ def compute_stats(calls: list[CallRecord], top_n: int = 5) -> CallStats:
     for c in calls:
         counter[c.phone_number] += 1
     top_callers = [
-        TopCaller(phone_number=num, contact_name=None, call_count=count)
+        TopCaller(
+            phone_number=num,
+            contact_name=_match_name(num, contact_names),
+            call_count=count,
+        )
         for num, count in counter.most_common(top_n)
     ]
 
@@ -63,6 +85,7 @@ class CDRService:
         date_to: str | None = None,
         disposition_filter: CallDisposition | None = None,
         did: str | None = None,
+        contact_names: Mapping[str, str] | None = None,
     ) -> CallLogResponse:
         today = date.today()
         if date_from is None:
@@ -75,7 +98,11 @@ class CDRService:
         )
         calls.sort(key=lambda c: c.date, reverse=True)
 
-        stats = compute_stats(calls)
+        if contact_names:
+            for call in calls:
+                call.contact_name = _match_name(call.phone_number, contact_names)
+
+        stats = compute_stats(calls, contact_names=contact_names)
 
         if disposition_filter is not None:
             filtered = [c for c in calls if c.disposition == disposition_filter]

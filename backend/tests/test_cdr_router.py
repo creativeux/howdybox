@@ -145,3 +145,38 @@ class TestGetCallsErrors:
             params={"date_from": "2026-03-01", "date_to": "2026-03-04"},
         )
         mock_service.close.assert_awaited_once()
+
+
+class TestContactNameWiring:
+    @patch("app.routers.cdr.ContactDirectoryService")
+    @patch("app.routers.cdr.CDRService")
+    def test_contact_name_map_passed_when_did_present(self, mock_cls, mock_repo_cls):
+        mock_service = AsyncMock()
+        mock_service.get_call_log = AsyncMock(return_value=_empty_response())
+        mock_cls.return_value = mock_service
+        mock_repo_cls.return_value.contact_name_map.return_value = {
+            "5559876543": "Grandma"
+        }
+
+        response = client.get("/api/calls", params={"did": "5551234567"})
+
+        assert response.status_code == 200
+        mock_repo_cls.return_value.contact_name_map.assert_called_once_with(
+            "5551234567"
+        )
+        _, kwargs = mock_service.get_call_log.call_args
+        assert kwargs["contact_names"] == {"5559876543": "Grandma"}
+
+    @patch("app.routers.cdr.ContactDirectoryService")
+    @patch("app.routers.cdr.CDRService")
+    def test_no_contact_lookup_without_did(self, mock_cls, mock_repo_cls):
+        mock_service = AsyncMock()
+        mock_service.get_call_log = AsyncMock(return_value=_empty_response())
+        mock_cls.return_value = mock_service
+
+        response = client.get("/api/calls")
+
+        assert response.status_code == 200
+        mock_repo_cls.assert_not_called()
+        _, kwargs = mock_service.get_call_log.call_args
+        assert kwargs["contact_names"] == {}

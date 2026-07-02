@@ -50,8 +50,9 @@ function parseCallerName(callerId: string): string | null {
 }
 
 export function callerDisplay(call: CallRecord): string | null {
+  // A matched saved contact applies to any direction (e.g. an outgoing call to
+  // Grandma). The caller-id CNAM fallback is only meaningful for incoming calls.
+  if (call.contact_name) return call.contact_name;
   if (call.direction !== "incoming") return null;
-  const name = call.contact_name || parseCallerName(call.caller_id);
-  if (!name) return null;
-  return name;
+  return parseCallerName(call.caller_id);
 }
