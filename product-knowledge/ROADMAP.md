@@ -96,5 +96,5 @@ Ideas for later exploration, not committed to a timeline.
 - **Hardware kit bundling**: Pre-configured ATA + curated vintage phone, shipped ready to plug in
 - **Mobile companion app**: Push notifications, remote management, quick whitelist additions
 - **Nomorobo deep integration**: Real-time spam database, automatic blocking updates
-- **Multi-provider support**: Beyond VoIP.ms — support for other SIP providers
+- **Multi-provider support**: Beyond VoIP.ms — support for other SIP providers. _Foundations laid_: the provider-scoped repository layering (2026-06) and the generic `provider_account` credential table (2026-07) mean a second provider = a new client + repositories + `Provider` enum value + credential value object, with **no schema migration**. Remaining is the second provider's actual client/repos and provider selection in the UI/DI.
 - **Community marketplace**: Curated vintage phone listings, setup guides contributed by users
