@@ -1,5 +1,6 @@
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
@@ -27,7 +28,7 @@ from app.models.diagnostics import (
     VoipMsVoicemailsResponse,
 )
 from app.models.snapshot import DiagnosticSnapshot, SnapshotData, SnapshotStatus
-from app.services.snapshot import SnapshotService
+from app.services.snapshot import _MAX_READ_ATTEMPTS, SnapshotService
 
 
 @pytest.fixture
@@ -202,6 +203,62 @@ async def test_capture_partial_errors_still_complete(db_session):
     report = events[-1]
     assert report.status == SnapshotStatus.COMPLETE
     assert "server_info" in report.collection_errors
+
+
+@pytest.mark.asyncio
+async def test_capture_retries_read_on_timeout(db_session):
+    """A read that times out then succeeds is retried, not surfaced as error."""
+    mock_client = _mock_client()
+    # First call times out, second succeeds (VoIP.ms is often transiently slow).
+    mock_client.get_disas.side_effect = [
+        httpx.ReadTimeout("slow"),
+        VoipMsDISAsResponse(status="no_disa"),
+    ]
+    service = SnapshotService(db_session, mock_client)
+
+    events = []
+    async for event in service.capture(account="test_sub"):
+        events.append(event)
+
+    report = events[-1]
+    assert report.status == SnapshotStatus.COMPLETE
+    assert "disas" not in report.collection_errors
+    assert mock_client.get_disas.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_capture_surfaces_error_after_retries_exhausted(db_session):
+    """A read that always times out is retried to the limit, then flagged."""
+    mock_client = _mock_client()
+    mock_client.get_disas.side_effect = httpx.ReadTimeout("always slow")
+    service = SnapshotService(db_session, mock_client)
+
+    events = []
+    async for event in service.capture(account="test_sub"):
+        events.append(event)
+
+    report = events[-1]
+    # DISA is non-critical, so the snapshot still completes with an isolated error.
+    assert report.status == SnapshotStatus.COMPLETE
+    assert "disas" in report.collection_errors
+    assert mock_client.get_disas.call_count == _MAX_READ_ATTEMPTS
+
+
+@pytest.mark.asyncio
+async def test_capture_does_not_retry_non_timeout(db_session):
+    """Only timeouts are retried; other errors surface on the first attempt."""
+    mock_client = _mock_client()
+    mock_client.get_disas.side_effect = RuntimeError("boom")
+    service = SnapshotService(db_session, mock_client)
+
+    events = []
+    async for event in service.capture(account="test_sub"):
+        events.append(event)
+
+    report = events[-1]
+    assert report.status == SnapshotStatus.COMPLETE
+    assert "disas" in report.collection_errors
+    assert mock_client.get_disas.call_count == 1
 
 
 def test_list_snapshots(db_session):
