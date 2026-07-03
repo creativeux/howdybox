@@ -49,7 +49,9 @@ def _to_reference_hhmm_str(hhmm: str, tz_name: str) -> str:
     try:
         hour, minute = (int(part) for part in hhmm.split(":", 1))
         ref_h, ref_m = to_reference_hhmm(time(hour, minute), tz_name)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, AttributeError):
+        # Non-"HH:MM" input (bad format, or a non-str like None) is returned
+        # verbatim; it won't coincidentally match a converted TC string.
         return hhmm
     return f"{ref_h:02d}:{ref_m:02d}"
 
@@ -519,8 +521,11 @@ def _check_tc_schedule_mismatch(
         tc_end = f"{eh}:{em}"
         if db_start_ref != tc_start or db_end_ref != tc_end:
             mismatches.append(
+                # DB values shown converted to Eastern (→ET) so they compare
+                # directly with VoIP.ms; the raw DB row stores line-local hours.
                 f"{sched.get('schedule_type', '?')}: "
-                f"DB={db_start_ref}-{db_end_ref}, VoIP.ms={tc_start}-{tc_end}"
+                f"DB(→ET)={db_start_ref}-{db_end_ref}, "
+                f"VoIP.ms={tc_start}-{tc_end}"
             )
 
     if mismatches:

@@ -376,3 +376,56 @@ class TestTcScheduleMismatch:
         assert flag.id == "tc_schedule_mismatch"
         # Detail reports the converted (reference-clock) DB value, not raw local.
         assert "09:00" in flag.detail
+
+    def test_half_hour_offset_zone_converts_minutes_no_flag(self):
+        # Newfoundland is a stable Eastern+1:30, so the conversion must carry
+        # minutes: 07:00 -> 05:30 ET, 20:30 -> 19:00 ET. A regression that
+        # dropped minutes would shift these and falsely flag.
+        ctx = _pc_context(
+            timezone="America/St_Johns",
+            schedules=[
+                {
+                    "schedule_type": "weekday",
+                    "voipms_tc_id": "10",
+                    "active_start": "07:00",
+                    "active_end": "20:30",
+                }
+            ],
+        )
+        data = _base_data()
+        data["time_conditions"] = [
+            {
+                "timecondition": "10",
+                "starthour": "5",
+                "startminute": "30",
+                "endhour": "19",
+                "endminute": "0",
+            }
+        ]
+        assert _check_tc_schedule_mismatch(data, ctx) is None
+
+    def test_blank_timezone_falls_back_to_eastern_identity(self):
+        # A blank/missing timezone must degrade to an identity conversion so
+        # Eastern lines (and pre-fix contexts) are never falsely flagged.
+        ctx = _pc_context(
+            timezone="",
+            schedules=[
+                {
+                    "schedule_type": "weekday",
+                    "voipms_tc_id": "10",
+                    "active_start": "08:00",
+                    "active_end": "20:00",
+                }
+            ],
+        )
+        data = _base_data()
+        data["time_conditions"] = [
+            {
+                "timecondition": "10",
+                "starthour": "8",
+                "startminute": "0",
+                "endhour": "20",
+                "endminute": "0",
+            }
+        ]
+        assert _check_tc_schedule_mismatch(data, ctx) is None
