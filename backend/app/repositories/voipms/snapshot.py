@@ -9,6 +9,7 @@ normal translator.
 """
 
 import logging
+from datetime import time
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -33,8 +34,24 @@ from app.models.diagnostics import (
     VoipMsVoicemailsResponse,
 )
 from app.models.snapshot import AnomalyFlag, AnomalySeverity, SnapshotData
+from app.schedule_timezone import VOIPMS_REFERENCE_TZ, to_reference_hhmm
 
 logger = logging.getLogger(__name__)
+
+
+def _to_reference_hhmm_str(hhmm: str, tz_name: str) -> str:
+    """Convert an ``HH:MM`` line-local time to the VoIP.ms reference clock.
+
+    Mirrors the schedule push path so the mismatch check compares like with
+    like. Malformed input is returned unchanged rather than raising, so a
+    diagnostic never fails on unexpected stored data.
+    """
+    try:
+        hour, minute = (int(part) for part in hhmm.split(":", 1))
+        ref_h, ref_m = to_reference_hhmm(time(hour, minute), tz_name)
+    except (ValueError, TypeError):
+        return hhmm
+    return f"{ref_h:02d}:{ref_m:02d}"
 
 
 # --- Anomaly check functions ---
@@ -477,6 +494,12 @@ def _check_tc_schedule_mismatch(
     api_tcs = data.get("time_conditions", [])
     tc_map = {t.get("timecondition", ""): t for t in api_tcs}
 
+    # VoIP.ms enforces Time Conditions in its US-Eastern reference clock, so the
+    # push path converts the line-local DB window to that clock before writing.
+    # Convert the same way here, otherwise a non-Eastern line always looks
+    # mismatched by its UTC offset (e.g. a Mountain line reads +2h). See CD-006.
+    tz_name = pc_context.get("timezone", "") or VOIPMS_REFERENCE_TZ
+
     mismatches = []
     for sched in schedules:
         tc_id = sched.get("voipms_tc_id", "")
@@ -485,6 +508,8 @@ def _check_tc_schedule_mismatch(
         tc = tc_map[tc_id]
         db_start = sched.get("active_start", "")
         db_end = sched.get("active_end", "")
+        db_start_ref = _to_reference_hhmm_str(db_start, tz_name)
+        db_end_ref = _to_reference_hhmm_str(db_end, tz_name)
         # Compare start hour:minute
         sh = tc.get("starthour", "").zfill(2)
         sm = tc.get("startminute", "").zfill(2)
@@ -492,10 +517,10 @@ def _check_tc_schedule_mismatch(
         em = tc.get("endminute", "").zfill(2)
         tc_start = f"{sh}:{sm}"
         tc_end = f"{eh}:{em}"
-        if db_start != tc_start or db_end != tc_end:
+        if db_start_ref != tc_start or db_end_ref != tc_end:
             mismatches.append(
                 f"{sched.get('schedule_type', '?')}: "
-                f"DB={db_start}-{db_end}, VoIP.ms={tc_start}-{tc_end}"
+                f"DB={db_start_ref}-{db_end_ref}, VoIP.ms={tc_start}-{tc_end}"
             )
 
     if mismatches:

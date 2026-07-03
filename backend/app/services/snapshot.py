@@ -69,6 +69,7 @@ class SnapshotService:
                 "sub_account_id": controls.sub_account_id,
                 "allow_all_callers": controls.allow_all_callers,
                 "after_hours_action": str(controls.after_hours_action),
+                "timezone": controls.timezone,
                 "contacts": [
                     {
                         "phone_number": c.phone_number,
