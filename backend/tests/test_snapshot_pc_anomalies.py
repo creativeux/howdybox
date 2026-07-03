@@ -28,6 +28,7 @@ def _pc_context(
     allow_all: bool = False,
     sub_id: str = "100000_VoIP",
     vm_id: str = "100",
+    timezone: str = "America/New_York",
     contacts: list | None = None,
     schedules: list | None = None,
 ) -> dict:
@@ -37,6 +38,7 @@ def _pc_context(
         "voicemail_id": vm_id,
         "allow_all_callers": allow_all,
         "after_hours_action": "voicemail",
+        "timezone": timezone,
         "contacts": contacts or [],
         "schedules": schedules or [],
     }
@@ -317,3 +319,60 @@ class TestTcScheduleMismatch:
         data["time_conditions"] = []
         # TC not found → handled by missing_time_conditions, not here
         assert _check_tc_schedule_mismatch(data, ctx) is None
+
+    def test_mountain_line_shifted_tc_no_flag(self):
+        # A Mountain (America/Denver) line's DB window is stored line-local, but
+        # VoIP.ms enforces TCs in US Eastern — so the pushed TC is legitimately
+        # +2h. The check must convert before comparing and NOT flag this.
+        ctx = _pc_context(
+            timezone="America/Denver",
+            schedules=[
+                {
+                    "schedule_type": "weekday",
+                    "voipms_tc_id": "10",
+                    "active_start": "07:00",
+                    "active_end": "20:30",
+                }
+            ],
+        )
+        data = _base_data()
+        data["time_conditions"] = [
+            {
+                "timecondition": "10",
+                "starthour": "9",
+                "startminute": "0",
+                "endhour": "22",
+                "endminute": "30",
+            }
+        ]
+        assert _check_tc_schedule_mismatch(data, ctx) is None
+
+    def test_mountain_line_genuine_edit_flags(self):
+        # Same Mountain line, but the TC hours are NOT the expected +2h shift —
+        # a real out-of-band edit that should still be flagged.
+        ctx = _pc_context(
+            timezone="America/Denver",
+            schedules=[
+                {
+                    "schedule_type": "weekday",
+                    "voipms_tc_id": "10",
+                    "active_start": "07:00",
+                    "active_end": "20:30",
+                }
+            ],
+        )
+        data = _base_data()
+        data["time_conditions"] = [
+            {
+                "timecondition": "10",
+                "starthour": "11",
+                "startminute": "0",
+                "endhour": "22",
+                "endminute": "30",
+            }
+        ]
+        flag = _check_tc_schedule_mismatch(data, ctx)
+        assert flag is not None
+        assert flag.id == "tc_schedule_mismatch"
+        # Detail reports the converted (reference-clock) DB value, not raw local.
+        assert "09:00" in flag.detail
