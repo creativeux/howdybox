@@ -1,5 +1,6 @@
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
@@ -23,11 +24,12 @@ from app.models.diagnostics import (
     VoipMsSIPURIsResponse,
     VoipMsSubAccount,
     VoipMsSubAccountsResponse,
+    VoipMsTimeCondition,
     VoipMsTimeConditionsResponse,
     VoipMsVoicemailsResponse,
 )
 from app.models.snapshot import DiagnosticSnapshot, SnapshotData, SnapshotStatus
-from app.services.snapshot import SnapshotService
+from app.services.snapshot import _MAX_READ_ATTEMPTS, SnapshotService
 
 
 @pytest.fixture
@@ -202,6 +204,113 @@ async def test_capture_partial_errors_still_complete(db_session):
     report = events[-1]
     assert report.status == SnapshotStatus.COMPLETE
     assert "server_info" in report.collection_errors
+
+
+@pytest.mark.asyncio
+async def test_capture_retries_read_on_timeout(db_session):
+    """A read that times out then succeeds is retried, not surfaced as error."""
+    mock_client = _mock_client()
+    # First call times out, second succeeds (VoIP.ms is often transiently slow).
+    mock_client.get_disas.side_effect = [
+        httpx.ReadTimeout("slow"),
+        VoipMsDISAsResponse(status="no_disa"),
+    ]
+    service = SnapshotService(db_session, mock_client)
+
+    events = []
+    async for event in service.capture(account="test_sub"):
+        events.append(event)
+
+    report = events[-1]
+    assert report.status == SnapshotStatus.COMPLETE
+    assert "disas" not in report.collection_errors
+    assert mock_client.get_disas.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_capture_surfaces_error_after_retries_exhausted(db_session):
+    """A read that always times out is retried to the limit, then flagged."""
+    mock_client = _mock_client()
+    mock_client.get_disas.side_effect = httpx.ReadTimeout("always slow")
+    service = SnapshotService(db_session, mock_client)
+
+    events = []
+    async for event in service.capture(account="test_sub"):
+        events.append(event)
+
+    report = events[-1]
+    # DISA is non-critical, so the snapshot still completes with an isolated error.
+    assert report.status == SnapshotStatus.COMPLETE
+    assert "disas" in report.collection_errors
+    assert mock_client.get_disas.call_count == _MAX_READ_ATTEMPTS
+
+
+@pytest.mark.asyncio
+async def test_capture_does_not_retry_non_timeout(db_session):
+    """Only timeouts are retried; other errors surface on the first attempt."""
+    mock_client = _mock_client()
+    mock_client.get_disas.side_effect = RuntimeError("boom")
+    service = SnapshotService(db_session, mock_client)
+
+    events = []
+    async for event in service.capture(account="test_sub"):
+        events.append(event)
+
+    report = events[-1]
+    assert report.status == SnapshotStatus.COMPLETE
+    assert "disas" in report.collection_errors
+    assert mock_client.get_disas.call_count == 1
+
+
+@pytest.mark.asyncio
+async def test_capture_retries_critical_section_then_fails(db_session):
+    """Critical reads retry too; exhausting all of them still marks FAILED."""
+    mock_client = _mock_client()
+    # All three critical sections time out on every attempt.
+    mock_client.get_dids_info.side_effect = httpx.ReadTimeout("slow")
+    mock_client.get_sub_accounts.side_effect = httpx.ReadTimeout("slow")
+    mock_client.get_registration_status.side_effect = httpx.ReadTimeout("slow")
+    service = SnapshotService(db_session, mock_client)
+
+    events = []
+    async for event in service.capture(account="test_sub"):
+        events.append(event)
+
+    report = events[-1]
+    assert report.status == SnapshotStatus.FAILED
+    # Each critical read was retried to the limit before giving up.
+    assert mock_client.get_dids_info.call_count == _MAX_READ_ATTEMPTS
+    assert mock_client.get_sub_accounts.call_count == _MAX_READ_ATTEMPTS
+    assert mock_client.get_registration_status.call_count == _MAX_READ_ATTEMPTS
+
+
+@pytest.mark.asyncio
+async def test_resolve_sub_account_retries_time_conditions_on_timeout(db_session):
+    """The tc: sub-account resolution retries getTimeConditions on timeout."""
+    mock_client = _mock_client()
+    mock_client.get_time_conditions.side_effect = [
+        httpx.ReadTimeout("slow"),
+        VoipMsTimeConditionsResponse(
+            status="success",
+            timecondition=[
+                VoipMsTimeCondition(
+                    timecondition="10",
+                    routing_match="account:resolved_sub",
+                    routing_nomatch="sys:disconnected",
+                )
+            ],
+        ),
+    ]
+    service = SnapshotService(db_session, mock_client)
+    did_info = VoipMsDIDsInfoResponse(
+        status="success",
+        dids=[VoipMsDIDInfo(did="5551234567", routing="tc:10")],
+    )
+
+    resolved = await service._resolve_sub_account(did_info, "5551234567")
+
+    assert resolved == "resolved_sub"
+    assert mock_client.get_time_conditions.call_count == 2
 
 
 def test_list_snapshots(db_session):

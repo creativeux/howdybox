@@ -1,10 +1,11 @@
 import asyncio
 import logging
 import uuid
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from datetime import date, timedelta
 from typing import Any
 
+import httpx
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import Session, select
@@ -27,6 +28,12 @@ from app.repositories.voipms.snapshot import SnapshotRepository
 logger = logging.getLogger(__name__)
 
 CRITICAL_SECTIONS = {"did_config", "sub_account_config", "registration"}
+
+# VoIP.ms is frequently slow, so diagnostic reads time out intermittently. Every
+# call the snapshot makes is an idempotent read, so each one retries on timeout
+# in isolation rather than letting one slow section (e.g. getDISAs) surface an
+# error while its siblings proceed.
+_MAX_READ_ATTEMPTS = 3
 
 
 def _collect_raw(
@@ -119,8 +126,11 @@ class SnapshotService:
             return acct
         # Follow time condition branches
         if routing.startswith("tc:") and self._client is not None:
+            client = self._client
             try:
-                tc_result = await self._client.get_time_conditions()
+                tc_result = await self._retry_on_timeout(
+                    lambda: client.get_time_conditions()
+                )
                 tc_id = routing.removeprefix("tc:")
                 for tc in tc_result.timeconditions or []:
                     if tc.timecondition == tc_id:
@@ -136,6 +146,35 @@ class SnapshotService:
                 )
         return None
 
+    async def _retry_on_timeout[T](self, factory: Callable[[], Awaitable[T]]) -> T:
+        """Await a VoIP.ms read, retrying on timeout up to _MAX_READ_ATTEMPTS.
+
+        Only ``httpx.TimeoutException`` is retried, and only idempotent reads are
+        ever passed here, so a retry can never double-apply a mutation. Other
+        errors propagate on the first attempt unchanged.
+        """
+        for attempt in range(1, _MAX_READ_ATTEMPTS + 1):
+            try:
+                return await factory()
+            except httpx.TimeoutException:
+                if attempt == _MAX_READ_ATTEMPTS:
+                    raise
+                logger.warning(
+                    "VoIP.ms read timed out (attempt %d/%d); retrying",
+                    attempt,
+                    _MAX_READ_ATTEMPTS,
+                )
+        raise AssertionError("unreachable")  # loop either returns or raises
+
+    async def _gather_reads(
+        self, *factories: Callable[[], Awaitable[Any]]
+    ) -> list[Any]:
+        """gather() diagnostic reads, retrying each on timeout, never raising."""
+        return await asyncio.gather(
+            *(self._retry_on_timeout(f) for f in factories),
+            return_exceptions=True,
+        )
+
     async def capture(
         self,
         account: str | None = None,
@@ -145,6 +184,7 @@ class SnapshotService:
     ) -> AsyncGenerator[SnapshotProgress | SnapshotReport, None]:
         if self._client is None:
             raise RuntimeError("VoipMsClient required for capture()")
+        client = self._client
 
         # Empty string is an acceptable initial default — the snapshot
         # resolves the correct sub-account from DID routing in phase 1a.
@@ -170,9 +210,8 @@ class SnapshotService:
                 phase_number=1,
                 total_phases=4,
             )
-            did_info_result = await asyncio.gather(
-                self._client.get_dids_info(did=did),
-                return_exceptions=True,
+            did_info_result = await self._gather_reads(
+                lambda: client.get_dids_info(did=did),
             )
             did_info = did_info_result[0]
             _collect_raw(raw_data, "getDIDsInfo", did_info)
@@ -192,11 +231,10 @@ class SnapshotService:
 
             # Phase 1b: Sub-account, registration, servers (now with
             # correct sub-account)
-            phase1b = await asyncio.gather(
-                self._client.get_sub_accounts(account=sub_account),
-                self._client.get_registration_status(account=sub_account),
-                self._client.get_servers_info(),
-                return_exceptions=True,
+            phase1b = await self._gather_reads(
+                lambda: client.get_sub_accounts(account=sub_account),
+                lambda: client.get_registration_status(account=sub_account),
+                lambda: client.get_servers_info(),
             )
             sub_accounts = phase1b[0]
             registration = phase1b[1]
@@ -216,19 +254,18 @@ class SnapshotService:
             today = date.today()
             date_from = (today - timedelta(days=2)).isoformat()
             date_to = today.isoformat()
-            phase2 = await asyncio.gather(
-                self._client.get_cdr(
+            phase2 = await self._gather_reads(
+                lambda: client.get_cdr(
                     date_from=date_from,
                     date_to=date_to,
                     timezone=0,
                     calltype="incoming",
                 ),
-                self._client.get_cdr(
+                lambda: client.get_cdr(
                     date_from=date_from,
                     date_to=date_to,
                     timezone=0,
                 ),
-                return_exceptions=True,
             )
             cdr_inbound = phase2[0]
             cdr_all = phase2[1]
@@ -243,9 +280,8 @@ class SnapshotService:
                 phase_number=3,
                 total_phases=4,
             )
-            phase3 = await asyncio.gather(
-                self._client.get_balance_advanced(),
-                return_exceptions=True,
+            phase3 = await self._gather_reads(
+                lambda: client.get_balance_advanced(),
             )
             balance = phase3[0]
 
@@ -258,18 +294,17 @@ class SnapshotService:
                 phase_number=4,
                 total_phases=4,
             )
-            phase4 = await asyncio.gather(
-                self._client.get_caller_id_filtering(account=sub_account),
-                self._client.get_time_conditions(account=sub_account),
-                self._client.get_ring_groups(),
-                self._client.get_ivrs(),
-                self._client.get_forwardings(),
-                self._client.get_voicemails(),
-                self._client.get_call_huntings(),
-                self._client.get_queues(),
-                self._client.get_disas(),
-                self._client.get_sip_uris(),
-                return_exceptions=True,
+            phase4 = await self._gather_reads(
+                lambda: client.get_caller_id_filtering(account=sub_account),
+                lambda: client.get_time_conditions(account=sub_account),
+                lambda: client.get_ring_groups(),
+                lambda: client.get_ivrs(),
+                lambda: client.get_forwardings(),
+                lambda: client.get_voicemails(),
+                lambda: client.get_call_huntings(),
+                lambda: client.get_queues(),
+                lambda: client.get_disas(),
+                lambda: client.get_sip_uris(),
             )
             caller_id_filters = phase4[0]
             time_conditions = phase4[1]
