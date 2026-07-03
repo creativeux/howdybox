@@ -24,6 +24,7 @@ from app.models.diagnostics import (
     VoipMsSIPURIsResponse,
     VoipMsSubAccount,
     VoipMsSubAccountsResponse,
+    VoipMsTimeCondition,
     VoipMsTimeConditionsResponse,
     VoipMsVoicemailsResponse,
 )
@@ -259,6 +260,57 @@ async def test_capture_does_not_retry_non_timeout(db_session):
     assert report.status == SnapshotStatus.COMPLETE
     assert "disas" in report.collection_errors
     assert mock_client.get_disas.call_count == 1
+
+
+@pytest.mark.asyncio
+async def test_capture_retries_critical_section_then_fails(db_session):
+    """Critical reads retry too; exhausting all of them still marks FAILED."""
+    mock_client = _mock_client()
+    # All three critical sections time out on every attempt.
+    mock_client.get_dids_info.side_effect = httpx.ReadTimeout("slow")
+    mock_client.get_sub_accounts.side_effect = httpx.ReadTimeout("slow")
+    mock_client.get_registration_status.side_effect = httpx.ReadTimeout("slow")
+    service = SnapshotService(db_session, mock_client)
+
+    events = []
+    async for event in service.capture(account="test_sub"):
+        events.append(event)
+
+    report = events[-1]
+    assert report.status == SnapshotStatus.FAILED
+    # Each critical read was retried to the limit before giving up.
+    assert mock_client.get_dids_info.call_count == _MAX_READ_ATTEMPTS
+    assert mock_client.get_sub_accounts.call_count == _MAX_READ_ATTEMPTS
+    assert mock_client.get_registration_status.call_count == _MAX_READ_ATTEMPTS
+
+
+@pytest.mark.asyncio
+async def test_resolve_sub_account_retries_time_conditions_on_timeout(db_session):
+    """The tc: sub-account resolution retries getTimeConditions on timeout."""
+    mock_client = _mock_client()
+    mock_client.get_time_conditions.side_effect = [
+        httpx.ReadTimeout("slow"),
+        VoipMsTimeConditionsResponse(
+            status="success",
+            timecondition=[
+                VoipMsTimeCondition(
+                    timecondition="10",
+                    routing_match="account:resolved_sub",
+                    routing_nomatch="sys:disconnected",
+                )
+            ],
+        ),
+    ]
+    service = SnapshotService(db_session, mock_client)
+    did_info = VoipMsDIDsInfoResponse(
+        status="success",
+        dids=[VoipMsDIDInfo(did="5551234567", routing="tc:10")],
+    )
+
+    resolved = await service._resolve_sub_account(did_info, "5551234567")
+
+    assert resolved == "resolved_sub"
+    assert mock_client.get_time_conditions.call_count == 2
 
 
 def test_list_snapshots(db_session):

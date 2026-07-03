@@ -30,8 +30,9 @@ logger = logging.getLogger(__name__)
 CRITICAL_SECTIONS = {"did_config", "sub_account_config", "registration"}
 
 # VoIP.ms is frequently slow, so diagnostic reads time out intermittently. Every
-# call the snapshot makes is an idempotent read, so we retry the whole batch on
-# timeout rather than letting one slow section (e.g. getDISAs) surface an error.
+# call the snapshot makes is an idempotent read, so each one retries on timeout
+# in isolation rather than letting one slow section (e.g. getDISAs) surface an
+# error while its siblings proceed.
 _MAX_READ_ATTEMPTS = 3
 
 
