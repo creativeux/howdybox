@@ -3,6 +3,9 @@
 **Status**: Draft for review — **amended 2026-11-29 and 2026-11-30** (see
 Amendment log at the end). WS1, WS2, WS4 and WS5 are unchanged in substance;
 WS3 is revised; WS6 and WS7 are new (2026-11-29); WS8 is new (2026-11-30).
+**Implemented** WS1–WS7 and WS8a on `feat/open-core-managed-service`. The
+places where the implementation diverged are marked "(as built, 2026-11-30)"
+inline. WS8b is open.
 **Depends on**: existing `Account` tenancy, `provider_account` credentials
 (`2026-07-01_feature_providerAccountCredentials`), provider-scoped
 repositories (`2026-06-28/29`).
@@ -71,6 +74,23 @@ Backfill `account_id` for existing rows, in order of preference:
 
 Column is non-nullable after backfill. Downgrade drops the columns.
 
+*(as built, 2026-11-30)* Revision `o5p6q7r8s9t0`. Further rules the
+implementation needed:
+- A DID whose `phone` rows span two accounts also aborts (`phone.did` is not
+  unique).
+- `phone.billing_type` became **nullable**: it cannot be derived for legacy
+  lines, and "never fabricate" outranked the old NOT NULL. NULL means "not
+  recorded" and marks migration-backfilled rows. The backfilled row takes
+  `sub_account_name` from `parental_controls.sub_account_id` (that column holds
+  the sub-account *name*), `sub_account_id = ""`, and the wizard model's
+  defaults (`status='provisioning'`, `e911_configured=False`).
+- Downgrade deletes `phone` rows with `billing_type IS NULL` (the backfills).
+  This also removes lines adopted from the DID listing after the upgrade (see
+  Edge cases), which are created with a NULL billing type too.
+- The `account_id` columns are added `NOT NULL` with no server default in one
+  step. No expand step was written, so on a rolling deploy the previous
+  release's inserts into these tables fail until cut-over (evaluation, Issue 1).
+
 ### Query scoping
 
 Every read/write that touches these tables gains an `account_id` predicate:
@@ -81,6 +101,12 @@ Every read/write that touches these tables gains an `account_id` predicate:
   `account_id` from the router (already available via
   `Depends(get_current_account_id)`); writes stamp `account_id`.
 - Routers already resolve `account_id`; no endpoint signature changes.
+
+*(as built, 2026-11-30)* The repository is scoped through its constructor,
+`ParentalControlsRepository(session, account_id)`, rather than an `account_id`
+argument on every method. Every query (by-id lookups included) carries the
+same predicate, and an unscoped query cannot be written. The services take
+`account_id` the same way.
 
 ### Ownership hard-fail
 
@@ -108,6 +134,16 @@ def get_voipms_client_for_phone(session, did, account_id) -> VoipMsClient:
   resolved `account_id`, `sub_account_id`; `provider_account_id` from the
   account's sole `provider_account` row when unambiguous, else NULL). This
   keeps legacy self-host deployments working after the hard-fail lands.
+
+*(as built, 2026-11-30)* `get_voipms_client_for_phone` no longer exists. WS8a
+replaced it (and `get_voipms_client`) with
+`dependencies.get_provider(session, account_id, did=None) -> BoundProvider`,
+which carries this hard-fail unchanged: a `did` the account does not own raises
+`PhoneNotOwnedError` before any provider client exists. An empty `did` is
+treated as none. `PhoneNotOwnedError` (in `models/wizard.py`) is also raised by
+`require_owned_sub_account` (below). One app-level handler in `main.py` maps
+both to the 404 `{"detail": "Phone not found"}`, and the identifier is logged
+only at DEBUG.
 
 ### Edge cases
 
@@ -142,6 +178,27 @@ identifier that arrives from a request rather than from an account-scoped row:
   call only if it was read from a row filtered by `account_id`, or has just
   been own-checked against one. Captured in the `extension-architecture.md`
   standard as a `must`.
+
+*(as built, 2026-11-30)*
+- `dependencies.require_owned_sub_account(session, sub_account, account_id)`
+  performs the check through `PhoneRepository.get_by_sub_account`. The
+  registration-interval remediation endpoints also take a request-supplied
+  `account`, so they are own-checked too.
+- **Name-only sub-accounts.** A sub-account is identified by its **line name**
+  (`phone.sub_account_name`, e.g. `100000_kid`) and never by its numeric id.
+  The own-check matches the name only. Under shared tenancy a numeric value
+  could be read as a reseller client id. Provider reads that look up a
+  sub-account by name (`VoipMsRemediationRepository._get_config`,
+  `VoipMsParentalControlsRepository.get_sub_account_config`, the
+  `resolve_sub_account` fast path) treat a reply whose line name differs from
+  the requested name as not found.
+- **Voicemail ownership.** A request-supplied `voicemail_id`
+  (`enable_controls`) must be in the household's own mailbox listing
+  (`list_voicemails()`, scoped under shared tenancy) in **both** tenancies.
+  Otherwise `UnknownVoicemailError` returns **400 "Voicemail box not found"**,
+  the same response for another household's box and for one that does not
+  exist. This changes self-host behaviour: a supplied box costs one
+  `getVoicemails` read, and a box that is not in the account is refused.
 
 ### Tests
 
@@ -182,6 +239,19 @@ Ordering guarantee: extensions register **after** core middleware and routers,
 so extension middleware wraps outermost and extension routes cannot be
 shadowed by core route registration order changes.
 
+*(as built, 2026-11-30)* Additions to the factory:
+- Extension names are validated as slugs (`^[a-z][a-z0-9_]{0,31}$`, because
+  the name becomes a table prefix and `alembic_version_<slug>`), and duplicate
+  names are rejected.
+- After the extension loop, `create_app` runs the start-up registry checks:
+  `check_provisioning_configuration` (WS3), then
+  `check_provider_configuration(settings.provider, tenancy)` (WS8a). It then
+  freezes `app.state.edition = describe_edition()` (WS4). Registries are read
+  only after every `register()` has run.
+- `app.__version__` (`0.1.0`) is the single source of FastAPI's `version` and
+  the package version. It does not yet match the repo's `v1.2.x` release tags
+  (evaluation, Issue 8).
+
 ### Extension protocol
 
 New module `app/extensions.py`:
@@ -207,6 +277,16 @@ startup/shutdown via router-level lifespans, and call the registries from WS3
   package must not silently change app behavior.
 - Unknown name in `ENABLED_EXTENSIONS` → fail at startup with a clear error
   (fail fast beats a silently-degraded managed service).
+
+*(as built, 2026-11-30)* `ENABLED_EXTENSIONS` accepts a comma-separated list
+or a JSON list (`NoDecode`, which raised the `pydantic-settings` floor to
+`>=2.7.0`). An entry point's value is a zero-argument factory (usually the
+class), and its name must equal `ext.name`. Two distributions that provide the
+same name fail start-up, and so does an import error. Every load failure is an
+`ExtensionLoadError` that names only the exception type, with the cause
+chained, so no path or secret is echoed. Public helpers:
+`load_extensions(names)`, `load_configured_extensions(settings=None)`,
+`validate_extensions`, `ENTRY_POINT_GROUP`.
 
 ### Database contract for extensions
 
@@ -245,6 +325,15 @@ Consumption: `howdybox-backend @ git+https://…/howdybox.git@vX.Y.Z
 the cloud deploy can run core's `upgrade head` before its own. The private
 repo imports core services/repositories/models — never copies them; a needed
 core change is upstreamed as a generic seam, never patched privately.
+
+*(as built, 2026-11-30)* `backend/alembic/` stays where it is, so
+`alembic.ini`, the Dockerfile, Railway and Compose are unchanged. The wheel
+maps it to `app/alembic` with a hatch `force-include`, and
+`app.migrations.core_script_location()` returns the right directory for both
+a source checkout and an installed package. `requirements.txt` stays the
+Docker install source, and a test fails if it and `[project].dependencies`
+diverge. Extension tables must stay out of core autogenerate (their own
+`MetaData` or an `include_object` filter). The standard records this.
 
 ### Tests
 
@@ -296,6 +385,30 @@ def active_strategy() -> ProvisioningStrategy   # from Settings.provisioning_str
 `PurchaseRequest` is a typed Pydantic model (`did`, `billing_type`,
 `monthly_cost: str`, `setup_cost: str` — money as strings per the type
 conventions).
+
+*(as built, 2026-11-30)*
+- `ProviderTenancy`, `PurchaseRequest`, `PurchaseNotAuthorizedError` and
+  `ProviderAccountNotOwnedError` are defined in `app/models/provisioning.py`
+  and re-exported by `app/services/provisioning.py`. This lets
+  `app/providers/registry.py` and WS4's `EditionResponse` use them without
+  importing upward.
+- The fee fields are `monthly_cost: str | None = None` and
+  `setup_cost: str | None = None`. The wizard sends `None` for both, and they
+  stay `None` after WS6 (see the contracts table). A strategy must not base a
+  money decision on them.
+- The registry module also exposes `get_strategy(slug)`,
+  `check_provisioning_configuration(slug)`, `BYO_CREDENTIALS_SLUG` and
+  `reset_strategies()` (tests).
+- `ByoCredentialsStrategy` is registered at import of
+  `app.services.provisioning`. `app.services.wizard` imports that module, so
+  the rule below holds transitively.
+- `WizardService(..., strategy=None)` defaults to `active_strategy()` and
+  reads it once per construction.
+- The BYO balance read goes through the wizard's own provisioning access,
+  wrapped as a `BalanceRepository` (`_ProvisioningBalance`). It does not use
+  `BoundProvider.balance()`, because that repository formats the balance,
+  raises on an unparseable value and maps credential errors differently, and
+  self-host 402/401 behaviour would change.
 
 Registries (`PROVISIONING_REGISTRY`, WS4's `EDITION_FEATURES`, WS6's
 `CREDENTIAL_RESOLVERS`) are global mutable state by design, but registration
@@ -354,6 +467,26 @@ async def complete_account_connection(
   ordering and every account-wide read behave differently under `SHARED`
   tenancy; WS6 specifies each.
 
+*(as built, 2026-11-30)*
+- **`open_wizard_service(session)`** (`app/dependencies.py`, an async context
+  manager) is the public way for an extension to obtain a `WizardService`
+  outside core's router. It wires the deployment's adapter and the active
+  strategy, builds one `BoundProvider` lazily on first provider use, closes it
+  once on exit (also on error), and does no HTTP mapping. Core's wizard router
+  wraps it in an internal `_wizard_service` helper that adds the router's
+  error mapping.
+- `complete_account_connection` is **idempotent**. If `account_connection` is
+  already recorded and the session has moved past it, a repeat call returns
+  the current status with no rewind and no provider call. The own-check still
+  runs first. It advances exactly as `connect_account` does, but records no
+  balance (a shared balance belongs to the operator). A row whose `provider` is
+  not the deployment's adapter returns 503.
+- The 409 on `connect-account` / `/continue` is checked before body
+  validation, so a non-BYO deployment never hints at the credential form.
+- `authorize_purchase` runs only when an order will actually be placed. When a
+  pending unconfirmed order (WS7) is resolved by read-back, nothing new is
+  bought, so nothing is authorised.
+
 ### Edge cases
 
 - `complete_account_connection` with a `provider_account_id` not owned by
@@ -366,6 +499,12 @@ async def complete_account_connection(
 - `authorize_purchase` veto → `PurchaseNotAuthorizedError` → **402** with a
   generic detail; `InsufficientBalanceError` keeps its existing mapping.
 - No active wizard session → existing `NoActiveSessionError` → 404.
+
+*(as built, 2026-11-30)* The 402 and 404 mappings are **app-level** handlers,
+so an extension's endpoints get them as well. The veto text is "This number
+purchase isn't available on your account. Contact support if you think this is
+wrong." `NoActiveSessionError` has **no** global handler, because existing
+endpoints map it with different texts. Extension endpoints map it themselves.
 
 ### Tests
 
@@ -409,6 +548,17 @@ class EditionResponse(BaseModel):
 - Unauthenticated is safe: it discloses deployment flavor only — no tenant
   data, no secrets.
 
+*(as built, 2026-11-30)*
+- The response is computed once at start-up (`app.state.edition`, set
+  after the extension loop) and served with `Cache-Control: public,
+  max-age=300`. A browser can therefore keep showing the old edition for up to
+  five minutes after a strategy change (evaluation, Issue 3).
+- The feature registry is `register_edition_feature(slug)` in
+  `app/extensions.py` (lower-case slug, at most 64 characters). It is
+  idempotent, malformed slugs raise, and a registration made after start-up is
+  ignored. `services/edition.py::describe_edition()` builds the response.
+- An unknown `EDITION` value fails settings validation.
+
 ### Frontend
 
 - `useEdition()` hook (`src/hooks/useEdition.ts`) — TanStack Query,
@@ -443,6 +593,36 @@ class EditionResponse(BaseModel):
   cloud backend's OpenAPI (extension routes register on the same app).
 - Types for `EditionResponse` flow Python → OpenAPI → generated TS per the
   type-flow standard.
+
+*(as built, 2026-11-30)*
+- `useEdition` sets `staleTime`/`gcTime: Infinity` and `retry: false`, and
+  aborts after `EDITION_TIMEOUT_MS` (3 s). On any error or timeout,
+  `EditionProvider` serves `SELF_HOSTED_EDITION` with `isFallback: true`. The
+  fallback **fails open** to self-host UI. On a managed deployment the backend
+  still refuses with 409s, but during an edition outage the user sees the BYO
+  form and the snapshot action (evaluation, Issue 4).
+- The context value is `edition`, `isLoading`, `isFallback`, `hasFeature`
+  (deny-by-default) and `isDedicatedTenancy`. Dedicated-only surfaces are
+  gated on "loaded **and** dedicated", not on "not shared".
+  `useEditionContext` throws outside the provider. `test/edition.tsx` provides
+  `TestEditionProvider`.
+- `AccountStep` switches on the strategy: a loading placeholder, then the BYO
+  form (the internal `ByoCredentialsStep`) or `ExternalProvisioningStep`, which
+  polls through `useWizardStepPolling` every 5 s. `SetupWizard` renders
+  `AccountStep` directly and has **no slot** for a managed app to substitute
+  its own step. Until one is added, the cloud app would have to fork
+  `SetupWizard` (evaluation, Issue 2).
+- Tenancy-gated surfaces as built: the `Diagnostic.tsx` run button,
+  `?trigger=true` prompt and "Try again"; the "Full Diagnostic" link in
+  `DiagnosticsCard.tsx`; and the incoming-call tip in `TestCallStep.tsx`, which
+  is replaced by a tip that does not mention the portal. Other VoIP.ms naming
+  is unchanged (see "Not in WS8").
+- Library entry: `src/lib.ts`. `package.json` is renamed to
+  `howdybox-frontend`, keeps `"private": true` and adds `exports` (`.` →
+  `./src/lib.ts`, `./index.css` → `./src/index.css`). `NavBar` moved to
+  `components/NavBar.tsx` so it can be exported. `main.tsx` does not import
+  `lib.ts`. The bundle is functionally the same, but because the import graph
+  changed it was not checked to be byte-identical to the previous build.
 
 ### Tests
 
@@ -490,6 +670,17 @@ class EditionResponse(BaseModel):
    "per-user" comment), no real hostnames/IDs in committed docs (Railway IDs
    currently live only in memory/CI secrets — verify), `SECURITY.md` with a
    disclosure contact.
+
+*(as built, 2026-11-30)* All text is drafted and marked DRAFT for owner and
+legal review. `CONTRIBUTING.md` requires a CLA but adopts no CLA text.
+`SECURITY.md` points at GitHub private vulnerability reporting, which is not
+yet enabled on the repo. The compliance-debt entries are CD-016 to CD-019.
+`.env.example` documents `EDITION`, `ENABLED_EXTENSIONS`, `PROVIDER` and
+`PROVISIONING_STRATEGY`. The hygiene check of item 5 found that the Railway
+service IDs **are** in a committed file (`.github/workflows/deploy-production.yml`).
+It also found the household's DID and sub-account name in older specs, a
+migration and tests. These are left for the owner; they remain in git history
+(evaluation, Issue 7).
 
 ---
 
@@ -547,6 +738,17 @@ OSS registers no resolver. A `delegated` row whose resolver is not registered
 raises `ProviderAccessUnavailableError` (→ 503, generic detail) — it never
 falls back to any other credential.
 
+*(as built, 2026-11-30)* `VoipMsCredentials` is kept as the direct-row writer.
+It still writes the same JSON without a `kind`, gains `from_mapping` and a
+`repr` that omits the password, and refuses a delegated row. Readers use
+`parse_stored_credentials` / `load_stored_credentials`, and an extension builds
+a delegated blob with `delegated_credentials_payload`. A stored blob that
+cannot be parsed returns 503 with no content echoed. Before this it was an
+unhandled `KeyError`. The generic module adds `resolve_credentials(provider,
+resolver_slug)`, which returns 503 for an unregistered **or** failing resolver
+and never echoes the resolver's text, and `reset_credential_resolvers()`
+(tests).
+
 ### Provider scope
 
 ```python
@@ -593,6 +795,24 @@ active strategy's tenancy is `DEDICATED`. A `SHARED` deployment that resolves
 an unscoped access object raises `ProviderAccessUnavailableError` rather than
 operate on the whole account.
 
+*(as built, 2026-11-30)* There is a single builder,
+`get_voipms_access(session, row, tenancy)` in
+`repositories/voipms/adapter.py`. It takes the row that `get_provider` already
+chose, so there is no `_for_phone` variant, and the DID hard-fail stays in
+`get_provider`. `VoipMsAccess` holds `client`, `scope` and the household's
+`OwnedProviderRefs` (stored time-condition ids and recorded mailboxes, read
+lazily from the account-scoped tables), because the time-condition filter and
+the scoped voicemail listing need them and repositories hold no session.
+Tenancy reaches the adapter as a required keyword argument on
+`bind(..., tenancy=)` and `check_connection(..., tenancy=)`. `get_provider`
+passes the active strategy's tenancy, so the adapter never imports services.
+A mismatch returns 503 and builds no client. The VoIP.ms adapter declares
+`shared_tenancy=True` (flipped in this change). A scoped binding has
+`account_snapshot=False`, and a delegated row is labelled "Managed phone
+service". `ProviderAccessUnavailableError` carries a `reason` that is logged
+and never returned. A provider `invalid_client` rejection becomes
+`ProviderAccessUnavailableError` (`errors.raise_if_scope_rejected`).
+
 ### Scoped behavior, call by call
 
 The repository decides; the client just gains the parameters. "Unscoped" is
@@ -611,6 +831,40 @@ today's behavior, byte for byte.
 | Wizard — order number | `orderDID` | `+ account=<sub-account>`, and `monthly`/`setup`/`minute` from `did_fees` when set (orders and assigns in one call) |
 | Parental controls — create voicemail box | `createVoicemail` | Same call — the API documents no client parameter for it. The created mailbox number is recorded against the account so the scoped listing can find it |
 | Wizard — purchase precheck | provider balance threshold | moved to `ProvisioningStrategy.authorize_purchase` (WS3) |
+
+*(as built, 2026-11-30)* Where the code differs from the table, or goes
+further:
+- **Voicemail listing.** Calls `getVoicemails` with no `client` parameter and
+  filters in memory to the household's recorded mailboxes plus the `vm:`
+  targets (routing and failovers) of its own numbers. Like the time-condition
+  read, this reads the whole list.
+  `ParentalControlsProviderRepository.create_voicemail` now returns the mailbox
+  it actually created, and the service records that number.
+- **Mailbox allocation** (both tenancies; the first attempt in a dedicated
+  deployment is unchanged). Any `used_*` status counts as taken. The
+  repository then retries with a random 4-digit number, up to 3 attempts in
+  total, before returning the usual provider error.
+- **Reseller balance mapping.** `calls_in_progress=0` (the provider does not
+  report it) and `time_played=time_total`.
+- **Scoped `orderDID`.** Takes `account` from the `account:` routing. If no
+  `did_fees` are set, it sends `0.00` for all three fees.
+- **WS7 read-backs under scope.** The sub-account read-back and the snapshot
+  of existing ids use `getSubAccounts account=<client_id>`. The time-condition
+  and filter read-backs send no `client` (the provider ignores it). They stay
+  safe because a filter is keyed by an owned DID and a time-condition name
+  embeds the DID (`HBwd_<did>`), and the match also requires every value and
+  an id that is new since the pre-create listing.
+- **Wizard number adoption.** Under `SHARED` tenancy,
+  `WizardService._assert_did_adoptable` also requires the read-back number to
+  be routed to this session's sub-account. An empty session sub-account is
+  refused. The service keys this on `strategy.provider_tenancy`, never on
+  scope.
+- **Per-line diagnostics without a DID.** `GET /api/diagnostics` used to read
+  the whole account's `getDIDsInfo` and check its first number. Scoped, it now
+  lists `getDIDsInfo client=` (found by the isolation suite).
+- **Time-condition filter, self-host release note.** A line routed through a
+  time condition that HowdyBox did not create now resolves to no sub-account.
+  Re-saving the schedule in HowdyBox recreates a known condition.
 
 **Call-history timestamps (timezone-strategy standard).** `getResellerCDR`
 results go through the same normalization as `getCDR`
@@ -671,6 +925,32 @@ configuration.
 - `GET /api/diagnostics` (the per-line check) stays available: its calls are
   keyed by an owned DID/sub-account, plus the filtered time-condition read.
 
+*(as built, 2026-11-30)* New endpoint **`GET
+/api/diagnostics/snapshot/availability`**. It returns 204 when a capture is
+possible and otherwise the same 409, with no provider call. The snapshot
+stream uses `EventSource`, which cannot read a non-200 body, so when the stream
+fails before sending any data, `useSnapshot.ts` probes this endpoint and shows
+its 409 detail instead of "Connection lost". This is an additive API change.
+
+### Household-scoped wizard sessions (as built, 2026-11-30)
+
+The adversarial review found that a wizard session belonged to the **user**,
+not the household. After accepting an invitation into household A, a user
+could read the SIP password of the line they had started in household B and
+cancel (`delSubAccount`) it. Fix:
+- `WizardSession.account_id`, added by its own reversible revision
+  `q7r8s9t0u1v2`. The backfill attributes a session through its `phone_id`, or
+  to the sole account when the database has exactly one. Any other session is
+  stored under the user's membership only to satisfy NOT NULL, and is
+  **deactivated** so it can never be resumed. With no membership and several
+  accounts, the migration aborts.
+- `WizardRepository.get_active_session(user_id, account_id)` and
+  `create_session(user_id, account_id, path)`. `_get_phone` rejects a phone
+  outside the session's account. `get_ata_config` and `complete_wizard` take
+  `account_id`.
+- `AccountService.accept_invitation` and `remove_member` deactivate the user's
+  active sessions (`deactivate_user_sessions`).
+
 ### Known limits (accepted, logged)
 
 - `getTimeConditions` cannot be scoped at the provider, so under shared
@@ -699,6 +979,14 @@ keeps the request URL (which carries the API password) out of every log.
 semver-stable contract so an extension that needs provider methods the core
 does not wrap builds on the same security-sensitive code instead of copying
 it.
+
+*(as built, 2026-11-30)* `VoipMsError`, `VoipMsIndeterminateError`,
+`IndeterminateReason` and `BASE_URL` live in the transport module and are
+re-exported from `app.clients.voipms`. The transport re-raises pre-send httpx
+errors (connect or pool timeout, connect error, any `RequestError`) as the
+same type with a fixed message. The new error has no `request` (its URL
+carries the password) and no chained original, and its classification is
+unchanged.
 
 ### Edge cases
 
@@ -765,6 +1053,17 @@ The transport raises it for: timeout or connection loss after the request was
 sent, an empty or non-JSON body, and HTTP 5xx. HTTP 4xx and a JSON body with a
 non-success `status` remain definite failures (`VoipMsError`), as today.
 
+*(as built, 2026-11-30)* The error carries an `IndeterminateReason`
+(`StrEnum`). A 5xx keeps `status="http_error"` and its old message. Pre-send
+failures (`ConnectTimeout`, `PoolTimeout`, `ConnectError`) are not
+indeterminate, because the request never left. On reads, a connection lost
+after sending is still classified as `"unreachable"`, as before WS7. The
+provider-agnostic `ProviderWriteUnconfirmedError` lives in
+`repositories/protocols.py`. Its subclass `NumberOrderUnconfirmedError`
+(raised by `order_did` and `find_did`) maps to a purchase-specific 503: "We
+couldn't confirm your number purchase. Try again — we'll check first and won't
+buy it twice." Other unconfirmed writes return the generic 503.
+
 ### Confirm by read-back (never blind retry)
 
 For writes that create or buy something, the repository resolves an
@@ -798,6 +1097,47 @@ re-sent.
 - The wizard's "persist immediately after purchase" rule is kept and now also
   fires on a read-back-confirmed purchase, so a bought number is never left
   unrecorded.
+
+*(as built, 2026-11-30)*
+- **Read-back table, as implemented.** `createSubAccount` lists sub-accounts
+  (scoped `account=<client_id>` under WS6) and matches the `<main>_<username>`
+  suffix. A filtered call with the bare username could miss a real create.
+  `setTimeCondition` matches on the name (against the provider's 15-character
+  truncation) **and** every value sent. Both adopt only an object whose id is
+  **new since a listing taken before the create**
+  (`write_reliability.snapshot_ids`), so a pre-existing object, such as another
+  line's sub-account, is never adopted. More than one match, or a failed
+  pre-create listing followed by an indeterminate outcome, gives
+  `ProviderWriteUnconfirmedError` with no retry. Filters keep the specified
+  rule, which is the existing `used_filter` reconciliation. The helpers are in
+  `repositories/voipms/write_reliability.py`: `create_confirmed`,
+  `retry_once_if_indeterminate` and `read_back_or_unconfirmed`.
+- "Absent" is only a definite answer: success without the object, or
+  `no_did` / `invalid_did` / `no_account` / `no_filter` / `no_timecondition`.
+  Any other read failure counts as unknown and returns the 503.
+- If the retry of an idempotent write is also indeterminate, the error
+  propagates through the existing 502/504 paths, not the 503.
+  `createVoicemail` and `e911Provision` are neither retried nor read back.
+- **Pending-order marker.** A re-submission needs to know that an earlier
+  order was unconfirmed. On `ProviderWriteUnconfirmedError` the session's
+  `step_data["pending_did_order"]` records `{did, billing_type,
+  friendly_name}`, committed before the error is re-raised. The next
+  submission reads back the **pending** number before the strategy veto and
+  before ordering. If the number is present it is adopted, even when the user
+  now asked for a different number. The `phone` row then records the earlier
+  order's `billing_type` (what the provider charges), and its `friendly_name`
+  when a different number was adopted. A re-submission of the same number
+  keeps the new name unless it is empty. A marker that holds only `did`
+  (written before 2026-11-30's verification fix), or one with an unknown
+  billing type, falls back to the request's values. If the number is absent,
+  the marker is cleared and the normal order runs.
+- `PurchaseNumberResponse.adopted_earlier_order` (default `false`, an additive
+  API field) is true when the earlier order's number was recorded instead of
+  the one just picked. `step_data.did_purchase.adopted_earlier_order` is
+  written only when the value is true.
+- If this household already has a `phone` row for the number (for example,
+  adopted from the line listing while the order was unconfirmed), the purchase
+  completes that row instead of creating a duplicate.
 
 ### Tests
 
@@ -924,6 +1264,19 @@ def get_provider(session, account_id, did: str | None = None) -> BoundProvider
   its `shared_tenancy` is true. The VoIP.ms adapter declares
   `shared_tenancy=False` until WS6 merges and flips it in the WS6 change.
 
+*(as built, 2026-11-30)* The adapter ABCs gained a required keyword `tenancy`
+on `bind` and `check_connection` (WS6). WS6 has merged, and VoIP.ms declares
+`shared_tenancy=True`. The start-up check is
+`check_provider_configuration(slug, tenancy)` and runs in `create_app` after
+the extension loop and after `check_provisioning_configuration`. The registry
+also has `register_builtin_providers()` and `reset_registry()` (tests; reset by
+a `conftest.py` fixture). `get_voipms_client`, `get_voipms_client_for_phone`
+and `get_voipms_provider_account_id` are removed. `WizardService` takes a
+required keyword `adapter` (services never import the registry). The wizard
+router builds one `BoundProvider` lazily per request through
+`open_wizard_service` (WS3). An unknown stored slug returns 503 with a generic
+detail, and the slug is logged.
+
 **Connection lifecycle through the adapter.** The wizard service today builds
 a VoIP.ms repository from raw credentials, encrypts a `VoipMsCredentials`, and
 decrypts `api_username` on every status call (`services/wizard.py:159-165,
@@ -984,6 +1337,30 @@ that this is how both the self-host compose stack and the hosted deployment
 apply migrations today; if either rolls, the rename is split into add-copy /
 switch / drop instead.
 
+*(as built, 2026-11-30)* **The hosted deployment rolls.** Railway runs
+`preDeployCommand = "alembic upgrade head"`, and the previous deployment keeps
+serving until the new one passes its health check. Compose stops the old
+container first. The rename is therefore split into **expand / switch /
+contract**, and this branch ships **expand** only:
+- **Expand** (revision `p6q7r8s9t0u1`). Adds `provider_ref` with
+  `server_default ''` (so the previous release's inserts still work) and
+  copies the data. The ORM attribute is named `provider_ref` everywhere but is
+  still stored in the legacy column. An ORM listener mirrors every write into
+  the new column. A Core `update()` bypasses the listener, as the model comment
+  warns.
+- **Switch** (a later release, separate hosted deploy). Re-copies legacy →
+  `provider_ref`, maps the attribute to `provider_ref`, gives the legacy
+  columns `server_default ''` and **reverses** the mirror (new → legacy),
+  because the expand release still reads the legacy column during the switch
+  window.
+- **Contract** (after the switch is live). Drops the listener and
+  `voipms_filtering_id` / `voipms_tc_id`.
+
+A self-hoster may take switch and contract together. Both are tracked in
+`tasks.md` "WS8a follow-ups". This deploy-window analysis was applied only to
+the rename: WS1's and the wizard session's `account_id` columns are added NOT
+NULL in one step (evaluation, Issue 1).
+
 **Enforcement (8a).** An architecture test, plain pytest with `ast` (no new
 dependency), fails the quality gate if any module under `app/services/`,
 `app/routers/`, `app/models/`, `app/providers/base.py`,
@@ -995,6 +1372,26 @@ flagged). Module-level allow-list, each entry with a one-line reason:
 `app/providers/registry.py` (composition root). No router is on it. The test
 proves itself against a fixture module containing a forbidden import. The
 allow-list may shrink, never grow, without a spec.
+
+*(as built, 2026-11-30)* `tests/test_architecture.py` scans **all** of
+`app/providers/`, not just `base.py`. It discovers provider packages as the
+sub-packages of `app/repositories/` plus `app.clients`, and it fails on a
+stale allow-list entry, so the list can only shrink. Other G4 details as
+built:
+- `routing_target_kind` (`RoutingTargetKind`) is on `LineDiagnostics`, not on
+  `DIDRoutingInfo`, so the diagnostics API response is unchanged.
+- Deprecated API fields use `json_schema_extra={"deprecated": True}`, which
+  sets the OpenAPI flag without a runtime warning. A model validator rejects
+  disagreement between the old and new fields.
+- `VerifiedConnection.credential_payload` is the plaintext JSON
+  (`repr=False`), and the service encrypts it without reading it.
+  `provider_native_id` stays `""` for VoIP.ms.
+- The snapshot source is `repositories/voipms/snapshot_source.py::VoipMsSnapshotSource`.
+  It wraps `SnapshotService` with `owns_client=False`, and every VoIP.ms
+  translator takes `owns_client`. Provider errors are classified by
+  `repositories/voipms/errors.py::classify_provider_error`.
+- The DB repository method names `update_contact_filtering_id` and
+  `update_schedule_tc_id` are kept to limit churn (candidates for 8b).
 
 ### WS8b — Intent-level contracts (direction; needs its own spec)
 
@@ -1152,7 +1549,9 @@ code again within the same package.
 | `ProviderAdapter` / `BoundProvider` + `register_provider` | `app/providers/` | **provisional — not a promised contract** until WS8b's own spec settles the call-policy and provisioning accessors |
 | Extension DB rules (`cloud_*` tables, own Alembic version table, FK into core only) | this spec + `product-knowledge/standards/` (new standard doc) | same |
 | `EDITION_FEATURES` registry + `GET /api/v1/meta/edition` | `app/extensions.py` / `routers/meta.py` | same |
-| Frontend library entry `src/lib.ts` | frontend | best-effort until v2.0 |
+| `register_edition_feature(slug)` (the registry's write path) *(as built, 2026-11-30)* | `app/extensions.py` | same |
+| `core_script_location()` (core's Alembic directory, source or installed) *(as built, 2026-11-30)* | `app/migrations.py` | same |
+| Frontend library entry `src/lib.ts` | frontend | best-effort until v2.0. *(as built, 2026-11-30)* There is no slot yet for a managed app to replace the wizard's account step (evaluation, Issue 2) |
 
 A new standard doc `product-knowledge/standards/extension-architecture.md`
 (severity: must) captures the durable rules: extensions never alter core
@@ -1238,3 +1637,28 @@ onboarding UX, per-tenant rate limiting, marketing site.
   `SHARED` is unreachable without the private extension). Contracts table:
   `PurchaseRequest` fee fields stay `None` after WS6; per-number fees are the
   household's `VoipMsScope.did_fees`.
+- **2026-11-30, as built (verify-feature retrospection)** — The spec was brought
+  in line with the implementation of WS1–WS7 and WS8a. Every change is marked
+  "(as built, 2026-11-30)" inline. Main items:
+  - `get_provider` replaces the per-phone client helper, and
+    `PhoneNotOwnedError` is raised by it and by `require_owned_sub_account`.
+  - Constructor-scoped repositories; nullable `phone.billing_type`.
+  - Sub-accounts are identified by name only; a request-supplied voicemail box
+    must be the household's own.
+  - `WizardSession.account_id`, giving household-scoped wizard sessions.
+  - The snapshot availability endpoint.
+  - The single `get_voipms_access` builder, carrying `OwnedProviderRefs`.
+  - `tenancy=` on `bind` / `check_connection`.
+  - WS7: read-back matching rules, `NumberOrderUnconfirmedError`, the
+    pending-order marker carrying the earlier order's terms, and
+    `adopted_earlier_order`.
+  - The `provider_ref` expand/switch/contract plan.
+  - `open_wizard_service`; idempotent `complete_account_connection`;
+    `PurchaseRequest` fees staying `None`; `ProviderTenancy` in
+    `app/models/provisioning.py`.
+  - Edition frozen at start-up with `max-age=300`, a fail-open fallback, and
+    `"private": true` kept.
+  - Packaging through `force-include` and `core_script_location`.
+
+  Open gaps found by the evaluator are cited as "evaluation, Issue N". The WS8b
+  direction section is unchanged; it will be specified separately.

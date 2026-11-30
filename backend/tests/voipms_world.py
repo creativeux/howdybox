@@ -12,6 +12,10 @@ It mirrors the provider facts the spec relies on, including the unsafe ones:
 ``getTimeConditions`` and ``getCallerIDFiltering`` **ignore** a ``client``
 filter and return the whole account (fail open), and ``getVoicemails`` lists
 every mailbox. A request naming an unknown client is ``invalid_client``.
+Writes keyed by an identifier fail on an unknown one (``invalid_*``), ordering
+a number already in the account is ``did_not_available``, and
+``setTimeCondition`` with an id updates rather than creates — as the real API
+does — so a test cannot pass by acting on an object that does not exist.
 """
 
 import itertools
@@ -355,11 +359,23 @@ class FakeVoipMs:
 
     async def del_caller_id_filtering(self, filtering: str) -> None:
         self._record("delCallerIDFiltering", filtering=filtering)
+        if not any(f.filtering == filtering for f in self.world.filters):
+            raise VoipMsError("invalid_filtering")
         self.world.filters = [f for f in self.world.filters if f.filtering != filtering]
 
     async def set_time_condition(self, **params: str) -> VoipMsSetTimeConditionResponse:
+        # Like the real API: with ``timecondition`` it updates that condition
+        # (unknown id → ``invalid_timecondition``); without, it creates one.
         self._record("setTimeCondition", **params)
-        tc_id = params.get("timecondition") or self.world.next_id()
+        tc_id = params.get("timecondition") or ""
+        if tc_id:
+            if not any(tc.timecondition == tc_id for tc in self.world.time_conditions):
+                raise VoipMsError("invalid_timecondition")
+            self.world.time_conditions = [
+                tc for tc in self.world.time_conditions if tc.timecondition != tc_id
+            ]
+        else:
+            tc_id = self.world.next_id()
         self.world.time_conditions.append(
             VoipMsTimeCondition(
                 timecondition=tc_id,
@@ -376,6 +392,8 @@ class FakeVoipMs:
 
     async def set_did_routing(self, did: str, routing: str) -> None:
         self._record("setDIDRouting", did=did, routing=routing)
+        if not any(d.did == did for d in self.world.dids):
+            raise VoipMsError("invalid_did")
         for d in self.world.dids:
             if d.did == did:
                 d.routing = routing
@@ -469,6 +487,9 @@ class FakeVoipMs:
             setup=setup,
             minute=minute,
         )
+        if any(d.did == did for d in self.world.dids):
+            # Already in the provider account (any household's): not for sale.
+            raise VoipMsError("did_not_available")
         client = self.world.client_for_sub_account(account) if account else ""
         self.world.dids.append(Did(did=did, routing=routing, client=client))
         return VoipMsOrderDIDResponse(status="success", did=did)
@@ -489,6 +510,8 @@ class FakeVoipMs:
 
     async def del_sub_account(self, id: str) -> None:
         self._record("delSubAccount", id=id)
+        if not any(s.id == id for s in self.world.sub_accounts):
+            raise VoipMsError("invalid_id")
         self.world.sub_accounts = [s for s in self.world.sub_accounts if s.id != id]
 
     async def e911_address_types(self) -> VoipMsE911AddressTypesResponse:

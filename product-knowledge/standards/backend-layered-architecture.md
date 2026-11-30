@@ -78,7 +78,12 @@ spec. No router is on it.
   (accounts/memberships, phones, users, wizard sessions, parental-controls state)
   stay at the top level of `app/repositories/`. Adding a second provider means a
   new `app/repositories/<provider>/` folder implementing the same ABCs.
-- **Owns** its client and is the only place that calls it for that concern.
+- Is the only place that calls its client for that concern. It reaches the
+  client through the provider's access object (VoIP.ms: `VoipMsAccess`, which
+  holds the client, the household's scope under shared tenancy and its
+  recorded provider refs; see `extension-architecture.md`). A repository handed
+  out by a `BoundProvider` does not close the client (`owns_client=False`): the
+  binding owns it and closes it once.
 - Converts provider inputs (HowdyBox terms — a DID, a date range) into provider
   calls, and provider responses into **HowdyBox domain models**, including
   timezone normalization, unit conversion, and provider quirks.
@@ -110,7 +115,8 @@ spec. No router is on it.
   or clients.
 - A repository may import its client; a service may **not** import a client.
 - Each layer is independently testable: services with a fake repository (no
-  provider mocking), repositories with a mocked client.
+  provider mocking), repositories with a mocked client (VoIP.ms: wrapped in
+  `VoipMsAccess(client)`).
 
 ## Repository writes / commands
 
@@ -135,9 +141,10 @@ provider verbs.
 ## Worked example — CDR
 
 - `app/repositories/protocols.py` — `CdrRepository` ABC + `CallLookupError`.
-- `app/repositories/voipms/cdr.py::VoipMsCdrRepository` — owns `VoipMsClient`;
-  `fetch_calls()` resolves the DID, requests `getCDR(timezone=0)`, filters,
-  normalizes timestamps to UTC, and returns `CallRecord`s.
+- `app/repositories/voipms/cdr.py::VoipMsCdrRepository(access: VoipMsAccess)` —
+  `fetch_calls()` resolves the DID, requests `getCDR(timezone=0)` (scoped:
+  `getResellerCDR client=`), filters, normalizes timestamps to UTC, and returns
+  `CallRecord`s.
 - `app/services/cdr.py::CDRService(repo: CdrRepository)` — default window, sort,
   `compute_stats`, disposition filter, response assembly. No VoIP.ms anywhere.
 - `app/routers/cdr.py` — `provider = get_provider(session, account_id, did)`,
@@ -157,7 +164,9 @@ provider-defined. `Phone.provider_account_id` is a single real FK to it.
 - `ProviderAccountRepository` (top-level DB repo) is provider-agnostic — it deals
   only in the opaque blob, keyed by `(account_id, provider)`.
 - Each provider owns a small credential value object mapping the blob ↔ its fields
-  (VoIP.ms: `repositories/voipms/credentials.py::VoipMsCredentials`).
+  (VoIP.ms: `repositories/voipms/credentials.py` — `VoipMsCredentials` writes a
+  direct row; `VoipMsStoredCredentials` is the `direct` | `delegated` union read
+  by `parse_stored_credentials`, a blob without `kind` being `direct`).
 - Table-per-provider was rejected: it forces `Phone → account` into a polymorphic
   FK with no DB-enforced integrity that degrades as providers grow.
 
@@ -173,6 +182,10 @@ provider-defined. `Phone.provider_account_id` is a single real FK to it.
 3. Write the adapter (`ProviderAdapter` + `BoundProvider`) and register it under
    a new string slug in `app/providers/registry.py` (no enum change). Select it
    with `PROVIDER=<slug>`. Services, routers and tables are untouched.
+   `bind` and `check_connection` take a keyword-only `tenancy`; declare
+   `capabilities.shared_tenancy=True` only if the adapter confines every call
+   to the household's slice under `ProviderTenancy.SHARED` (start-up refuses a
+   `SHARED` strategy otherwise).
 
 Until WS8b replaces the parental-controls and wizard contracts with
 intent-level ones, a second provider must still implement today's mechanism-

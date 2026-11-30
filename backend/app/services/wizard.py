@@ -103,6 +103,35 @@ def _generate_password() -> str:
             return pw
 
 
+def _earlier_order_terms(
+    pending: dict,
+    billing_type: BillingType,
+    friendly_name: str,
+    *,
+    adopted_other_number: bool,
+) -> tuple[BillingType, str]:
+    """The billing type and friendly name to record when an unconfirmed
+    earlier order turns out to have bought its number.
+
+    The billing type is always the one the earlier order was placed with
+    (that is what the provider charges). The friendly name is the earlier
+    order's when a *different* number is adopted (the new name was chosen for
+    another number); a re-submission of the same number keeps the new name
+    unless it is empty. A marker written before these fields were recorded
+    (or holding an unknown billing type) falls back to the request's values.
+    """
+    raw_billing = pending.get("billing_type")
+    try:
+        if raw_billing is not None:
+            billing_type = BillingType(raw_billing)
+    except ValueError:
+        logger.warning("Pending number order has an unknown billing type")
+    earlier_name = pending.get("friendly_name")
+    if isinstance(earlier_name, str) and (adopted_other_number or not friendly_name):
+        friendly_name = earlier_name
+    return billing_type, friendly_name
+
+
 class _ProvisioningBalance(BalanceRepository):
     """The wizard's balance read, offered to the strategy as a
     ``BalanceRepository``.
@@ -579,6 +608,12 @@ class WizardService:
                     )
                     adopted_earlier_order = True
                 did = pending_did
+                billing_type, friendly_name = _earlier_order_terms(
+                    pending,
+                    billing_type,
+                    friendly_name,
+                    adopted_other_number=adopted_earlier_order,
+                )
             else:
                 self._wizard_repo.set_pending_did_order(ws.id, None)
 
@@ -605,7 +640,12 @@ class WizardService:
                     billing_type=bt_code,
                 )
             except ProviderWriteUnconfirmedError:
-                self._wizard_repo.set_pending_did_order(ws.id, did)
+                self._wizard_repo.set_pending_did_order(
+                    ws.id,
+                    did,
+                    billing_type=billing_type.value,
+                    friendly_name=friendly_name,
+                )
                 self._session.commit()
                 raise
             read_back = order.read_back

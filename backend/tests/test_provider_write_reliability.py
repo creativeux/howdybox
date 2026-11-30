@@ -244,6 +244,9 @@ class FakeVoipMs:
 
     async def order_did(self, *, did: str, routing: str, **_: object):
         self.calls.append("orderDID")
+        if self.order_outcome is None and did in self.dids:
+            # As the real API: a number already in the account is not for sale.
+            raise VoipMsError(status="did_not_available")
         if self.order_outcome is None or self.order_buys:
             self.dids[did] = routing
         if self.order_outcome is not None:
@@ -356,7 +359,11 @@ class TestOrderDIDReadBack:
         ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
         assert ws.current_step == WizardStep.DID_PURCHASE
         assert ws.phone_id is None
-        assert ws.step_data[PENDING_DID_ORDER_KEY] == {"did": DID}
+        assert ws.step_data[PENDING_DID_ORDER_KEY] == {
+            "did": DID,
+            "billing_type": "per_minute",
+            "friendly_name": "Kitchen",
+        }
 
     @pytest.mark.asyncio
     async def test_read_back_failure_is_unconfirmed_and_persists_nothing(self, session):
@@ -964,3 +971,96 @@ class TestPurchaseSignalling:
         assert ws.step_data["did_purchase"]["did"] == DID
         assert ws.step_data["did_purchase"]["adopted_earlier_order"] is True
         assert [p.did for p in service._phone_repo.get_by_account(ACCOUNT_ID)] == [DID]
+
+
+class TestAdoptedOrderRecordsEarlierTerms:
+    """An adopted earlier order is recorded with what *it* was placed with."""
+
+    async def _unconfirmed_first_order(self, session):
+        fake = FakeVoipMs()
+        fake.order_outcome = _indeterminate()
+        fake.order_buys = False
+        service = await _service_at_did_purchase(session, fake)
+        with pytest.raises(NumberOrderUnconfirmedError):
+            await _purchase(service)  # per_minute, "Kitchen"
+        # The earlier order did buy DID after all.
+        fake.dids[DID] = f"account:{SUB_ACCOUNT}"
+        fake.calls.clear()
+        return fake, service
+
+    @pytest.mark.asyncio
+    async def test_other_number_adopts_earlier_billing_and_name(self, session):
+        fake, service = await self._unconfirmed_first_order(session)
+
+        result = await service.purchase_number(
+            USER_ID, ACCOUNT_ID, "3035559999", BillingType.FLAT, "Bedroom"
+        )
+
+        assert result.adopted_earlier_order is True
+        assert result.billing_type == BillingType.PER_MINUTE
+        assert "orderDID" not in fake.calls
+        [phone] = service._phone_repo.get_by_account(ACCOUNT_ID)
+        assert (phone.did, phone.billing_type, phone.friendly_name) == (
+            DID,
+            BillingType.PER_MINUTE,
+            "Kitchen",
+        )
+        ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
+        assert ws.step_data["did_purchase"]["billing_type"] == "per_minute"
+
+    @pytest.mark.asyncio
+    async def test_same_number_keeps_earlier_billing_and_new_name(self, session):
+        _, service = await self._unconfirmed_first_order(session)
+
+        result = await service.purchase_number(
+            USER_ID, ACCOUNT_ID, DID, BillingType.FLAT, "Hallway"
+        )
+
+        assert result.adopted_earlier_order is False
+        assert result.billing_type == BillingType.PER_MINUTE
+        [phone] = service._phone_repo.get_by_account(ACCOUNT_ID)
+        assert (phone.billing_type, phone.friendly_name) == (
+            BillingType.PER_MINUTE,
+            "Hallway",
+        )
+
+    @pytest.mark.asyncio
+    async def test_same_number_without_new_name_keeps_earlier_name(self, session):
+        _, service = await self._unconfirmed_first_order(session)
+
+        await service.purchase_number(USER_ID, ACCOUNT_ID, DID, BillingType.FLAT, "")
+
+        [phone] = service._phone_repo.get_by_account(ACCOUNT_ID)
+        assert phone.friendly_name == "Kitchen"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "legacy_marker",
+        [{"did": DID}, {"did": DID, "billing_type": "bogus"}],
+        ids=["no_terms", "unknown_billing_type"],
+    )
+    async def test_legacy_marker_falls_back_to_request(self, session, legacy_marker):
+        # A marker written before the order's terms were recorded.
+        fake = FakeVoipMs()
+        fake.dids[DID] = f"account:{SUB_ACCOUNT}"
+        service = await _service_at_did_purchase(session, fake)
+        ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
+        data = dict(ws.step_data)
+        data[PENDING_DID_ORDER_KEY] = legacy_marker
+        ws.step_data = data
+        session.add(ws)
+        session.commit()
+
+        result = await service.purchase_number(
+            USER_ID, ACCOUNT_ID, "3035559999", BillingType.FLAT, "Bedroom"
+        )
+
+        assert result.adopted_earlier_order is True
+        assert result.billing_type == BillingType.FLAT
+        assert "orderDID" not in fake.calls
+        [phone] = service._phone_repo.get_by_account(ACCOUNT_ID)
+        assert (phone.did, phone.billing_type, phone.friendly_name) == (
+            DID,
+            BillingType.FLAT,
+            "Bedroom",
+        )

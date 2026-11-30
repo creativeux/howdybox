@@ -88,17 +88,33 @@ class WizardRepository:
         self._session.flush()
         return wizard_session
 
-    def set_pending_did_order(self, session_id: uuid.UUID, did: str | None) -> None:
+    def set_pending_did_order(
+        self,
+        session_id: uuid.UUID,
+        did: str | None,
+        *,
+        billing_type: str | None = None,
+        friendly_name: str | None = None,
+    ) -> None:
         """Record (or clear, with ``None``) a number order whose outcome is
         unconfirmed, so the next purchase attempt reads provider state before
-        ordering again."""
+        ordering again.
+
+        ``billing_type`` and ``friendly_name`` record what the order was placed
+        with, so adopting it later records *that* order, not a newer request.
+        """
         stmt = select(WizardSession).where(WizardSession.id == session_id)
         wizard_session = self._session.exec(stmt).one()
         current_data = dict(wizard_session.step_data or {})
         if did is None:
             current_data.pop(PENDING_DID_ORDER_KEY, None)
         else:
-            current_data[PENDING_DID_ORDER_KEY] = {"did": did}
+            pending: dict[str, str] = {"did": did}
+            if billing_type is not None:
+                pending["billing_type"] = billing_type
+            if friendly_name is not None:
+                pending["friendly_name"] = friendly_name
+            current_data[PENDING_DID_ORDER_KEY] = pending
         wizard_session.step_data = current_data
         wizard_session.updated_at = datetime.now(UTC)
         self._session.add(wizard_session)

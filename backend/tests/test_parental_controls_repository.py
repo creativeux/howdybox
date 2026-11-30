@@ -324,3 +324,27 @@ class TestAfterHoursAction:
     def test_update_after_hours_action_raises_for_missing(self, repo):
         with pytest.raises(ValueError):
             repo.update_after_hours_action("9999999999", AfterHoursAction.BUSY)
+
+
+class TestRecordedProviderRefs:
+    def test_stored_ids_are_this_accounts_only(self, repo, session):
+        other = ParentalControlsRepository(session, uuid.uuid4())
+        repo.create_controls("5551234567", "100000_kid", "101")
+        other.create_controls("5559876543", "100000_other", "202")
+        mine = repo.upsert_schedule(
+            "5551234567", ScheduleType.WEEKDAY, time(8, 0), time(20, 0)
+        )
+        repo.upsert_schedule(
+            "5551234567", ScheduleType.WEEKEND, time(9, 0), time(19, 0)
+        )  # no provider ref yet
+        theirs = other.upsert_schedule(
+            "5559876543", ScheduleType.WEEKDAY, time(8, 0), time(20, 0)
+        )
+        repo.update_schedule_tc_id(mine.id, "42")
+        other.update_schedule_tc_id(theirs.id, "43")
+        session.commit()
+
+        assert repo.stored_time_condition_ids() == frozenset({"42"})
+        assert repo.recorded_voicemail_ids() == frozenset({"101"})
+        assert other.stored_time_condition_ids() == frozenset({"43"})
+        assert other.recorded_voicemail_ids() == frozenset({"202"})

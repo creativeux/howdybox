@@ -1696,3 +1696,143 @@ Architect and QA pass. PM required one wording change in `CONTRIBUTING.md`
 legal conclusion) — done. No private business detail in the public files.
 `docs/marketing/` (untracked, holds consumer pricing and competitor names)
 is deliberately left out of every commit.
+
+## Verification — 2026-11-30
+
+**Evaluator verdict** (`evaluation.md`, fresh QA pass at `015a346`): **PASS**.
+In-scope criteria 1–8 and 9a are met, and 9b (WS8b) is out of scope. The gate
+was green (backend 1088, frontend 287). Migrations round-trip on PostgreSQL
+16, including a seeded legacy database and the multi-account abort. Packaging
+works from a clean install. Live probes show cross-tenant 404 parity.
+
+**Issues raised by the evaluator, and where each stands:**
+1. *Warning:* the NOT NULL `account_id` additions (`o5p6…`, `q7r8…`) break the
+   previous release's writes during a rolling deploy. **Owner decision** before
+   the tag: add an expand step, or deploy with a maintenance window.
+2. *Warning:* there is no frontend slot to replace the wizard's account step,
+   so the cloud app would have to fork `SetupWizard`. **Owner decision**, part
+   of the frontend contract.
+3. *Note:* the edition response is cached for 5 minutes, so a strategy change
+   shows late. **Accepted** (the value is static); revisit if it hurts.
+4. *Warning:* the edition UI fails open to self-host defaults on error.
+   **Later work** (UX only; the backend still returns 409).
+5. *Warning:* an adopted earlier order was recorded with the new request's
+   billing type and name. **Fixed here** (below).
+6. *Note:* the WS1 downgrade deletes lines adopted after the upgrade. **Later
+   work** / accepted; recorded in spec WS1.
+7. *Warning:* private identifiers are in tracked files and git history.
+   **Owner decision** before the repo goes public.
+8. *Warning:* the package version `0.1.0` does not match the `v1.2.x` tags.
+   **Owner decision**: bump it before cutting the tag.
+9. *Note:* an installed package looks for `.env` under the venv. **Later
+   work**.
+10. *Note:* managed users see copy that names VoIP.ms. **Accepted non-goal**;
+    on the cloud launch checklist.
+11. *Note:* pre-existing (not from this branch): the register page shows a raw
+    Pydantic error. **Later work**.
+
+**Fix — warning 5 (adopted earlier order records the earlier order's terms).**
+`WizardRepository.set_pending_did_order` now also records `billing_type` and
+`friendly_name` (keyword-only and optional, so older calls are unaffected).
+`WizardService.purchase_number` stores both when an order is unconfirmed. When
+a re-submission reads back the pending number and finds it bought,
+`_earlier_order_terms` chooses what to record:
+- the **billing type** is always the earlier order's, because that is what the
+  provider charges;
+- the **friendly name** is the earlier order's when a *different* number is
+  adopted;
+- a re-submission of the **same** number keeps the new name unless the new
+  name is empty.
+
+The phone row, `step_data.did_purchase.billing_type` and the response all use
+these values. A marker that holds only `did`, or one with an unknown billing
+type, falls back to the request's values (today's behaviour, logged). Tests in
+`test_provider_write_reliability.py`:
+- a different number adopts the earlier billing type and name;
+- the same number keeps the earlier billing type and takes the new name;
+- the same number with no new name keeps the earlier name;
+- a legacy marker falls back (×2: no terms, unknown billing type);
+- the existing unconfirmed-order test asserts the stored terms.
+
+**Spec retrospection.** `spec.md` now carries "(as built, 2026-11-30)" notes
+throughout WS1–WS7 and WS8a, plus a status line, contracts-table rows
+(`register_edition_feature`, `core_script_location`, the `lib.ts` gap) and an
+amendment-log entry. The WS8b direction section is untouched. Notes by
+workstream:
+- **WS1:** `get_provider` / `PhoneNotOwnedError` handling,
+  `require_owned_sub_account`, name-only sub-accounts, the voicemail ownership
+  rule, constructor-scoped repositories, nullable `billing_type`, and
+  migration and downgrade details.
+- **WS2:** slug validation, the order of start-up checks, entry-point rules,
+  `force-include` / `core_script_location`, and `__version__`.
+- **WS3:** `ProviderTenancy` in `models/provisioning.py`, fees `None`,
+  `open_wizard_service`, idempotent completion, the 409 placement and
+  app-level 402/404.
+- **WS4:** frozen edition with `max-age=300`, the 3 s timeout with fail-open
+  fallback, the `isDedicatedTenancy` gate, `"private": true`, the package
+  rename and the missing step slot.
+- **WS5:** draft status; hygiene findings.
+- **WS6:** credential helpers, the single `get_voipms_access`,
+  `OwnedProviderRefs`, `tenancy=` on `bind` / `check_connection`, the
+  voicemail listing and mailbox allocation, reseller balance mapping, the
+  shared adoption gate, the snapshot availability endpoint,
+  `WizardSession.account_id`, and the transport's pre-send errors.
+- **WS7:** read-back matching, "absent" semantics,
+  `NumberOrderUnconfirmedError`, the pending-order marker with terms,
+  `adopted_earlier_order`, and reuse of an existing phone row.
+- **WS8a:** the `provider_ref` expand/switch/contract plan, `tenancy` on the
+  ABCs, the architecture-test scope, and the G4 details.
+
+**Standards audit.**
+- `backend-layered-architecture.md`: repositories reach the client through the
+  access object (`VoipMsAccess`; `owns_client=False` under a `BoundProvider`);
+  the CDR worked example is now `VoipMsCdrRepository(access)` with the scoped
+  `getResellerCDR`; the credential union and parser are documented; "Adding a
+  provider" now covers `tenancy=` and `shared_tenancy`.
+- `frontend-state-management.md`: `EditionContext` is documented as a
+  sanctioned exception (the query lives in `useEdition`, and the context only
+  exposes it).
+- `extension-architecture.md`, `timezone-strategy.md`: checked against the
+  code; no stale examples.
+
+**Test synchronisation.**
+- *Stale references:* none. The legacy column names left in tests are in
+  migration tests' pre-upgrade SQL, and the deprecated API fields left in
+  frontend fixtures are still served.
+- *Fake vs real.* `voipms_world.FakeVoipMs` silently accepted writes the real
+  API rejects. It now:
+  - updates in place for `setTimeCondition` with an id (it used to append a
+    duplicate), and rejects an unknown id with `invalid_timecondition`;
+  - rejects ordering a number already in the account (`did_not_available`);
+  - rejects `delCallerIDFiltering`, `delSubAccount` and `setDIDRouting` on an
+    unknown id (`invalid_*`).
+
+  Pinned by a new `tests/test_voipms_world.py` (7 tests).
+
+  Other fakes:
+  - The WS7 `FakeVoipMs` also refuses to re-order a number it already holds.
+  - `FakeAdapter` (in `test_provider_adapter.py`) now refuses `bind` /
+    `check_connection` under `SHARED` tenancy, as the ABC requires of an
+    adapter without `shared_tenancy`.
+  - `provider_fakes.patch_get_provider` binds a row owned by the requested
+    account. It deliberately does not repeat the ownership hard-fail; its
+    docstring says so and points at the suites that cover it.
+  - `TestEditionProvider` uses the real `editionContextValue`, so it matches.
+- *Coverage of new public code.* A call-recording run of the suite showed that
+  every new concrete function on the branch is executed. Only abstract and
+  protocol stubs are not. Direct unit tests were added where none existed:
+  - `WizardRepository`: household-scoped `get_active_session`,
+    `deactivate_user_sessions`, and `set_pending_did_order` with and without
+    terms;
+  - `PhoneRepository`: `create_adopted`, `owners_by_did`, and name-only
+    `get_by_sub_account`;
+  - `ParentalControlsRepository`: `stored_time_condition_ids` /
+    `recorded_voicemail_ids` scoped per account.
+
+**Gate:** all green.
+- `ruff check` and `ruff format --check` (188 files): clean.
+- `pytest`: **1108 passed** (1088 + 20), 1 third-party warning.
+- prettier: clean.
+- eslint: exit 0.
+- `tsc -b`: clean.
+- vitest: **44 files, 287 passed**.

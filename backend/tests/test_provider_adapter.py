@@ -202,7 +202,14 @@ class FakeAdapter(ProviderAdapter):
         *,
         tenancy: ProviderTenancy,
     ) -> BoundProvider:
+        # The ABC's rule: an adapter that cannot confine access to one
+        # household refuses to bind under SHARED tenancy.
+        self._refuse_shared(tenancy)
         return FakeBound(account, self.capabilities)
+
+    def _refuse_shared(self, tenancy: ProviderTenancy) -> None:
+        if tenancy is ProviderTenancy.SHARED and not self.capabilities.shared_tenancy:
+            raise ProviderAccessUnavailableError(self.slug, "shared tenancy")
 
     async def verify_connection(self, raw: Mapping[str, str]) -> VerifiedConnection:
         return VerifiedConnection(
@@ -216,7 +223,7 @@ class FakeAdapter(ProviderAdapter):
         *,
         tenancy: ProviderTenancy,
     ) -> None:
-        return None
+        self._refuse_shared(tenancy)
 
     def describe_connection(self, account: ProviderAccount) -> ConnectionSummary:
         return ConnectionSummary(label="fake")
