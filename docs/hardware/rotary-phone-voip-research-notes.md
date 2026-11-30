@@ -372,26 +372,9 @@ DialGizmo "PHONE" port ──RJ11──► 4-prong adapter ──► Rotary Phon
 | Usage (~100 minutes) | ~$1.00 |
 | **Total** | **~$3-4/month** |
 
-### Comparison with Alternatives
-
-| Option | Upfront | Monthly | Notes |
-|--------|---------|---------|-------|
-| **VoIP.ms + HT801** | ~$90 | $3-4 | Most flexible, lowest ongoing cost |
-| Xfinity Voice | $0 | $15 | Requires gateway rental, replace existing modem |
-| Ooma Telo | $70-100 | $6-9 | Easier setup, higher monthly (taxes/fees) |
-
-**VoIP.ms breakeven vs Xfinity Voice**: ~4 months
-
 ---
 
 ## Alternative Approaches Considered
-
-### Xfinity Voice with Gateway Rental
-
-**Rejected because:**
-- Requires replacing SURFboard SB6183 modem with Xfinity gateway
-- $15/month gateway rental fee
-- Less flexibility than dedicated VoIP service
 
 ### Raspberry Pi as VoIP Gateway
 
@@ -400,14 +383,6 @@ DialGizmo "PHONE" port ──RJ11──► 4-prong adapter ──► Rotary Phon
 - Would still need HT801 or similar ATA
 - SwitchPi FXS HAT costs $80-100 vs $30 for HT801
 - Added complexity with no benefit
-
-### Ooma Telo
-
-**Considered but not chosen:**
-- Easier setup than VoIP.ms
-- Higher upfront cost (~$70-100)
-- Monthly taxes/fees of $6-9 vs $3-4 for VoIP.ms
-- Less configuration flexibility
 
 ### Internal Rotatone Installation
 

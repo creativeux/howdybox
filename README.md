@@ -201,7 +201,7 @@ howdybox/
 │   └── package.json
 ├── product-knowledge/       # Mission, tech stack, roadmap, standards, status
 ├── specs/                   # Dated feature/bugfix/analysis specifications
-├── docs/                    # VoIP.ms API + market-analysis reference
+├── docs/                    # VoIP.ms API and hardware reference
 ├── docker-compose.yml
 ├── DEPLOY.md
 ├── .env.example
@@ -292,12 +292,11 @@ See [product-knowledge/ROADMAP.md](product-knowledge/ROADMAP.md) for the release
 
 ## Documentation
 
-- [product-knowledge/MISSION.md](product-knowledge/MISSION.md) — Product mission and competitive positioning
+- [product-knowledge/MISSION.md](product-knowledge/MISSION.md) — Product mission and positioning
 - [product-knowledge/TECH_STACK.md](product-knowledge/TECH_STACK.md) — Architecture and technology choices
 - [product-knowledge/ROADMAP.md](product-knowledge/ROADMAP.md) — Release milestones and feature backlog
 - [DEPLOY.md](DEPLOY.md) — Railway deployment guide
 - [docs/voipms/](docs/voipms/) — VoIP.ms API reference
-- [docs/market-analysis/](docs/market-analysis/) — Competitive landscape research
 
 ## License
 
