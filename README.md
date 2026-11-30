@@ -301,6 +301,13 @@ See [product-knowledge/ROADMAP.md](product-knowledge/ROADMAP.md) for the release
 
 ## License
 
-TBD
-</content>
-</invoke>
+HowdyBox is licensed under the [GNU Affero General Public License v3.0](LICENSE)
+(AGPL-3.0). If you run a modified version as a network service, the AGPL
+requires you to offer its users the corresponding source.
+
+The hosted HowdyBox service is built on this code and also includes
+proprietary extensions that are not part of this repository.
+
+Contributions are covered by [CONTRIBUTING.md](CONTRIBUTING.md) (draft: a
+contributor license agreement will be required before non-trivial
+contributions are accepted).
