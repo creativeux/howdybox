@@ -9,10 +9,10 @@ These helpers hold the policy the repositories apply:
   then the write is reported unconfirmed. A failed read-back leaves the
   outcome unknown, so it is unconfirmed too — nothing is adopted on a guess.
   Where an object with the same identity could already exist (sub-account
-  names, time conditions), the ids present *before* the create are captured
-  with ``snapshot_ids`` and only an object new since then is adopted — a
-  pre-existing one belongs to someone else (another line, another
-  environment) and must never be taken over.
+  names, time conditions, CallerID filters), the ids present *before* the
+  create are captured with ``snapshot_ids`` and only an object new since then
+  is adopted — a pre-existing one belongs to someone else (another line,
+  another environment) and must never be taken over.
 - **Idempotent writes** (updates by ID, deletes, routing) are simply retried
   once; repeating them cannot double-apply anything.
 

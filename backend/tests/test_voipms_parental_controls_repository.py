@@ -176,7 +176,9 @@ class TestCommands:
             note="Gran",
         )
         assert fid == "f_existing"
-        client.get_caller_id_filtering.assert_awaited_once_with(did="3035550101")
+        # Pre-create snapshot, then the used_filter reconciliation lookup.
+        assert client.get_caller_id_filtering.await_count == 2
+        client.get_caller_id_filtering.assert_awaited_with(did="3035550101")
 
     @pytest.mark.asyncio
     async def test_reuse_warns_when_routing_diverges(self, caplog):

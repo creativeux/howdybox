@@ -661,22 +661,31 @@ class TestSubAccountCreate:
         assert ws.step_data["sub_account"]["sub_account_id"] == "42"
 
 
+def _filters(*pairs: tuple[str, str]) -> VoipMsCallerIDFilteringResponse:
+    """A ``getCallerIDFiltering`` listing of ``(filtering id, callerid)`` on DID."""
+    return VoipMsCallerIDFilteringResponse(
+        status="success",
+        filtering=[
+            VoipMsCallerIDFilter(filtering=fid, callerid=cid, did=DID)
+            for fid, cid in pairs
+        ],
+    )
+
+
 class TestCallerIdFilterCreate:
     @pytest.mark.asyncio
-    async def test_indeterminate_create_adopts_existing(self):
+    async def test_indeterminate_create_adopts_late_applied_filter(self):
         client = AsyncMock()
         client.set_caller_id_filtering = AsyncMock(
             side_effect=_indeterminate(IndeterminateReason.SERVER_ERROR)
         )
         client.get_caller_id_filtering = AsyncMock(
-            return_value=VoipMsCallerIDFilteringResponse(
-                status="success",
-                filtering=[
-                    VoipMsCallerIDFilter(
-                        filtering="901", callerid="15551112222", did=DID
-                    )
-                ],
-            )
+            side_effect=[
+                # Pre-create snapshot: another caller's filter only.
+                _filters(("800", "15559990000")),
+                # Read-back: the create landed after all.
+                _filters(("800", "15559990000"), ("901", "15551112222")),
+            ]
         )
         repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
 
@@ -685,6 +694,62 @@ class TestCallerIdFilterCreate:
         )
 
         assert filtering_id == "901"
+        client.set_caller_id_filtering.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_indeterminate_never_adopts_a_pre_existing_match(self):
+        """A matching filter present before the create is not ours: the create
+        is retried, and two indeterminate outcomes stay unconfirmed."""
+        client = AsyncMock()
+        client.set_caller_id_filtering = AsyncMock(side_effect=_indeterminate())
+        client.get_caller_id_filtering = AsyncMock(
+            return_value=_filters(("777", "15551112222"))
+        )
+        repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
+
+        with pytest.raises(ProviderWriteUnconfirmedError):
+            await repo.set_caller_id_filter(
+                callerid="5551112222", did=DID, routing="account:x", note=""
+            )
+        assert client.set_caller_id_filtering.await_count == 2
+
+    @pytest.mark.asyncio
+    async def test_pre_existing_match_then_used_filter_takes_reuse_path(self):
+        """Indeterminate, then the retried create gets the provider's definite
+        ``used_filter``: the existing filter is reused, exactly as when the
+        first create had answered ``used_filter``."""
+        client = AsyncMock()
+        client.set_caller_id_filtering = AsyncMock(
+            side_effect=[_indeterminate(), VoipMsError(status="used_filter")]
+        )
+        client.get_caller_id_filtering = AsyncMock(
+            return_value=_filters(("777", "15551112222"))
+        )
+        repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
+
+        filtering_id = await repo.set_caller_id_filter(
+            callerid="5551112222", did=DID, routing="account:x", note=""
+        )
+
+        assert filtering_id == "777"
+        assert client.set_caller_id_filtering.await_count == 2
+
+    @pytest.mark.asyncio
+    async def test_failed_snapshot_leaves_indeterminate_unconfirmed(self):
+        client = AsyncMock()
+        client.set_caller_id_filtering = AsyncMock(side_effect=_indeterminate())
+        client.get_caller_id_filtering = AsyncMock(
+            side_effect=[
+                httpx.ConnectError("down"),
+                _filters(("901", "15551112222")),
+            ]
+        )
+        repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
+
+        with pytest.raises(ProviderWriteUnconfirmedError):
+            await repo.set_caller_id_filter(
+                callerid="5551112222", did=DID, routing="account:x", note=""
+            )
         client.set_caller_id_filtering.assert_awaited_once()
 
     @pytest.mark.asyncio
@@ -737,7 +802,8 @@ class TestCallerIdFilterCreate:
                 callerid="5551112222", did=DID, routing="account:x", note=""
             )
         client.set_caller_id_filtering.assert_awaited_once()
-        client.get_caller_id_filtering.assert_not_awaited()
+        # Pre-create snapshot only; no read-back.
+        client.get_caller_id_filtering.assert_awaited_once()
 
 
 _TC = {

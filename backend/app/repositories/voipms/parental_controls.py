@@ -221,6 +221,16 @@ class VoipMsParentalControlsRepository(ParentalControlsProviderRepository):
     async def set_caller_id_filter(
         self, *, callerid: str, did: str, routing: str, note: str
     ) -> str:
+        # A filter for this caller on this DID may already exist (another
+        # environment sharing the account, or a partially-failed add): only one
+        # that is new since before the create can be ours. A pre-existing match
+        # is never adopted on an indeterminate outcome; the create is retried
+        # once instead, and the provider's definite ``used_filter`` answer takes
+        # the non-destructive reuse path below.
+        before = await snapshot_ids(
+            "setCallerIDFiltering", lambda: self._filter_ids(did)
+        )
+
         async def create() -> str:
             result = await self._client.set_caller_id_filtering(
                 callerid=callerid, did=did, routing=routing, note=note
@@ -228,8 +238,16 @@ class VoipMsParentalControlsRepository(ParentalControlsProviderRepository):
             return result.filtering
 
         async def read_back() -> str | None:
-            found = await self._find_filter(callerid, did)
-            return found.filtering if found is not None else None
+            existing = require_snapshot(before)
+            matches = [
+                f.filtering
+                for f in await self._matching_filters(callerid, did)
+                if f.filtering not in existing
+            ]
+            if len(matches) > 1:
+                # Ambiguous: never adopt on a guess.
+                raise ProviderWriteUnconfirmedError()
+            return matches[0] if matches else None
 
         try:
             return await create_confirmed("setCallerIDFiltering", create, read_back)
@@ -283,13 +301,26 @@ class VoipMsParentalControlsRepository(ParentalControlsProviderRepository):
     ) -> VoipMsCallerIDFilter | None:
         """The CallerID filter for ``callerid`` on ``did`` (``None`` if absent).
         A lookup failure propagates."""
+        matches = await self._matching_filters(callerid, did)
+        return matches[0] if matches else None
+
+    async def _matching_filters(
+        self, callerid: str, did: str
+    ) -> list[VoipMsCallerIDFilter]:
+        """Every CallerID filter for ``callerid`` on ``did``. A lookup failure
+        propagates."""
         resp = await self._client.get_caller_id_filtering(did=did)
-        for f in resp.filtering:
-            if _match_key(f.callerid) == _match_key(callerid) and _match_key(
-                f.did
-            ) == _match_key(did):
-                return f
-        return None
+        return [
+            f
+            for f in resp.filtering
+            if _match_key(f.callerid) == _match_key(callerid)
+            and _match_key(f.did) == _match_key(did)
+        ]
+
+    async def _filter_ids(self, did: str) -> set[str]:
+        """Ids of the CallerID filters on ``did`` (pre-create snapshot)."""
+        resp = await self._client.get_caller_id_filtering(did=did)
+        return {f.filtering for f in resp.filtering if f.filtering}
 
     async def delete_caller_id_filter(self, filtering_id: str) -> None:
         try:
