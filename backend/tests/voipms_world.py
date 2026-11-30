@@ -364,7 +364,8 @@ class FakeVoipMs:
         self.world.filters = [f for f in self.world.filters if f.filtering != filtering]
 
     async def set_time_condition(self, **params: str) -> VoipMsSetTimeConditionResponse:
-        # Like the real API: with ``timecondition`` it updates that condition
+        # Assumed provider behaviour (not yet verified live; see the WS8b spec,
+        # live checks): with ``timecondition`` it updates that condition in place
         # (unknown id → ``invalid_timecondition``); without, it creates one.
         self._record("setTimeCondition", **params)
         tc_id = params.get("timecondition") or ""

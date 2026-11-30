@@ -4,7 +4,9 @@
 **Type**: feature (six generic, default-inert extension seams)
 **Created**: 2026-11-30
 **Status**: Spec drafted, then revised after persona review on 2026-11-30.
-Standards gate run 2026-11-30: BLOCKED (1 violation, 2 warnings).
+Standards gate 2026-11-30: PASS after revision (first run blocked on one
+violation, since fixed). References re-checked against `main` at 58f2baf
+after the PR #42 review.
 **Parent**: `specs/2026-07-11_feature_openCoreManagedService/` (extension
 contracts; these seams join its contracts table before the
 contract-anchoring tag)
@@ -92,7 +94,7 @@ into `spec.md` and `requirements.md`.
   check (`account_id` is not an FK); the reachable two-row cause and recovery
   named; wizard-overwrites vs S5-conflicts explained; callers take
   `account_id` from their own authorised context; parent spec line ~463 and
-  contracts row ~1546 updated.
+  contracts row ~1553 updated.
 - *Redundant `lib.ts` export.* Resolved: dropped; `export *` covers it.
 
 **PM** — approve with changes.
@@ -126,10 +128,6 @@ into `spec.md` and `requirements.md`.
   `test_extension_onboarding_rollback`; Set-Cookie snapshot; codegen diff
   check.
 
-## Standards Gate Report (pre-implementation)
-
-_Superseded: see "Standards Gate Report (pre-implementation, 2026-11-30)" below._
-
 ## Files created / modified
 
 - Created: [`requirements.md`](requirements.md), [`spec.md`](spec.md), this
@@ -144,7 +142,7 @@ philosophies, with claims checked against the code on
 (`services/auth.py:47-62`, `routers/auth.py:65-72`, `services/wizard.py:476-491`,
 `services/account_service.py:220-236`, `AccountStep.tsx:46-47`,
 `extension-architecture.md` lines 70/119-121/173-177/207-212, parent spec
-lines 463 and 1546, the `scope.py` docstring, the `fulfill_pending_invitation`
+lines 463 and 1553, the `scope.py` docstring, the `fulfill_pending_invitation`
 callers) all match the code.
 
 | Standard | Scope | Severity | Verdict |
@@ -174,7 +172,7 @@ The advisories are taken too. Nothing else remains.
 - **What**: S1 says "types regenerate with orval" and "field is generated",
   and criterion 15 checks the codegen diff. But the frontend does not consume
   the generated type: `useAuthConfig` calls `fetchAuthConfig`, which returns
-  the hand-written `AuthConfig` interface in `frontend/src/api/auth.ts:14-21`
+  the hand-written `AuthConfig` interface in `frontend/src/api/auth.ts:14-17`
   (a duplicate of the generated
   `src/api/generated/models/AuthConfigResponse.ts`). As written, `LoginPage`
   and `RegisterPage` can only read `registration_open` if someone adds it to
@@ -193,12 +191,12 @@ The advisories are taken too. Nothing else remains.
 - **What**: The S5 edits are listed line by line, but the edits for S2/S3
   ("flush-only service seams"), S4 and S6 appear only under "Standards
   touched", with no wording. One line will contradict S4 if left as is:
-  `extension-architecture.md:262-264` says "A managed app replaces that step
+  `extension-architecture.md:266-268` says "A managed app replaces that step
   in its own shell". The "Reference implementation" list (~line 355) also
   names none of the new modules.
 - **Where**: `spec.md` "Standard, docstring and parent-spec fixes" (S5 only).
 - **Fix**: Extend that section with the exact edits:
-  (a) rewrite lines 262-264 to name the `externalProvisioningStep` slot on
+  (a) rewrite lines 266-268 to name the `externalProvisioningStep` slot on
   `SetupWizard`/`AccountStep`;
   (b) add a rule that `create_household`, `register_member` and
   `store_external_connection` flush only, so the extension owns the

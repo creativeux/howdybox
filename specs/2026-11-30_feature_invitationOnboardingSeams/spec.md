@@ -4,7 +4,7 @@
 **Depends on**: `specs/2026-07-11_feature_openCoreManagedService/` (WS2
 extension protocol, WS3 provisioning strategies and `ProviderTenancy`, WS4
 edition and `src/lib.ts`, WS6 delegated rows). Code references are to
-`feat/open-core-managed-service` at b67cf86.
+`main` at 58f2baf (after PRs #40 and #41).
 **Requirements**: [`requirements.md`](requirements.md).
 
 Six seams, S1–S6. Each is generic, has its own tests, and is **inert by
@@ -62,22 +62,35 @@ class Settings(BaseSettings):
     registration_policy: RegistrationPolicy = RegistrationPolicy.OPEN
 
 # app/repositories/user.py
-def has_any_user(self) -> bool: ...   # SELECT 1 ... LIMIT 1
+def has_any_user(self, excluding: uuid.UUID | None = None) -> bool: ...
+# SELECT 1 FROM user [WHERE id != :excluding] LIMIT 1
 ```
 
 `AuthService` gains one internal check:
 
 ```python
-def _registration_allowed(self, email: str) -> bool:
-    """True when the policy is OPEN, or no user exists yet (bootstrap), or a
-    pending invitation exists for the normalized email."""
+def _registration_allowed(
+    self, email: str, *, new_user_id: uuid.UUID | None = None
+) -> bool:
+    """True when the policy is OPEN, or no user other than ``new_user_id``
+    exists (bootstrap), or a pending invitation exists for the normalized
+    email."""
 ```
 
 ### Behaviour
 
-- **Bootstrap.** When no user exists, registration is allowed whatever the
-  policy, so the first person on a fresh `invitation_only` install can sign
-  up and create the first household. After that, the policy applies.
+- **Bootstrap.** When no user exists other than the one being created,
+  registration is allowed whatever the policy, so the first person on a fresh
+  `invitation_only` install can sign up and create the first household. After
+  that, the policy applies. The test is `has_any_user(excluding=new_user_id)`:
+  at the choke point the new user row has already been flushed
+  (`UserRepository.create` / `create_with_password` flush), so a plain "any
+  user?" would always be true and would refuse the first sign-up. The early
+  check runs before the insert and passes no id.
+- **Accepted limit: simultaneous first sign-ups.** Two sign-ups racing on an
+  empty `invitation_only` install can both pass the bootstrap test and create
+  two households, the same outcome `open` mode always allows. It can only
+  happen on an empty install, so it is documented rather than guarded.
 - **Two checks, one rule.**
   1. *Early check* in `_register`, before the existing-email check. Under
      `INVITATION_ONLY`, if `_registration_allowed` is false,
@@ -86,8 +99,9 @@ def _registration_allowed(self, email: str) -> bool:
      address is registered.
   2. *Choke point* in the `else` branch of `_link_user_to_account`
      (`services/auth.py:58`), the only place core creates a household for a
-     new user: if the policy is `INVITATION_ONLY` and this is not the
-     bootstrap user, raise `RegistrationClosedError`. Any present or future
+     new user: if the policy is `INVITATION_ONLY` and
+     `_registration_allowed(email, new_user_id=user_id)` is false, raise
+     `RegistrationClosedError`. Any present or future
      sign-up path that reaches it is covered. The user row flushed just
      before is never committed: the composite methods commit only after it,
      and the request session is closed without a commit.
@@ -160,8 +174,11 @@ def _registration_allowed(self, email: str) -> bool:
 
 - `tests/test_auth_service.py`: each policy × (password register with and
   without an invitation, OAuth new email with and without an invitation,
-  OAuth known user, password login); bootstrap: `invitation_only` with zero
-  users allows the first registration, then refuses the second; the choke
+  OAuth known user, password login); bootstrap: under `invitation_only` on an
+  empty database the first **password** sign-up succeeds and the second is
+  refused, and separately the first **OAuth** sign-up succeeds and the second
+  is refused (both paths reach the choke point with the new row already
+  flushed); `has_any_user(excluding=...)` ignores the excluded id; the choke
   point raises when `_link_user_to_account` is reached without an invitation
   (called directly, early check bypassed); nothing committed on refusal.
 - `tests/test_auth_router.py`: 403 body and no rows; 403 (not 409) for a
@@ -222,14 +239,14 @@ def create_account_for_user(self, user_id: uuid.UUID, name: str) -> Account:
   (`"<local part>'s Household"`) is unchanged; a local part long enough to
   exceed 100 characters is truncated to fit, so a valid email never fails.
 - **Dead code removed.** `AccountService.fulfill_pending_invitation` has no
-  caller in `app/` (grep at b67cf86: only `tests/test_account_service.py:159,
+  caller in `app/` (grep at 58f2baf: only `tests/test_account_service.py:159,
   165`). It duplicates `_link_user_to_account` and is removed with its two
   tests.
 - No API route.
 
 ### Audit: code that assumes a household has a member
 
-Checked at b67cf86. Every household-scoped route resolves the account from
+Checked at 58f2baf. Every household-scoped route resolves the account from
 the caller's membership, so an empty household is unreachable from core:
 
 | Code path | Behaviour with an empty household |
@@ -540,7 +557,7 @@ Edits for the other seams, in the same standard:
   registration policy: the extension has already decided the person may
   join. Issue the session with `app.auth_session.session_response`; never
   set auth cookies yourself."
-- **S4, frontend section, lines 262-264.** Replace "A managed app replaces
+- **S4, frontend section, lines 266-268.** Replace "A managed app replaces
   that step in its own shell." with: "A consuming app replaces only the
   non-BYO branch, by passing `externalProvisioningStep` to `SetupWizard`
   (forwarded to `AccountStep`). The BYO form and the loading placeholder are
@@ -573,7 +590,7 @@ Parent spec `specs/2026-07-11_feature_openCoreManagedService/spec.md`:
 - line ~463 ("writes the `provider_account` row through core's
   `ProviderAccountRepository`") → "stores the `provider_account` row with
   `ProviderConnectionService.store_external_connection` (this spec, S5)";
-- contracts row ~1546 ("`ProviderAccountRepository` write path + …
+- contracts row ~1553 ("`ProviderAccountRepository` write path + …
   credentials") → "`VoipMsDirectCredentials` / `VoipMsDelegatedCredentials` +
   `delegated_credentials_payload`"; the write path moves to the S5 row. This
   lands before the contract-anchoring tag, so no promise is broken.
@@ -712,7 +729,7 @@ merged).
 
 ## Rollout
 
-1. All six seams land on `feat/open-core-managed-service` **before** the
+1. All six seams land on `main` **before** the
    contract-anchoring tag, so the new contracts are part of it.
 2. Suggested PR order (each is inert): S5 with the standard, docstring and
    parent-spec fixes; S2 + S3; S6; S1 (backend, then regenerated types and
@@ -729,7 +746,7 @@ merged).
 
 Add to `product-knowledge/compliance-debt.md`, in the first PR of this spec:
 
-- **ID**: next free number (CD-020 at b67cf86).
+- **ID**: next free number (CD-021 on `main` at 58f2baf; CD-020 was taken by PR #41).
 - **Title**: Invitation acceptance does not verify ownership of the email
   address.
 - **What**: Under `invitation_only`, an invitation is the only gate into a

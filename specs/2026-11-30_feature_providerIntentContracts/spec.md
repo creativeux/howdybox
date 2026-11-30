@@ -1,11 +1,12 @@
 # Spec — Intent-Level Provider Contracts (WS8b)
 
 **Status**: Draft, 2026-11-30. Revised the same day after three persona
-reviews (see `README.md`). The standards gate is still pending.
+reviews (see `README.md`). Standards gate passed (`README.md`). References
+re-checked against `main` at 58f2baf after the PR #42 review.
 **Parent**: `specs/2026-07-11_feature_openCoreManagedService/spec.md`, section
 "WS8b".
-**Depends on**: WS1, WS6, WS7 and WS8a as built on
-`feat/open-core-managed-service`. Scheduled after the contract-anchoring tag
+**Depends on**: WS1, WS6, WS7 and WS8a as merged to
+`main` (PR #40, including its review fixes). Scheduled after the contract-anchoring tag
 (see the parent's Rollout section).
 
 > **The rule** (parent WS8): contracts state intent in HowdyBox terms, and
@@ -151,8 +152,11 @@ cannot place is logged. `update_contact_filtering_id` and
 ### 2.4 Errors (`app/models/call_policy.py`)
 
 ```python
-class PolicyNotRepresentableError(ValueError):
-    """The provider cannot represent this policy. Raised before any write."""
+class PolicyNotRepresentableError(Exception):
+    """The provider cannot represent this policy. Raised before any write.
+
+    Deliberately not a ``ValueError``: the contact routes map ``ValueError``
+    to 404 "Contact not found", and this error must never be read as that."""
 
 class PolicyApplyError(Exception):
     handles: PolicyHandles     # full authoritative set (§4.1), never a delta
@@ -161,10 +165,16 @@ class PolicyApplyError(Exception):
 ```
 
 An **app-level handler** maps `PolicyNotRepresentableError` to 400 with
-`detail = str(exc)`. That covers enable, after-hours and sync, which have no
-`ValueError` mapping today (D19). The existing router `except ValueError →
-400` paths keep working unchanged. The VoIP.ms adapter raises this error with
-the exact text of today's `ScheduleWrapsMidnightError`.
+`detail = str(exc)`, for every route. That covers enable, after-hours and
+sync, which have no mapping today (D19). Because the error is not a
+`ValueError`, the routers' existing `except ValueError` blocks no longer see
+it: on `/schedule` and `/timezone` it reaches the app-level handler and still
+returns 400 with the same detail, and the contact routes' `except ValueError →
+404` can never turn it into "Contact not found". The VoIP.ms adapter raises
+this error with the exact text of today's `ScheduleWrapsMidnightError`.
+Tests: the 400 body is unchanged on `/schedule` and `/timezone`; contact
+add, edit and delete on a legacy line that holds an unrepresentable window
+behave exactly as today (no `check` runs; §3.5).
 
 ---
 
@@ -261,13 +271,15 @@ today means they ring at all hours.
 
 ### 3.5 `check`: limits before any write (constraint 10)
 
-`check` is pure. The service calls it on `desired` before any provider call
-and before any DB write. `apply` and `reconcile` call it again first.
+`check` is pure. It runs only for operations that change HOURS
+(`desired.windows` or `desired.timezone`), **whether or not controls are on**
+(D13), and on enable. Contact-only operations (add, remove, set emergency)
+and disable never call it. When it runs, the service calls it on `desired`
+before any provider call and before any DB write, and `apply` and `reconcile`
+call it again first under the same rule.
 
 In the VoIP.ms adapter, `check` raises when a window converted to the
-reference clock has `start >= end`. It runs for every operation that changes
-`desired.windows` or `desired.timezone`, **whether or not controls are on**
-(D13). It also runs on enable, so a disabled line that already holds a window
+reference clock has `start >= end`. It also runs on enable, so a disabled line that already holds a window
 that cannot be represented is refused at enable with the 400 and its message.
 The parent fixes the schedule first. Such lines can only exist if the
 timezone changed while controls were off before 8b.
@@ -372,7 +384,8 @@ raised before the first write propagate unwrapped.
 ```
 P, H = load stored policy + handles          # nothing written yet
 D    = desired(P, request)                    # in memory; domain validation
-call_policy.check(D)                          # 400, no write
+if touches_hours(change) or is_enable(request):
+    call_policy.check(D)                      # 400, no write (§3.5)
 try:
     H2 = await call_policy.apply(D, H, change)   # or reconcile
 except PolicyApplyError as e:
@@ -416,7 +429,7 @@ only on success. The unique constraint stays as a backstop.
 |---|---|---|---|---|---|
 | **Enable** (first or re-) | `attach_line` + `reconcile` | `attach_line` failed: as before the request, so no row on a first enable. `reconcile` failed: the row shows off and holds the line and box (D10) | Authoritative (windows and contacts that existed) | Routed back to ringing (best effort, §4.2) | Enable again. The recorded box is reused |
 | **Disable** | `reconcile` (off) | Shows on | Windows: `""` where deleted. Contacts: re-pointed id, or `""` where the delete succeeded but the create failed | The DID may already ring for everyone, which is what was asked | Disable again |
-| **Add contact** | `apply` contacts {new} | No row | None. A definite failure created nothing. An unconfirmed create is a possible orphan, which a re-add adopts through `used_filter` or a WS7 read-back | The contact is treated as unknown | Add again |
+| **Add contact** | `apply` contacts {new} | No row | None. A definite failure created nothing. An unconfirmed create is a possible orphan, which a re-add adopts through `used_filter` only: since PR #40 the WS7 read-back never adopts a filter that existed before the create | The contact is treated as unknown | Add again |
 | **Set emergency** | `apply` contacts {id} | Previous flag | `""` if the delete succeeded and the create failed, otherwise the new id | In the `""` case, the contact is treated as unknown | Toggle again (any value) |
 | **Remove contact** | `apply` contacts {id} | Row kept | `""` if deleted (D16), the old ref if the outcome is unknown | — | Remove again |
 | **Schedules, two windows** (on) | `apply` {HOURS} | Previous windows; a newly added kind's row is not written | Each existing kind is authoritative. A new kind is compensated or becomes an orphan. Contacts are authoritative | The DID may name a deleted TC, so calls fail until a retry (as today; §14) | Save again. The next `apply` also self-heals through D18 |
@@ -548,6 +561,11 @@ WS7 behaviour is unchanged:
   and the next submission reads back first.
 - A line create is confirmed by read-back, adopting only a line that is new
   since the snapshot.
+- A number another household already holds a `phone` row for is refused
+  before any order (`owners_by_did` precheck → `DIDNotAvailableError`).
+- If recording a purchased number loses a race (`DidAlreadyRecordedError`),
+  the row is completed when it belongs to the same household; otherwise the
+  error is logged and raised after the purchase.
 - An `assign_number` failure is logged and swallowed.
 - An E911 register failure raises `E911ProvisioningError`.
 - A failed delete on cancel is logged.
@@ -629,7 +647,9 @@ Provisioning (both tenancies; connect is dedicated only,
 - **create line**: normal, a taken name, and an indeterminate create that is
   adopted;
 - **purchase**: normal, unconfirmed, re-submit adopts, a different number
-  adopts, and scoped fees;
+  adopts, scoped fees, a number held by another household (refused before
+  any order), and a lost recording race (same household completes, other
+  household raises);
 - **assign failure**: swallowed;
 - **E911**: normal, and a register failure;
 - **cancel with a line**;
@@ -655,25 +675,25 @@ disagree on that cell; the memory adapter keeps the model in §2.1.
 
 | Id | Operation(s) | Today | After 8b | What the parent notices | Step | Owner |
 |---|---|---|---|---|---|---|
-| D1 | allow-all, schedules, enable | With windows, the DID routes to the TC whatever allow-all says | With allow-all off and windows, the DID goes to `vm:`. Contacts still go through the TC | Unknown callers go to voicemail during hours when allow-all is off. Today they ring | S7 | **yes** |
-| D2 | re-enable | Pushes no-window routing although windows exist (their TCs were deleted at disable). Only refs that are empty are re-pushed | `reconcile`: TCs, routing, lock, all contacts | Schedules work again after turning controls off and on. Today they silently stop | S5 | no |
-| D3 | disable | Non-emergency filters are left pointing at the TCs it deletes | Re-pointed to the line first | Turning controls off reliably lets everyone ring | S5 | **yes** |
-| D4 | schedules | When on, each submitted TC is created twice. When off, TCs nothing uses are created | Created once. No call while off | None | S3 | no |
-| D5 | remove schedules | Non-emergency filters are left pointing at deleted TCs | `HOURS` refreshes all contacts | Allowed contacts ring again after schedules are removed. Today they may not | S5 | no |
-| D6 | all failure paths | Rollback discards created ids and keeps deleted ones | Authoritative handles are stored (§4) | Fewer "phone service" errors on retry | S3 | no |
-| D7 | sync | Does not touch the international lock | `reconcile` re-asserts it (+`getSubAccounts`, `setSubAccount`) | No visible change | S6 | **yes** |
-| D8 | disable | Keeps the deleted TC ids | Stores `""` | None | S3 | no |
-| D10 | enable, failure | A first enable leaves no row (a WS6 mailbox leak on retry). The line may stay partly controlled | The row is kept off with the line and box. The line is routed back to ringing (§4.2) | After a failed first setup, the screen shows controls **off** instead of "not set up". The phone keeps ringing as before | S6 | **yes** |
-| D11 | re-enable | Routes with the freshly resolved line but keeps the old one stored | Stored on success | None | S5 | no |
-| D12 | re-enable with an explicit box | Routes to the box but does not store it | Stored on success | The chosen box shows up in the status | S5 | no |
-| D13 | timezone | A window that can no longer be represented is only rejected while on | Rejected on or off | A timezone change can be refused while controls are off | S6 | **yes** |
-| D16 | contact deletes | An unknown filter id is an error | A definite delete error is followed by a read: if the filter is absent, the delete counts as done | Retries stop failing | S3 | no |
-| D18 | apply while on with windows | An empty entry handle makes contacts route to the line (ring at all hours) | `HOURS` is forced, rebuilding the chain | Hours apply again after an earlier failure | S5 | no |
-| D19 | after-hours, enable, sync | A window that cannot be represented is an unmapped 500 | 400 with today's message (app-level handler) | A clear message instead of "something went wrong" | S3 | no |
+| D1 | allow-all, schedules, enable | With windows, the DID routes to the TC whatever allow-all says | With allow-all off and windows, the DID goes to `vm:`. Contacts still go through the TC | Unknown callers go to voicemail during hours when allow-all is off. Today they ring | P7 | **yes** |
+| D2 | re-enable | Pushes no-window routing although windows exist (their TCs were deleted at disable). Only refs that are empty are re-pushed | `reconcile`: TCs, routing, lock, all contacts | Schedules work again after turning controls off and on. Today they silently stop | P5 | no |
+| D3 | disable | Non-emergency filters are left pointing at the TCs it deletes | Re-pointed to the line first | Turning controls off reliably lets everyone ring | P5 | **yes** |
+| D4 | schedules | When on, each submitted TC is created twice. When off, TCs nothing uses are created | Created once. No call while off | None | P3 | no |
+| D5 | remove schedules | Non-emergency filters are left pointing at deleted TCs | `HOURS` refreshes all contacts | Allowed contacts ring again after schedules are removed. Today they may not | P5 | no |
+| D6 | all failure paths | Rollback discards created ids and keeps deleted ones | Authoritative handles are stored (§4) | Fewer "phone service" errors on retry | P3 | no |
+| D7 | sync | Does not touch the international lock | `reconcile` re-asserts it (+`getSubAccounts`, `setSubAccount`) | No visible change | P6 | **yes** |
+| D8 | disable | Keeps the deleted TC ids | Stores `""` | None | P3 | no |
+| D10 | enable, failure | A first enable leaves no row (a WS6 mailbox leak on retry). The line may stay partly controlled | The row is kept off with the line and box. The line is routed back to ringing (§4.2) | After a failed first setup, the screen shows controls **off** instead of "not set up". The phone keeps ringing as before | P6 | **yes** |
+| D11 | re-enable | Routes with the freshly resolved line but keeps the old one stored | Stored on success | None | P5 | no |
+| D12 | re-enable with an explicit box | Routes to the box but does not store it | Stored on success | The chosen box shows up in the status | P5 | no |
+| D13 | timezone | A window that can no longer be represented is only rejected while on | Rejected on or off | A timezone change can be refused while controls are off | P6 | **yes** |
+| D16 | contact deletes | An unknown filter id is an error | A definite delete error is followed by a read: if the filter is absent, the delete counts as done | Retries stop failing | P3 | no |
+| D18 | apply while on with windows | An empty entry handle makes contacts route to the line (ring at all hours) | `HOURS` is forced, rebuilding the chain | Hours apply again after an earlier failure | P5 | no |
+| D19 | after-hours, enable, sync | A window that cannot be represented is an unmapped 500 | 400 with today's message (app-level handler) | A clear message instead of "something went wrong" | P3 | no |
 
 (D9, D14, D15 and D17 were withdrawn and their ids are not reused.)
 
-**D1 rollout.** Before S7 merges:
+**D1 rollout.** Before P7 merges:
 
 1. Run a read-only count of affected lines on each deployment: controls on,
    allow-all off, at least one `phone_schedule` row. That is a single SQL
@@ -700,7 +720,7 @@ disagree on that cell; the memory adapter keeps the model in §2.1.
 
 The router suites mock the services. `test_parental_controls_service.py`
 asserts provider behaviour through the mock VoIP.ms client: there are 202
-references to it and roughly 80 call assertions. `test_wizard_service.py`
+references to it and about 37 call-assertion sites (16 of them `assert_*`). `test_wizard_service.py`
 does the same for provisioning.
 
 | Suite | After 8b |
@@ -712,7 +732,7 @@ does the same for provisioning.
 | Router suites | Wiring only, plus a test for the app-level 400 handler |
 | `test_shared_tenancy_isolation.py` | **Unedited at every step** (R11) |
 
-The S4 PR carries a mapping table: each old test, its new location or
+The P4 PR carries a mapping table: each old test, its new location or
 "deleted because …".
 
 ### 9.2 In-memory adapter (`tests/fakes/memory_provider.py`)
@@ -781,12 +801,13 @@ caller, at)`):
 | B11 | A window that cannot be represented: 400 plus message, nothing changed, zero writes, on both adapters |
 | B12 | Per operation: injected failure, then retry, then correct decisions |
 | B13 | Hand-edited drift, then sync, then decisions restored |
+| B14 | _Withdrawn during persona review; the number is kept free so later references stay stable._ |
 | B15 | Wizard happy path, cancel, unconfirmed order then re-submit (provisioning) |
 
 **Invariants after each step (VoIP.ms):**
-- Every stored ref exists in the world. On S2 this is xfail after a disable
+- Every stored ref exists in the world. On P2 this is xfail after a disable
   (D8: stale ids).
-- No orphans: every household TC and filter is referenced. On S2 this is
+- No orphans: every household TC and filter is referenced. On P2 this is
   xfail after injected failures (D6), except for expected orphans.
 
 **What green over the memory adapter proves, and does not.**
@@ -815,7 +836,8 @@ parental-controls mutation.
 - `VoipMsParentalControlsRepository` is renamed **`VoipMsPolicyCommands`**
   and no longer implements a public ABC. Its WS6 and WS7 logic is unchanged:
   scoped fallback, `owned_voicemails`, mailbox allocation, `used_filter`
-  reuse, `create_confirmed`, the TC snapshot, and the single retry.
+  reuse, `create_confirmed`, the TC and CallerID-filter snapshots, and the
+  single retry.
   `VoipMsCallPolicyRepository` composes it and adds `plan`, ordering, handle
   bookkeeping, wrapping and the D16 read.
 - `VoipMsAccess`, `VoipMsScope` and `OwnedProviderRefs` are unchanged.
@@ -824,7 +846,7 @@ parental-controls mutation.
 - `BoundProvider.parental_controls()` becomes `call_policy()`.
   `provisioning()` returns the new ABC.
 - The snapshot drift check (`_check_routing_config_drift`) switches to
-  `plan(policy, window_refs)` in S7, built from `pc_context` and the stored
+  `plan(policy, window_refs)` in P7, built from `pc_context` and the stored
   refs. When the entry ref is empty, it uses the same fallback rule as
   `plan`. It must not flag D1-fixed lines.
 
@@ -834,21 +856,21 @@ parental-controls mutation.
 
 | Step | Content | Behaviour change |
 |---|---|---|
-| **S1** | Harness and fake additions (§8.1); **v0 baseline**; hash test | none (tests) |
-| **S2** | Oracle and behaviour suite on today's code (VoIP.ms only); xfails cite D1, D2, D3, D5, D6, D8 | none (tests) |
-| **S3** | Domain types, `CallPolicyRepository`, the VoIP.ms adapter (with `plan`, the reference-clock move, voicemail auto-create, wrapping, D16), the new write model, the app-level 400 handler, the service switch. The old service tests are kept, with wiring changes and deviation-cited edits only | D4, D6, D8, D16, D19 |
-| **S4** | Test restructure (§9.1); memory adapter added to the behaviour suite | none |
-| **S5** | Routing-chain consistency | D2, D5, D11, D12, D18; D3 (owner) |
-| **S6** | Enable and sync robustness | D7, D10, D13 (owner) |
-| **S7** | D1 plus the drift check via `plan()`, after the D1 rollout checks | D1 (owner) |
-| **S8** | `LineProvisioningRepository`, typed requests, the VoIP.ms adapter, the wizard switch, `stun_server`, neutral connect credentials. **Exact** parity | none |
-| **S9** | `MemoryProvisioning` and wizard behaviour flows | none |
-| **S10** | Removal and checks (§12) | none |
+| **P1** | Harness and fake additions (§8.1); **v0 baseline**; hash test | none (tests) |
+| **P2** | Oracle and behaviour suite on today's code (VoIP.ms only); xfails cite D1, D2, D3, D5, D6, D8 | none (tests) |
+| **P3** | Domain types, `CallPolicyRepository`, the VoIP.ms adapter (with `plan`, the reference-clock move, voicemail auto-create, wrapping, D16), the new write model, the app-level 400 handler, the service switch. The old service tests are kept, with wiring changes and deviation-cited edits only | D4, D6, D8, D16, D19 |
+| **P4** | Test restructure (§9.1); memory adapter added to the behaviour suite | none |
+| **P5** | Routing-chain consistency | D2, D5, D11, D12, D18; D3 (owner) |
+| **P6** | Enable and sync robustness | D7, D10, D13 (owner) |
+| **P7** | D1 plus the drift check via `plan()`, after the D1 rollout checks | D1 (owner) |
+| **P8** | `LineProvisioningRepository`, typed requests, the VoIP.ms adapter, the wizard switch, `stun_server`, neutral connect credentials. **Exact** parity | none |
+| **P9** | `MemoryProvisioning` and wizard behaviour flows | none |
+| **P10** | Removal and checks (§12) | none |
 
 ### 11.1 The provisioning half can ship separately
 
-S8–S9 and the wizard half of S10 are independent of S1–S7. The owner may ship
-**"8b-1"** on its own: S1–S7 plus the call-policy half of S10 (delete
+P8–P9 and the wizard half of P10 are independent of P1–P7. The owner may ship
+**"8b-1"** on its own: P1–P7 plus the call-policy half of P10 (delete
 `ParentalControlsProviderRepository`, remove the thin-command exception, add
 the guard test for `services/parental_controls.py`). Provisioning would follow
 as "8b-2".
@@ -880,7 +902,7 @@ provisioning loses no safety, because its parity requirement is "exact".
 - `timezone-strategy.md`: the conversion's new path. The rule itself is
   unchanged.
 
-**S10's exact 9b checks** (each one recorded in the trace):
+**P10's exact 9b checks** (each one recorded in the trace):
 1. `ParentalControlsProviderRepository` and `WizardProviderRepository` are
    absent from `app/`.
 2. The guard test passes and its self-test fails on the fixture.
@@ -936,5 +958,5 @@ provisioning loses no safety, because its parity requirement is "exact".
    handling depends on this.
 
 D16 no longer needs a live check, because absence is verified by a read
-whatever status the provider returns. Local and production share one provider
-account, so any live check must be read-only.
+whatever status the provider returns. Any live check must be read-only, and must never touch objects HowdyBox
+did not create.

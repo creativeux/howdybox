@@ -49,9 +49,9 @@ VoIP.ms adapter. The thin-command exception is removed at the end.
 
 ## Session Log
 
-- 2026-11-30 — Spec session opened autonomously, without the owner. The
-  owner is asleep, so no clarifying questions were asked. Conservative choices
-  were made, and those needing confirmation are listed below.
+- 2026-11-30 — Spec session opened autonomously, without the owner, so no
+  clarifying questions were asked. Conservative choices were made, and those
+  needing confirmation are listed below.
 - Inputs read:
   - parent `spec.md`: WS8 in full, including 8a as built, the 8b direction
     with its ten constraints, the known remainders and "Not in WS8"; also
@@ -74,7 +74,7 @@ VoIP.ms adapter. The thin-command exception is removed at the end.
   - `docs/voipms/voipms-api-reference.md`.
 - Same day: revised after three persona reviews and the orchestrator's decisions (see below).
 - Drafted `requirements.md` and `spec.md`. Persona review and the standards
-  gate were skipped as instructed, and placeholders are left below.
+  gate followed the same day (sections below).
 
 ## Findings from reading the code (new since the parent spec)
 
@@ -121,7 +121,7 @@ VoIP.ms adapter. The thin-command exception is removed at the end.
    committed after `attach_line` and before `reconcile` (D10).
 6. **The provisioning half is separable** (orchestrator decision). It stays
    in the spec because parent constraint 9 is binding. The owner may ship
-   S1–S7 plus the call-policy cleanup as "8b-1" and defer S8–S9 (spec §11.1).
+   P1–P7 plus the call-policy cleanup as "8b-1" and defer P8–P9 (spec §11.1).
 7. **Behaviour changes that need the owner's confirmation**, each its own
    step and each declinable:
    - D1: allow-all is honoured when schedules exist. The D1 rollout steps
@@ -233,9 +233,9 @@ Three independent reviewers read the spec against the code. All three
   world.
 - *The baseline could drift.* Resolved: the v0 hash test,
   `REGENERATE_PARITY=D<n>` stamping, and symbolic ids.
-- *The S2 invariants need xfails.* Resolved: D8 after disable, D6 after
+- *The P2 invariants need xfails.* Resolved: D8 after disable, D6 after
   failures.
-- *R11 contradicted S1.* Resolved: the fixtures are imported, not moved, and
+- *R11 contradicted P1.* Resolved: the fixtures are imported, not moved, and
   the isolation suite stays unedited.
 - *Non-blocking, all addressed:*
   - remediation-sync error handling;
@@ -243,7 +243,7 @@ Three independent reviewers read the spec against the code. All three
   - disabled lines with unrepresentable windows are refused at enable;
   - what happens to the oracle when a deviation is declined;
   - what memory-green proves;
-  - S10's exact 9b checks.
+  - P10's exact 9b checks.
 
 **Product Manager.**
 
@@ -269,11 +269,11 @@ Run by the orchestrator, 2026-11-30, against the revised spec.
 
 | Standard | Scope | Severity | Verdict |
 |---|---|---|---|
-| backend-layered-architecture | backend | must | ✅ PASSES — services stop composing provider routing; mechanism moves into the VoIP.ms adapter behind intent-level ABCs; the thin-command exception is deleted at S10 and a guard test keeps provider strings out of the two services |
+| backend-layered-architecture | backend | must | ✅ PASSES — services stop composing provider routing; mechanism moves into the VoIP.ms adapter behind intent-level ABCs; the thin-command exception is deleted at P10 and a guard test keeps provider strings out of the two services |
 | extension-architecture | backend/frontend | must | ✅ PASSES — no new extension contract; `ProviderAdapter`/`BoundProvider` stay provisional; WS6 scoping and WS7 read-back move unchanged inside the adapter (§10); identifier-ownership rule unaffected |
 | type-flow | api/backend/frontend | must | ✅ PASSES — no API schema change; `CallPolicy`/`PolicyHandles` are internal frozen domain dataclasses, not API models; one status change (500 → 400, D19) recorded as a deviation |
 | timezone-strategy | backend | must | ✅ PASSES — the line-local → reference-clock conversion moves into the adapter unchanged; windows stay line-local wall-clock times in the domain |
-| quality-gate | all | must | ✅ PASSES — every rollout step is one PR with the full gate green; S1–S2 are tests only |
+| quality-gate | all | must | ✅ PASSES — every rollout step is one PR with the full gate green; P1–P2 are tests only |
 | auth-strategy | backend/api | must | ✅ PASSES — no auth surface touched; DIDs still reach the service only through `get_provider`'s ownership check |
 | frontend-state-management | frontend | must | ✅ PASSES — no frontend change beyond the user-visible-error criterion, which uses the existing mutation hooks |
 | compliance-awareness | all | core philosophy | ✅ PASSES — handle/orphan logs carry the DID and the opaque ref, never contact numbers or labels; the policy object holds contact numbers in memory only |
@@ -282,11 +282,11 @@ Run by the orchestrator, 2026-11-30, against the revised spec.
 ℹ️ Note: the concurrency limit (§6) is a known gap, accepted under constraint 6
 and awaiting owner confirmation. No `❌ VIOLATION`, no `⚠️ WARNING`. Gate
 **passes**. Implementation still waits on the owner's answers to the
-Decisions above (S1–S2 can start before).
+Decisions above (P1–P2 can start before).
 
 ## Handoff
 
 After the persona review and gate pass, and the owner has answered the
-decisions above, run `/glados:implement-feature` starting at **S1**
-(harness and v0 baseline). S1 and S2 are tests only and can start before the
+decisions above, run `/glados:implement-feature` starting at **P1**
+(harness and v0 baseline). P1 and P2 are tests only and can start before the
 owner answers.

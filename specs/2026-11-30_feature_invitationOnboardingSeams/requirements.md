@@ -38,7 +38,7 @@ extension, would consume.
    provider objects recorded for it belong to that household and cannot be
    merged into another one.
 
-## Current state (checked against the code, HEAD b67cf86)
+## Current state (checked against the code, `main` at 58f2baf)
 
 - `POST /auth/register` and the OAuth callback always create a user. With no
   pending invitation for the email, `AuthService._link_user_to_account`
