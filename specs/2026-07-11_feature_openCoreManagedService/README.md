@@ -1882,3 +1882,7 @@ Fixes from an independent review of PR #40:
   `app/alembic/versions/*.py`.
 - **Hygiene.** Removed the WS5 persona-review sentence that described an
   untracked local folder.
+
+## Respec — WS8b (2026-11-30)
+
+WS8b was respecified as its own feature in `specs/2026-11-30_feature_providerIntentContracts/`. That spec maps the ten constraints, seeds the deviation list and proposes a 10-step rollout. The parent spec's WS8b section now carries a one-line pointer to it, and is otherwise unchanged.

@@ -1404,6 +1404,8 @@ built:
 
 ### WS8b — Intent-level contracts (direction; needs its own spec)
 
+> **Respecified 2026-11-30** in `specs/2026-11-30_feature_providerIntentContracts/`, which supersedes this section's direction and maps each constraint below to its design.
+
 **Status: not implementation-ready.** Review on 2026-11-30 found that the
 first draft of this section could not meet its own acceptance tests. What
 follows is the agreed direction and the constraints any design must satisfy.
