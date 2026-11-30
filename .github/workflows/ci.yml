@@ -36,6 +36,27 @@ jobs:
           source .venv/bin/activate
           ruff format --check app/ tests/
 
+      - name: Wheel ships Alembic migrations
+        # tests/test_packaging.py only parses pyproject; build the real wheel
+        # and check core's migrations are inside it (app/alembic/).
+        run: |
+          source .venv/bin/activate
+          pip wheel . --no-deps --quiet -w "$RUNNER_TEMP/wheel"
+          python - "$RUNNER_TEMP"/wheel/howdybox_backend-*.whl <<'PY'
+          import sys
+          import zipfile
+
+          names = zipfile.ZipFile(sys.argv[1]).namelist()
+          assert "app/alembic/env.py" in names, "app/alembic/env.py missing"
+          versions = [
+              n
+              for n in names
+              if n.startswith("app/alembic/versions/") and n.endswith(".py")
+          ]
+          assert versions, "no app/alembic/versions/*.py in the wheel"
+          print(f"wheel OK: env.py + {len(versions)} migration files")
+          PY
+
       - name: Test
         env:
           TESTING: "true"
