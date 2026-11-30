@@ -55,13 +55,17 @@ class Phone(SQLModel, table=True):
     provider_account_id: uuid.UUID | None = Field(
         default=None, foreign_key="provider_account.id", index=True
     )
-    did: str = Field(index=True)
+    # One row per DID across all accounts (a number has one owner).
+    did: str = Field(index=True, unique=True)
     friendly_name: str = Field(default="")
     sub_account_id: str = Field(default="")
     sub_account_name: str = Field(default="")
     encrypted_sub_account_password: str = Field(default="")
     pop_server: str = Field(default="")
-    billing_type: BillingType = Field(sa_type=AutoString())
+    # NULL only on rows backfilled by the WS1 tenancy migration for legacy
+    # (pre-wizard) DIDs, whose billing type was never recorded. Every phone the
+    # wizard creates sets it.
+    billing_type: BillingType | None = Field(default=None, sa_type=AutoString())
     status: PhoneStatus = Field(default=PhoneStatus.PROVISIONING, sa_type=AutoString())
     e911_configured: bool = Field(default=False)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
@@ -69,12 +73,18 @@ class Phone(SQLModel, table=True):
 
 
 class WizardSession(SQLModel, table=True):
-    """Tracks wizard progress. One active session per user at a time."""
+    """Tracks wizard progress. One active session per user per household.
+
+    Belongs to the household (``account_id``) as well as the user: a session
+    is only ever read for the caller's current account (WS6 review), so a
+    user who joins another household never reaches the first one's session.
+    """
 
     __tablename__ = "wizard_session"
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     user_id: uuid.UUID = Field(index=True)
+    account_id: uuid.UUID = Field(index=True)
     path: WizardPath = Field(sa_type=AutoString())
     current_step: WizardStep = Field(default=WizardStep.WELCOME, sa_type=AutoString())
     phone_id: uuid.UUID | None = Field(default=None)
@@ -223,6 +233,10 @@ class PurchaseNumberResponse(BaseModel):
     monthly_cost: str
     billing_type: BillingType
     phone_id: str
+    # True when an earlier order in this wizard session, whose confirmation
+    # was lost, turned out to have bought its number: that number was recorded
+    # (and is the ``did`` above) instead of buying the one just requested.
+    adopted_earlier_order: bool = False
 
 
 class ServerOption(BaseModel):
@@ -297,6 +311,19 @@ class AccountNotConnectedError(Exception):
         )
 
 
+class PhoneNotOwnedError(Exception):
+    """A provider identifier (DID or sub-account) is not owned by the account.
+
+    Mapped to a 404 by the app-level handler — never 403, which would confirm
+    the identifier exists in another tenant. The message deliberately omits the
+    identifier so it cannot leak through logs or responses.
+    """
+
+    def __init__(self, identifier: str = "") -> None:
+        super().__init__("Phone not found")
+        self.identifier = identifier
+
+
 class NoActiveSessionError(Exception):
     def __init__(self) -> None:
         super().__init__("No active setup wizard session.")
@@ -345,6 +372,29 @@ class SubAccountCreateResult(BaseModel):
 
     id: str
     account: str
+
+
+class ProvisionedDID(BaseModel):
+    """A number found on the provider account by reading provider state.
+
+    ``routed_sub_account`` is the sub-account the number routes to directly
+    (``None`` when it routes elsewhere, e.g. a time condition) — the input the
+    shared-tenancy scope check needs.
+    """
+
+    did: str
+    routed_sub_account: str | None = None
+
+
+class DIDOrderResult(BaseModel):
+    """Outcome of a number order that did not fail.
+
+    ``read_back`` is ``None`` when the provider acknowledged the order; it is
+    set when the acknowledgement was lost and the purchase was confirmed by
+    reading provider state, so the service must check it may adopt the number.
+    """
+
+    read_back: ProvisionedDID | None = None
 
 
 class E911ProvisioningError(Exception):

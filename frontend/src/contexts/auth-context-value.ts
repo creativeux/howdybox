@@ -6,6 +6,8 @@ export interface AuthUser {
   name: string;
   avatar_url: string;
   role: string;
+  has_provider_connection: boolean;
+  /** @deprecated Use `has_provider_connection` (always equal). */
   has_voipms_credentials: boolean;
 }
 

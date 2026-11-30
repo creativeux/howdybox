@@ -15,8 +15,14 @@ from typing import Any
 
 import httpx
 
-from app.models.cdr import VoipMsCDRResponse
-from app.models.diagnostics import (
+from app.clients.voipms import (
+    IndeterminateReason,
+    VoipMsIndeterminateError,
+    is_provider_timeout,
+)
+from app.models.snapshot import AnomalyFlag, AnomalySeverity, SnapshotData
+from app.repositories.voipms.models.cdr import VoipMsCDRResponse
+from app.repositories.voipms.models.diagnostics import (
     VoipMsBalanceAdvancedResponse,
     VoipMsCallerIDFilteringResponse,
     VoipMsCallHuntingsResponse,
@@ -33,7 +39,6 @@ from app.models.diagnostics import (
     VoipMsTimeConditionsResponse,
     VoipMsVoicemailsResponse,
 )
-from app.models.snapshot import AnomalyFlag, AnomalySeverity, SnapshotData
 from app.schedule_timezone import VOIPMS_REFERENCE_TZ, to_reference_hhmm
 
 logger = logging.getLogger(__name__)
@@ -334,9 +339,9 @@ def _check_routing_config_drift(
         # Expect TC routing — find the weekday TC or the only TC
         weekday = [s for s in schedules if s.get("schedule_type") == "weekday"]
         if weekday:
-            expected_tc_id = weekday[0].get("voipms_tc_id", "")
+            expected_tc_id = weekday[0].get("provider_ref", "")
         else:
-            expected_tc_id = schedules[0].get("voipms_tc_id", "")
+            expected_tc_id = schedules[0].get("provider_ref", "")
         if expected_tc_id and actual_routing != f"tc:{expected_tc_id}":
             return AnomalyFlag(
                 id="routing_config_drift",
@@ -399,7 +404,7 @@ def _check_missing_filtering_rules(
 
     missing = []
     for contact in contacts:
-        fid = contact.get("voipms_filtering_id", "")
+        fid = contact.get("provider_ref", "")
         if fid and fid not in api_filter_ids:
             missing.append(contact.get("phone_number", "unknown"))
 
@@ -434,7 +439,7 @@ def _check_missing_time_conditions(
 
     missing = []
     for sched in schedules:
-        tc_id = sched.get("voipms_tc_id", "")
+        tc_id = sched.get("provider_ref", "")
         if tc_id and tc_id not in api_tc_ids:
             missing.append(sched.get("schedule_type", "unknown"))
 
@@ -504,7 +509,7 @@ def _check_tc_schedule_mismatch(
 
     mismatches = []
     for sched in schedules:
-        tc_id = sched.get("voipms_tc_id", "")
+        tc_id = sched.get("provider_ref", "")
         if not tc_id or tc_id not in tc_map:
             continue
         tc = tc_map[tc_id]
@@ -632,8 +637,15 @@ _PC_ANOMALY_CHECKS = [
 
 def _friendly_error(exc: BaseException) -> str:
     """Turn raw exceptions into user-friendly collection error messages."""
-    if isinstance(exc, httpx.TimeoutException):
+    if is_provider_timeout(exc):
         return "Request timed out while contacting phone service"
+    if isinstance(exc, VoipMsIndeterminateError):
+        # Never surface raw exception text for transport-level outcomes.
+        if exc.reason == IndeterminateReason.CONNECTION_LOST:
+            return "Network error while contacting phone service"
+        if exc.reason == IndeterminateReason.SERVER_ERROR:
+            return "Phone service returned a server error"
+        return "Phone service returned an unreadable response"
     if isinstance(exc, (httpx.ConnectError, OSError)):
         return "Could not connect to phone service"
     if isinstance(exc, httpx.HTTPStatusError):

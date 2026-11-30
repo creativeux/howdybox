@@ -1,6 +1,9 @@
 import { useState } from "react";
+import { BYO_CREDENTIALS_STRATEGY } from "../../contexts/edition-context-value";
+import { useEditionContext } from "../../hooks/useEditionContext";
 import { useWizard } from "../../hooks/useWizard";
 import { useWizardAccount } from "../../hooks/useWizardAccount";
+import { ExternalProvisioningStep } from "./ExternalProvisioningStep";
 
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
@@ -24,7 +27,30 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
+/**
+ * The wizard's account-connection step, rendered per the deployment's
+ * provisioning strategy: the credentials form for `byo_credentials`, the
+ * neutral external-provisioning step for any other strategy.
+ */
 export function AccountStep() {
+  const { edition, isLoading } = useEditionContext();
+
+  if (isLoading) {
+    return (
+      <div
+        className="h-40 animate-pulse rounded-2xl bg-[#ece6da]/60"
+        aria-label="Loading"
+      />
+    );
+  }
+  if (edition.provisioning_strategy !== BYO_CREDENTIALS_STRATEGY) {
+    return <ExternalProvisioningStep />;
+  }
+  return <ByoCredentialsStep />;
+}
+
+/** Bring-your-own VoIP.ms credentials (self-host). */
+function ByoCredentialsStep() {
   const { status, markStepComplete } = useWizard();
   const {
     serverIp,

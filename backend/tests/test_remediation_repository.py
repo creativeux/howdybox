@@ -4,9 +4,13 @@ import httpx
 import pytest
 
 from app.clients.voipms import VoipMsClient, VoipMsError
-from app.models.diagnostics import VoipMsSubAccount, VoipMsSubAccountsResponse
 from app.repositories.protocols import ProviderLookupError, RemediationRepository
+from app.repositories.voipms.models.diagnostics import (
+    VoipMsSubAccount,
+    VoipMsSubAccountsResponse,
+)
 from app.repositories.voipms.remediation import VoipMsRemediationRepository
+from app.repositories.voipms.scope import VoipMsAccess
 
 _SAMPLE_CONFIG_FIELDS = {
     "id": "123456",
@@ -53,7 +57,7 @@ def _repo(
             return_value=VoipMsSubAccountsResponse(status="success", accounts=initial)
         )
     client.set_sub_account = AsyncMock(return_value={"status": "success"})
-    return VoipMsRemediationRepository(client), client
+    return VoipMsRemediationRepository(VoipMsAccess(client)), client
 
 
 def test_conforms_to_protocol():

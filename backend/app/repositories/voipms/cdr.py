@@ -3,6 +3,10 @@
 Owns the VoIP.ms client for call-detail lookups and converts VoIP.ms's response
 shapes into HowdyBox domain models (``CallRecord``), including timezone
 normalization. Implements the provider-agnostic ``CdrRepository`` protocol.
+
+Scoped (WS6, shared tenancy): both directions come from ``getResellerCDR
+client=<client_id>`` (the household's calls only) and go through the same
+destination filter and the same timestamp normalization as ``getCDR``.
 """
 
 import asyncio
@@ -14,17 +18,18 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from app.clients.voipms import VoipMsClient, VoipMsError
-from app.duration import format_duration
-from app.models.cdr import (
-    CallDirection,
-    CallDisposition,
-    CallRecord,
-    VoipMsCDREntry,
-    VoipMsCDRResponse,
+from app.clients.voipms import (
+    VoipMsError,
+    is_provider_connection_lost,
+    is_provider_timeout,
 )
+from app.duration import format_duration
+from app.models.cdr import CallDirection, CallDisposition, CallRecord
 from app.repositories.protocols import CallLookupError, CdrRepository
+from app.repositories.voipms.errors import raise_if_scope_rejected
+from app.repositories.voipms.models.cdr import VoipMsCDREntry, VoipMsCDRResponse
 from app.repositories.voipms.routing import resolve_did_to_sub_account
+from app.repositories.voipms.scope import VoipMsAccess
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +73,13 @@ def _caller_number(callerid: str) -> str:
 # So we recover true UTC by subtracting the US-Eastern DST offset in effect on
 # the call's date (transitions follow US dates — NOT Europe/London, which would
 # differ by an hour during the ~3 weeks/year US and UK DST disagree).
+#
+# getResellerCDR (scoped call history, WS6) is routed through the same
+# normalization. WHETHER IT SHARES getCDR's QUIRK IS UNVERIFIED: a controlled
+# live call plus a future-dated-row check against a real shared account is
+# required before shared tenancy is used in production (spec WS6 "Call-history
+# timestamps"; tracked in the spec's tasks.md). Do not infer it from a relative
+# "N minutes ago" reading.
 _US_EASTERN = ZoneInfo("America/New_York")
 _CDR_DATETIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 
@@ -115,8 +127,11 @@ def _classify_error(exc: BaseException) -> CallLookupError | None:
     Returns ``None`` for non-provider errors, which should propagate unchanged
     (and surface as a generic 500 at the router).
     """
-    if isinstance(exc, httpx.TimeoutException):
+    raise_if_scope_rejected(exc)
+    if is_provider_timeout(exc):
         return CallLookupError("timeout")
+    if is_provider_connection_lost(exc):
+        return CallLookupError("unreachable")
     if isinstance(exc, VoipMsError):
         return CallLookupError("upstream")
     if isinstance(exc, httpx.HTTPError):
@@ -127,11 +142,15 @@ def _classify_error(exc: BaseException) -> CallLookupError | None:
 class VoipMsCdrRepository(CdrRepository):
     """Implements ``CdrRepository`` against VoIP.ms."""
 
-    def __init__(self, client: VoipMsClient) -> None:
-        self._client = client
+    def __init__(self, access: VoipMsAccess, *, owns_client: bool = True) -> None:
+        self._access = access
+        self._client = access.client
+        # False when a BoundProvider owns the client (it closes it once).
+        self._owns_client = owns_client
 
     async def close(self) -> None:
-        await self._client.close()
+        if self._owns_client:
+            await self._client.close()
 
     async def fetch_calls(
         self, *, date_from: str, date_to: str, did: str | None
@@ -139,26 +158,46 @@ class VoipMsCdrRepository(CdrRepository):
         # Resolve the HowdyBox line (DID) to its VoIP.ms sub-account for outgoing
         # filtering. Incoming calls aren't tied to a sub-account in VoIP.ms, so
         # they're fetched whole and filtered by destination below.
-        account = await resolve_did_to_sub_account(self._client, did) if did else None
+        account = await resolve_did_to_sub_account(self._access, did) if did else None
 
         # Always request timezone=0 so the source zone is fixed and known; the
         # value is then normalized to true UTC (see _cdr_datetime_to_utc).
-        results = await asyncio.gather(
-            self._client.get_cdr(
-                date_from=date_from,
-                date_to=date_to,
-                timezone=0,
-                calltype="incoming",
-            ),
-            self._client.get_cdr(
-                date_from=date_from,
-                date_to=date_to,
-                timezone=0,
-                calltype="outgoing",
-                account=account,
-            ),
-            return_exceptions=True,
-        )
+        client_id = self._access.client_id
+        if client_id is None:
+            calls = (
+                self._client.get_cdr(
+                    date_from=date_from,
+                    date_to=date_to,
+                    timezone=0,
+                    calltype="incoming",
+                ),
+                self._client.get_cdr(
+                    date_from=date_from,
+                    date_to=date_to,
+                    timezone=0,
+                    calltype="outgoing",
+                    account=account,
+                ),
+            )
+        else:
+            calls = (
+                self._client.get_reseller_cdr(
+                    client=client_id,
+                    date_from=date_from,
+                    date_to=date_to,
+                    timezone=0,
+                    calltype="incoming",
+                ),
+                self._client.get_reseller_cdr(
+                    client=client_id,
+                    date_from=date_from,
+                    date_to=date_to,
+                    timezone=0,
+                    calltype="outgoing",
+                    account=account,
+                ),
+            )
+        results = await asyncio.gather(*calls, return_exceptions=True)
 
         errors = [r for r in results if isinstance(r, BaseException)]
         if errors:

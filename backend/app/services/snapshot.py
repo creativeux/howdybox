@@ -5,12 +5,11 @@ from collections.abc import AsyncGenerator, Awaitable, Callable
 from datetime import date, timedelta
 from typing import Any
 
-import httpx
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import Session, select
 
-from app.clients.voipms import VoipMsClient
+from app.clients.voipms import VoipMsClient, is_provider_timeout
 from app.models.snapshot import (
     AnomalyFlag,
     DiagnosticSnapshot,
@@ -50,21 +49,35 @@ def _collect_raw(
 
 
 class SnapshotService:
-    def __init__(self, session: Session, client: VoipMsClient | None = None) -> None:
+    def __init__(
+        self,
+        session: Session,
+        client: VoipMsClient | None = None,
+        *,
+        owns_client: bool = True,
+    ) -> None:
         self._session = session
         self._client = client
+        # False when the VoIP.ms BoundProvider owns the client (WS8a).
+        self._owns_client = owns_client
         self._repo = SnapshotRepository()
 
     async def close(self) -> None:
-        if self._client is not None:
+        if self._client is not None and self._owns_client:
             await self._client.close()
 
-    def _build_pc_context(self, did: str | None) -> dict[str, Any] | None:
-        """Build parental controls context dict for anomaly checks."""
-        if not did:
+    def _build_pc_context(
+        self, did: str | None, account_id: uuid.UUID | None
+    ) -> dict[str, Any] | None:
+        """Build parental controls context dict for anomaly checks.
+
+        Scoped to ``account_id``; without one there is no tenant to read for,
+        so no context is built.
+        """
+        if not did or account_id is None:
             return None
         try:
-            pc_repo = ParentalControlsRepository(self._session)
+            pc_repo = ParentalControlsRepository(self._session, account_id)
             controls = pc_repo.get_controls(did)
             if controls is None or not controls.enabled:
                 return None
@@ -80,14 +93,14 @@ class SnapshotService:
                 "contacts": [
                     {
                         "phone_number": c.phone_number,
-                        "voipms_filtering_id": c.voipms_filtering_id,
+                        "provider_ref": c.provider_ref,
                     }
                     for c in contacts
                 ],
                 "schedules": [
                     {
                         "schedule_type": str(s.schedule_type),
-                        "voipms_tc_id": s.voipms_tc_id,
+                        "provider_ref": s.provider_ref,
                         "active_start": s.active_start.strftime("%H:%M"),
                         "active_end": s.active_end.strftime("%H:%M"),
                     }
@@ -149,15 +162,16 @@ class SnapshotService:
     async def _retry_on_timeout[T](self, factory: Callable[[], Awaitable[T]]) -> T:
         """Await a VoIP.ms read, retrying on timeout up to _MAX_READ_ATTEMPTS.
 
-        Only ``httpx.TimeoutException`` is retried, and only idempotent reads are
-        ever passed here, so a retry can never double-apply a mutation. Other
-        errors propagate on the first attempt unchanged.
+        Only a timeout (raw ``httpx.TimeoutException`` or the transport's
+        indeterminate timeout) is retried, and only idempotent reads are ever
+        passed here, so a retry can never double-apply a mutation. Other errors
+        propagate on the first attempt unchanged.
         """
         for attempt in range(1, _MAX_READ_ATTEMPTS + 1):
             try:
                 return await factory()
-            except httpx.TimeoutException:
-                if attempt == _MAX_READ_ATTEMPTS:
+            except Exception as exc:
+                if not is_provider_timeout(exc) or attempt == _MAX_READ_ATTEMPTS:
                     raise
                 logger.warning(
                     "VoIP.ms read timed out (attempt %d/%d); retrying",
@@ -352,7 +366,7 @@ class SnapshotService:
             did = did or self._repo.extract_did(did_info, sub_account)
 
             # Build parental controls context for anomaly checks
-            pc_context = self._build_pc_context(did)
+            pc_context = self._build_pc_context(did, account_id)
             anomalies = self._repo.compute_anomalies(snapshot_data, pc_context)
 
             # Mark FAILED if all critical sections failed

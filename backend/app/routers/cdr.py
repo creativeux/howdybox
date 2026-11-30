@@ -7,14 +7,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session
 
 from app.db import get_session
-from app.dependencies import (
-    get_current_account_id,
-    get_voipms_client,
-    get_voipms_client_for_phone,
-)
+from app.dependencies import get_current_account_id, get_provider
 from app.models.cdr import CallDisposition, CallLogResponse
+from app.providers.base import ProviderAccessUnavailableError
 from app.repositories.protocols import CallLookupError
-from app.repositories.voipms.cdr import VoipMsCdrRepository
 from app.services.cdr import CDRService
 from app.services.contacts import ContactDirectoryService
 
@@ -51,17 +47,15 @@ async def get_calls(
     if date_from is not None and date_to is not None and date_from > date_to:
         raise HTTPException(400, detail="Start date must be before end date")
 
-    client = (
-        get_voipms_client_for_phone(session, did, account_id)
-        if did
-        else get_voipms_client(session, account_id)
-    )
+    provider = get_provider(session, account_id, did)
     # Contact names are scoped to a line (DID); without one there's nothing to
     # match against, so skip the lookup.
     contact_names = (
-        ContactDirectoryService(session).contact_name_map(did) if did else {}
+        ContactDirectoryService(session, account_id).contact_name_map(did)
+        if did
+        else {}
     )
-    service = CDRService(VoipMsCdrRepository(client))
+    service = CDRService(provider.cdr())
     try:
         return await service.get_call_log(
             date_from=date_from,
@@ -84,6 +78,8 @@ async def get_calls(
         raise HTTPException(  # upstream
             502, detail="Unable to retrieve call history"
         ) from exc
+    except ProviderAccessUnavailableError:
+        raise  # app-level 503 (WS6: e.g. the provider rejected the scope)
     except Exception as exc:
         logger.error("Unexpected error fetching call log: %s", exc)
         raise HTTPException(
@@ -91,3 +87,4 @@ async def get_calls(
         ) from exc
     finally:
         await service.close()
+        await provider.close()

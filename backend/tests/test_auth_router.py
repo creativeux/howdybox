@@ -131,6 +131,7 @@ class TestGetMe:
             email="alice@example.com",
             name="Alice",
             avatar_url="",
+            has_provider_connection=False,
             has_voipms_credentials=False,
             account_id="",
             account_name="",

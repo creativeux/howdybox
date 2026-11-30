@@ -4,9 +4,10 @@ import httpx
 import pytest
 
 from app.clients.voipms import VoipMsClient, VoipMsError
-from app.models.balance import VoipMsBalanceResponse
 from app.repositories.protocols import BalanceRepository, ProviderLookupError
 from app.repositories.voipms.balance import VoipMsBalanceRepository
+from app.repositories.voipms.models.balance import VoipMsBalanceResponse
+from app.repositories.voipms.scope import VoipMsAccess
 
 
 def _repo(raw=None, side_effect=None) -> tuple[VoipMsBalanceRepository, AsyncMock]:
@@ -15,7 +16,7 @@ def _repo(raw=None, side_effect=None) -> tuple[VoipMsBalanceRepository, AsyncMoc
         client.get_balance = AsyncMock(side_effect=side_effect)
     else:
         client.get_balance = AsyncMock(return_value=raw)
-    return VoipMsBalanceRepository(client), client
+    return VoipMsBalanceRepository(VoipMsAccess(client)), client
 
 
 def test_conforms_to_protocol():

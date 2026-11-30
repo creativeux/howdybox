@@ -11,7 +11,13 @@ import httpx
 from sqlmodel import Session
 
 from app.encryption import decrypt, encrypt
-from app.models.provider import Provider
+from app.models.balance import AccountBalance
+from app.models.provider import ProviderAccount
+from app.models.provisioning import (
+    ProviderAccountNotOwnedError,
+    ProviderTenancy,
+    PurchaseRequest,
+)
 from app.models.wizard import (
     AccountConnectionResponse,
     AccountNotConnectedError,
@@ -19,17 +25,18 @@ from app.models.wizard import (
     AvailableNumbersResponse,
     BillingType,
     ConfigureE911Request,
+    DIDNotAvailableError,
     E911AddressTypesResponse,
     E911ConfigResponse,
     E911NotActivatableError,
     E911ProvisioningError,
-    InsufficientBalanceError,
     InvalidCredentialsError,
     IpNotWhitelistedError,
     LocationsResponse,
     NoActiveSessionError,
     Phone,
     PhoneStatus,
+    ProvisionedDID,
     PurchaseNumberResponse,
     RateCentersResponse,
     RegistrationStatusResponse,
@@ -46,12 +53,17 @@ from app.models.wizard import (
     WizardStep,
     get_steps,
 )
-from app.repositories.phone import PhoneRepository
-from app.repositories.protocols import ProviderLookupError, WizardProviderRepository
+from app.providers.base import ProviderAccessUnavailableError, ProviderAdapter
+from app.repositories.phone import DidAlreadyRecordedError, PhoneRepository
+from app.repositories.protocols import (
+    BalanceRepository,
+    ProviderLookupError,
+    ProviderWriteUnconfirmedError,
+    WizardProviderRepository,
+)
 from app.repositories.provider_account import ProviderAccountRepository
-from app.repositories.voipms.credentials import VoipMsCredentials
-from app.repositories.voipms.wizard import VoipMsWizardProviderRepository
-from app.repositories.wizard import WizardRepository
+from app.repositories.wizard import PENDING_DID_ORDER_KEY, WizardRepository
+from app.services.provisioning import ProvisioningStrategy, active_strategy
 from app.utils.phone import format_phone_number
 
 logger = logging.getLogger(__name__)
@@ -70,6 +82,11 @@ _PROVIDER_FAILURES = (
 # Estimated minimum balance for setup (DID + E911 + buffer)
 MIN_BALANCE_ESTIMATE = "5.00"
 
+# Monthly cost shown in the purchase response (unchanged display placeholder:
+# the per-minute default, whatever the billing type). Not sent to the
+# provisioning strategy, which gets ``None`` (unknown) until WS6's DidFees.
+MONTHLY_COST = "0.85"
+
 PASSWORD_CHARS = string.ascii_letters + string.digits + "!#$%&*[]_:.,{}+-"
 PASSWORD_SPECIALS = "!#$%&*[]_:.,{}+-"
 PASSWORD_LENGTH = 20
@@ -87,12 +104,78 @@ def _generate_password() -> str:
             return pw
 
 
+def _earlier_order_terms(
+    pending: dict,
+    billing_type: BillingType,
+    friendly_name: str,
+    *,
+    adopted_other_number: bool,
+) -> tuple[BillingType, str]:
+    """The billing type and friendly name to record when an unconfirmed
+    earlier order turns out to have bought its number.
+
+    The billing type is always the one the earlier order was placed with
+    (that is what the provider charges). The friendly name is the earlier
+    order's when a *different* number is adopted (the new name was chosen for
+    another number); a re-submission of the same number keeps the new name
+    unless it is empty. A marker written before these fields were recorded
+    (or holding an unknown billing type) falls back to the request's values.
+    """
+    raw_billing = pending.get("billing_type")
+    try:
+        if raw_billing is not None:
+            billing_type = BillingType(raw_billing)
+    except ValueError:
+        logger.warning("Pending number order has an unknown billing type")
+    earlier_name = pending.get("friendly_name")
+    if isinstance(earlier_name, str) and (adopted_other_number or not friendly_name):
+        friendly_name = earlier_name
+    return billing_type, friendly_name
+
+
+class _ProvisioningBalance(BalanceRepository):
+    """The wizard's balance read, offered to the strategy as a
+    ``BalanceRepository``.
+
+    Reads through the same provisioning access (and so the same error
+    translation and the same unformatted balance string) the wizard's purchase
+    precheck has always used, so the BYO strategy behaves exactly as before.
+    Only ``current_balance`` is read from the provider; the call counters are
+    not part of a purchase decision and are reported as zero.
+    """
+
+    def __init__(self, provider: WizardProviderRepository) -> None:
+        self._provider = provider
+
+    async def fetch_balance(self) -> AccountBalance:
+        return AccountBalance(
+            current_balance=await self._provider.get_balance(),
+            calls_in_progress=0,
+            calls_total=0,
+            time_played="00:00:00",
+        )
+
+    async def close(self) -> None:
+        # The wizard closes its provider access itself.
+        return None
+
+
 class WizardService:
     def __init__(
         self,
         session: Session,
         provider_factory: Callable[[uuid.UUID], WizardProviderRepository],
+        *,
+        adapter: ProviderAdapter,
+        strategy: ProvisioningStrategy | None = None,
     ):
+        # ``adapter`` is the deployment's provider (``Settings.provider``): it
+        # verifies typed credentials before a row exists and labels a stored
+        # connection. ``provider_factory`` gives provider access for a stored row.
+        # ``strategy`` is the deployment's provisioning strategy (default: the
+        # active one, ``Settings.provisioning_strategy``).
+        self._strategy = strategy if strategy is not None else active_strategy()
+        self._adapter = adapter
         self._provider_account_repo = ProviderAccountRepository(session)
         self._phone_repo = PhoneRepository(session)
         self._wizard_repo = WizardRepository(session)
@@ -112,8 +195,10 @@ class WizardService:
         self._provider = self._provider_factory(account_id)
         return self._provider
 
-    def _get_active_session(self, user_id: uuid.UUID) -> WizardSession:
-        ws = self._wizard_repo.get_active_session(user_id)
+    def _get_active_session(
+        self, user_id: uuid.UUID, account_id: uuid.UUID
+    ) -> WizardSession:
+        ws = self._wizard_repo.get_active_session(user_id, account_id)
         if ws is None:
             raise NoActiveSessionError()
         return ws
@@ -125,7 +210,8 @@ class WizardService:
                 "Complete the number purchase step first."
             )
         phone = self._phone_repo.get_by_id(ws.phone_id)
-        if phone is None:
+        if phone is None or phone.account_id != ws.account_id:
+            # Only the session's own household's line, ever.
             raise WizardStateError("Phone record not found.")
         return phone
 
@@ -156,12 +242,10 @@ class WizardService:
         ws: WizardSession,
         account_id: uuid.UUID,
     ) -> WizardStatusResponse:
-        account = self._provider_account_repo.get(account_id, Provider.VOIPMS)
+        account = self._provider_account_repo.get(account_id, self._adapter.slug)
         phones = self._phone_repo.get_by_account(account_id)
         account_username = (
-            VoipMsCredentials.from_provider_account(account).api_username
-            if account
-            else None
+            self._adapter.describe_connection(account).label if account else None
         )
         return WizardStatusResponse(
             session_id=str(ws.id),
@@ -194,11 +278,11 @@ class WizardService:
         account_id: uuid.UUID,
         path: WizardPath,
     ) -> WizardStatusResponse:
-        existing = self._wizard_repo.get_active_session(user_id)
+        existing = self._wizard_repo.get_active_session(user_id, account_id)
         if existing is not None:
             return self._build_status(existing, account_id)
 
-        ws = self._wizard_repo.create_session(user_id, path)
+        ws = self._wizard_repo.create_session(user_id, account_id, path)
         # Welcome step is complete once the user picks a path — advance past it
         ws = self._wizard_repo.advance_step(
             ws.id,
@@ -214,7 +298,7 @@ class WizardService:
     async def get_status(
         self, user_id: uuid.UUID, account_id: uuid.UUID
     ) -> WizardStatusResponse:
-        ws = self._get_active_session(user_id)
+        ws = self._get_active_session(user_id, account_id)
         return self._build_status(ws, account_id)
 
     async def restart_wizard(
@@ -223,11 +307,11 @@ class WizardService:
         account_id: uuid.UUID,
         path: WizardPath,
     ) -> WizardStatusResponse:
-        existing = self._wizard_repo.get_active_session(user_id)
+        existing = self._wizard_repo.get_active_session(user_id, account_id)
         if existing is not None:
             self._wizard_repo.deactivate_session(existing.id)
 
-        ws = self._wizard_repo.create_session(user_id, path)
+        ws = self._wizard_repo.create_session(user_id, account_id, path)
         ws = self._wizard_repo.advance_step(
             ws.id,
             WizardStep.WELCOME,
@@ -253,7 +337,7 @@ class WizardService:
     )
 
     async def cancel_wizard(self, user_id: uuid.UUID, account_id: uuid.UUID) -> None:
-        ws = self._get_active_session(user_id)
+        ws = self._get_active_session(user_id, account_id)
 
         if ws.current_step not in self._CANCELLABLE_STEPS:
             raise WizardNotCancellableError()
@@ -282,8 +366,8 @@ class WizardService:
         self, user_id: uuid.UUID, account_id: uuid.UUID
     ) -> WizardStatusResponse:
         """Advance past account_connection without re-validating credentials."""
-        ws = self._get_active_session(user_id)
-        account = self._provider_account_repo.get(account_id, Provider.VOIPMS)
+        ws = self._get_active_session(user_id, account_id)
+        account = self._provider_account_repo.get(account_id, self._adapter.slug)
         if account is None:
             raise AccountNotConnectedError()
 
@@ -296,6 +380,73 @@ class WizardService:
         ws = self._wizard_repo.set_current_step(ws.id, next_step)
         self._session.commit()
         return self._build_status(ws, account_id)
+
+    # --- Strategy-agnostic account connection (WS3) ---
+
+    async def complete_account_connection(
+        self,
+        user_id: uuid.UUID,
+        account_id: uuid.UUID,
+        provider_account_id: uuid.UUID,
+    ) -> WizardStatusResponse:
+        """Mark the account_connection step done for an externally-provisioned
+        ``provider_account`` row and advance the wizard.
+
+        The contract a provisioning strategy's own endpoint calls once it has
+        written the row. Validates that the row belongs to ``account_id``
+        (otherwise ``ProviderAccountNotOwnedError`` → 404, before any provider
+        call) and that it gives working provider access (the adapter's
+        ``check_connection``; a direct row fails with the connect step's
+        errors, e.g. ``InvalidCredentialsError``). A row for a provider other
+        than the deployment's is ``ProviderAccessUnavailableError`` (→ 503).
+        No active wizard session → ``NoActiveSessionError``.
+
+        Idempotent: once ``account_connection`` is complete and the session has
+        moved past it, a repeat call returns the current status unchanged (no
+        rewind, no provider call). The BYO ``connect_account`` keeps its
+        UI-driven behaviour of re-running the step.
+        """
+        ws = self._get_active_session(user_id, account_id)
+        row = self._provider_account_repo.get_by_id(provider_account_id)
+        if row is None or row.account_id != account_id:
+            raise ProviderAccountNotOwnedError()
+        if row.provider != self._adapter.slug:
+            raise ProviderAccessUnavailableError(row.provider)
+
+        if self._account_connection_done(ws):
+            # A retry after the household moved on: never rewind the wizard
+            # (a rewind would lead to a second sub-account). The row is already
+            # own-checked; no provider call is needed to report the status.
+            return self._build_status(ws, account_id)
+
+        await self._adapter.check_connection(
+            self._session, row, tenancy=self._strategy.provider_tenancy
+        )
+
+        # Advance exactly as the BYO connect step does.
+        ws = self._wizard_repo.set_current_step(ws.id, WizardStep.ACCOUNT_CONNECTION)
+        ws = self._wizard_repo.advance_step(
+            ws.id,
+            WizardStep.ACCOUNT_CONNECTION,
+            step_data={"completed_at": datetime.now(UTC).isoformat()},
+        )
+        next_step = self._next_step(ws)
+        ws = self._wizard_repo.set_current_step(ws.id, next_step)
+        self._session.commit()
+        return self._build_status(ws, account_id)
+
+    @staticmethod
+    def _account_connection_done(ws: WizardSession) -> bool:
+        """``account_connection`` is recorded complete and the session has
+        moved past it."""
+        if WizardStep.ACCOUNT_CONNECTION.value not in (ws.step_data or {}):
+            return False
+        if ws.current_step == WizardStep.COMPLETE:
+            return True
+        steps = get_steps(ws.path)
+        if ws.current_step not in steps:
+            return False
+        return steps.index(ws.current_step) > steps.index(WizardStep.ACCOUNT_CONNECTION)
 
     # --- Step 2: Account Connection ---
 
@@ -319,31 +470,28 @@ class WizardService:
         api_username: str,
         api_password: str,
     ) -> AccountConnectionResponse:
-        ws = self._get_active_session(user_id)
+        ws = self._get_active_session(user_id, account_id)
 
-        # Validate credentials against the provider (getBalance + getIP)
-        provider = VoipMsWizardProviderRepository.from_credentials(
-            api_username, api_password
+        # Verify the typed credentials with the provider before storing them.
+        verified = await self._adapter.verify_connection(
+            {"api_username": api_username, "api_password": api_password}
         )
-        try:
-            balance, server_ip = await provider.validate_credentials()
-        finally:
-            await provider.close()
+        balance, server_ip = verified.balance, verified.server_ip
 
-        # Store encrypted credentials (opaque JSON blob keyed by provider)
-        encrypted_credentials = VoipMsCredentials(
-            api_username=api_username, api_password=api_password
-        ).to_encrypted()
-        existing = self._provider_account_repo.get(account_id, Provider.VOIPMS)
+        # Store the adapter's payload encrypted, without reading it.
+        encrypted_credentials = encrypt(verified.credential_payload)
+        slug = self._adapter.slug
+        existing = self._provider_account_repo.get(account_id, slug)
         if existing is not None:
             self._provider_account_repo.update_credentials(
-                account_id, Provider.VOIPMS, encrypted_credentials
+                account_id, slug, encrypted_credentials
             )
         else:
             self._provider_account_repo.create(
                 account_id,
-                Provider.VOIPMS,
+                slug,
                 encrypted_credentials=encrypted_credentials,
+                provider_native_id=verified.provider_native_id,
             )
 
         # Advance wizard
@@ -380,7 +528,7 @@ class WizardService:
         account_id: uuid.UUID,
         step: WizardStep,
     ) -> WizardStatusResponse:
-        ws = self._get_active_session(user_id)
+        ws = self._get_active_session(user_id, account_id)
         ws = self._wizard_repo.advance_step(
             ws.id,
             step,
@@ -430,8 +578,9 @@ class WizardService:
         billing_type: BillingType,
         friendly_name: str = "",
     ) -> PurchaseNumberResponse:
-        ws = self._get_active_session(user_id)
+        ws = self._get_active_session(user_id, account_id)
         provider = self._provider_for(account_id)
+        monthly_cost = MONTHLY_COST
 
         # Read sub-account info from previous step
         sub_data = ws.step_data.get("sub_account", {})
@@ -441,38 +590,115 @@ class WizardService:
                 "Sub-account must be created before purchasing a number."
             )
 
-        # Check balance
-        balance = await provider.get_balance()
-        try:
-            balance_dec = Decimal(balance)
-        except InvalidOperation as exc:
-            logger.warning("Could not parse balance %r", balance)
-            raise InsufficientBalanceError(balance, "1.00") from exc
-        if balance_dec < Decimal("1.00"):
-            raise InsufficientBalanceError(balance, "1.00")
+        # A previous order in this session was sent but never confirmed:
+        # resolve it by reading provider state before ever ordering again
+        # (a second order spends money).
+        read_back: ProvisionedDID | None = None
+        adopted_earlier_order = False
+        pending = (ws.step_data or {}).get(PENDING_DID_ORDER_KEY)
+        if isinstance(pending, dict) and pending.get("did"):
+            pending_did = str(pending["did"])
+            read_back = await provider.find_did(pending_did)
+            if read_back is not None:
+                if pending_did != did:
+                    # The earlier order did buy its number: record that one
+                    # rather than buy a second, and say so in the response.
+                    logger.warning(
+                        "Unconfirmed earlier order was bought; adopting it "
+                        "instead of the newly requested number"
+                    )
+                    adopted_earlier_order = True
+                did = pending_did
+                billing_type, friendly_name = _earlier_order_terms(
+                    pending,
+                    billing_type,
+                    friendly_name,
+                    adopted_other_number=adopted_earlier_order,
+                )
+            else:
+                self._wizard_repo.set_pending_did_order(ws.id, None)
 
-        # Order DID — route to sub-account (raises DIDNotAvailableError if taken)
-        bt_code = 1 if billing_type == BillingType.PER_MINUTE else 2
-        await provider.order_did(
-            did=did,
-            routing=f"account:{sub_account_name}",
-            pop=sub_data.get("server_pop", ""),
-            dialtime=60,
-            cnam=0,
-            billing_type=bt_code,
-        )
+        if read_back is None:
+            # ``phone.did`` is unique: never buy a number another household
+            # already holds a row for (it could not be recorded afterwards).
+            if self._phone_repo.owners_by_did([did]).get(did, set()) - {account_id}:
+                raise DIDNotAvailableError()
+
+            # The deployment's provisioning strategy may veto the purchase
+            # (BYO: today's balance precheck) before anything is ordered.
+            await self._strategy.authorize_purchase(
+                account_id,
+                PurchaseRequest(did=did, billing_type=billing_type),
+                _ProvisioningBalance(provider),
+            )
+
+            # Order DID — route to sub-account (raises DIDNotAvailableError if
+            # taken). Never retried; an unconfirmed outcome is remembered so a
+            # re-submission reads back first.
+            bt_code = 1 if billing_type == BillingType.PER_MINUTE else 2
+            try:
+                order = await provider.order_did(
+                    did=did,
+                    routing=f"account:{sub_account_name}",
+                    pop=sub_data.get("server_pop", ""),
+                    dialtime=60,
+                    cnam=0,
+                    billing_type=bt_code,
+                )
+            except ProviderWriteUnconfirmedError:
+                self._wizard_repo.set_pending_did_order(
+                    ws.id,
+                    did,
+                    billing_type=billing_type.value,
+                    friendly_name=friendly_name,
+                )
+                self._session.commit()
+                raise
+            read_back = order.read_back
+
+        if read_back is not None:
+            # Confirmed by reading provider state, not by the order's answer:
+            # adopt only a number that is this household's.
+            try:
+                self._assert_did_adoptable(account_id, read_back, sub_account_name)
+            except DIDNotAvailableError:
+                self._wizard_repo.set_pending_did_order(ws.id, None)
+                self._session.commit()
+                raise
 
         # DID purchased — persist immediately so state is recoverable
         # even if subsequent operations fail
-        pa = self._provider_account_repo.get(account_id, Provider.VOIPMS)
-        monthly_cost = "0.85"  # default per-minute
-        phone = self._phone_repo.create(
-            account_id=account_id,
-            did=did,
-            billing_type=billing_type,
-            friendly_name=friendly_name,
-            provider_account_id=pa.id if pa else None,
-        )
+        pa = self._provider_account_repo.get(account_id, self._adapter.slug)
+        phone = self._phone_repo.get_by_did(did, account_id)
+        if phone is None:
+            try:
+                phone = self._phone_repo.create(
+                    account_id=account_id,
+                    did=did,
+                    billing_type=billing_type,
+                    friendly_name=friendly_name,
+                    provider_account_id=pa.id if pa else None,
+                )
+            except DidAlreadyRecordedError as exc:
+                if exc.owner != account_id:
+                    # Lost a race to another household after the precheck.
+                    # The number is bought; say so in the logs (no DID: PII).
+                    logger.error(
+                        "Purchased number is already recorded for another "
+                        "account; not recorded for this one"
+                    )
+                    raise DIDNotAvailableError() from exc
+                # A concurrent request (the line listing's adoption) recorded
+                # it for this household first: complete that row below.
+                phone = self._phone_repo.get_by_did(did, account_id)
+                if phone is None:  # pragma: no cover - the row was just seen
+                    raise
+                self._complete_recorded_phone(phone, billing_type, friendly_name, pa)
+        else:
+            # Already recorded for this household (e.g. adopted from the line
+            # listing while the order was unconfirmed): complete that row.
+            self._complete_recorded_phone(phone, billing_type, friendly_name, pa)
+        self._wizard_repo.set_pending_did_order(ws.id, None)
         self._phone_repo.update(
             phone.id,
             sub_account_id=sub_data.get("sub_account_id", ""),
@@ -483,15 +709,16 @@ class WizardService:
             pop_server=sub_data.get("pop_server", ""),
         )
         self._wizard_repo.update_phone_id(ws.id, phone.id)
+        purchase_data: dict[str, object] = {
+            "completed_at": datetime.now(UTC).isoformat(),
+            "did": did,
+            "monthly_cost": monthly_cost,
+            "billing_type": billing_type.value,
+        }
+        if adopted_earlier_order:
+            purchase_data["adopted_earlier_order"] = True
         self._wizard_repo.advance_step(
-            ws.id,
-            WizardStep.DID_PURCHASE,
-            step_data={
-                "completed_at": datetime.now(UTC).isoformat(),
-                "did": did,
-                "monthly_cost": monthly_cost,
-                "billing_type": billing_type.value,
-            },
+            ws.id, WizardStep.DID_PURCHASE, step_data=purchase_data
         )
         next_step = self._next_step(ws)
         ws = self._wizard_repo.set_current_step(ws.id, next_step)
@@ -533,7 +760,51 @@ class WizardService:
             monthly_cost=monthly_cost,
             billing_type=billing_type,
             phone_id=str(phone.id),
+            adopted_earlier_order=adopted_earlier_order,
         )
+
+    def _complete_recorded_phone(
+        self,
+        phone: Phone,
+        billing_type: BillingType,
+        friendly_name: str,
+        pa: ProviderAccount | None,
+    ) -> None:
+        """Fill in a ``phone`` row this household already had for the number."""
+        self._phone_repo.update(
+            phone.id,
+            billing_type=billing_type,
+            friendly_name=friendly_name or phone.friendly_name,
+            provider_account_id=pa.id if pa else phone.provider_account_id,
+        )
+
+    def _assert_did_adoptable(
+        self,
+        account_id: uuid.UUID,
+        read_back: ProvisionedDID,
+        session_sub_account: str,
+    ) -> None:
+        """Gate adopting a number confirmed only by reading provider state.
+
+        Presence alone is not proof of purchase: on a shared provider account
+        the read-back finds a number owned by *any* household. Adopt only when
+        no other HowdyBox account holds the DID; otherwise it is the existing
+        "taken" path, never adoption.
+        """
+        owners = self._phone_repo.owners_by_did([read_back.did]).get(
+            read_back.did, set()
+        )
+        if owners - {account_id}:
+            raise DIDNotAvailableError()
+        # Shared tenancy (WS6): the provider account holds every household's
+        # numbers, so the read-back number must also be assigned to the
+        # sub-account this wizard session created. A dedicated provider
+        # account is the household's own; no such check.
+        if self._strategy.provider_tenancy == ProviderTenancy.SHARED and (
+            not session_sub_account
+            or read_back.routed_sub_account != session_sub_account
+        ):
+            raise DIDNotAvailableError()
 
     # --- Step 5: Sub-Account ---
 
@@ -554,7 +825,7 @@ class WizardService:
         username: str | None = None,
         pop_server: str | None = None,
     ) -> SubAccountResponse:
-        ws = self._get_active_session(user_id)
+        ws = self._get_active_session(user_id, account_id)
         provider = self._provider_for(account_id)
 
         # VoIP.ms requires alphanumeric usernames only
@@ -645,8 +916,10 @@ class WizardService:
 
     # --- Step 6: ATA Config ---
 
-    async def get_ata_config(self, user_id: uuid.UUID) -> ATAConfigResponse:
-        ws = self._get_active_session(user_id)
+    async def get_ata_config(
+        self, user_id: uuid.UUID, account_id: uuid.UUID
+    ) -> ATAConfigResponse:
+        ws = self._get_active_session(user_id, account_id)
         phone = self._get_phone(ws)
 
         password = decrypt(phone.encrypted_sub_account_password)
@@ -677,7 +950,7 @@ class WizardService:
         account_id: uuid.UUID,
         address: ConfigureE911Request,
     ) -> E911ConfigResponse:
-        ws = self._get_active_session(user_id)
+        ws = self._get_active_session(user_id, account_id)
         phone = self._get_phone(ws)
         provider = self._provider_for(account_id)
 
@@ -731,7 +1004,7 @@ class WizardService:
     async def skip_e911(
         self, user_id: uuid.UUID, account_id: uuid.UUID
     ) -> WizardStatusResponse:
-        ws = self._get_active_session(user_id)
+        ws = self._get_active_session(user_id, account_id)
         ws = self._wizard_repo.advance_step(
             ws.id,
             WizardStep.E911_SETUP,
@@ -750,7 +1023,7 @@ class WizardService:
     async def get_registration_status(
         self, user_id: uuid.UUID, account_id: uuid.UUID
     ) -> RegistrationStatusResponse:
-        ws = self._get_active_session(user_id)
+        ws = self._get_active_session(user_id, account_id)
         phone = self._get_phone(ws)
         provider = self._provider_for(account_id)
 
@@ -758,8 +1031,10 @@ class WizardService:
 
     # --- Complete ---
 
-    async def complete_wizard(self, user_id: uuid.UUID) -> WizardCompleteResponse:
-        ws = self._get_active_session(user_id)
+    async def complete_wizard(
+        self, user_id: uuid.UUID, account_id: uuid.UUID
+    ) -> WizardCompleteResponse:
+        ws = self._get_active_session(user_id, account_id)
         phone = self._get_phone(ws)
 
         # Transition phone to active

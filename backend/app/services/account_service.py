@@ -22,6 +22,7 @@ from app.models.user import User
 from app.repositories.account import AccountRepository
 from app.repositories.phone import PhoneRepository
 from app.repositories.user import UserRepository
+from app.repositories.wizard import WizardRepository
 from app.utils.email import normalize_email
 
 logger = logging.getLogger(__name__)
@@ -35,6 +36,7 @@ class AccountService:
         self._repo = AccountRepository(session)
         self._user_repo = UserRepository(session)
         self._phone_repo = PhoneRepository(session)
+        self._wizard_repo = WizardRepository(session)
 
     def create_account_for_user(self, user_id: uuid.UUID, name: str) -> Account:
         """Create a new account and add the user as first member."""
@@ -235,6 +237,9 @@ class AccountService:
 
         self._repo.create_membership(invitation.account_id, user_id)
         self._repo.fulfill_invitation(invitation)
+        # A wizard in progress belonged to the household the user is leaving
+        # (its sub-account, SIP password, cancel → delete): never carry it.
+        self._wizard_repo.deactivate_user_sessions(user_id)
 
         # Cancel any other pending invitations for this email
         other_invitations = self._repo.get_pending_invitations_for_email(user.email)
@@ -279,4 +284,6 @@ class AccountService:
         if self._repo.count_members(account_id) <= 1:
             raise LastMemberError()
         self._repo.remove_membership(membership)
+        # The removed user's wizard belonged to this household.
+        self._wizard_repo.deactivate_user_sessions(target_user_id)
         self._session.commit()

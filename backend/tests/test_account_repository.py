@@ -174,3 +174,30 @@ class TestMigrateAccountResources:
         assert pa.account_id == dst.id
         assert phone.account_id == dst.id
         assert phone.provider_account_id == pa.id  # FK link preserved
+
+    def test_moves_per_did_parental_controls_rows(self, repo, db_session):
+        """WS1 regression: controls, contacts and schedules follow the phones,
+        so the moved line stays readable (and re-enable can't collide with an
+        orphaned row on the global unique ``did``)."""
+        from datetime import time
+
+        from app.models.parental_controls import ScheduleType
+        from app.repositories.parental_controls import ParentalControlsRepository
+
+        src = repo.create_account("source")
+        dst = repo.create_account("dest")
+        pc_src = ParentalControlsRepository(db_session, src.id)
+        pc_src.create_controls("3035551234", "100000_kid", "101")
+        pc_src.add_contact("3035551234", "5559876543", "Grandma")
+        pc_src.upsert_schedule("3035551234", ScheduleType.WEEKDAY, time(7), time(20))
+        db_session.flush()
+
+        repo.migrate_account_resources(src.id, dst.id)
+
+        pc_dst = ParentalControlsRepository(db_session, dst.id)
+        assert pc_dst.get_controls("3035551234") is not None
+        assert len(pc_dst.get_contacts("3035551234")) == 1
+        assert len(pc_dst.get_schedules("3035551234")) == 1
+        assert pc_src.get_controls("3035551234") is None
+        assert pc_src.get_contacts("3035551234") == []
+        assert pc_src.get_schedules("3035551234") == []

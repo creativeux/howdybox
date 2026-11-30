@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
-from app.models.provider import Provider
+from app.config import settings
 from app.models.user import (
     EmailAlreadyRegisteredError,
     InvalidAuthCodeError,
@@ -251,7 +251,7 @@ class AuthService:
         has_creds = False
         if membership:
             has_creds = (
-                self.provider_account_repo.get(membership.account_id, Provider.VOIPMS)
+                self.provider_account_repo.get(membership.account_id, settings.provider)
                 is not None
             )
 
@@ -260,6 +260,7 @@ class AuthService:
             email=user.email,
             name=user.name,
             avatar_url=user.avatar_url,
+            has_provider_connection=has_creds,
             has_voipms_credentials=has_creds,
             account_id=account_id,
             account_name=account_name,

@@ -19,6 +19,7 @@ from app.models.parental_controls import (
 )
 from app.repositories.protocols import ProviderLookupError
 from tests.conftest import CSRF_HEADERS
+from tests.provider_fakes import patch_get_provider
 
 client = TestClient(app)
 
@@ -28,10 +29,7 @@ BASE = f"/api/v1/phones/{DID}"
 
 @pytest.fixture(autouse=True)
 def _mock_get_client():
-    with (
-        patch("app.routers.parental_controls.get_voipms_client"),
-        patch("app.routers.parental_controls.get_voipms_client_for_phone"),
-    ):
+    with patch_get_provider("app.routers.parental_controls.get_provider"):
         yield
 
 

@@ -4,7 +4,11 @@ import httpx
 import pytest
 
 from app.clients.voipms import VoipMsClient, VoipMsError
-from app.models.diagnostics import (
+from app.repositories.protocols import (
+    ParentalControlsProviderRepository,
+    ProviderLookupError,
+)
+from app.repositories.voipms.models.diagnostics import (
     VoipMsCallerIDFilter,
     VoipMsCallerIDFilteringResponse,
     VoipMsDIDInfo,
@@ -14,20 +18,17 @@ from app.models.diagnostics import (
     VoipMsVoicemail,
     VoipMsVoicemailsResponse,
 )
-from app.models.parental_controls import (
+from app.repositories.voipms.models.parental_controls import (
     VoipMsSetFilteringResponse,
     VoipMsSetTimeConditionResponse,
 )
-from app.repositories.protocols import (
-    ParentalControlsProviderRepository,
-    ProviderLookupError,
-)
 from app.repositories.voipms.parental_controls import VoipMsParentalControlsRepository
+from app.repositories.voipms.scope import VoipMsAccess
 
 
 def _repo() -> tuple[VoipMsParentalControlsRepository, AsyncMock]:
     client = AsyncMock(spec=VoipMsClient)
-    return VoipMsParentalControlsRepository(client), client
+    return VoipMsParentalControlsRepository(VoipMsAccess(client)), client
 
 
 def test_conforms_to_protocol():
@@ -175,7 +176,9 @@ class TestCommands:
             note="Gran",
         )
         assert fid == "f_existing"
-        client.get_caller_id_filtering.assert_awaited_once_with(did="3035550101")
+        # Pre-create snapshot, then the used_filter reconciliation lookup.
+        assert client.get_caller_id_filtering.await_count == 2
+        client.get_caller_id_filtering.assert_awaited_with(did="3035550101")
 
     @pytest.mark.asyncio
     async def test_reuse_warns_when_routing_diverges(self, caplog):

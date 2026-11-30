@@ -4,21 +4,6 @@ import httpx
 import pytest
 
 from app.clients.voipms import VoipMsClient, VoipMsError
-from app.models.balance import VoipMsBalanceResponse
-from app.models.diagnostics import (
-    VoipMsRegistrationEntry,
-    VoipMsRegistrationStatusResponse,
-    VoipMsServerInfo,
-    VoipMsServersInfoResponse,
-)
-from app.models.voipms_wizard import (
-    VoipMsAvailableDID,
-    VoipMsAvailableDIDsResponse,
-    VoipMsCreateSubAccountResponse,
-    VoipMsIPResponse,
-    VoipMsState,
-    VoipMsStatesResponse,
-)
 from app.models.wizard import (
     DIDNotAvailableError,
     E911NotActivatableError,
@@ -30,12 +15,28 @@ from app.repositories.protocols import (
     ProviderLookupError,
     WizardProviderRepository,
 )
+from app.repositories.voipms.models.balance import VoipMsBalanceResponse
+from app.repositories.voipms.models.diagnostics import (
+    VoipMsRegistrationEntry,
+    VoipMsRegistrationStatusResponse,
+    VoipMsServerInfo,
+    VoipMsServersInfoResponse,
+)
+from app.repositories.voipms.models.wizard import (
+    VoipMsAvailableDID,
+    VoipMsAvailableDIDsResponse,
+    VoipMsCreateSubAccountResponse,
+    VoipMsIPResponse,
+    VoipMsState,
+    VoipMsStatesResponse,
+)
+from app.repositories.voipms.scope import VoipMsAccess
 from app.repositories.voipms.wizard import VoipMsWizardProviderRepository
 
 
 def _repo() -> tuple[VoipMsWizardProviderRepository, AsyncMock]:
     client = AsyncMock(spec=VoipMsClient)
-    return VoipMsWizardProviderRepository(client), client
+    return VoipMsWizardProviderRepository(VoipMsAccess(client)), client
 
 
 def test_conforms_to_protocol():

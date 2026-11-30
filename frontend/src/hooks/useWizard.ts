@@ -4,6 +4,7 @@ import type {
   WizardCompleteResponse,
   WizardPath,
   WizardStatus,
+  WizardStep,
 } from "../types/wizard";
 
 const WIZARD_STATUS_KEY = ["wizard", "status"] as const;
@@ -87,3 +88,30 @@ export function useWizard() {
 }
 
 export { WIZARD_STATUS_KEY };
+
+export const WIZARD_STATUS_POLL_MS = 5_000;
+
+/**
+ * Poll wizard status while the session is on `step`, and stop once it has
+ * moved on. Shares the status cache with `useWizard`, so the wizard renders
+ * the next step as soon as a poll sees it (e.g. a household provisioned by
+ * an external strategy).
+ */
+export function useWizardStepPolling(
+  step: WizardStep,
+  intervalMs: number = WIZARD_STATUS_POLL_MS,
+) {
+  const query = useQuery({
+    queryKey: WIZARD_STATUS_KEY,
+    queryFn: () => apiFetch<WizardStatus>("/api/v1/wizard/status"),
+    refetchInterval: (q) => {
+      const current = q.state.data?.current_step;
+      return current === undefined || current === step ? intervalMs : false;
+    },
+  });
+  return {
+    status: query.data,
+    hasAdvanced: query.data !== undefined && query.data.current_step !== step,
+    error: query.error,
+  };
+}

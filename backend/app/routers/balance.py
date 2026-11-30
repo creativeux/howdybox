@@ -5,10 +5,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session
 
 from app.db import get_session
-from app.dependencies import get_current_account_id, get_voipms_client
+from app.dependencies import get_current_account_id, get_provider
 from app.models.balance import AccountBalance
+from app.providers.base import ProviderAccessUnavailableError
 from app.repositories.protocols import ProviderLookupError
-from app.repositories.voipms.balance import VoipMsBalanceRepository
 from app.services.balance import BalanceService
 
 logger = logging.getLogger(__name__)
@@ -21,8 +21,8 @@ async def get_balance(
     session: Session = Depends(get_session),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> AccountBalance:
-    client = get_voipms_client(session, account_id)
-    service = BalanceService(VoipMsBalanceRepository(client))
+    provider = get_provider(session, account_id)
+    service = BalanceService(provider.balance())
     try:
         return await service.get_balance()
     except ProviderLookupError as exc:
@@ -39,6 +39,8 @@ async def get_balance(
         raise HTTPException(  # upstream
             502, detail="Unable to retrieve account balance"
         ) from exc
+    except ProviderAccessUnavailableError:
+        raise  # app-level 503 (WS6: e.g. the provider rejected the scope)
     except Exception as exc:
         logger.error("Unexpected error fetching balance: %s", exc)
         raise HTTPException(
@@ -46,3 +48,4 @@ async def get_balance(
         ) from exc
     finally:
         await service.close()
+        await provider.close()

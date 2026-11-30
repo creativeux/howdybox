@@ -7,6 +7,7 @@ import {
   useRegistrationIntervalStatus,
 } from "../hooks/useRemediation";
 import { useSelectedPhone } from "../hooks/useSelectedPhone";
+import { useEditionContext } from "../hooks/useEditionContext";
 import { useSnapshot } from "../hooks/useSnapshot";
 import { useSnapshotReport, useSnapshots } from "../hooks/useSnapshots";
 import { PHASE_LABELS } from "../constants/snapshot";
@@ -781,13 +782,16 @@ function HistoryRow({
 
 export function Diagnostic() {
   const { user } = useAuth();
-  const hasCredentials = user?.has_voipms_credentials ?? false;
+  const hasCredentials = user?.has_provider_connection ?? false;
   const { selectedDid } = useSelectedPhone();
   const [searchParams, setSearchParams] = useSearchParams();
   const capture = useSnapshot();
   const snapshots = useSnapshots(selectedDid);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selectedReport = useSnapshotReport(selectedId);
+  // The capture reads the whole provider account: only offered when the
+  // household has a dedicated one (never under shared tenancy, WS4/WS6).
+  const { isDedicatedTenancy: canCapture } = useEditionContext();
 
   // Show trigger prompt when navigated with ?trigger=true
   const showTriggerPrompt = searchParams.get("trigger") === "true";
@@ -831,43 +835,16 @@ export function Diagnostic() {
         {hasCredentials && (
           <>
             {/* --- Trigger prompt from dashboard link --- */}
-            {showTriggerPrompt && !capture.isCapturing && !showingReport && (
-              <div className="mb-8 overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9] shadow-sm">
-                <div className="h-1 bg-[#c27d0e]" />
-                <div className="p-6 text-center">
-                  <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-[#c27d0e]/10">
-                    <svg
-                      className="h-5 w-5 text-[#c27d0e]"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      stroke="currentColor"
-                      strokeWidth={2}
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"
-                      />
-                    </svg>
-                  </div>
-                  <h3 className="text-sm font-semibold text-[#2c2316]">
-                    Run a full diagnostic?
-                  </h3>
-                  <p className="mx-auto mt-1 max-w-sm text-xs text-[#8c7e6e]">
-                    This will scan your VoIP.ms configuration across 18+ API
-                    endpoints and check for anomalies. Takes about 10 seconds.
-                  </p>
-                  <div className="mt-4 flex items-center justify-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        dismissTrigger();
-                        capture.start(selectedDid);
-                      }}
-                      className="inline-flex items-center gap-2 rounded-xl bg-[#2c2316] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#3d3224] hover:shadow-md active:scale-[0.98]"
-                    >
+            {canCapture &&
+              showTriggerPrompt &&
+              !capture.isCapturing &&
+              !showingReport && (
+                <div className="mb-8 overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9] shadow-sm">
+                  <div className="h-1 bg-[#c27d0e]" />
+                  <div className="p-6 text-center">
+                    <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-[#c27d0e]/10">
                       <svg
-                        className="h-4 w-4"
+                        className="h-5 w-5 text-[#c27d0e]"
                         fill="none"
                         viewBox="0 0 24 24"
                         stroke="currentColor"
@@ -879,19 +856,49 @@ export function Diagnostic() {
                           d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"
                         />
                       </svg>
-                      Start Diagnostic
-                    </button>
-                    <button
-                      type="button"
-                      onClick={dismissTrigger}
-                      className="rounded-xl px-4 py-2.5 text-sm font-medium text-[#8c7e6e] transition-colors hover:bg-[#f0ece4] hover:text-[#2c2316]"
-                    >
-                      Not now
-                    </button>
+                    </div>
+                    <h3 className="text-sm font-semibold text-[#2c2316]">
+                      Run a full diagnostic?
+                    </h3>
+                    <p className="mx-auto mt-1 max-w-sm text-xs text-[#8c7e6e]">
+                      This will scan your VoIP.ms configuration across 18+ API
+                      endpoints and check for anomalies. Takes about 10 seconds.
+                    </p>
+                    <div className="mt-4 flex items-center justify-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          dismissTrigger();
+                          capture.start(selectedDid);
+                        }}
+                        className="inline-flex items-center gap-2 rounded-xl bg-[#2c2316] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#3d3224] hover:shadow-md active:scale-[0.98]"
+                      >
+                        <svg
+                          className="h-4 w-4"
+                          fill="none"
+                          viewBox="0 0 24 24"
+                          stroke="currentColor"
+                          strokeWidth={2}
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"
+                          />
+                        </svg>
+                        Start Diagnostic
+                      </button>
+                      <button
+                        type="button"
+                        onClick={dismissTrigger}
+                        className="rounded-xl px-4 py-2.5 text-sm font-medium text-[#8c7e6e] transition-colors hover:bg-[#f0ece4] hover:text-[#2c2316]"
+                      >
+                        Not now
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
+              )}
 
             {/* --- Capturing state --- */}
             {capture.isCapturing && capture.progress && (
@@ -929,13 +936,15 @@ export function Diagnostic() {
                 <p className="mt-1 text-sm text-[#b83d2e]/80">
                   {capture.error}
                 </p>
-                <button
-                  type="button"
-                  onClick={() => capture.start(selectedDid)}
-                  className="mt-3 rounded-lg bg-[#b83d2e]/10 px-4 py-1.5 text-sm font-medium text-[#b83d2e] transition-colors hover:bg-[#b83d2e]/20"
-                >
-                  Try again
-                </button>
+                {canCapture && (
+                  <button
+                    type="button"
+                    onClick={() => capture.start(selectedDid)}
+                    className="mt-3 rounded-lg bg-[#b83d2e]/10 px-4 py-1.5 text-sm font-medium text-[#b83d2e] transition-colors hover:bg-[#b83d2e]/20"
+                  >
+                    Try again
+                  </button>
+                )}
               </div>
             )}
 
@@ -988,31 +997,33 @@ export function Diagnostic() {
             {!capture.isCapturing && !showingReport && (
               <div className="space-y-8">
                 {/* Run button */}
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
-                  <button
-                    type="button"
-                    onClick={() => capture.start(selectedDid)}
-                    className="inline-flex items-center gap-2.5 rounded-xl bg-[#2c2316] px-6 py-3 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#3d3224] hover:shadow-md active:scale-[0.98]"
-                  >
-                    <svg
-                      className="h-4 w-4"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      stroke="currentColor"
-                      strokeWidth={2}
+                {canCapture && (
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
+                    <button
+                      type="button"
+                      onClick={() => capture.start(selectedDid)}
+                      className="inline-flex items-center gap-2.5 rounded-xl bg-[#2c2316] px-6 py-3 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#3d3224] hover:shadow-md active:scale-[0.98]"
                     >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"
-                      />
-                    </svg>
-                    Run Full Diagnostic
-                  </button>
-                  <p className="text-xs text-[#b0a494]">
-                    Captures 18+ API endpoints &middot; ~10 seconds
-                  </p>
-                </div>
+                      <svg
+                        className="h-4 w-4"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                        strokeWidth={2}
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"
+                        />
+                      </svg>
+                      Run Full Diagnostic
+                    </button>
+                    <p className="text-xs text-[#b0a494]">
+                      Captures 18+ API endpoints &middot; ~10 seconds
+                    </p>
+                  </div>
+                )}
 
                 {/* History */}
                 <section>

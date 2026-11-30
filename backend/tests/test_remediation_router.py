@@ -7,16 +7,14 @@ from app.main import app
 from app.models.remediation import RegistrationIntervalStatus, RemediationResult
 from app.repositories.protocols import ProviderLookupError
 from tests.conftest import CSRF_HEADERS
+from tests.provider_fakes import patch_get_provider
 
 client = TestClient(app)
 
 
 @pytest.fixture(autouse=True)
 def _mock_get_client():
-    with (
-        patch("app.routers.diagnostics.get_voipms_client"),
-        patch("app.routers.diagnostics.get_voipms_client_for_phone"),
-    ):
+    with patch_get_provider("app.routers.diagnostics.get_provider"):
         yield
 
 
@@ -104,8 +102,11 @@ class TestFixRegistrationIntervalEndpoint:
         assert body["new_value"] == "120"
         mock_service.close.assert_awaited_once()
 
+    # WS1: a request-supplied sub-account must be owned; this test's premise is
+    # an owned one, so the ownership check is stubbed to pass.
+    @patch("app.routers.diagnostics.require_owned_sub_account")
     @patch("app.routers.diagnostics.RemediationService")
-    def test_passes_account_param(self, mock_cls):
+    def test_passes_account_param(self, mock_cls, _owned):
         mock_service = AsyncMock()
         mock_service.fix_registration_interval = AsyncMock(return_value=_SUCCESS_RESULT)
         mock_cls.return_value = mock_service

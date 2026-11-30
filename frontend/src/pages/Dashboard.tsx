@@ -8,7 +8,7 @@ import { useSelectedPhone } from "../hooks/useSelectedPhone";
 
 export function Dashboard() {
   const { user } = useAuth();
-  const hasCredentials = user?.has_voipms_credentials ?? false;
+  const hasCredentials = user?.has_provider_connection ?? false;
   const health = useHealth();
   const balance = useBalance(hasCredentials);
   const { selectedDid } = useSelectedPhone();
@@ -17,7 +17,7 @@ export function Dashboard() {
     hasCredentials &&
     health.data?.status === "ok" &&
     health.data?.database === "connected" &&
-    health.data?.voipms === "reachable";
+    health.data?.provider === "reachable";
 
   return (
     <div className="relative font-sans">
@@ -135,7 +135,7 @@ export function Dashboard() {
                 <span className="flex items-center gap-1.5 text-xs text-[#8c7e6e]">
                   <span
                     className={`h-1.5 w-1.5 rounded-full ${
-                      hasCredentials && health.data.voipms === "reachable"
+                      hasCredentials && health.data.provider === "reachable"
                         ? "bg-[#2d7a4f]"
                         : "bg-[#b83d2e]"
                     }`}

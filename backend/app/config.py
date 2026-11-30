@@ -1,7 +1,11 @@
+import json
 from pathlib import Path
+from typing import Annotated
 
-from pydantic import model_validator
-from pydantic_settings import BaseSettings
+from pydantic import field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode
+
+from app.models.edition import Edition
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -27,8 +31,38 @@ class Settings(BaseSettings):
     password_auth_enabled: bool = True
     secure_cookies: bool = True
 
+    # Extensions (open-core seam): slugs resolved against the
+    # ``howdybox.extensions`` entry-point group. Nothing installed loads unless
+    # listed here. Env ``ENABLED_EXTENSIONS``: comma-separated (``cloud``) or a
+    # JSON list (``["cloud"]``). Default: none (self-host behaviour).
+    enabled_extensions: Annotated[list[str], NoDecode] = []
+
+    # Provider adapter slug (env ``PROVIDER``): the adapter used before a
+    # ``provider_account`` row exists (wizard connect, ``/health``) and for
+    # account-level access. Must name a registered adapter (start-up check).
+    provider: str = "voipms"
+
+    # Provisioning strategy slug (env ``PROVISIONING_STRATEGY``): how a
+    # household's provider account comes to exist. Exactly one per deployment,
+    # so one provider tenancy. Must name a registered strategy (start-up check).
+    provisioning_strategy: str = "byo_credentials"
+
+    # Deployment flavour (env ``EDITION``: ``self_hosted`` | ``managed``),
+    # reported by ``GET /api/v1/meta/edition``. Self-host by default.
+    edition: Edition = Edition.SELF_HOSTED
+
     # Set to True in tests to skip secret validation
     testing: bool = False
+
+    @field_validator("enabled_extensions", mode="before")
+    @classmethod
+    def _parse_enabled_extensions(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        text = value.strip()
+        if text.startswith("["):
+            return json.loads(text)
+        return [part.strip() for part in text.split(",") if part.strip()]
 
     @model_validator(mode="after")
     def _validate_secrets(self) -> "Settings":

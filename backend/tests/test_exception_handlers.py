@@ -19,9 +19,9 @@ client = TestClient(app)
 
 
 def test_account_not_connected_returns_403():
-    """AccountNotConnectedError from get_voipms_client should return 403."""
+    """AccountNotConnectedError from get_provider should return 403."""
     with patch(
-        "app.routers.balance.get_voipms_client",
+        "app.routers.balance.get_provider",
         side_effect=AccountNotConnectedError(),
     ):
         resp = client.get("/api/balance")

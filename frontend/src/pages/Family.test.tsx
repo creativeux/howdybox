@@ -14,6 +14,7 @@ const mockAuth: AuthContextValue = {
     name: "Alice",
     avatar_url: "",
     role: "owner",
+    has_provider_connection: true,
     has_voipms_credentials: true,
   },
   isLoading: false,

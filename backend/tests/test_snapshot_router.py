@@ -15,6 +15,7 @@ from app.models.snapshot import (
     DiagnosticSnapshot,
     SnapshotStatus,
 )
+from tests.provider_fakes import patch_get_provider
 
 
 @pytest.fixture
@@ -45,10 +46,7 @@ def client(db_session):
 
 @pytest.fixture(autouse=True)
 def _mock_get_client():
-    with (
-        patch("app.routers.diagnostics.get_voipms_client"),
-        patch("app.routers.diagnostics.get_voipms_client_for_phone"),
-    ):
+    with patch_get_provider("app.routers.diagnostics.get_provider"):
         yield
 
 
@@ -129,7 +127,7 @@ class TestCaptureSnapshot:
         )
         assert resp.status_code == 400
 
-    @patch("app.routers.diagnostics.SnapshotService")
+    @patch("app.repositories.voipms.snapshot_source.SnapshotService")
     def test_sse_streams_events(self, mock_cls, client):
         from app.models.snapshot import (
             SnapshotPhase,
@@ -173,7 +171,7 @@ class TestCaptureSnapshot:
         assert "event: complete" in body
         assert "5551234567" in body
 
-    @patch("app.routers.diagnostics.SnapshotService")
+    @patch("app.repositories.voipms.snapshot_source.SnapshotService")
     def test_sse_voipms_error(self, mock_cls, client):
         async def failing_capture(
             account=None,
@@ -195,7 +193,7 @@ class TestCaptureSnapshot:
         assert "Phone service returned an error" in body
         mock_service.close.assert_awaited_once()
 
-    @patch("app.routers.diagnostics.SnapshotService")
+    @patch("app.repositories.voipms.snapshot_source.SnapshotService")
     def test_sse_timeout_error(self, mock_cls, client):
         async def failing_capture(
             account=None,
@@ -216,7 +214,55 @@ class TestCaptureSnapshot:
         assert "Phone service timed out" in body
         mock_service.close.assert_awaited_once()
 
-    @patch("app.routers.diagnostics.SnapshotService")
+    @patch("app.repositories.voipms.snapshot_source.SnapshotService")
+    def test_sse_indeterminate_timeout_reports_timeout(self, mock_cls, client):
+        from app.clients.voipms import IndeterminateReason, VoipMsIndeterminateError
+
+        async def failing_capture(
+            account=None,
+            did=None,
+            user_id=None,
+            account_id=None,
+        ):
+            raise VoipMsIndeterminateError(
+                IndeterminateReason.TIMEOUT, status="timeout", message=""
+            )
+            yield  # noqa: RUF028
+
+        mock_service = AsyncMock()
+        mock_service.capture = failing_capture
+        mock_cls.return_value = mock_service
+
+        body = client.get("/api/diagnostics/snapshot").text
+        assert "Phone service timed out" in body
+
+    @patch("app.repositories.voipms.snapshot_source.SnapshotService")
+    def test_sse_connection_lost_reports_unreachable(self, mock_cls, client):
+        # WS7: a dropped connection after send is indeterminate for writes,
+        # but the read-side message stays the network one.
+        from app.clients.voipms import IndeterminateReason, VoipMsIndeterminateError
+
+        async def failing_capture(
+            account=None,
+            did=None,
+            user_id=None,
+            account_id=None,
+        ):
+            raise VoipMsIndeterminateError(
+                IndeterminateReason.CONNECTION_LOST,
+                status="connection_lost",
+                message="",
+            )
+            yield  # noqa: RUF028
+
+        mock_service = AsyncMock()
+        mock_service.capture = failing_capture
+        mock_cls.return_value = mock_service
+
+        body = client.get("/api/diagnostics/snapshot").text
+        assert "Unable to reach phone service" in body
+
+    @patch("app.repositories.voipms.snapshot_source.SnapshotService")
     def test_sse_http_error(self, mock_cls, client):
         async def failing_capture(
             account=None,
@@ -237,7 +283,7 @@ class TestCaptureSnapshot:
         assert "Unable to reach phone service" in body
         mock_service.close.assert_awaited_once()
 
-    @patch("app.routers.diagnostics.SnapshotService")
+    @patch("app.repositories.voipms.snapshot_source.SnapshotService")
     def test_sse_unexpected_error(self, mock_cls, client):
         async def failing_capture(
             account=None,

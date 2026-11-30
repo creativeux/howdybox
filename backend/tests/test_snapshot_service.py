@@ -5,8 +5,9 @@ import pytest
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
-from app.models.cdr import VoipMsCDRResponse
-from app.models.diagnostics import (
+from app.models.snapshot import DiagnosticSnapshot, SnapshotData, SnapshotStatus
+from app.repositories.voipms.models.cdr import VoipMsCDRResponse
+from app.repositories.voipms.models.diagnostics import (
     VoipMsBalanceAdvancedResponse,
     VoipMsBalanceDetail,
     VoipMsCallerIDFilteringResponse,
@@ -28,7 +29,6 @@ from app.models.diagnostics import (
     VoipMsTimeConditionsResponse,
     VoipMsVoicemailsResponse,
 )
-from app.models.snapshot import DiagnosticSnapshot, SnapshotData, SnapshotStatus
 from app.services.snapshot import _MAX_READ_ATTEMPTS, SnapshotService
 
 
@@ -224,6 +224,27 @@ async def test_capture_retries_read_on_timeout(db_session):
     report = events[-1]
     assert report.status == SnapshotStatus.COMPLETE
     assert "disas" not in report.collection_errors
+    assert mock_client.get_disas.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_capture_retries_read_on_indeterminate_timeout(db_session):
+    """WS7: the transport now reports a post-send timeout as an indeterminate
+    VoipMsError; reads are still retried on it exactly as on a raw timeout."""
+    from app.clients.voipms import IndeterminateReason, VoipMsIndeterminateError
+
+    mock_client = _mock_client()
+    mock_client.get_disas.side_effect = [
+        VoipMsIndeterminateError(
+            IndeterminateReason.TIMEOUT, status="timeout", message=""
+        ),
+        VoipMsDISAsResponse(status="no_disa"),
+    ]
+    service = SnapshotService(db_session, mock_client)
+
+    events = [event async for event in service.capture(account="test_sub")]
+
+    assert "disas" not in events[-1].collection_errors
     assert mock_client.get_disas.call_count == 2
 
 

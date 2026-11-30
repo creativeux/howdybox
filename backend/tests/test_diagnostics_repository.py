@@ -5,9 +5,24 @@ import httpx
 import pytest
 
 from app.clients.voipms import VoipMsClient, VoipMsError
-from app.models.diagnostics import (
-    RegistrationStatus,
-    RoutingMode,
+from app.models.diagnostics import RegistrationStatus, RoutingMode
+from app.models.parental_controls import (
+    AfterHoursAction,
+    AllowedContact,
+    ParentalControls,
+    PhoneSchedule,
+    ScheduleType,
+)
+from app.repositories.protocols import DiagnosticsRepository
+from app.repositories.voipms.diagnostics import (
+    VoipMsDiagnosticsRepository,
+    _resolves_to_sub_account,
+    build_pop_map,
+    to_did_routing,
+    to_sip_registrations,
+    to_sub_account_status,
+)
+from app.repositories.voipms.models.diagnostics import (
     VoipMsDIDInfo,
     VoipMsDIDsInfoResponse,
     VoipMsRegistrationEntry,
@@ -19,23 +34,10 @@ from app.models.diagnostics import (
     VoipMsTimeCondition,
     VoipMsTimeConditionsResponse,
 )
-from app.models.parental_controls import (
-    AfterHoursAction,
-    AllowedContact,
-    ParentalControls,
-    PhoneSchedule,
-    ScheduleType,
-)
-from app.repositories.protocols import DiagnosticsRepository
-from app.repositories.voipms.diagnostics import (
-    VoipMsDiagnosticsRepository,
+from app.repositories.voipms.scope import OwnedProviderRefs, VoipMsAccess
+from app.services.diagnostics import (
     _is_in_active_window,
-    _resolves_to_sub_account,
     build_parental_controls_summary,
-    build_pop_map,
-    to_did_routing,
-    to_sip_registrations,
-    to_sub_account_status,
 )
 
 
@@ -564,7 +566,7 @@ class TestToParentalControlsSummary:
                 did="5551234567",
                 phone_number=f"555000{i:04d}",
                 display_name=f"Contact {i}",
-                voipms_filtering_id=str(i + 1),
+                provider_ref=str(i + 1),
             )
             for i in range(count)
         ]
@@ -576,7 +578,7 @@ class TestToParentalControlsSummary:
                 schedule_type=ScheduleType.WEEKDAY,
                 active_start=time(8, 0),
                 active_end=time(20, 0),
-                voipms_tc_id="10",
+                provider_ref="10",
             ),
         ]
 
@@ -620,7 +622,7 @@ class TestIsInActiveWindow:
             schedule_type=ScheduleType.WEEKDAY,
             active_start=time(8, 0),
             active_end=time(20, 0),
-            voipms_tc_id="10",
+            provider_ref="10",
         )
 
     def _make_weekend_schedule(self) -> PhoneSchedule:
@@ -629,7 +631,7 @@ class TestIsInActiveWindow:
             schedule_type=ScheduleType.WEEKEND,
             active_start=time(9, 0),
             active_end=time(21, 0),
-            voipms_tc_id="11",
+            provider_ref="11",
         )
 
     def test_weekday_match(self):
@@ -718,7 +720,7 @@ class TestFetchLineDiagnostics:
 
     @pytest.mark.asyncio
     async def test_maps_all_provider_pieces(self):
-        repo = VoipMsDiagnosticsRepository(_ok_client())
+        repo = VoipMsDiagnosticsRepository(VoipMsAccess(_ok_client()))
         line = await repo.fetch_line_diagnostics(account="100000_VoIP", did=None)
 
         assert line.sip_registrations[0].status == RegistrationStatus.REGISTERED
@@ -736,7 +738,7 @@ class TestFetchLineDiagnostics:
         client.get_registration_status = AsyncMock(
             side_effect=VoipMsError("registration boom")
         )
-        repo = VoipMsDiagnosticsRepository(client)
+        repo = VoipMsDiagnosticsRepository(VoipMsAccess(client))
 
         line = await repo.fetch_line_diagnostics(account="100000_VoIP", did=None)
 
@@ -749,7 +751,7 @@ class TestFetchLineDiagnostics:
     async def test_sub_account_failure_degrades_to_none(self):
         client = _ok_client()
         client.get_sub_accounts = AsyncMock(side_effect=VoipMsError("sub boom"))
-        repo = VoipMsDiagnosticsRepository(client)
+        repo = VoipMsDiagnosticsRepository(VoipMsAccess(client))
 
         line = await repo.fetch_line_diagnostics(account="100000_VoIP", did=None)
 
@@ -762,7 +764,7 @@ class TestFetchLineDiagnostics:
     async def test_did_routing_failure_degrades_to_none(self):
         client = _ok_client()
         client.get_dids_info = AsyncMock(side_effect=httpx.ConnectError("down"))
-        repo = VoipMsDiagnosticsRepository(client)
+        repo = VoipMsDiagnosticsRepository(VoipMsAccess(client))
 
         line = await repo.fetch_line_diagnostics(account="100000_VoIP", did=None)
 
@@ -789,7 +791,7 @@ class TestFetchLineDiagnostics:
                 ],
             )
         )
-        repo = VoipMsDiagnosticsRepository(client)
+        repo = VoipMsDiagnosticsRepository(VoipMsAccess(client))
 
         line = await repo.fetch_line_diagnostics(account="100000_VoIP", did=None)
 
@@ -805,7 +807,7 @@ class TestFetchLineDiagnostics:
         client.get_sub_accounts = AsyncMock(side_effect=error)
         client.get_dids_info = AsyncMock(side_effect=error)
         client.get_servers_info = AsyncMock(side_effect=error)
-        repo = VoipMsDiagnosticsRepository(client)
+        repo = VoipMsDiagnosticsRepository(VoipMsAccess(client))
 
         line = await repo.fetch_line_diagnostics(account="100000_VoIP", did=None)
 
@@ -818,7 +820,7 @@ class TestFetchLineDiagnostics:
         from unittest.mock import patch
 
         client = _ok_client()
-        repo = VoipMsDiagnosticsRepository(client)
+        repo = VoipMsDiagnosticsRepository(VoipMsAccess(client))
         with patch(
             "app.repositories.voipms.diagnostics.resolve_did_to_sub_account",
             AsyncMock(return_value="100000_VoIP"),
@@ -851,7 +853,13 @@ class TestFetchLineDiagnostics:
                 ],
             )
         )
-        repo = VoipMsDiagnosticsRepository(client)
+        # WS6: only time conditions stored for the account are followed.
+        repo = VoipMsDiagnosticsRepository(
+            VoipMsAccess(
+                client,
+                owned=OwnedProviderRefs(time_conditions=lambda: frozenset({"42"})),
+            )
+        )
         line = await repo.fetch_line_diagnostics(account="100000_VoIP", did=None)
 
         client.get_time_conditions.assert_awaited_once()
@@ -869,7 +877,7 @@ class TestFetchLineDiagnostics:
             )
         )
         client.get_time_conditions = AsyncMock(side_effect=httpx.ConnectError("down"))
-        repo = VoipMsDiagnosticsRepository(client)
+        repo = VoipMsDiagnosticsRepository(VoipMsAccess(client))
 
         line = await repo.fetch_line_diagnostics(account="100000_VoIP", did=None)
 
@@ -880,6 +888,6 @@ class TestFetchLineDiagnostics:
     @pytest.mark.asyncio
     async def test_close_delegates_to_client(self):
         client = _ok_client()
-        repo = VoipMsDiagnosticsRepository(client)
+        repo = VoipMsDiagnosticsRepository(VoipMsAccess(client))
         await repo.close()
         client.close.assert_awaited_once()

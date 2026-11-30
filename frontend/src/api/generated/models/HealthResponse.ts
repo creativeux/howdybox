@@ -8,5 +8,7 @@
 export interface HealthResponse {
   status: string;
   database: string;
+  provider: string;
+  /** @deprecated */
   voipms: string;
 }

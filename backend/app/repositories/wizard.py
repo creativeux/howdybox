@@ -5,26 +5,50 @@ from sqlmodel import Session, select
 
 from app.models.wizard import WizardPath, WizardSession, WizardStep
 
+# step_data key holding a number order whose outcome was never confirmed.
+PENDING_DID_ORDER_KEY = "pending_did_order"
+
 
 class WizardRepository:
     def __init__(self, session: Session):
         self._session = session
 
-    def get_active_session(self, user_id: uuid.UUID) -> WizardSession | None:
+    def get_active_session(
+        self, user_id: uuid.UUID, account_id: uuid.UUID
+    ) -> WizardSession | None:
+        """The user's active session **in this household** (never another's)."""
         stmt = select(WizardSession).where(
             WizardSession.user_id == user_id,
+            WizardSession.account_id == account_id,
             WizardSession.is_active.is_(True),  # type: ignore[union-attr]
         )
         return self._session.exec(stmt).first()
 
-    def create_session(self, user_id: uuid.UUID, path: WizardPath) -> WizardSession:
+    def create_session(
+        self, user_id: uuid.UUID, account_id: uuid.UUID, path: WizardPath
+    ) -> WizardSession:
         wizard_session = WizardSession(
             user_id=user_id,
+            account_id=account_id,
             path=path,
         )
         self._session.add(wizard_session)
         self._session.flush()
         return wizard_session
+
+    def deactivate_user_sessions(self, user_id: uuid.UUID) -> None:
+        """Deactivate every active session of ``user_id`` (any household) —
+        called when the user's membership changes."""
+        stmt = select(WizardSession).where(
+            WizardSession.user_id == user_id,
+            WizardSession.is_active.is_(True),  # type: ignore[union-attr]
+        )
+        now = datetime.now(UTC)
+        for wizard_session in self._session.exec(stmt).all():
+            wizard_session.is_active = False
+            wizard_session.updated_at = now
+            self._session.add(wizard_session)
+        self._session.flush()
 
     def deactivate_session(self, session_id: uuid.UUID) -> None:
         stmt = select(WizardSession).where(WizardSession.id == session_id)
@@ -63,6 +87,38 @@ class WizardRepository:
         self._session.add(wizard_session)
         self._session.flush()
         return wizard_session
+
+    def set_pending_did_order(
+        self,
+        session_id: uuid.UUID,
+        did: str | None,
+        *,
+        billing_type: str | None = None,
+        friendly_name: str | None = None,
+    ) -> None:
+        """Record (or clear, with ``None``) a number order whose outcome is
+        unconfirmed, so the next purchase attempt reads provider state before
+        ordering again.
+
+        ``billing_type`` and ``friendly_name`` record what the order was placed
+        with, so adopting it later records *that* order, not a newer request.
+        """
+        stmt = select(WizardSession).where(WizardSession.id == session_id)
+        wizard_session = self._session.exec(stmt).one()
+        current_data = dict(wizard_session.step_data or {})
+        if did is None:
+            current_data.pop(PENDING_DID_ORDER_KEY, None)
+        else:
+            pending: dict[str, str] = {"did": did}
+            if billing_type is not None:
+                pending["billing_type"] = billing_type
+            if friendly_name is not None:
+                pending["friendly_name"] = friendly_name
+            current_data[PENDING_DID_ORDER_KEY] = pending
+        wizard_session.step_data = current_data
+        wizard_session.updated_at = datetime.now(UTC)
+        self._session.add(wizard_session)
+        self._session.flush()
 
     def update_phone_id(self, session_id: uuid.UUID, phone_id: uuid.UUID) -> None:
         stmt = select(WizardSession).where(WizardSession.id == session_id)

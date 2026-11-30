@@ -3,9 +3,19 @@ from typing import Any
 
 import httpx
 
-from app.models.balance import VoipMsBalanceResponse
-from app.models.cdr import VoipMsCDRResponse
-from app.models.diagnostics import (
+from app.clients.voipms_transport import (
+    BASE_URL,
+    IndeterminateReason,
+    VoipMsError,
+    VoipMsIndeterminateError,
+    VoipMsTransport,
+)
+from app.repositories.voipms.models.balance import (
+    VoipMsBalanceResponse,
+    VoipMsResellerBalanceResponse,
+)
+from app.repositories.voipms.models.cdr import VoipMsCDRResponse
+from app.repositories.voipms.models.diagnostics import (
     VoipMsBalanceAdvancedResponse,
     VoipMsCallerIDFilteringResponse,
     VoipMsCallHuntingsResponse,
@@ -22,13 +32,13 @@ from app.models.diagnostics import (
     VoipMsTimeConditionsResponse,
     VoipMsVoicemailsResponse,
 )
-from app.models.parental_controls import (
+from app.repositories.voipms.models.parental_controls import (
     VoipMsCreateVoicemailResponse,
     VoipMsSetFilteringResponse,
     VoipMsSetSubAccountResponse,
     VoipMsSetTimeConditionResponse,
 )
-from app.models.voipms_wizard import (
+from app.repositories.voipms.models.wizard import (
     VoipMsAvailableDIDsResponse,
     VoipMsCreateSubAccountResponse,
     VoipMsE911AddressTypesResponse,
@@ -44,63 +54,56 @@ from app.models.voipms_wizard import (
 
 logger = logging.getLogger(__name__)
 
-BASE_URL = "https://voip.ms/api/v1/rest.php"
+__all__ = [
+    "BASE_URL",
+    "IndeterminateReason",
+    "VoipMsClient",
+    "VoipMsError",
+    "VoipMsIndeterminateError",
+    "VoipMsTransport",
+    "is_provider_connection_lost",
+    "is_provider_timeout",
+]
 
 
-class VoipMsError(Exception):
-    def __init__(self, status: str, message: str = ""):
-        self.status = status
-        self.message = message
-        super().__init__(f"VoIP.ms API error: {status} {message}".strip())
+def is_provider_connection_lost(exc: BaseException) -> bool:
+    """True for a request whose connection dropped after it was sent. Reads
+    keep reporting this as a network failure ("unreachable"), as they did
+    before the transport classified it as indeterminate."""
+    return (
+        isinstance(exc, VoipMsIndeterminateError)
+        and exc.reason == IndeterminateReason.CONNECTION_LOST
+    )
+
+
+def is_provider_timeout(exc: BaseException) -> bool:
+    """True for a provider request that timed out, whether raised raw by httpx
+    or classified by the transport as an indeterminate timeout."""
+    if isinstance(exc, httpx.TimeoutException):
+        return True
+    return (
+        isinstance(exc, VoipMsIndeterminateError)
+        and exc.reason == IndeterminateReason.TIMEOUT
+    )
 
 
 class VoipMsClient:
+    """Raw VoIP.ms API coverage over a ``VoipMsTransport`` (no logic)."""
+
     def __init__(
         self,
         username: str,
         password: str,
     ):
-        self._username = username
-        self._password = password
-        self._http = httpx.AsyncClient(timeout=30.0)
+        self._transport = VoipMsTransport(username, password)
+
+    @property
+    def _http(self) -> httpx.AsyncClient:
+        # The transport's httpx client (tests patch its ``get``).
+        return self._transport._http
 
     async def _call(self, method: str, **params: str) -> dict[str, Any]:
-        params_with_auth = {
-            "api_username": self._username,
-            "api_password": self._password,
-            "method": method,
-            **params,
-        }
-        response = await self._http.get(BASE_URL, params=params_with_auth)
-        try:
-            response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
-            # HTTPStatusError stringifies the full request URL, which carries
-            # api_username/api_password in the query string. Convert it to a
-            # credential-free domain error at the source so nothing downstream
-            # logs the URL. `from None` drops the chained httpx exception.
-            raise VoipMsError(
-                status="http_error",
-                message=f"VoIP.ms returned HTTP {exc.response.status_code}",
-            ) from None
-        data = response.json()
-        if data.get("status") != "success":
-            # VoIP.ms may return error details in message, description, or both
-            parts = [
-                data.get("message", ""),
-                data.get("description", ""),
-            ]
-            message = " — ".join(p for p in parts if p)
-            # Log only the status code, never the full response (it can carry
-            # sub-account names, DIDs, and voicemail emails).
-            logger.debug(
-                "VoIP.ms API returned non-success status: %s", data.get("status")
-            )
-            raise VoipMsError(
-                status=data.get("status", "unknown"),
-                message=message,
-            )
-        return data
+        return await self._transport.call(method, **params)
 
     async def get_balance(self) -> VoipMsBalanceResponse:
         data = await self._call("getBalance")
@@ -135,6 +138,42 @@ class VoipMsClient:
             raise
         return VoipMsCDRResponse(**data)
 
+    async def get_reseller_cdr(
+        self,
+        client: str,
+        date_from: str,
+        date_to: str,
+        timezone: int,
+        calltype: str | None = None,
+        account: str | None = None,
+    ) -> VoipMsCDRResponse:
+        """getResellerCDR: getCDR's parameters plus the reseller ``client``."""
+        params: dict[str, str] = {
+            "client": client,
+            "date_from": date_from,
+            "date_to": date_to,
+            "timezone": str(timezone),
+            "answered": "1",
+            "noanswer": "1",
+            "busy": "1",
+            "failed": "1",
+        }
+        if calltype is not None:
+            params["calltype"] = calltype
+        if account is not None:
+            params["account"] = account
+        try:
+            data = await self._call("getResellerCDR", **params)
+        except VoipMsError as exc:
+            if exc.status == "no_cdr":
+                return VoipMsCDRResponse(status="no_cdr", cdr=[])
+            raise
+        return VoipMsCDRResponse(**data)
+
+    async def get_reseller_balance(self, client: str) -> VoipMsResellerBalanceResponse:
+        data = await self._call("getResellerBalance", client=client)
+        return VoipMsResellerBalanceResponse(**data)
+
     async def get_registration_status(
         self, account: str
     ) -> VoipMsRegistrationStatusResponse:
@@ -159,8 +198,12 @@ class VoipMsClient:
         data = await self._call("getServersInfo", **params)
         return VoipMsServersInfoResponse(**data)
 
-    async def get_dids_info(self, did: str | None = None) -> VoipMsDIDsInfoResponse:
+    async def get_dids_info(
+        self, did: str | None = None, client: str | None = None
+    ) -> VoipMsDIDsInfoResponse:
         params: dict[str, str] = {}
+        if client is not None:
+            params["client"] = client
         if did is not None:
             params["did"] = did
         data = await self._call("getDIDsInfo", **params)
@@ -412,7 +455,14 @@ class VoipMsClient:
         cnam: int,
         billing_type: int,
         test: bool = False,
+        account: str | None = None,
+        monthly: str | None = None,
+        setup: str | None = None,
+        minute: str | None = None,
     ) -> VoipMsOrderDIDResponse:
+        """orderDID. ``account`` (a reseller sub-account) with ``monthly`` /
+        ``setup`` / ``minute`` also connects the number to that sub-account's
+        reseller client in the same call."""
         params: dict[str, str] = {
             "did": did,
             "routing": routing,
@@ -423,6 +473,14 @@ class VoipMsClient:
         }
         if test:
             params["test"] = "1"
+        if account is not None:
+            params["account"] = account
+        if monthly is not None:
+            params["monthly"] = monthly
+        if setup is not None:
+            params["setup"] = setup
+        if minute is not None:
+            params["minute"] = minute
         data = await self._call("orderDID", **params)
         return VoipMsOrderDIDResponse(**data)
 
@@ -441,6 +499,9 @@ class VoipMsClient:
         nat: str,
         canada_routing: str | None = None,
         description: str | None = None,
+        reseller_client: str | None = None,
+        reseller_package: str | None = None,
+        reseller_nextbilling: str | None = None,
     ) -> VoipMsCreateSubAccountResponse:
         params: dict[str, str] = {
             "username": username,
@@ -459,6 +520,12 @@ class VoipMsClient:
             params["canada_routing"] = canada_routing
         if description is not None:
             params["description"] = description
+        if reseller_client is not None:
+            params["reseller_client"] = reseller_client
+        if reseller_package is not None:
+            params["reseller_package"] = reseller_package
+        if reseller_nextbilling is not None:
+            params["reseller_nextbilling"] = reseller_nextbilling
         data = await self._call("createSubAccount", **params)
         return VoipMsCreateSubAccountResponse(**data)
 
@@ -487,4 +554,4 @@ class VoipMsClient:
         return VoipMsE911InfoResponse(**data)
 
     async def close(self) -> None:
-        await self._http.aclose()
+        await self._transport.close()

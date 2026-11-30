@@ -9,8 +9,7 @@ from sqlmodel import Session
 from app.db import get_session
 from app.dependencies import (
     get_current_account_id,
-    get_voipms_client,
-    get_voipms_client_for_phone,
+    get_provider,
 )
 from app.models.parental_controls import (
     SUPPORTED_TIMEZONES,
@@ -33,13 +32,10 @@ from app.models.parental_controls import (
     SetSchedulesRequest,
     SetTimezoneRequest,
     TimezoneOption,
+    UnknownVoicemailError,
     VoicemailOption,
 )
 from app.repositories.protocols import ProviderLookupError
-from app.repositories.voipms.line_directory import VoipMsLineDirectoryRepository
-from app.repositories.voipms.parental_controls import (
-    VoipMsParentalControlsRepository,
-)
 from app.services.line_directory import LineDirectoryService
 from app.services.parental_controls import (
     ParentalControlsService,
@@ -58,12 +54,8 @@ async def parental_controls_service(
     did: str = "",
 ) -> AsyncGenerator[ParentalControlsService, None]:
     """Yield a ParentalControlsService, handling common VoIP.ms errors."""
-    client = (
-        get_voipms_client_for_phone(session, did, account_id)
-        if did
-        else get_voipms_client(session, account_id)
-    )
-    service = ParentalControlsService(session, VoipMsParentalControlsRepository(client))
+    provider = get_provider(session, account_id, did)
+    service = ParentalControlsService(session, provider.parental_controls(), account_id)
     try:
         yield service
     except ProviderLookupError as exc:
@@ -84,6 +76,7 @@ async def parental_controls_service(
         ) from exc
     finally:
         await service.close()
+        await provider.close()
 
 
 @asynccontextmanager
@@ -91,9 +84,18 @@ async def line_directory_service(
     session: Session,
     account_id: uuid.UUID,
 ) -> AsyncGenerator[LineDirectoryService, None]:
-    """Yield a LineDirectoryService, mapping provider read failures to HTTP."""
-    client = get_voipms_client(session, account_id)
-    service = LineDirectoryService(VoipMsLineDirectoryRepository(client))
+    """Yield a LineDirectoryService, mapping provider read failures to HTTP.
+
+    The listing uses the account's own provider credentials, so listed DIDs
+    with no ``phone`` row are adopted for this account (see the service).
+    """
+    provider = get_provider(session, account_id)
+    service = LineDirectoryService(
+        provider.line_directory(),
+        session=session,
+        account_id=account_id,
+        provider_account_id=provider.provider_account_id,
+    )
     try:
         yield service
     except ProviderLookupError as exc:
@@ -114,6 +116,7 @@ async def line_directory_service(
         ) from exc
     finally:
         await service.close()
+        await provider.close()
 
 
 @router.get("/controls", response_model=ControlsStatusResponse)
@@ -148,6 +151,8 @@ async def enable_controls(
             )
         except AlreadyEnabledError as exc:
             raise HTTPException(409, detail=str(exc)) from exc
+        except UnknownVoicemailError as exc:
+            raise HTTPException(400, detail="Voicemail box not found") from exc
         except MultipleVoicemailsError as exc:
             raise HTTPException(
                 400,

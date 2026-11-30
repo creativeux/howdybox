@@ -12,6 +12,7 @@ from app.models.parental_controls import (
 from app.repositories.parental_controls import (
     ParentalControlsRepository,
 )
+from tests.conftest import TEST_ACCOUNT_ID
 
 
 @pytest.fixture
@@ -24,7 +25,7 @@ def session():
 
 @pytest.fixture
 def repo(session):
-    return ParentalControlsRepository(session)
+    return ParentalControlsRepository(session, TEST_ACCOUNT_ID)
 
 
 class TestControls:
@@ -134,7 +135,7 @@ class TestContacts:
         session.commit()
 
         contacts = repo.get_contacts("5551234567")
-        assert contacts[0].voipms_filtering_id == "filter_123"
+        assert contacts[0].provider_ref == "filter_123"
 
     def test_remove_contact(self, repo, session):
         self._setup_controls(repo, session)
@@ -242,7 +243,7 @@ class TestSchedules:
         session.commit()
 
         schedules = repo.get_schedules("5551234567")
-        assert schedules[0].voipms_tc_id == "tc_456"
+        assert schedules[0].provider_ref == "tc_456"
 
     def test_remove_schedules(self, repo, session):
         self._setup_controls(repo, session)
@@ -323,3 +324,27 @@ class TestAfterHoursAction:
     def test_update_after_hours_action_raises_for_missing(self, repo):
         with pytest.raises(ValueError):
             repo.update_after_hours_action("9999999999", AfterHoursAction.BUSY)
+
+
+class TestRecordedProviderRefs:
+    def test_stored_ids_are_this_accounts_only(self, repo, session):
+        other = ParentalControlsRepository(session, uuid.uuid4())
+        repo.create_controls("5551234567", "100000_kid", "101")
+        other.create_controls("5559876543", "100000_other", "202")
+        mine = repo.upsert_schedule(
+            "5551234567", ScheduleType.WEEKDAY, time(8, 0), time(20, 0)
+        )
+        repo.upsert_schedule(
+            "5551234567", ScheduleType.WEEKEND, time(9, 0), time(19, 0)
+        )  # no provider ref yet
+        theirs = other.upsert_schedule(
+            "5559876543", ScheduleType.WEEKDAY, time(8, 0), time(20, 0)
+        )
+        repo.update_schedule_tc_id(mine.id, "42")
+        other.update_schedule_tc_id(theirs.id, "43")
+        session.commit()
+
+        assert repo.stored_time_condition_ids() == frozenset({"42"})
+        assert repo.recorded_voicemail_ids() == frozenset({"101"})
+        assert other.stored_time_condition_ids() == frozenset({"43"})
+        assert other.recorded_voicemail_ids() == frozenset({"202"})

@@ -35,9 +35,12 @@ export function PhoneProvider({ children }: { children: ReactNode }) {
     readStoredDid,
   );
 
-  // Derive validated selection: if stored DID isn't in the list, fall back to first
+  // Derive validated selection. Nothing is selected until the DID list has
+  // loaded: a DID remembered in localStorage may not be owned (or adopted)
+  // yet, and per-line queries for it would 404. Once loaded, a remembered DID
+  // that isn't in the list falls back to the first line.
   const selectedDid = useMemo(() => {
-    if (!dids || dids.length === 0) return rawSelectedDid;
+    if (!dids || dids.length === 0) return undefined;
     const valid = dids.some((d) => d.did === rawSelectedDid);
     return valid ? rawSelectedDid : dids[0].did;
   }, [dids, rawSelectedDid]);

@@ -1,7 +1,7 @@
 ---
 scope: [backend]
 severity: must
-keywords: [service, repository, client, architecture, layer, voipms, api, provider, protocol]
+keywords: [service, repository, client, architecture, layer, voipms, api, provider, protocol, adapter, registry, get_provider, architecture test]
 ---
 # Backend Layered Architecture: Service → Repository → Client
 
@@ -28,9 +28,40 @@ only on the repository **protocol** and contains no provider knowledge. Adding a
 second provider = a new client + a new repository implementing the same
 protocol, with **zero service changes**.
 
+> **Contracts state intent in HowdyBox terms. Adapters own mechanism.**
+> Nothing outside a provider's package names that provider's objects,
+> parameters, identifier formats, limits or quirks. (WS8 of
+> `specs/2026-07-11_feature_openCoreManagedService/`.)
+
+### Provider adapter and composition (WS8a)
+
+Each provider is one **adapter** (`ProviderAdapter`, `app/providers/base.py`)
+registered by string slug in `app/providers/registry.py`, the composition root.
+`app.dependencies.get_provider(session, account_id, did=None)` turns the stored
+`provider_account` row into a `BoundProvider` (one client per request, closed
+once by the caller), whose accessors hand out the repository ABCs. Routers ask
+`get_provider` for access and pass the repositories to services; they never
+construct a provider repository or client. Before a row exists (the wizard's
+connect step) and with no account (`/health`), code uses
+`get_adapter(settings.provider)` and the adapter's connection-lifecycle
+methods (`verify_connection`, `check_connection`, `describe_connection`,
+`ping`).
+
+**No provider import outside a provider package and the composition root.**
+`app/services/`, `app/routers/`, `app/models/`, `app/providers/`,
+`app/repositories/protocols.py` and `app/dependencies.py` never import
+`app.clients` or a provider package (`app/repositories/<provider>/`).
+`backend/tests/test_architecture.py` enforces this in the quality gate. Its
+allow-list (`services/snapshot.py`, `models/snapshot.py` — the snapshot
+exemption — and `providers/registry.py`) may shrink, never grow, without a
+spec. No router is on it.
+
 ### Client (`app/clients/`)
 - Raw API communication only; returns Pydantic models mirroring the external
-  API's response shape.
+  API's response shape. Those wire models live in the provider package
+  (`app/repositories/voipms/models/`), never in `app/models/`, which holds
+  HowdyBox domain and API models only (except `models/snapshot.py`, the
+  snapshot exemption).
 - No business logic, no translation to domain models, no timezone/unit
   normalization.
 - One client per external service (e.g., `voipms.py`).
@@ -38,16 +69,21 @@ protocol, with **zero service changes**.
 ### Repository (`app/repositories/`)
 - **Provider-scoped data gateway + translator.** One repository per provider per
   concern (e.g., `VoipMsCdrRepository`).
-- **Folder layout:** all VoIP.ms-specific repositories live under a per-provider
-  subfolder — `app/repositories/voipms/`. That includes the client-owning
-  translators (which implement the ABCs) **and** the provider-specific non-
-  translators: the DB credentials store (`voipms/account.py`) and the exempt
-  raw-capture `voipms/snapshot.py` (each documented in-file as not implementing an
-  ABC). The base ABCs (`protocols.py`) and HowdyBox-domain/DB repositories
+- **Folder layout:** all VoIP.ms-specific code lives under a per-provider
+  package — `app/repositories/voipms/`: the client-owning translators (which
+  implement the ABCs), the adapter (`voipms/adapter.py`), the provider's error
+  classification (`voipms/errors.py`), its wire-response models
+  (`voipms/models/`), the credential value object (`voipms/credentials.py`)
+  and the exempt raw capture (`voipms/snapshot.py`, `voipms/snapshot_source.py`). The base ABCs (`protocols.py`) and HowdyBox-domain/DB repositories
   (accounts/memberships, phones, users, wizard sessions, parental-controls state)
   stay at the top level of `app/repositories/`. Adding a second provider means a
   new `app/repositories/<provider>/` folder implementing the same ABCs.
-- **Owns** its client and is the only place that calls it for that concern.
+- Is the only place that calls its client for that concern. It reaches the
+  client through the provider's access object (VoIP.ms: `VoipMsAccess`, which
+  holds the client, the household's scope under shared tenancy and its
+  recorded provider refs; see `extension-architecture.md`). A repository handed
+  out by a `BoundProvider` does not close the client (`owns_client=False`): the
+  binding owns it and closes it once.
 - Converts provider inputs (HowdyBox terms — a DID, a date range) into provider
   calls, and provider responses into **HowdyBox domain models**, including
   timezone normalization, unit conversion, and provider quirks.
@@ -56,7 +92,8 @@ protocol, with **zero service changes**.
   The ABC enforces the contract at runtime (a missing method ⇒ `TypeError` on
   instantiation), so an incomplete provider repository fails in the test suite.
 - Raises **domain-level errors** (e.g., `CallLookupError`), never provider
-  exceptions.
+  exceptions. Each provider classifies its own exceptions into
+  `ProviderErrorKind`; `protocols.py` imports no provider module.
 - Handles DB reads/writes where a feature persists state.
 
 ### Service (`app/services/`)
@@ -78,7 +115,8 @@ protocol, with **zero service changes**.
   or clients.
 - A repository may import its client; a service may **not** import a client.
 - Each layer is independently testable: services with a fake repository (no
-  provider mocking), repositories with a mocked client.
+  provider mocking), repositories with a mocked client (VoIP.ms: wrapped in
+  `VoipMsAccess(client)`).
 
 ## Repository writes / commands
 
@@ -103,19 +141,22 @@ provider verbs.
 ## Worked example — CDR
 
 - `app/repositories/protocols.py` — `CdrRepository` ABC + `CallLookupError`.
-- `app/repositories/voipms/cdr.py::VoipMsCdrRepository` — owns `VoipMsClient`;
-  `fetch_calls()` resolves the DID, requests `getCDR(timezone=0)`, filters,
-  normalizes timestamps to UTC, and returns `CallRecord`s.
+- `app/repositories/voipms/cdr.py::VoipMsCdrRepository(access: VoipMsAccess)` —
+  `fetch_calls()` resolves the DID, requests `getCDR(timezone=0)` (scoped:
+  `getResellerCDR client=`), filters, normalizes timestamps to UTC, and returns
+  `CallRecord`s.
 - `app/services/cdr.py::CDRService(repo: CdrRepository)` — default window, sort,
   `compute_stats`, disposition filter, response assembly. No VoIP.ms anywhere.
-- `app/routers/cdr.py` — `CDRService(VoipMsCdrRepository(client))`; maps
+- `app/routers/cdr.py` — `provider = get_provider(session, account_id, did)`,
+  `CDRService(provider.cdr())`, `await provider.close()`; maps
   `CallLookupError.kind` → HTTP status.
 
 ## Provider credentials
 
 Provider API credentials live in a single generic `provider_account` table
 (`app/models/provider.py`), **not** per-provider tables. Columns: `account_id`
-(household), a `Provider` enum discriminator, `provider_native_id` (the provider's
+(household), a `provider` string slug (the registered adapter's; the `Provider`
+enum only names the in-tree slugs), `provider_native_id` (the provider's
 own account id — an external identifier, not a secret), and an
 `encrypted_credentials` opaque Fernet-encrypted JSON blob whose shape is
 provider-defined. `Phone.provider_account_id` is a single real FK to it.
@@ -123,19 +164,32 @@ provider-defined. `Phone.provider_account_id` is a single real FK to it.
 - `ProviderAccountRepository` (top-level DB repo) is provider-agnostic — it deals
   only in the opaque blob, keyed by `(account_id, provider)`.
 - Each provider owns a small credential value object mapping the blob ↔ its fields
-  (VoIP.ms: `repositories/voipms/credentials.py::VoipMsCredentials`).
+  (VoIP.ms: `repositories/voipms/credentials.py` — `VoipMsCredentials` writes a
+  direct row; `VoipMsStoredCredentials` is the `direct` | `delegated` union read
+  by `parse_stored_credentials`, a blob without `kind` being `direct`).
 - Table-per-provider was rejected: it forces `Phone → account` into a polymorphic
   FK with no DB-enforced integrity that degrades as providers grow.
 
 ## Adding a provider
 
-1. Write `<Provider>Client` (raw I/O).
-2. Write `<Provider><Concern>Repository` subclassing the existing interface (ABC)
-   (translate its shapes → the same HowdyBox domain models; raise the same domain
-   errors).
-3. Add the `Provider` enum value + a credential value object (blob ↔ fields).
-   Credential storage reuses `provider_account` — **no schema migration**.
-4. Pick the provider in the router/DI. The service and routers are untouched.
+1. Create the provider package `app/repositories/<provider>/` with its client
+   (raw I/O; the client may live in `app/clients/`), wire models and error
+   classification.
+2. Write `<Provider><Concern>Repository` subclassing each existing interface
+   (ABC) (translate its shapes → the same HowdyBox domain models; raise the same
+   domain errors), plus a credential value object (blob ↔ fields). Credential
+   storage reuses `provider_account` — **no schema migration**.
+3. Write the adapter (`ProviderAdapter` + `BoundProvider`) and register it under
+   a new string slug in `app/providers/registry.py` (no enum change). Select it
+   with `PROVIDER=<slug>`. Services, routers and tables are untouched.
+   `bind` and `check_connection` take a keyword-only `tenancy`; declare
+   `capabilities.shared_tenancy=True` only if the adapter confines every call
+   to the household's slice under `ProviderTenancy.SHARED` (start-up refuses a
+   `SHARED` strategy otherwise).
+
+Until WS8b replaces the parental-controls and wizard contracts with
+intent-level ones, a second provider must still implement today's mechanism-
+shaped `ParentalControlsProviderRepository` and `WizardProviderRepository`.
 
 ## Migration note
 
@@ -144,7 +198,9 @@ repository is a stateless translator" model. The rollout is **complete**
 (`specs/2026-06-29_feature_providerScopedRollout/`): CDR (reference), then Wave 1
 (**balance**, **line directory**, **diagnostics**), Wave 2 (**remediation** —
 first write command), Wave 3a (**parental controls** — thin commands), and
-Wave 3b (**wizard** — provider factory + from-credentials variant). Every
+Wave 3b (**wizard** — provider factory + from-credentials variant). WS8a
+(2026-11-30) added the adapter, registry, `get_provider` and the architecture
+test. Every
 service/repository pair now follows the provider-scoped model. The **only**
 exemption is the diagnostics **snapshot**, which deliberately consumes the raw
 client (it captures verbatim API state) and is not routed through a translating

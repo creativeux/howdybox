@@ -12,14 +12,14 @@ from datetime import UTC, datetime
 
 from sqlmodel import Session, select
 
-from app.models.provider import Provider, ProviderAccount
+from app.models.provider import ProviderAccount
 
 
 class ProviderAccountRepository:
     def __init__(self, session: Session):
         self._session = session
 
-    def get(self, account_id: uuid.UUID, provider: Provider) -> ProviderAccount | None:
+    def get(self, account_id: uuid.UUID, provider: str) -> ProviderAccount | None:
         """First provider account for the household (households may have more
         than one — no unique constraint, mirroring the legacy behavior)."""
         stmt = select(ProviderAccount).where(
@@ -38,7 +38,7 @@ class ProviderAccountRepository:
     def create(
         self,
         account_id: uuid.UUID,
-        provider: Provider,
+        provider: str,
         *,
         encrypted_credentials: str,
         provider_native_id: str = "",
@@ -56,7 +56,7 @@ class ProviderAccountRepository:
     def update_credentials(
         self,
         account_id: uuid.UUID,
-        provider: Provider,
+        provider: str,
         encrypted_credentials: str,
     ) -> ProviderAccount:
         pa = self.get(account_id, provider)

@@ -7,6 +7,7 @@ import { useHealth } from "./useHealth";
 const mockHealth = {
   status: "ok",
   database: "ok",
+  provider: "ok",
   voipms: "ok",
 };
 

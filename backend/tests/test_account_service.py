@@ -242,6 +242,38 @@ class TestAcceptDeclineInvitation:
         members = svc.get_members(account_with_owner.id)
         assert len(members) == 2
 
+    def test_accept_keeps_moved_line_controls_readable(
+        self, svc, account_with_owner, owner, db_session
+    ):
+        """WS1 regression: a sole member's lines move with their parental
+        controls; nothing is left under the deleted source account."""
+        from app.models.wizard import BillingType
+        from app.repositories.parental_controls import ParentalControlsRepository
+        from app.repositories.phone import PhoneRepository
+
+        other = User(email="other@example.com", name="Other")
+        db_session.add(other)
+        db_session.flush()
+        old = svc.create_account_for_user(other.id, "Other House")
+        PhoneRepository(db_session).create(old.id, "3035551234", BillingType.PER_MINUTE)
+        pc_old = ParentalControlsRepository(db_session, old.id)
+        pc_old.create_controls("3035551234", "100000_kid", "101")
+        pc_old.add_contact("3035551234", "5559876543", "Grandma")
+        db_session.commit()
+
+        svc.invite_member(account_with_owner.id, owner.id, "other@example.com")
+        inv = svc.get_incoming_invitations(other.id)[0].invitation
+        svc.accept_invitation(inv.id, other.id)
+
+        pc_new = ParentalControlsRepository(db_session, account_with_owner.id)
+        controls = pc_new.get_controls("3035551234")
+        assert controls is not None and controls.enabled
+        assert len(pc_new.get_contacts("3035551234")) == 1
+        assert PhoneRepository(db_session).get_by_did(
+            "3035551234", account_with_owner.id
+        )
+        assert pc_old.get_controls("3035551234") is None
+
     def test_accept_cancels_other_pending_invitations(
         self, svc, account_with_owner, owner, db_session
     ):

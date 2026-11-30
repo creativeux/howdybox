@@ -14,18 +14,17 @@ type checker.
 from abc import ABC, abstractmethod
 from typing import Literal
 
-import httpx
-
-from app.clients.voipms import VoipMsError
 from app.models.balance import AccountBalance
 from app.models.cdr import CallRecord
 from app.models.diagnostics import LineDiagnostics
-from app.models.parental_controls import DIDOption, VoicemailOption
+from app.models.parental_controls import DIDOption, ProviderLine, VoicemailOption
 from app.models.remediation import MaxExpiryOutcome
 from app.models.wizard import (
     AvailableNumber,
+    DIDOrderResult,
     E911AddressType,
     LocationOption,
+    ProvisionedDID,
     RateCenterOption,
     RegistrationStatusResponse,
     ServerOption,
@@ -43,13 +42,34 @@ CallLookupErrorKind = ProviderErrorKind
 class ProviderLookupError(Exception):
     """Raised by a repository when a provider read fails.
 
-    Wraps provider-specific failures (``VoipMsError``/``httpx`` errors) so they
-    never cross into a service or router as provider types.
+    Wraps provider-specific failures (each adapter classifies its own
+    exceptions) so they never cross into a service or router as provider types.
     """
 
     def __init__(self, kind: ProviderErrorKind) -> None:
         self.kind = kind
         super().__init__(f"provider lookup failed: {kind}")
+
+
+class ProviderWriteUnconfirmedError(Exception):
+    """A provider write was sent but its outcome could not be confirmed.
+
+    Raised by a repository when the provider answered a create/buy with an
+    indeterminate result (timeout, empty body, 5xx) and reading provider state
+    did not show the object — or the read-back itself failed. Nothing is
+    persisted on a guess; the caller may re-submit (a number order re-runs the
+    read-back before ordering). Deliberately *not* a ``ProviderLookupError``:
+    it maps to a 503, not the generic upstream 502.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("provider write unconfirmed")
+
+
+class NumberOrderUnconfirmedError(ProviderWriteUnconfirmedError):
+    """A number order whose outcome could not be confirmed. Distinct so the
+    response can tell the user that retrying is safe (the order is checked
+    first and never placed twice)."""
 
 
 class CallLookupError(ProviderLookupError):
@@ -58,21 +78,6 @@ class CallLookupError(ProviderLookupError):
     Subclasses ``ProviderLookupError`` so routers may catch either; kept as a
     distinct type because the CDR vertical shipped with it.
     """
-
-
-def classify_provider_error(exc: BaseException) -> ProviderErrorKind | None:
-    """Map a provider failure to a HowdyBox ``ProviderErrorKind``.
-
-    Returns ``None`` for non-provider errors, which should propagate unchanged
-    (and surface as a generic 500 at the router).
-    """
-    if isinstance(exc, httpx.TimeoutException):
-        return "timeout"
-    if isinstance(exc, VoipMsError):
-        return "upstream"
-    if isinstance(exc, httpx.HTTPError):
-        return "unreachable"
-    return None
 
 
 class CdrRepository(ABC):
@@ -116,6 +121,15 @@ class LineDirectoryRepository(ABC):
         """Return all DIDs as selection options. Raises ``ProviderLookupError``
         on source failure."""
         ...
+
+    async def list_lines(self) -> list[ProviderLine]:
+        """Return all DIDs with the routed sub-account where derivable. Raises
+        ``ProviderLookupError`` on source failure. The default derives from
+        ``list_dids`` with no sub-account; providers override it."""
+        return [
+            ProviderLine(did=o.did, description=o.description)
+            for o in await self.list_dids()
+        ]
 
     @abstractmethod
     async def list_voicemails(self) -> list[VoicemailOption]:
@@ -206,7 +220,13 @@ class ParentalControlsProviderRepository(ABC):
     async def list_voicemails(self) -> list[VoicemailOption]: ...
 
     @abstractmethod
-    async def create_voicemail(self, digits: str, name: str, password: str) -> None: ...
+    async def create_voicemail(self, digits: str, name: str, password: str) -> str:
+        """Create a voicemail box, preferring mailbox number ``digits``.
+
+        Returns the mailbox number actually created: mailbox numbers can be a
+        namespace shared with other households (WS6), so the provider may
+        allocate another one when ``digits`` is taken."""
+        ...
 
     @abstractmethod
     async def set_caller_id_filter(
@@ -293,14 +313,30 @@ class WizardProviderRepository(ABC):
         dialtime: int,
         cnam: int,
         billing_type: int,
-    ) -> None:
-        """Order a DID. Raises ``DIDNotAvailableError`` if unavailable."""
+    ) -> DIDOrderResult:
+        """Order a DID. Raises ``DIDNotAvailableError`` if unavailable.
+
+        Never re-sent automatically (a second order spends money). When the
+        provider's answer is lost, the purchase is confirmed by reading
+        provider state (``DIDOrderResult.read_back``); if that does not show
+        the number, or the read fails, raises
+        ``ProviderWriteUnconfirmedError``."""
+        ...
+
+    @abstractmethod
+    async def find_did(self, did: str) -> ProvisionedDID | None:
+        """Read whether ``did`` is on the provider account (``None`` if not).
+        Raises ``ProviderWriteUnconfirmedError`` when the read fails — used to
+        resolve a previously unconfirmed order before ordering again."""
         ...
 
     @abstractmethod
     async def create_sub_account(self, **params: str) -> SubAccountCreateResult:
         """Create a sub-account. Raises ``SubAccountUsernameTakenError`` if the
-        username is taken (the service retries with a new name)."""
+        username is taken (the service retries with a new name). An
+        indeterminate create is resolved by reading provider state (adopting
+        the existing sub-account), retried once if absent, then raises
+        ``ProviderWriteUnconfirmedError``."""
         ...
 
     @abstractmethod

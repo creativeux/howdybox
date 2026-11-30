@@ -10,16 +10,14 @@ from app.models.diagnostics import (
     RegistrationStatus,
     SipRegistration,
 )
+from tests.provider_fakes import patch_get_provider
 
 client = TestClient(app)
 
 
 @pytest.fixture(autouse=True)
 def _mock_get_client():
-    with (
-        patch("app.routers.diagnostics.get_voipms_client"),
-        patch("app.routers.diagnostics.get_voipms_client_for_phone"),
-    ):
+    with patch_get_provider("app.routers.diagnostics.get_provider"):
         yield
 
 
@@ -48,8 +46,11 @@ class TestGetDiagnosticsSuccess:
         data = response.json()
         assert data["sip_registrations"][0]["status"] == "registered"
 
+    # WS1: a request-supplied sub-account must be owned; this test's premise is
+    # an owned one, so the ownership check is stubbed to pass.
+    @patch("app.routers.diagnostics.require_owned_sub_account")
     @patch("app.routers.diagnostics.DiagnosticsService")
-    def test_200_with_account_param(self, mock_cls):
+    def test_200_with_account_param(self, mock_cls, _owned):
         mock_service = AsyncMock()
         mock_service.run_diagnostics = AsyncMock(return_value=_ok_response())
         mock_cls.return_value = mock_service

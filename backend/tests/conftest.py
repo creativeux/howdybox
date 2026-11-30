@@ -6,8 +6,12 @@ from sqlmodel import Session
 
 from app.db import get_session
 from app.dependencies import get_current_account_id, get_current_user_id
+from app.extensions import reset_edition_features
 from app.main import app
+from app.providers.credentials import reset_credential_resolvers
+from app.providers.registry import reset_registry
 from app.rate_limit import limiter
+from app.services.provisioning import reset_strategies
 
 TEST_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
 TEST_ACCOUNT_ID = uuid.UUID("00000000-0000-0000-0000-000000000099")
@@ -45,3 +49,37 @@ def _override_dependencies():
     app.dependency_overrides.pop(get_current_user_id, None)
     app.dependency_overrides.pop(get_current_account_id, None)
     app.dependency_overrides.pop(get_session, None)
+
+
+@pytest.fixture(autouse=True)
+def _provider_registry():
+    """The provider registry is module-level: restore built-ins around every
+    test so an adapter registered by one test cannot leak into another."""
+    reset_registry()
+    yield
+    reset_registry()
+
+
+@pytest.fixture(autouse=True)
+def _credential_resolvers():
+    """Credential resolvers (WS6) are module-level: none survive a test."""
+    reset_credential_resolvers()
+    yield
+    reset_credential_resolvers()
+
+
+@pytest.fixture(autouse=True)
+def _provisioning_registry():
+    """The provisioning-strategy registry is module-level too: restore the
+    built-in strategy around every test."""
+    reset_strategies()
+    yield
+    reset_strategies()
+
+
+@pytest.fixture(autouse=True)
+def _edition_features():
+    """Edition feature flags (WS4) are module-level: none survive a test."""
+    reset_edition_features()
+    yield
+    reset_edition_features()

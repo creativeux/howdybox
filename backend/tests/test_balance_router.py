@@ -6,13 +6,14 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.models.balance import AccountBalance
 from app.repositories.protocols import ProviderLookupError
+from tests.provider_fakes import patch_get_provider
 
 client = TestClient(app)
 
 
 @pytest.fixture(autouse=True)
 def _mock_get_client():
-    with patch("app.routers.balance.get_voipms_client"):
+    with patch_get_provider("app.routers.balance.get_provider"):
         yield
 
 
