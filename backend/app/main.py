@@ -134,10 +134,12 @@ async def provider_write_unconfirmed_handler(
 async def provider_access_unavailable_handler(
     request: object, exc: ProviderAccessUnavailableError
 ) -> JSONResponse:
-    # A stored provider_account row names a provider no adapter is registered
-    # for. The row is left intact; the slug is logged, never returned.
+    # A stored provider_account row cannot give provider access (no adapter
+    # for its slug, or — WS6 — an unregistered resolver, a tenancy mismatch,
+    # a rejected scope). The row is left intact; slug and reason are logged
+    # (neither carries a credential value), never returned.
     logging.getLogger(__name__).error(
-        "No provider adapter registered for stored slug %r", exc.slug
+        "Provider access unavailable for stored slug %r: %s", exc.slug, exc.reason
     )
     return JSONResponse(
         status_code=503,

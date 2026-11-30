@@ -53,6 +53,7 @@ import type {
   SetSchedulesRequest,
   SetTimezoneRequest,
   SkipE911Request,
+  SnapshotAvailabilityApiDiagnosticsSnapshotAvailabilityGetParams,
   SnapshotReport,
   SnapshotSummary,
   StartWizardRequest,
@@ -632,6 +633,72 @@ export const captureSnapshotApiDiagnosticsSnapshotGet = async (
 ): Promise<captureSnapshotApiDiagnosticsSnapshotGetResponse> => {
   return apiFetch<captureSnapshotApiDiagnosticsSnapshotGetResponse>(
     getCaptureSnapshotApiDiagnosticsSnapshotGetUrl(params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+/**
+ * Whether a snapshot capture is available, without capturing anything.
+
+204 when it is; the same 409 ``{"detail": "Not available on this
+deployment"}`` as the capture endpoint when it is not (e.g. scoped access
+under shared provider tenancy). No provider call is made either way. The
+snapshot page reads this when its event stream fails, because
+``EventSource`` cannot read a non-200 response body.
+ * @summary Snapshot Availability
+ */
+export type snapshotAvailabilityApiDiagnosticsSnapshotAvailabilityGetResponse204 =
+  {
+    data: void;
+    status: 204;
+  };
+
+export type snapshotAvailabilityApiDiagnosticsSnapshotAvailabilityGetResponse422 =
+  {
+    data: HTTPValidationError;
+    status: 422;
+  };
+
+export type snapshotAvailabilityApiDiagnosticsSnapshotAvailabilityGetResponseSuccess =
+  snapshotAvailabilityApiDiagnosticsSnapshotAvailabilityGetResponse204 & {
+    headers: Headers;
+  };
+export type snapshotAvailabilityApiDiagnosticsSnapshotAvailabilityGetResponseError =
+  snapshotAvailabilityApiDiagnosticsSnapshotAvailabilityGetResponse422 & {
+    headers: Headers;
+  };
+
+export type snapshotAvailabilityApiDiagnosticsSnapshotAvailabilityGetResponse =
+  | snapshotAvailabilityApiDiagnosticsSnapshotAvailabilityGetResponseSuccess
+  | snapshotAvailabilityApiDiagnosticsSnapshotAvailabilityGetResponseError;
+
+export const getSnapshotAvailabilityApiDiagnosticsSnapshotAvailabilityGetUrl = (
+  params?: SnapshotAvailabilityApiDiagnosticsSnapshotAvailabilityGetParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/diagnostics/snapshot/availability?${stringifiedParams}`
+    : `/api/diagnostics/snapshot/availability`;
+};
+
+export const snapshotAvailabilityApiDiagnosticsSnapshotAvailabilityGet = async (
+  params?: SnapshotAvailabilityApiDiagnosticsSnapshotAvailabilityGetParams,
+  options?: RequestInit,
+): Promise<snapshotAvailabilityApiDiagnosticsSnapshotAvailabilityGetResponse> => {
+  return apiFetch<snapshotAvailabilityApiDiagnosticsSnapshotAvailabilityGetResponse>(
+    getSnapshotAvailabilityApiDiagnosticsSnapshotAvailabilityGetUrl(params),
     {
       ...options,
       method: "GET",

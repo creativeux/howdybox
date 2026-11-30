@@ -82,6 +82,7 @@ export * from "./SetSchedulesRequest";
 export * from "./SetTimezoneRequest";
 export * from "./SipRegistration";
 export * from "./SkipE911Request";
+export * from "./SnapshotAvailabilityApiDiagnosticsSnapshotAvailabilityGetParams";
 export * from "./SnapshotData";
 export * from "./SnapshotRegistration";
 export * from "./SnapshotReport";

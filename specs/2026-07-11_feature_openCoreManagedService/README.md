@@ -1217,3 +1217,302 @@ account connection and later create a second sub-account — now idempotent;
 (3) placeholder fees on `PurchaseRequest` are now `None` and documented as
 provisional until WS6 `DidFees`; (4) neutral veto 402 wording (the
 insufficient-balance 402 is unchanged and pinned). Gate: backend 993 passed.
+
+## Implementation — WS6
+
+Provider scope (spec "WS6", as amended 2026-11-30; requirements gap 6,
+success criterion 7). Uncommitted on `feat/open-core-managed-service`, on top
+of WS3 (`fa3c2ee`). No live provider calls; all provider traffic is faked.
+
+**Added**
+- `backend/app/clients/voipms_transport.py` — `VoipMsTransport` (credential
+  injection, base URL, httpx lifecycle, credential-free error conversion, WS7
+  indeterminate classification; `repr` never shows credentials).
+  `VoipMsError` / `VoipMsIndeterminateError` / `IndeterminateReason` /
+  `BASE_URL` live here and are re-exported from `app.clients.voipms`.
+- `backend/app/providers/credentials.py` — `CredentialResolver` (Protocol:
+  `slug`, `resolve() -> Mapping[str, str]`), `CREDENTIAL_RESOLVERS`,
+  `register_credential_resolver` (duplicate raises),
+  `resolve_credentials` (unregistered / failing resolver →
+  `ProviderAccessUnavailableError`, resolver text never echoed),
+  `reset_credential_resolvers` (tests).
+- `backend/app/repositories/voipms/scope.py` — `DidFees`, `VoipMsScope`,
+  `ZERO_DID_FEES`, `OwnedProviderRefs`, `VoipMsAccess`.
+- Tests: `test_provider_scope.py` (54), `test_shared_tenancy_isolation.py`
+  (11), helper `tests/voipms_world.py` (a recording fake VoIP.ms account
+  holding several households; fails open where the real API does).
+- Frontend: `GET /api/diagnostics/snapshot/availability` client
+  (`src/api/generated/default/default.ts` + one params model, regenerated with
+  orval from a dumped OpenAPI; only these differed).
+
+**Modified**
+- `clients/voipms.py`: composes the transport (`_http` kept as a property for
+  the existing client tests); `get_reseller_cdr`, `get_reseller_balance`,
+  `client` on `get_dids_info`, `reseller_client`/`reseller_package`/
+  `reseller_nextbilling` on `create_sub_account`, `account`/`monthly`/
+  `setup`/`minute` on `order_did`. `models/balance.py`:
+  `VoipMsResellerBalanceResponse`.
+- `repositories/voipms/credentials.py`: `VoipMsDirectCredentials` /
+  `VoipMsDelegatedCredentials` / `VoipMsStoredCredentials` (discriminated on
+  `kind`; kind-less = direct; **no migration**), `parse_stored_credentials`,
+  `load_stored_credentials`, `delegated_credentials_payload`;
+  `VoipMsCredentials` still writes the identical kind-less JSON, gains
+  `from_mapping` and a password-free `repr`, and refuses a delegated row.
+- `repositories/voipms/adapter.py`: `shared_tenancy=True`;
+  `get_voipms_access(session, row, tenancy)` enforces scope-is-None iff
+  `DEDICATED` (mismatch → 503, no client built), resolves delegated rows
+  through the registry, attaches the household's `OwnedProviderRefs`; a
+  scoped binding has `account_snapshot=False`; `check_connection` handles
+  delegated rows (one `getResellerBalance client=` read); `describe_connection`
+  labels a delegated row "Managed phone service".
+- `providers/base.py`: `bind` / `check_connection` take keyword-only
+  `tenancy`; `ProviderAccessUnavailableError` gains a logged-only `reason`.
+  `dependencies.get_provider` passes `active_strategy().provider_tenancy`;
+  `WizardService.complete_account_connection` passes its strategy's.
+- Every `VoipMs*Repository` takes `VoipMsAccess`. Scoped behaviour per the
+  spec table: line directory `getDIDsInfo client=`; voicemail listings
+  limited to owned mailboxes; sub-account fallback scan and WS7 sub-account
+  read-back/snapshot `getSubAccounts account=<client_id>`; call history
+  `getResellerCDR client=` through `_cdr_datetime_to_utc`; balance and the
+  wizard's purchase balance `getResellerBalance client=`; `createSubAccount`
+  `+ reseller_client/reseller_package`; `orderDID` `+ account/monthly/setup/
+  minute`. `invalid_client` → `ProviderAccessUnavailableError`
+  (`errors.raise_if_scope_rejected`).
+- `repositories/voipms/routing.py`: `owned_time_conditions` — the
+  time-condition filter, both tenancies (CDR + diagnostics routing).
+- `repositories/parental_controls.py`: `stored_time_condition_ids`,
+  `recorded_voicemail_ids`. `protocols.py`: `create_voicemail` returns the
+  mailbox actually created; `services/parental_controls.py` records it.
+- `services/wizard.py::_assert_did_adoptable`: under `SHARED` tenancy the
+  read-back number must be routed to this session's sub-account.
+- `routers/diagnostics.py`: `GET /api/diagnostics/snapshot/availability`
+  (204 / the same 409, no provider call). `routers/{cdr,balance}.py`:
+  `ProviderAccessUnavailableError` re-raised before the generic 500.
+  `main.py`: 503 handler logs slug + reason.
+- `services/provisioning.py` (docstring: the balance is the household's
+  scoped ledger).
+- Frontend `hooks/useSnapshot.ts`: on a data-less stream error, probe the
+  availability endpoint and show its 409 detail instead of "Connection lost".
+- Standards: `extension-architecture.md` ("Provider scope under shared
+  tenancy (WS6)", SHARED-balance and fee bullets updated, references);
+  `timezone-strategy.md` (provider CDR normalization + the open check).
+
+**Counts**: backend 993 → 1058 passed (+65). Frontend 260 → 262 (40 files).
+ruff check / format, prettier, eslint, `tsc -b` clean.
+
+**Existing tests changed** (wiring unless stated)
+- Constructor sites wrap the mock client in `VoipMsAccess(...)`:
+  `test_{balance,cdr,diagnostics,line_directory,remediation}_repository.py`,
+  `test_voipms_{parental_controls,wizard_provider}_repository.py`,
+  `test_parental_controls_service.py`, `test_wizard_service.py`,
+  `test_provider_write_reliability.py`, `test_provisioning_strategy.py`,
+  `test_provider_adapter.py`; `provider_fakes.py` likewise.
+- `test_provider_adapter.py`: `FakeAdapter.bind/check_connection` take
+  `tenancy`; `check_connection` calls pass `tenancy=DEDICATED`. **Sanctioned
+  behaviour change**: the built-in capability assertion now expects
+  `shared_tenancy=True`, and the two "SHARED needs a shared-capable adapter"
+  start-up tests use the non-capable `FakeAdapter` (VoIP.ms now qualifies).
+- `test_diagnostics_repository.py::test_time_condition_reevaluation`:
+  **sanctioned behaviour change** (the always-on time-condition filter) — the
+  access now declares TC `42` as stored for the account.
+- `conftest.py`: autouse resolver-registry reset.
+
+**Judgement calls / deviations**
+1. *`VoipMsAccess` carries the household's recorded refs*
+   (`OwnedProviderRefs`: stored TC ids, recorded mailboxes; read lazily from
+   the account-scoped tables) besides client and scope — the TC filter and
+   the scoped voicemail listing need them and repositories hold no session.
+2. *One access builder.* `get_voipms_access(session, row, tenancy)` takes the
+   row `get_provider` already chose; the DID ownership hard-fail stays in
+   `get_provider` (no separate `_for_phone` variant).
+3. *Tenancy is passed in*, keyword-only, to `bind` / `check_connection`
+   (provisional contract) instead of the adapter importing services; no
+   default, so nothing binds without stating it.
+4. *Shared adoption gate* keys on `strategy.provider_tenancy == SHARED`
+   (services never see scope); an empty session sub-account is refused too.
+5. *WS7 read-backs*: sub-accounts scoped (`account=<client_id>`); time
+   conditions and filters are **not** given a `client` parameter (ignored by
+   the provider). Filters are keyed by an owned DID; TC names embed the DID
+   (`HBwd_<did>`) and the read-back matches name + every value + "new since
+   the pre-create snapshot", so another household's object cannot match.
+6. *Scoped voicemail listing* reads `getVoicemails` whole and filters in
+   memory to recorded mailboxes ∪ `vm:` targets (routing and failovers) of
+   the household's own numbers — same accepted limit as time conditions.
+7. *Mailbox allocation* (both tenancies; dedicated's first attempt is
+   unchanged): any `used_*` status = taken, retry with a random 4-digit
+   number, 3 attempts, then the usual provider error.
+8. *Reseller balance mapping*: `calls_in_progress=0` (not reported),
+   `time_played=time_total`.
+9. *Scoped `orderDID`* takes `account` from the `account:` routing; no
+   `did_fees` → `0.00` ×3 (ordered and assigned at no charge).
+10. *Delegated `check_connection`*: `InvalidCredentialsError` /
+    `IpNotWhitelistedError` from the deployment credential → 503.
+11. *Snapshot page*: the hook still opens the stream immediately (existing
+    behaviour and tests); only a data-less stream failure probes the new
+    availability endpoint and swaps in its 409 detail. WS4 still hides the
+    action on `provider_tenancy === "shared"`.
+12. *`PurchaseRequest` fees stay `None`*: the per-number fees are the
+    strategy's own `DidFees` in the scope, which services never see.
+13. A malformed stored blob is now a 503 (`ProviderAccessUnavailableError`,
+    no content echoed) on bind/describe instead of an unhandled `KeyError`.
+
+**Found by the isolation suite**: `GET /api/diagnostics` without a DID read
+the whole account's `getDIDsInfo` and checked its first number — possibly
+another household's. Scoped, it now lists `getDIDsInfo client=`.
+
+**Open live checks (required before shared tenancy is used in production;
+not done)** — tracked in `tasks.md` "WS6 open live checks":
+- **`getResellerCDR` timezone is UNVERIFIED.** It is routed through
+  `_cdr_datetime_to_utc` (code comment in `repositories/voipms/cdr.py`);
+  establish it with a controlled call and a future-dated-row check.
+- `getResellerBalance` response shape; `createVoicemail` "taken" status; one
+  scoped wizard run (create line with reseller params, order with
+  `account` + fees).
+
+**Known limits (accepted)**: `getTimeConditions` and `getVoicemails` read
+the deployment's whole list per use (memory only, never returned or logged);
+one credential carries every household's traffic (deployment-wide rate
+limits/outages).
+
+**Learnings for WS8b**
+- The VoIP.ms-shaped knobs a call policy needs are now adapter-internal
+  (`VoipMsAccess.scope`, `OwnedProviderRefs`); 8b's intent-level contracts
+  should keep "stored identifiers filter unscoped listings" inside the
+  adapter rather than in the service.
+- `ParentalControlsProviderRepository.create_voicemail` returning the
+  allocated mailbox is the first contract method shaped by a fleet-wide
+  namespace; the line-handle work should treat mailbox numbers (and
+  `parental_controls.voicemail_id`) as provider-allocated.
+- `bind(..., tenancy=)` is the seam for per-deployment behaviour; when the
+  adapter contract stops being provisional, decide whether tenancy stays a
+  call argument or becomes adapter configuration.
+- `tests/voipms_world.py` + `test_shared_tenancy_isolation.py` are a ready
+  base for 8b's dual-adapter suite: the route list and the (a)–(d)
+  assertions are provider-neutral apart from the method names.
+- `_ProvisioningBalance` now reads the scoped ledger; unifying the balance
+  read (WS3 learning) is still open.
+
+### Review fixes (Architect / QA / PM + adversarial shared-tenancy review)
+
+Architect approved; QA and PM approved with required changes. An adversarial
+review proved two cross-household leaks with throwaway tests against
+`tests/voipms_world.py`. All fixed, each with an isolation-suite regression.
+
+1. **Voicemail box takeover (blocking).** `enable_controls` trusted a
+   request-supplied `voicemail_id`: as A, enabling with B's mailbox routed
+   A's line to it, recorded it as A's, and then listed B's box to A.
+   `_resolve_voicemail` now requires a supplied box to be in the household's
+   own listing (`list_voicemails()`, scoped under shared tenancy), in both
+   tenancies; otherwise `UnknownVoicemailError` → **400 "Voicemail box not
+   found"**, identical for "another household's" and "nonexistent" (no
+   oracle). `enable` was the only request-supplied mailbox. Self-host
+   behaviour change: a supplied box now costs one `getVoicemails` read and a
+   box not in the account is refused.
+2. **Wizard session belonged to the user, not the household (blocking).**
+   A user who started the wizard in B and accepted an invitation into A
+   could, as A, read B's sub-account and decrypted SIP password
+   (`ata-config`) and `cancel` → `delSubAccount` B's line. Now:
+   `WizardSession.account_id` (revision `q7r8s9t0u1v2`, own and reversible;
+   backfill phone → sole account → abort naming the sessions, WS1's rule;
+   see the re-check below for sessions attributable only by membership); `WizardRepository.get_active_session(user_id, account_id)`
+   and `create_session(user_id, account_id, path)`; `_get_phone` rejects a
+   phone outside the session's account; `get_ata_config` / `complete_wizard`
+   take `account_id`; `AccountService.accept_invitation` and `remove_member`
+   deactivate the user's active sessions (`deactivate_user_sessions`). The
+   only other membership writes are at registration (new user, no session).
+   Residual (closed by the re-check below): pre-release sessions without a
+   phone cannot be attributed from the database when it has several
+   accounts; they are deactivated, never resumed in another household.
+3. **Numeric sub-account id (plausible).** `require_owned_sub_account` /
+   `PhoneRepository.get_by_sub_account` accept only the line name.
+   `VoipMsRemediationRepository._get_config` and
+   `VoipMsParentalControlsRepository.get_sub_account_config` treat a reply
+   whose `accounts[0].account` is not the requested name as not found.
+4. **Isolation suite** now also drives `GET /wizard/ata-config` and
+   `POST /wizard/configure-e911` (valid address, after the purchase); new
+   regressions: mailbox takeover (400, no `setDIDRouting`, listing
+   unchanged), invitation scenario (404 everywhere, zero provider calls,
+   B's sub-account intact), session left active by a bypassing membership
+   change (still 404), member removal deactivates, numeric sub-account id →
+   404 with zero calls. Migration tests: `test_migration_wizard_session.py`.
+5. **Spec amendments (owner to confirm):** the `getResellerCDR` timezone
+   check gates shared tenancy *in production*, not the WS6 merge (OSS
+   registers no resolver, so `SHARED` is unreachable without the private
+   extension); the contracts table says `PurchaseRequest` fees remain `None`
+   after WS6, with per-number fees in `VoipMsScope.did_fees`. Both logged in
+   the spec's amendment log.
+6. **Transport (Architect).** Pre-send httpx errors (connect/pool timeout,
+   connect error, any `RequestError`) are re-raised as the same type with a
+   fixed message, **no `request`** (its URL carries the password) and no
+   chained original; classification is unchanged. The docstring warns
+   extension authors never to log `exc.request` from other httpx errors.
+7. Standard `extension-architecture.md`: name-only sub-accounts, owned
+   mailboxes, household-scoped wizard sessions.
+
+**Release note (self-host behaviour change, PM):** a line routed through a
+time condition that HowdyBox did not create (made by hand at VoIP.ms, or
+left from another tool) now resolves to no sub-account: diagnostics show the
+line as not routed to its sub-account, and its outgoing call history is no
+longer filtered by sub-account. Re-saving the line's schedule in HowdyBox
+recreates a time condition HowdyBox knows about. Also: choosing a voicemail
+box that is not in the VoIP.ms account is now refused.
+
+**Existing tests changed (wiring unless stated):**
+`test_wizard_repository.py`, `test_wizard_service.py`,
+`test_provider_write_reliability.py`, `test_provisioning_strategy.py`,
+`test_provider_scope.py` — `get_active_session` / `create_session` /
+`complete_wizard` take the account id. `test_parental_controls_service.py`
+— **sanctioned behaviour change**: the test service's mock account owns
+mailbox `101` (`_mock_voicemails` numbers from 101), and
+`test_enable_with_explicit_voicemail` now expects the ownership read instead
+of asserting none.
+
+**Counts after review fixes:** backend 1058 → 1074 passed. Frontend not
+touched by the fixes (262). Gate green.
+
+### Adversarial re-check follow-ups
+
+All three fixes held for new activity; two follow-ups fixed:
+
+1. **Migration `q7r8s9t0u1v2`.** The membership fallback attributed an
+   active, phone-less session of a user who had already moved household to
+   their *current* household (proven: `cancel` then sent `delSubAccount` for
+   the old household's line). Now a session is attributed only through its
+   `phone_id`, or to the sole account when the database has exactly one.
+   Any other session is stored under the user's membership only to keep the
+   column non-null and is **deactivated** (never resumable); no membership
+   and several accounts still aborts. Migration test updated (phone →
+   active; membership-only → deactivated; sole account → stays active).
+   Cost: such an in-progress wizard (multi-household databases only) must
+   be restarted; its sub-account, if any, needs manual cleanup.
+2. **`resolve_sub_account` fast path** trusted `accounts[0]`; it now
+   requires the returned line's name to equal the routed sub-account (as
+   `get_sub_account_config`), else falls through to the scoped callerid
+   scan. Unit test added.
+
+**Note — stored voicemail ids:** boxes recorded in
+`parental_controls.voicemail_id` before the voicemail-ownership fix are
+trusted by `recorded_voicemail_ids` (they feed the scoped listing). No
+shared-tenancy deployment exists yet, so no stored id can name another
+household's box and no cleanup is needed; a dedicated deployment's boxes
+are all its own.
+
+**Counts:** backend 1075 passed; frontend unchanged (262). Gate green.
+
+### Persona + adversarial review — WS6 code (2026-11-30)
+
+Persona review: Architect approves; QA and PM approved with required changes
+(isolation suite missed `configure-e911`; spec gate wording for the
+`getResellerCDR` check; stale fee row in the contracts table). A separate
+adversarial shared-tenancy review **proved two cross-household leaks** with
+throwaway tests: (1) a request-supplied `voicemail_id` could route a line into
+another household's mailbox and expose its name; (2) the wizard session
+followed the user, not the household, so after an invitation a user could read
+the other household's SIP password and delete its line. A third risk
+(numeric sub-account id read as a reseller client id) was closed
+pre-emptively. All fixed with regression tests in the isolation suite; a
+re-attack passed all three and found a migration-backfill bypass and an
+unchecked fast path, both then fixed. Gate: backend 1075, frontend 262.
+
+**Owner confirmation needed:** the `getResellerCDR` timezone check now gates
+production use of shared tenancy rather than merging WS6 (spec amended).

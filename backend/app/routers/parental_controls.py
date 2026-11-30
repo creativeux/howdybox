@@ -32,6 +32,7 @@ from app.models.parental_controls import (
     SetSchedulesRequest,
     SetTimezoneRequest,
     TimezoneOption,
+    UnknownVoicemailError,
     VoicemailOption,
 )
 from app.repositories.protocols import ProviderLookupError
@@ -150,6 +151,8 @@ async def enable_controls(
             )
         except AlreadyEnabledError as exc:
             raise HTTPException(409, detail=str(exc)) from exc
+        except UnknownVoicemailError as exc:
+            raise HTTPException(400, detail="Voicemail box not found") from exc
         except MultipleVoicemailsError as exc:
             raise HTTPException(
                 400,

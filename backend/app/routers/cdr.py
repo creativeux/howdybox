@@ -9,6 +9,7 @@ from sqlmodel import Session
 from app.db import get_session
 from app.dependencies import get_current_account_id, get_provider
 from app.models.cdr import CallDisposition, CallLogResponse
+from app.providers.base import ProviderAccessUnavailableError
 from app.repositories.protocols import CallLookupError
 from app.services.cdr import CDRService
 from app.services.contacts import ContactDirectoryService
@@ -77,6 +78,8 @@ async def get_calls(
         raise HTTPException(  # upstream
             502, detail="Unable to retrieve call history"
         ) from exc
+    except ProviderAccessUnavailableError:
+        raise  # app-level 503 (WS6: e.g. the provider rejected the scope)
     except Exception as exc:
         logger.error("Unexpected error fetching call log: %s", exc)
         raise HTTPException(

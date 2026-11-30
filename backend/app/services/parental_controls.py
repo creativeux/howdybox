@@ -23,6 +23,7 @@ from app.models.parental_controls import (
     ScheduleResponse,
     ScheduleType,
     TimezoneOption,
+    UnknownVoicemailError,
     normalize_phone_number,
 )
 from app.repositories.parental_controls import (
@@ -303,21 +304,28 @@ class ParentalControlsService:
         return await self.get_status(did)
 
     async def _resolve_voicemail(self, voicemail_id: str | None) -> str:
-        if voicemail_id is not None:
-            return voicemail_id
-
         voicemails = await self._provider.list_voicemails()
+
+        if voicemail_id is not None:
+            # A request-supplied box must be one of the household's own (the
+            # provider listing is scoped to them under shared tenancy): never
+            # route a line to, or record, another household's mailbox. The
+            # same error for "not ours" and "does not exist" (no oracle).
+            if voicemail_id not in {v.mailbox for v in voicemails}:
+                raise UnknownVoicemailError()
+            return voicemail_id
 
         if len(voicemails) == 0:
             # Auto-create a voicemail box
             digits = "101"
             password = secrets.token_hex(4)[:8]
-            await self._provider.create_voicemail(
+            # The provider may allocate another number when "101" is taken
+            # (shared mailbox namespace, WS6): record the one it created.
+            return await self._provider.create_voicemail(
                 digits=digits,
                 name="HowdyBox Voicemail",
                 password=password,
             )
-            return digits
 
         if len(voicemails) == 1:
             return voicemails[0].mailbox

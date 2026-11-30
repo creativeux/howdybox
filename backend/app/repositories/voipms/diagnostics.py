@@ -9,6 +9,11 @@ registration ``UNKNOWN``) rather than raising, preserving the live behavior.
 Translation is done by the pure module functions below (like ``build_pop_map``),
 which the repository orchestrates. The parental-controls summary reads only
 HowdyBox tables, so it lives with the diagnostics service (WS8a).
+
+WS6: routing through a time condition is resolved only against the time
+conditions stored for the account (both tenancies). Scoped, a check with no
+resolved sub-account lists the household's own sub-accounts
+(``getSubAccounts account=<client_id>``), never the whole provider account.
 """
 
 import asyncio
@@ -16,7 +21,7 @@ import logging
 
 import httpx
 
-from app.clients.voipms import VoipMsClient, VoipMsError
+from app.clients.voipms import VoipMsError
 from app.models.diagnostics import (
     DIDRoutingInfo,
     LineDiagnostics,
@@ -34,7 +39,11 @@ from app.repositories.voipms.models.diagnostics import (
     VoipMsSubAccountsResponse,
     VoipMsTimeCondition,
 )
-from app.repositories.voipms.routing import resolve_did_to_sub_account
+from app.repositories.voipms.routing import (
+    owned_time_conditions,
+    resolve_did_to_sub_account,
+)
+from app.repositories.voipms.scope import VoipMsAccess
 
 logger = logging.getLogger(__name__)
 
@@ -194,8 +203,9 @@ def to_did_routing(
 class VoipMsDiagnosticsRepository(DiagnosticsRepository):
     """Implements ``DiagnosticsRepository`` against VoIP.ms."""
 
-    def __init__(self, client: VoipMsClient, *, owns_client: bool = True) -> None:
-        self._client = client
+    def __init__(self, access: VoipMsAccess, *, owns_client: bool = True) -> None:
+        self._access = access
+        self._client = access.client
         # False when a BoundProvider owns the client (it closes it once).
         self._owns_client = owns_client
 
@@ -203,12 +213,20 @@ class VoipMsDiagnosticsRepository(DiagnosticsRepository):
         if self._owns_client:
             await self._client.close()
 
+    async def _did_info(self, did: str | None) -> VoipMsDIDsInfoResponse:
+        # Without a DID the listing's first number is checked; scoped, that
+        # listing is the household's own numbers only.
+        client_id = self._access.client_id
+        if did is None and client_id is not None:
+            return await self._client.get_dids_info(client=client_id)
+        return await self._client.get_dids_info(did=did)
+
     async def fetch_line_diagnostics(
         self, *, account: str | None, did: str | None
     ) -> LineDiagnostics:
         # When a DID is specified, resolve it to the correct sub-account first
         if did and not account:
-            resolved = await resolve_did_to_sub_account(self._client, did)
+            resolved = await resolve_did_to_sub_account(self._access, did)
             if resolved:
                 account = resolved
 
@@ -217,10 +235,14 @@ class VoipMsDiagnosticsRepository(DiagnosticsRepository):
         # provides a specific sub-account.
         sub_account = account or ""
 
+        # Scoped with nothing resolved: list the household's own sub-accounts
+        # (by reseller client), never every household's.
+        sub_accounts_key = sub_account or self._access.client_id or ""
+
         results = await asyncio.gather(
             self._client.get_registration_status(sub_account),
-            self._client.get_sub_accounts(sub_account),
-            self._client.get_dids_info(did=did),
+            self._client.get_sub_accounts(sub_accounts_key),
+            self._did_info(did),
             self._client.get_servers_info(),
             return_exceptions=True,
         )
@@ -260,12 +282,11 @@ class VoipMsDiagnosticsRepository(DiagnosticsRepository):
             # If routed via time condition, fetch TCs and re-evaluate
             if did_routing and did_routing.routing_target.startswith("tc:"):
                 try:
-                    tc_result = await self._client.get_time_conditions()
                     did_routing = to_did_routing(
                         did_result,
                         sub_account,
                         pop_map,
-                        tc_result.timeconditions,
+                        await owned_time_conditions(self._access),
                     )
                 except (VoipMsError, httpx.HTTPError, httpx.TimeoutException):
                     logger.warning(

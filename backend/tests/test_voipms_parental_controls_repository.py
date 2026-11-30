@@ -23,11 +23,12 @@ from app.repositories.voipms.models.parental_controls import (
     VoipMsSetTimeConditionResponse,
 )
 from app.repositories.voipms.parental_controls import VoipMsParentalControlsRepository
+from app.repositories.voipms.scope import VoipMsAccess
 
 
 def _repo() -> tuple[VoipMsParentalControlsRepository, AsyncMock]:
     client = AsyncMock(spec=VoipMsClient)
-    return VoipMsParentalControlsRepository(client), client
+    return VoipMsParentalControlsRepository(VoipMsAccess(client)), client
 
 
 def test_conforms_to_protocol():

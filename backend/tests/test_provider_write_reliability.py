@@ -64,6 +64,7 @@ from app.repositories.voipms.models.wizard import (
 from app.repositories.voipms.parental_controls import (
     VoipMsParentalControlsRepository,
 )
+from app.repositories.voipms.scope import VoipMsAccess
 from app.repositories.voipms.wizard import VoipMsWizardProviderRepository
 from app.repositories.wizard import PENDING_DID_ORDER_KEY
 from app.services.wizard import WizardService
@@ -289,7 +290,7 @@ async def _service_at_did_purchase(session: Session, fake: FakeVoipMs) -> Wizard
 
     service = WizardService(
         session,
-        provider_factory=lambda aid: VoipMsWizardProviderRepository(fake),  # type: ignore[arg-type]
+        provider_factory=lambda aid: VoipMsWizardProviderRepository(VoipMsAccess(fake)),  # type: ignore[arg-type]
         adapter=VoipMsAdapter(),
     )
     await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.HAS_HARDWARE)
@@ -298,7 +299,7 @@ async def _service_at_did_purchase(session: Session, fake: FakeVoipMs) -> Wizard
         Provider.VOIPMS,
         encrypted_credentials=VoipMsCredentials("u", "p").to_encrypted(),
     )
-    ws = service._wizard_repo.get_active_session(USER_ID)
+    ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
     service._wizard_repo.advance_step(
         ws.id,
         WizardStep.SUB_ACCOUNT,
@@ -336,7 +337,7 @@ class TestOrderDIDReadBack:
         phones = service._phone_repo.get_by_account(ACCOUNT_ID)
         assert [p.did for p in phones] == [DID]
         assert phones[0].sub_account_name == SUB_ACCOUNT
-        ws = service._wizard_repo.get_active_session(USER_ID)
+        ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
         assert ws.current_step == WizardStep.ATA_CONFIG
         assert PENDING_DID_ORDER_KEY not in ws.step_data
 
@@ -352,7 +353,7 @@ class TestOrderDIDReadBack:
 
         assert fake.calls.count("orderDID") == 1
         assert service._phone_repo.get_by_account(ACCOUNT_ID) == []
-        ws = service._wizard_repo.get_active_session(USER_ID)
+        ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
         assert ws.current_step == WizardStep.DID_PURCHASE
         assert ws.phone_id is None
         assert ws.step_data[PENDING_DID_ORDER_KEY] == {"did": DID}
@@ -452,7 +453,7 @@ class TestOrderDIDReadBack:
         assert theirs.updated_at.replace(tzinfo=None) == other_updated.replace(
             tzinfo=None
         )
-        ws = service._wizard_repo.get_active_session(USER_ID)
+        ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
         assert ws.current_step == WizardStep.DID_PURCHASE
         assert PENDING_DID_ORDER_KEY not in ws.step_data
 
@@ -523,7 +524,7 @@ class TestSubAccountCreate:
                 _subs(("7", "100000_other"), ("42", "100000_kitchen")),
             ]
         )
-        repo = VoipMsWizardProviderRepository(client)
+        repo = VoipMsWizardProviderRepository(VoipMsAccess(client))
 
         result = await repo.create_sub_account(username="kitchen", password="x")
 
@@ -543,7 +544,7 @@ class TestSubAccountCreate:
             return_value=_subs(("42", "100000_kitchen"))
         )
         client.set_sub_account = AsyncMock()
-        repo = VoipMsWizardProviderRepository(client)
+        repo = VoipMsWizardProviderRepository(VoipMsAccess(client))
 
         with pytest.raises(SubAccountUsernameTakenError):
             await repo.create_sub_account(username="kitchen", password="x")
@@ -556,7 +557,7 @@ class TestSubAccountCreate:
         client.get_sub_accounts = AsyncMock(
             return_value=_subs(("42", "100000_kitchen"))
         )
-        repo = VoipMsWizardProviderRepository(client)
+        repo = VoipMsWizardProviderRepository(VoipMsAccess(client))
 
         with pytest.raises(ProviderWriteUnconfirmedError):
             await repo.create_sub_account(username="kitchen", password="x")
@@ -571,7 +572,7 @@ class TestSubAccountCreate:
                 _subs(("42", "100000_kitchen")),
             ]
         )
-        repo = VoipMsWizardProviderRepository(client)
+        repo = VoipMsWizardProviderRepository(VoipMsAccess(client))
 
         with pytest.raises(ProviderWriteUnconfirmedError):
             await repo.create_sub_account(username="kitchen", password="x")
@@ -584,7 +585,7 @@ class TestSubAccountCreate:
             side_effect=VoipMsError(status="http_error", message="HTTP 403")
         )
         client.get_sub_accounts = AsyncMock(return_value=_subs())
-        repo = VoipMsWizardProviderRepository(client)
+        repo = VoipMsWizardProviderRepository(VoipMsAccess(client))
 
         with pytest.raises(ProviderLookupError):
             await repo.create_sub_account(username="kitchen", password="x")
@@ -605,7 +606,7 @@ class TestSubAccountCreate:
         client.get_sub_accounts = AsyncMock(
             side_effect=VoipMsError(status="no_account")
         )
-        repo = VoipMsWizardProviderRepository(client)
+        repo = VoipMsWizardProviderRepository(VoipMsAccess(client))
 
         result = await repo.create_sub_account(username="kitchen", password="x")
 
@@ -617,7 +618,7 @@ class TestSubAccountCreate:
         client = AsyncMock()
         client.create_sub_account = AsyncMock(side_effect=_indeterminate())
         client.get_sub_accounts = AsyncMock(return_value=_subs())
-        repo = VoipMsWizardProviderRepository(client)
+        repo = VoipMsWizardProviderRepository(VoipMsAccess(client))
 
         with pytest.raises(ProviderWriteUnconfirmedError):
             await repo.create_sub_account(username="kitchen", password="x")
@@ -638,7 +639,9 @@ class TestSubAccountCreate:
         )
         service = WizardService(
             session,
-            provider_factory=lambda aid: VoipMsWizardProviderRepository(client),
+            provider_factory=lambda aid: VoipMsWizardProviderRepository(
+                VoipMsAccess(client)
+            ),
             adapter=VoipMsAdapter(),
         )
         await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.HAS_HARDWARE)
@@ -647,7 +650,7 @@ class TestSubAccountCreate:
 
         assert resp.sub_account_name == "100000_kitchen"
         client.create_sub_account.assert_awaited_once()
-        ws = service._wizard_repo.get_active_session(USER_ID)
+        ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
         assert ws.step_data["sub_account"]["sub_account_id"] == "42"
 
 
@@ -668,7 +671,7 @@ class TestCallerIdFilterCreate:
                 ],
             )
         )
-        repo = VoipMsParentalControlsRepository(client)
+        repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
 
         filtering_id = await repo.set_caller_id_filter(
             callerid="5551112222", did=DID, routing="account:x", note=""
@@ -689,7 +692,7 @@ class TestCallerIdFilterCreate:
         client.get_caller_id_filtering = AsyncMock(
             return_value=VoipMsCallerIDFilteringResponse(status="no_filter")
         )
-        repo = VoipMsParentalControlsRepository(client)
+        repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
 
         filtering_id = await repo.set_caller_id_filter(
             callerid="5551112222", did=DID, routing="account:x", note=""
@@ -705,7 +708,7 @@ class TestCallerIdFilterCreate:
         client.get_caller_id_filtering = AsyncMock(
             side_effect=httpx.ConnectError("down")
         )
-        repo = VoipMsParentalControlsRepository(client)
+        repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
 
         with pytest.raises(ProviderWriteUnconfirmedError):
             await repo.set_caller_id_filter(
@@ -720,7 +723,7 @@ class TestCallerIdFilterCreate:
             side_effect=VoipMsError(status="http_error", message="HTTP 403")
         )
         client.get_caller_id_filtering = AsyncMock()
-        repo = VoipMsParentalControlsRepository(client)
+        repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
 
         with pytest.raises(ProviderLookupError):
             await repo.set_caller_id_filter(
@@ -763,7 +766,7 @@ class TestTimeConditionCreate:
         client.get_time_conditions = AsyncMock(
             side_effect=[_tcs(stale), _tcs(stale, ours)]
         )
-        repo = VoipMsParentalControlsRepository(client)
+        repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
 
         tc_id = await repo.create_time_condition(**_TC)
 
@@ -783,7 +786,7 @@ class TestTimeConditionCreate:
             ]
         )
         client.get_time_conditions = AsyncMock(return_value=_tcs(theirs))
-        repo = VoipMsParentalControlsRepository(client)
+        repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
 
         tc_id = await repo.create_time_condition(**_TC)
 
@@ -797,7 +800,7 @@ class TestTimeConditionCreate:
         client.get_time_conditions = AsyncMock(
             return_value=VoipMsTimeConditionsResponse(status="no_timecondition")
         )
-        repo = VoipMsParentalControlsRepository(client)
+        repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
 
         with pytest.raises(ProviderWriteUnconfirmedError):
             await repo.create_time_condition(**_TC)
@@ -810,7 +813,7 @@ class TestTimeConditionCreate:
             side_effect=VoipMsError(status="http_error", message="HTTP 403")
         )
         client.get_time_conditions = AsyncMock(return_value=_tcs())
-        repo = VoipMsParentalControlsRepository(client)
+        repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
 
         with pytest.raises(ProviderLookupError):
             await repo.create_time_condition(**_TC)
@@ -826,7 +829,7 @@ class TestIdempotentRetry:
     async def test_did_routing_retried_once(self):
         client = AsyncMock()
         client.set_did_routing = AsyncMock(side_effect=[_indeterminate(), None])
-        repo = VoipMsParentalControlsRepository(client)
+        repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
 
         await repo.apply_did_routing(DID, "tc:77")
 
@@ -836,7 +839,7 @@ class TestIdempotentRetry:
     async def test_second_indeterminate_surfaces_as_provider_failure(self):
         client = AsyncMock()
         client.del_time_condition = AsyncMock(side_effect=_indeterminate())
-        repo = VoipMsParentalControlsRepository(client)
+        repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
 
         with pytest.raises(ProviderLookupError):
             await repo.delete_time_condition("77")
@@ -846,7 +849,7 @@ class TestIdempotentRetry:
     async def test_definite_failure_not_retried(self):
         client = AsyncMock()
         client.set_sub_account = AsyncMock(side_effect=VoipMsError("invalid_id"))
-        repo = VoipMsWizardProviderRepository(client)
+        repo = VoipMsWizardProviderRepository(VoipMsAccess(client))
 
         with pytest.raises(ProviderLookupError):
             await repo.configure_sub_account(id="1")
@@ -904,7 +907,7 @@ class TestReadSideClassificationUnchanged:
     async def test_wizard_read_connection_lost_is_unreachable(self):
         client = AsyncMock()
         client.get_balance = AsyncMock(side_effect=_connection_lost())
-        repo = VoipMsWizardProviderRepository(client)
+        repo = VoipMsWizardProviderRepository(VoipMsAccess(client))
 
         with pytest.raises(ProviderLookupError) as info:
             await repo.get_balance()
@@ -935,7 +938,7 @@ class TestPurchaseSignalling:
         result = await _purchase(service)
 
         assert result.adopted_earlier_order is False
-        ws = service._wizard_repo.get_active_session(USER_ID)
+        ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
         assert "adopted_earlier_order" not in ws.step_data["did_purchase"]
 
     @pytest.mark.asyncio
@@ -957,7 +960,7 @@ class TestPurchaseSignalling:
         assert result.did == DID
         assert result.display_number == "+1 (303) 555-1234"
         assert "orderDID" not in fake.calls
-        ws = service._wizard_repo.get_active_session(USER_ID)
+        ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
         assert ws.step_data["did_purchase"]["did"] == DID
         assert ws.step_data["did_purchase"]["adopted_earlier_order"] is True
         assert [p.did for p in service._phone_repo.get_by_account(ACCOUNT_ID)] == [DID]

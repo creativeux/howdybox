@@ -13,21 +13,42 @@ class WizardRepository:
     def __init__(self, session: Session):
         self._session = session
 
-    def get_active_session(self, user_id: uuid.UUID) -> WizardSession | None:
+    def get_active_session(
+        self, user_id: uuid.UUID, account_id: uuid.UUID
+    ) -> WizardSession | None:
+        """The user's active session **in this household** (never another's)."""
         stmt = select(WizardSession).where(
             WizardSession.user_id == user_id,
+            WizardSession.account_id == account_id,
             WizardSession.is_active.is_(True),  # type: ignore[union-attr]
         )
         return self._session.exec(stmt).first()
 
-    def create_session(self, user_id: uuid.UUID, path: WizardPath) -> WizardSession:
+    def create_session(
+        self, user_id: uuid.UUID, account_id: uuid.UUID, path: WizardPath
+    ) -> WizardSession:
         wizard_session = WizardSession(
             user_id=user_id,
+            account_id=account_id,
             path=path,
         )
         self._session.add(wizard_session)
         self._session.flush()
         return wizard_session
+
+    def deactivate_user_sessions(self, user_id: uuid.UUID) -> None:
+        """Deactivate every active session of ``user_id`` (any household) —
+        called when the user's membership changes."""
+        stmt = select(WizardSession).where(
+            WizardSession.user_id == user_id,
+            WizardSession.is_active.is_(True),  # type: ignore[union-attr]
+        )
+        now = datetime.now(UTC)
+        for wizard_session in self._session.exec(stmt).all():
+            wizard_session.is_active = False
+            wizard_session.updated_at = now
+            self._session.add(wizard_session)
+        self._session.flush()
 
     def deactivate_session(self, session_id: uuid.UUID) -> None:
         stmt = select(WizardSession).where(WizardSession.id == session_id)

@@ -390,3 +390,13 @@ class MultipleVoicemailsError(Exception):
         super().__init__(
             "Multiple voicemail boxes found. Please specify a voicemail_id."
         )
+
+
+class UnknownVoicemailError(Exception):
+    """A requested voicemail box is not one of the household's own boxes.
+
+    Raised identically for a box that does not exist and for one that belongs
+    to someone else (no existence oracle under shared provider tenancy)."""
+
+    def __init__(self) -> None:
+        super().__init__("Voicemail box not found")

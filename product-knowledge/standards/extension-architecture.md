@@ -52,6 +52,18 @@ time-condition id, a mailbox, or any future equivalent.
   while the listing is scoped to the household (WS6 keeps it so under shared
   tenancy).
 
+- A request-supplied **sub-account** is accepted by its line name only
+  (`phone.sub_account_name`), never its numeric id: VoIP.ms reads a numeric
+  `getSubAccounts account=` as a reseller client. A provider lookup by name
+  must also check that the returned object is the one asked for (WS6 review).
+- A request-supplied **mailbox** (`voicemail_id`) must be one of the
+  household's own boxes (the scoped listing) — otherwise the same 400
+  "Voicemail box not found" whether it exists elsewhere or not (WS6 review).
+- **Wizard sessions** belong to the household as well as the user
+  (`wizard_session.account_id`); read them only for the caller's account,
+  and deactivate a user's sessions whenever their membership changes
+  (WS6 review).
+
 ### Account-scoped per-DID data (WS1)
 
 - Every table keyed by a provider identifier carries an indexed `account_id`
@@ -153,9 +165,11 @@ time-condition id, a mailbox, or any future equivalent.
   `PROVISIONING_STRATEGY` names no registered strategy, or if the strategy is
   `SHARED` and the `PROVIDER` adapter lacks `capabilities.shared_tenancy`.
 - A `SHARED` strategy keeps its purchase policy in its own
-  `authorize_purchase`; the provider-account balance it is handed is the
-  operator's, not the household's. A veto raises `PurchaseNotAuthorizedError`
-  (→ 402, generic detail; the reason is logged only).
+  `authorize_purchase`. The balance it is handed is read through the
+  household's scoped provider access (WS6): for VoIP.ms, the household's
+  reseller-client ledger (`getResellerBalance client=`), never the operator's
+  funds. A veto raises `PurchaseNotAuthorizedError` (→ 402, generic detail;
+  the reason is logged only).
 - The `connect-account` endpoints are the `byo_credentials` strategy's
   surface and answer **409** under any other strategy. A non-BYO strategy
   owns its endpoints: it provisions the household by its own means, writes
@@ -178,11 +192,53 @@ time-condition id, a mailbox, or any future equivalent.
   `InvalidCredentialsError`, `ProviderLookupError`, …). Never import the
   wizard router's internal helper.
 - **`PurchaseRequest` fee fields (`monthly_cost`, `setup_cost`) are
-  provisional placeholders** — `None` (unknown) until WS6's `DidFees`. A
-  strategy must not base a money decision on them; key policy on `did`,
-  `billing_type` and its own records.
+  provisional placeholders** — still `None` after WS6: the per-number fees
+  are the `DidFees` the strategy itself wrote into the household's scope
+  (services never see the scope), so a strategy reads its own records. A
+  strategy must not base a money decision on these fields; key policy on
+  `did`, `billing_type` and its own records.
 - Never accept an untyped payload to "configure" a strategy through a core
   endpoint (type-flow standard).
+
+### Provider scope under shared tenancy (WS6)
+
+- Under `SHARED` tenancy one provider credential reaches every household's
+  objects; HowdyBox (WS1 + WS6) is the isolation boundary, not the provider.
+- A shared deployment's `provider_account` rows are **delegated**: the
+  encrypted blob holds no secret, only a credential-resolver slug and the
+  household's scope (VoIP.ms: `VoipMsScope(client_id, package_id, did_fees)`;
+  write it with `delegated_credentials_payload(resolver, scope)` from
+  `app/repositories/voipms/credentials.py`, encrypt, and store it through
+  `ProviderAccountRepository`). A blob with no `kind` is `direct` (every
+  self-host row); no migration exists or is needed.
+- Register the resolver from `register(app)` with
+  `register_credential_resolver(...)` (`app/providers/credentials.py`). Its
+  `resolve()` returns an opaque mapping the adapter validates; never log it.
+  OSS registers none. An unregistered resolver, a resolver failure, a
+  credential the provider rejects, or a scope the provider rejects is
+  `ProviderAccessUnavailableError` (→ 503, generic detail) — never a fallback
+  to another credential, never an unscoped read, never a 401.
+- **Invariant**: scoped access **iff** the deployment's tenancy is `SHARED`.
+  A `direct` row on a `SHARED` deployment, or a `delegated` row on a
+  `DEDICATED` one, is a 503. Mixed deployments are unsupported. Adapters
+  receive the tenancy in `bind(..., tenancy=)` / `check_connection(...,
+  tenancy=)`; `get_provider` and the wizard pass the active strategy's.
+- The scope never leaves the adapter: services and routers hold a
+  `BoundProvider` and its repositories. Scoped bindings have no
+  `account_snapshot` capability (the whole-account snapshot → 409).
+- **A provider listing that cannot be scoped is filtered to the account's
+  stored identifiers before use**, in both tenancies (time conditions:
+  ids stored in `phone_schedule`; scoped voicemail listings: mailboxes
+  recorded for the account or routed to by its own numbers). Never rely on
+  passing a filter parameter the provider may silently ignore — VoIP.ms
+  `getTimeConditions` / `getCallerIDFiltering` ignore `client` and fail open.
+- Fleet-wide namespaces (sub-account usernames, mailbox numbers,
+  time-condition names) are shared by every household: allocate, and on a
+  "taken" error pick again.
+- `VoipMsTransport` (`app/clients/voipms_transport.py`) is the public,
+  semver-stable request path (credential injection, credential-free errors).
+  An extension that needs a provider method core does not wrap builds on it
+  rather than copying it.
 
 ### Packaging (WS2)
 
@@ -282,6 +338,11 @@ PhoneRepository(session).create(...)  # use the core service instead
 - Running migrations programmatically through `core_script_location()`
   skips Alembic's `fileConfig` logging setup; configure logging yourself.
 
+- `backend/app/providers/credentials.py` — credential resolvers (WS6);
+  `backend/app/repositories/voipms/{scope,credentials,adapter}.py` — scope,
+  credential kinds, tenancy invariant;
+  `backend/tests/test_shared_tenancy_isolation.py` — every router against
+  one provider account holding two households
 - `backend/app/extensions.py` — protocol, entry-point discovery, gating
 - `backend/app/services/provisioning.py` — strategy protocol, registry, BYO
   strategy; `backend/tests/test_provisioning_strategy.py`

@@ -72,12 +72,18 @@ class Phone(SQLModel, table=True):
 
 
 class WizardSession(SQLModel, table=True):
-    """Tracks wizard progress. One active session per user at a time."""
+    """Tracks wizard progress. One active session per user per household.
+
+    Belongs to the household (``account_id``) as well as the user: a session
+    is only ever read for the caller's current account (WS6 review), so a
+    user who joins another household never reaches the first one's session.
+    """
 
     __tablename__ = "wizard_session"
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     user_id: uuid.UUID = Field(index=True)
+    account_id: uuid.UUID = Field(index=True)
     path: WizardPath = Field(sa_type=AutoString())
     current_step: WizardStep = Field(default=WizardStep.WELCOME, sa_type=AutoString())
     phone_id: uuid.UUID | None = Field(default=None)

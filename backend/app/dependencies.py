@@ -18,6 +18,7 @@ from app.providers.registry import get_adapter
 from app.repositories.phone import PhoneRepository
 from app.repositories.protocols import WizardProviderRepository
 from app.repositories.provider_account import ProviderAccountRepository
+from app.services.provisioning import active_strategy
 from app.services.wizard import WizardService
 
 logger = logging.getLogger(__name__)
@@ -79,8 +80,13 @@ def get_provider(
 
     The row's ``provider`` slug selects the adapter; an unregistered slug
     raises ``ProviderAccessUnavailableError`` (→ 503), never a default. The
-    caller closes the returned ``BoundProvider`` (once) when done.
+    adapter binds the row under the deployment's provider tenancy (the active
+    provisioning strategy's): under ``SHARED`` tenancy it confines access to
+    the household's slice of the provider account or raises
+    ``ProviderAccessUnavailableError`` (WS6). Callers never see that scope.
+    The caller closes the returned ``BoundProvider`` (once) when done.
     """
+    tenancy = active_strategy().provider_tenancy
     provider_accounts = ProviderAccountRepository(session)
     if did:
         phone = PhoneRepository(session).get_by_did(did, account_id)
@@ -90,11 +96,11 @@ def get_provider(
         if phone.provider_account_id:
             pa = provider_accounts.get_by_id(phone.provider_account_id)
             if pa is not None:
-                return get_adapter(pa.provider).bind(session, pa)
+                return get_adapter(pa.provider).bind(session, pa, tenancy=tenancy)
     pa = provider_accounts.get(account_id, settings.provider)
     if pa is None:
         raise AccountNotConnectedError()
-    return get_adapter(pa.provider).bind(session, pa)
+    return get_adapter(pa.provider).bind(session, pa, tenancy=tenancy)
 
 
 def require_owned_sub_account(
@@ -104,9 +110,9 @@ def require_owned_sub_account(
 ) -> None:
     """Own-check a request-supplied provider sub-account before any provider call.
 
-    The value must match ``sub_account_name`` or ``sub_account_id`` of a
-    ``phone`` row owned by ``account_id``; otherwise ``PhoneNotOwnedError``
-    (→ the same 404 as an unowned DID). See
+    The value must match the ``sub_account_name`` (the line name, never the
+    numeric id) of a ``phone`` row owned by ``account_id``; otherwise
+    ``PhoneNotOwnedError`` (→ the same 404 as an unowned DID). See
     ``product-knowledge/standards/extension-architecture.md``.
     """
     if PhoneRepository(session).get_by_sub_account(sub_account, account_id) is None:

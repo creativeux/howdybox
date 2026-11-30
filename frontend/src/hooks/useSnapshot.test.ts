@@ -1,4 +1,4 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useSnapshot } from "./useSnapshot";
 
@@ -56,6 +56,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("useSnapshot", () => {
@@ -246,5 +247,56 @@ describe("useSnapshot", () => {
       "Connection lost during diagnostic capture",
     );
     expect(result.current.isCapturing).toBe(false);
+  });
+
+  it("a refused capture (409) shows the server's message", async () => {
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(
+          JSON.stringify({ detail: "Not available on this deployment" }),
+          { status: 409, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+    vi.stubGlobal("fetch", fetchSpy);
+    const { result } = renderHook(() => useSnapshot());
+
+    act(() => {
+      result.current.start("5551234567");
+    });
+    act(() => {
+      listeners.error(new MessageEvent("error", { data: "" }));
+    });
+
+    await waitFor(() =>
+      expect(result.current.error).toBe("Not available on this deployment"),
+    );
+    expect(fetchSpy).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "/api/diagnostics/snapshot/availability?did=5551234567",
+      ),
+      expect.anything(),
+    );
+    expect(result.current.isCapturing).toBe(false);
+  });
+
+  it("an available capture keeps the connection-lost message", async () => {
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchSpy);
+    const { result } = renderHook(() => useSnapshot());
+
+    act(() => {
+      result.current.start();
+    });
+    act(() => {
+      listeners.error(new MessageEvent("error", { data: "" }));
+    });
+
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+    expect(result.current.error).toBe(
+      "Connection lost during diagnostic capture",
+    );
   });
 });

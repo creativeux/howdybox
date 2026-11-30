@@ -154,6 +154,22 @@ class ParentalControlsRepository:
         self._session.flush()
         return contact
 
+    # --- Provider references recorded for the account (WS6) ---
+
+    def stored_time_condition_ids(self) -> frozenset[str]:
+        """Every provider time-condition id stored for this account."""
+        stmt = select(PhoneSchedule.provider_ref).where(
+            PhoneSchedule.account_id == self._account_id
+        )
+        return frozenset(ref for ref in self._session.exec(stmt).all() if ref)
+
+    def recorded_voicemail_ids(self) -> frozenset[str]:
+        """Every voicemail box recorded for this account's lines."""
+        stmt = select(ParentalControls.voicemail_id).where(
+            ParentalControls.account_id == self._account_id
+        )
+        return frozenset(box for box in self._session.exec(stmt).all() if box)
+
     # --- Schedules ---
 
     def get_schedules(self, did: str) -> list[PhoneSchedule]:

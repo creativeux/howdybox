@@ -190,35 +190,110 @@ Pre-work (done): `5c12933` sqlmodel pinned `<0.0.45`; `e049b5c` spec committed.
 
 ## WS6 — Provider scope
 
-- [ ] WS3 follow-up: `complete_account_connection` on a **delegated** row —
+Checklist (expanded at implementation start):
+
+- [x] `app/clients/voipms_transport.py::VoipMsTransport` (credential injection,
+      base URL, httpx lifecycle, credential-free error conversion, WS7
+      indeterminate classification); `VoipMsClient` composes it, errors
+      re-exported, behaviour unchanged
+- [x] Client additions: `get_reseller_cdr`, `get_reseller_balance`, `client`
+      on `get_dids_info`, `reseller_*` on `create_sub_account`,
+      `account`/`monthly`/`setup`/`minute` on `order_did`; response models
+- [x] `repositories/voipms/scope.py`: `DidFees`, `VoipMsScope`,
+      `VoipMsAccess` (+ the account's owned provider refs)
+- [x] `repositories/voipms/credentials.py`: direct/delegated discriminated
+      union over the existing blob (kind-less = direct, no migration;
+      direct blobs written byte-identically)
+- [x] `app/providers/credentials.py`: `CredentialResolver`,
+      `CREDENTIAL_RESOLVERS`, `register_credential_resolver`, lookup →
+      `ProviderAccessUnavailableError`; test reset fixture
+- [x] Adapter: `bind`/`check_connection` take the deployment tenancy;
+      invariant scope-is-None iff DEDICATED (mismatch → 503); delegated rows
+      resolved through the registered resolver; scoped binding has no
+      `account_snapshot` (→ 409, zero provider calls); `get_provider` and
+      `WizardService` pass the active strategy's tenancy
+- [x] Every `VoipMs*Repository` takes `VoipMsAccess`; scoped behaviour per the
+      spec table (line directory, voicemail listing, sub-account fallback,
+      CDR via `getResellerCDR` + `_cdr_datetime_to_utc`, balance via
+      `getResellerBalance`, create line / order number with reseller params)
+- [x] Provider rejecting the scope's client (`invalid_client`) →
+      `ProviderAccessUnavailableError` (503), never retried or degraded
+- [x] Time-condition filter (both tenancies): only TCs stored for the account
+      are used for routing resolution (CDR, diagnostics)
+- [x] Mailbox allocation retries on a "taken" status (fleet-wide namespace)
+- [x] Tests: credentials, resolver registry, tenancy invariant, scoped calls,
+      TC filter, scoped CDR across DST, transport leak test re-pointed,
+      dedicated call-log oracle, shared-tenancy isolation suite (every
+      router)
+- [x] Quality gate green (backend + frontend); README `## Implementation — WS6`
+
+Carried from earlier workstreams:
+
+- [x] WS3 follow-up: `complete_account_connection` on a **delegated** row —
       `VoipMsAdapter.check_connection` resolves through the registered
       resolver and performs one scoped read; an unregistered resolver or a
       scope the provider rejects raises `ProviderAccessUnavailableError`
       (→ 503, never 401). Add the spec's "unregistered resolver → 503" test
       for a delegated row (WS3 covers the unknown-adapter-slug case only).
 
-- [ ] Snapshot page: the frontend opens the capture with `EventSource`; a 409 (scoped access) would show "Connection lost". Fetch-check or surface the 409 message before opening the stream (WS8a review).
+- [x] Snapshot page: the frontend opens the capture with `EventSource`; a 409 (scoped access) would show "Connection lost". Fetch-check or surface the 409 message before opening the stream (WS8a review).
 
-- [ ] Flip `VOIPMS_CAPABILITIES.shared_tenancy` to `True`
+- [x] Flip `VOIPMS_CAPABILITIES.shared_tenancy` to `True`
       (`repositories/voipms/adapter.py`); scoped access makes
       `account_snapshot()` raise `CapabilityUnavailableError`;
       `check_connection` covers delegated rows; `CredentialResolver` lives in
       `app/providers/` (WS8a)
-- [ ] Snapshot 409 under scoped access: `useSnapshot.ts` uses `EventSource`,
+- [x] Snapshot 409 under scoped access: `useSnapshot.ts` uses `EventSource`,
       which cannot read a non-200 body (it would show "Connection lost…");
       preflight or hide the capture for scoped/unsupported access (WS8a note)
 
-- [ ] Keep `GET /api/v1/account/dids` listing the household's **own** DIDs
+- [x] Keep `GET /api/v1/account/dids` listing the household's **own** DIDs
       under shared tenancy (scoped `getDIDsInfo client=`): WS1's line adoption
       creates `phone` rows for every unclaimed DID the listing returns
-- [ ] WS7 read-back scope check: in `WizardService._assert_did_adoptable`
+- [x] WS7 read-back scope check: in `WizardService._assert_did_adoptable`
       (the single hook), when scoped also require the read-back DID's
       provider assignment (`ProvisionedDID.routed_sub_account`) to be the
       sub-account this wizard session created; otherwise
       `DIDNotAvailableError`. Scope the WS7 create read-backs too
       (`getSubAccounts`/`getCallerIDFiltering`/`getTimeConditions` with the
       client parameter) so a same-named object of another household is never
-      adopted
+      adopted — done for `getSubAccounts` (`account=<client_id>`, read-back
+      and pre-create snapshot). **Not** for `getCallerIDFiltering` /
+      `getTimeConditions`: the provider ignores `client` there (fails open);
+      filters are keyed by an owned DID and time-condition names embed the
+      DID, so neither can match another household's object (README WS6)
+
+### WS6 review fixes
+
+- [x] Request-supplied `voicemail_id` must be the household's own box (400,
+      no existence oracle), both tenancies
+- [x] `wizard_session.account_id` (revision `q7r8s9t0u1v2`), session reads
+      scoped by user + account, `_get_phone` account-scoped, sessions
+      deactivated on invitation acceptance and member removal
+- [x] Request-supplied sub-account by name only; provider lookups verify the
+      returned line is the one asked for
+- [x] Isolation suite: `ata-config`, `configure-e911`, and a regression per
+      leak; migration tests
+- [x] Spec amendments (production gate for `getResellerCDR`; fee row) —
+      **owner confirmation pending**
+- [x] Transport strips credentials from pre-send httpx errors; docstring
+      warning
+- [x] README release note (unknown time conditions; unknown mailbox refused)
+
+### WS6 open live checks (owner; required before shared tenancy in production)
+
+- [ ] `getResellerCDR` timezone: a controlled live call plus a future-dated-row
+      check on a real shared account; the code routes it through
+      `_cdr_datetime_to_utc` on the **unverified** assumption that it matches
+      `getCDR` (`timezone=0` = UTC + US-Eastern DST). Never infer it from a
+      relative "N minutes ago" reading
+- [ ] `getResellerBalance` response shape (assumed `{"balance": {...}}` like
+      `getBalance`, fields per the API reference)
+- [ ] `createVoicemail` status for a mailbox number that is already taken
+      (treated as any `used_*` status)
+- [ ] One scoped wizard run on a real reseller client: `createSubAccount`
+      with `reseller_client`/`reseller_package`, then `orderDID` with
+      `account` + fees assigns the number to the client
 
 ## WS4 — Edition config + frontend seam
 

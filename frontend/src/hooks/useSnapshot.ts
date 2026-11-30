@@ -1,7 +1,29 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ApiError, apiFetch } from "../api/client";
 import type { SnapshotProgress, SnapshotReport } from "../types/snapshot";
 
 const BASE_URL = import.meta.env.VITE_API_URL ?? "";
+
+const CONNECTION_LOST = "Connection lost during diagnostic capture";
+
+/**
+ * Why the stream failed, when the server refused it outright.
+ *
+ * `EventSource` cannot read a non-200 response body, so a refused capture
+ * (409 "Not available on this deployment", e.g. under shared provider
+ * tenancy) looks like a dropped connection. The availability endpoint answers
+ * the same question without starting a capture; resolves to its message for
+ * a 409, otherwise `null` (keep the generic message).
+ */
+async function refusalReason(params: string): Promise<string | null> {
+  try {
+    await apiFetch<void>(`/api/diagnostics/snapshot/availability${params}`);
+    return null;
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 409) return err.message;
+    return null;
+  }
+}
 
 interface UseSnapshotReturn {
   start: (did?: string) => void;
@@ -63,7 +85,12 @@ export function useSnapshot(): UseSnapshotReturn {
           setError("Diagnostic capture failed");
         }
       } else {
-        setError("Connection lost during diagnostic capture");
+        setError(CONNECTION_LOST);
+        // A refused capture (409) arrives here too: replace the generic
+        // message with the server's, if this attempt is still current.
+        void refusalReason(params).then((reason) => {
+          if (reason !== null && sourceRef.current === es) setError(reason);
+        });
       }
       setIsCapturing(false);
       es.close();
@@ -71,7 +98,7 @@ export function useSnapshot(): UseSnapshotReturn {
 
     es.onerror = () => {
       if (es.readyState === EventSource.CLOSED) return;
-      setError("Connection lost during diagnostic capture");
+      setError(CONNECTION_LOST);
       setIsCapturing(false);
       es.close();
     };
@@ -85,6 +112,7 @@ export function useSnapshot(): UseSnapshotReturn {
 
   const reset = useCallback(() => {
     sourceRef.current?.close();
+    sourceRef.current = null;
     setProgress(null);
     setReport(null);
     setError(null);

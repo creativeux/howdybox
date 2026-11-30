@@ -166,10 +166,11 @@ async def restart_wizard(
 async def complete_wizard(
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> WizardCompleteResponse:
     async with _wizard_service(session) as service:
         try:
-            return await service.complete_wizard(user_id)
+            return await service.complete_wizard(user_id, account_id)
         except NoActiveSessionError as exc:
             raise HTTPException(404, detail="No active setup wizard") from exc
 
@@ -426,10 +427,11 @@ async def create_sub_account(
 async def get_ata_config(
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> ATAConfigResponse:
     async with _wizard_service(session) as service:
         try:
-            return await service.get_ata_config(user_id)
+            return await service.get_ata_config(user_id, account_id)
         except NoActiveSessionError as exc:
             raise HTTPException(404, detail="No active setup wizard") from exc
 

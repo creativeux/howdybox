@@ -7,13 +7,13 @@ command. Implements ``RemediationRepository``.
 
 from typing import NoReturn
 
-from app.clients.voipms import VoipMsClient
 from app.models.remediation import MaxExpiryOutcome
 from app.repositories.protocols import (
     ProviderLookupError,
     RemediationRepository,
 )
-from app.repositories.voipms.errors import classify_provider_error
+from app.repositories.voipms.errors import classify_scoped_error
+from app.repositories.voipms.scope import VoipMsAccess
 from app.repositories.voipms.write_reliability import retry_once_if_indeterminate
 
 # Fields from getSubAccounts that are read-only or not accepted by
@@ -29,8 +29,9 @@ _EXCLUDED_FIELDS: frozenset[str] = frozenset(
 class VoipMsRemediationRepository(RemediationRepository):
     """Implements ``RemediationRepository`` against VoIP.ms."""
 
-    def __init__(self, client: VoipMsClient, *, owns_client: bool = True) -> None:
-        self._client = client
+    def __init__(self, access: VoipMsAccess, *, owns_client: bool = True) -> None:
+        # Keyed by an owned sub-account only (WS1 own-check): no scope needed.
+        self._client = access.client
         # False when a BoundProvider owns the client (it closes it once).
         self._owns_client = owns_client
 
@@ -86,13 +87,16 @@ class VoipMsRemediationRepository(RemediationRepository):
             response = await self._client.get_sub_accounts(account=sub_account)
         except Exception as exc:
             self._raise_domain(exc)
-        if not response.accounts:
+        # Only the exact line asked for: a lookup key the provider reads
+        # differently (e.g. as a reseller client) must never yield another
+        # household's sub-account.
+        if not response.accounts or response.accounts[0].account != sub_account:
             raise ValueError(f"Sub-account '{sub_account}' not found")
         return response.accounts[0].model_dump()
 
     @staticmethod
     def _raise_domain(exc: BaseException) -> NoReturn:
-        kind = classify_provider_error(exc)
+        kind = classify_scoped_error(exc)
         if kind is not None:
             raise ProviderLookupError(kind) from exc
         raise exc

@@ -220,7 +220,13 @@ class ParentalControlsProviderRepository(ABC):
     async def list_voicemails(self) -> list[VoicemailOption]: ...
 
     @abstractmethod
-    async def create_voicemail(self, digits: str, name: str, password: str) -> None: ...
+    async def create_voicemail(self, digits: str, name: str, password: str) -> str:
+        """Create a voicemail box, preferring mailbox number ``digits``.
+
+        Returns the mailbox number actually created: mailbox numbers can be a
+        namespace shared with other households (WS6), so the provider may
+        allocate another one when ``digits`` is taken."""
+        ...
 
     @abstractmethod
     async def set_caller_id_filter(

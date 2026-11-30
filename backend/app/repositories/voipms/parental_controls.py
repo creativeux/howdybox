@@ -8,13 +8,21 @@ timezone conversion live in the service (see the Wave 3a spec).
 
 Distinct from the DB-backed ``repositories/parental_controls.py`` — this speaks
 only to the provider.
+
+WS6 (shared tenancy): the sub-account fallback scan lists only the
+household's sub-accounts (``getSubAccounts account=<client_id>``); the
+voicemail listing is limited to the household's own mailboxes; and mailbox
+numbers are a fleet-wide namespace, so ``create_voicemail`` picks another
+number when the provider says one is taken (both tenancies). Every other call
+here is keyed by an identifier WS1 has already own-checked.
 """
 
 import logging
 import re
+import secrets
 from typing import NoReturn
 
-from app.clients.voipms import VoipMsClient, VoipMsError
+from app.clients.voipms import VoipMsError
 from app.models.parental_controls import VoicemailOption
 from app.repositories.protocols import (
     ParentalControlsProviderRepository,
@@ -22,11 +30,13 @@ from app.repositories.protocols import (
     ProviderWriteUnconfirmedError,
     SubAccountConfig,
 )
-from app.repositories.voipms.errors import classify_provider_error
+from app.repositories.voipms.errors import classify_scoped_error
+from app.repositories.voipms.line_directory import owned_voicemails
 from app.repositories.voipms.models.diagnostics import (
     VoipMsCallerIDFilter,
     VoipMsTimeCondition,
 )
+from app.repositories.voipms.scope import VoipMsAccess
 from app.repositories.voipms.write_reliability import (
     create_confirmed,
     require_snapshot,
@@ -78,11 +88,30 @@ def _tc_matches(tc: VoipMsTimeCondition, wanted: dict[str, str]) -> bool:
     )
 
 
+# Mailbox allocation: attempts before giving up on a taken number.
+_MAILBOX_ATTEMPTS = 3
+
+
+def _mailbox_taken(exc: VoipMsError) -> bool:
+    """Whether a createVoicemail rejection means "that number is in use".
+
+    The API reference documents no createVoicemail-specific status; VoIP.ms
+    reports duplicates with ``used_*`` statuses (``used_number`` etc.), so any
+    of those is treated as taken. Unverified live — see the WS6 README.
+    """
+    return exc.status.startswith("used_")
+
+
+def _random_mailbox() -> str:
+    return str(1000 + secrets.randbelow(9000))
+
+
 class VoipMsParentalControlsRepository(ParentalControlsProviderRepository):
     """Implements ``ParentalControlsProviderRepository`` against VoIP.ms."""
 
-    def __init__(self, client: VoipMsClient, *, owns_client: bool = True) -> None:
-        self._client = client
+    def __init__(self, access: VoipMsAccess, *, owns_client: bool = True) -> None:
+        self._access = access
+        self._client = access.client
         # False when a BoundProvider owns the client (it closes it once).
         self._owns_client = owns_client
 
@@ -107,12 +136,19 @@ class VoipMsParentalControlsRepository(ParentalControlsProviderRepository):
                 sub_resp = await self._client.get_sub_accounts(account=account_username)
             except Exception as exc:
                 _translate(exc)
-            if sub_resp.accounts:
+            # Only the exact line the DID routes to (as get_sub_account_config).
+            if sub_resp.accounts and sub_resp.accounts[0].account == account_username:
                 return account_username, sub_resp.accounts[0].model_dump()
 
-        # Fallback: match by callerid_number across all sub-accounts.
+        # Fallback: match by callerid_number across the account's
+        # sub-accounts (scoped: only the household's reseller client's).
         try:
-            all_subs = await self._client.get_sub_accounts()
+            client_id = self._access.client_id
+            all_subs = (
+                await self._client.get_sub_accounts()
+                if client_id is None
+                else await self._client.get_sub_accounts(account=client_id)
+            )
         except Exception as exc:
             _translate(exc)
         for sub in all_subs.accounts:
@@ -126,7 +162,8 @@ class VoipMsParentalControlsRepository(ParentalControlsProviderRepository):
             sub_resp = await self._client.get_sub_accounts(account=account)
         except Exception as exc:
             _translate(exc)
-        if not sub_resp.accounts:
+        # Only the exact line asked for (see the remediation repository).
+        if not sub_resp.accounts or sub_resp.accounts[0].account != account:
             raise ValueError(f"Sub-account {account} not found")
         return sub_resp.accounts[0].model_dump()
 
@@ -154,19 +191,32 @@ class VoipMsParentalControlsRepository(ParentalControlsProviderRepository):
     async def list_voicemails(self) -> list[VoicemailOption]:
         try:
             resp = await self._client.get_voicemails()
+            boxes = resp.voicemails
+            if self._access.scope is not None:
+                boxes = await owned_voicemails(self._access, boxes)
         except Exception as exc:
             _translate(exc)
-        return [
-            VoicemailOption(mailbox=v.mailbox, name=v.name) for v in resp.voicemails
-        ]
+        return [VoicemailOption(mailbox=v.mailbox, name=v.name) for v in boxes]
 
-    async def create_voicemail(self, digits: str, name: str, password: str) -> None:
-        try:
-            await self._client.create_voicemail(
-                digits=digits, name=name, password=password
-            )
-        except Exception as exc:
-            _translate(exc)
+    async def create_voicemail(self, digits: str, name: str, password: str) -> str:
+        # Mailbox numbers are unique across the whole provider account, which
+        # under shared tenancy holds every household's boxes: on "taken",
+        # pick another number (same pattern as sub-account usernames).
+        for attempt in range(_MAILBOX_ATTEMPTS):
+            try:
+                await self._client.create_voicemail(
+                    digits=digits, name=name, password=password
+                )
+                return digits
+            except VoipMsError as exc:
+                if _mailbox_taken(exc) and attempt < _MAILBOX_ATTEMPTS - 1:
+                    digits = _random_mailbox()
+                    logger.info("Voicemail number taken; trying another")
+                    continue
+                _translate(exc)
+            except Exception as exc:
+                _translate(exc)
+        raise AssertionError("unreachable")  # pragma: no cover
 
     async def set_caller_id_filter(
         self, *, callerid: str, did: str, routing: str, note: str
@@ -319,7 +369,7 @@ class VoipMsParentalControlsRepository(ParentalControlsProviderRepository):
 
 
 def _translate(exc: BaseException) -> NoReturn:
-    kind = classify_provider_error(exc)
+    kind = classify_scoped_error(exc)
     if kind is not None:
         raise ProviderLookupError(kind) from exc
     raise exc

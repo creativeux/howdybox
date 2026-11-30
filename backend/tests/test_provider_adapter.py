@@ -67,6 +67,7 @@ from app.repositories.voipms.adapter import (
 from app.repositories.voipms.credentials import VoipMsCredentials
 from app.repositories.voipms.models.balance import VoipMsBalanceResponse
 from app.repositories.voipms.models.wizard import VoipMsIPResponse
+from app.repositories.voipms.scope import VoipMsAccess
 from app.repositories.voipms.wizard import VoipMsWizardProviderRepository
 from app.services.provisioning import register_strategy
 from app.services.wizard import WizardService
@@ -194,7 +195,13 @@ class FakeAdapter(ProviderAdapter):
     def __init__(self, slug: str = "fakeprov") -> None:
         self.slug = slug
 
-    def bind(self, session: Session, account: ProviderAccount) -> BoundProvider:
+    def bind(
+        self,
+        session: Session,
+        account: ProviderAccount,
+        *,
+        tenancy: ProviderTenancy,
+    ) -> BoundProvider:
         return FakeBound(account, self.capabilities)
 
     async def verify_connection(self, raw: Mapping[str, str]) -> VerifiedConnection:
@@ -203,7 +210,11 @@ class FakeAdapter(ProviderAdapter):
         )
 
     async def check_connection(
-        self, session: Session, account: ProviderAccount
+        self,
+        session: Session,
+        account: ProviderAccount,
+        *,
+        tenancy: ProviderTenancy,
     ) -> None:
         return None
 
@@ -220,8 +231,9 @@ class FakeAdapter(ProviderAdapter):
 def test_builtin_voipms_adapter_is_registered() -> None:
     adapter = get_adapter("voipms")
     assert isinstance(adapter, VoipMsAdapter)
+    # WS6 flipped shared_tenancy: scoped access makes VoIP.ms shared-capable.
     assert adapter.capabilities == ProviderCapabilities(
-        account_snapshot=True, shared_tenancy=False
+        account_snapshot=True, shared_tenancy=True
     )
 
 
@@ -290,15 +302,18 @@ class _SharedCapableAdapter(FakeAdapter):
 def test_shared_tenancy_strategy_needs_a_shared_capable_adapter(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A SHARED strategy over VoIP.ms (``shared_tenancy=False`` until WS6)
-    fails start-up, even when the strategy registers from an extension."""
+    """A SHARED strategy over an adapter without ``shared_tenancy`` fails
+    start-up, even when the strategy registers from an extension. (VoIP.ms is
+    shared-capable since WS6, so a non-capable fake adapter stands in.)"""
 
     class SharedExtension:
         name = "sharedext"
 
         def register(self, target: FastAPI) -> None:
+            register_provider(FakeAdapter())
             register_strategy(_SharedStrategy())
 
+    monkeypatch.setattr(settings, "provider", "fakeprov")
     monkeypatch.setattr(settings, "provisioning_strategy", "shared_test")
     with pytest.raises(ProviderConfigurationError, match="shared provider tenancy"):
         create_app(extensions=[SharedExtension()])
@@ -323,8 +338,12 @@ def test_shared_tenancy_strategy_with_shared_capable_adapter_starts(
 def test_dedicated_tenancy_does_not_need_shared_capability() -> None:
     # The default deployment: BYO (DEDICATED) over VoIP.ms.
     check_provider_configuration("voipms", ProviderTenancy.DEDICATED)
+    # VoIP.ms is shared-capable since WS6; a non-capable adapter is refused.
+    check_provider_configuration("voipms", ProviderTenancy.SHARED)
+    register_provider(FakeAdapter())
+    check_provider_configuration("fakeprov", ProviderTenancy.DEDICATED)
     with pytest.raises(ProviderConfigurationError):
-        check_provider_configuration("voipms", ProviderTenancy.SHARED)
+        check_provider_configuration("fakeprov", ProviderTenancy.SHARED)
 
 
 # --- get_provider ---------------------------------------------------------------
@@ -487,7 +506,7 @@ async def test_verify_connection_returns_payload_and_display_facts() -> None:
     with patch.object(
         VoipMsWizardProviderRepository,
         "from_credentials",
-        return_value=VoipMsWizardProviderRepository(client),
+        return_value=VoipMsWizardProviderRepository(VoipMsAccess(client)),
     ) as factory:
         verified = await VoipMsAdapter().verify_connection(
             {"api_username": "me@example.com", "api_password": "s3cret"}
@@ -515,9 +534,14 @@ async def test_check_connection_direct_row(engine: Engine) -> None:
         with patch.object(
             VoipMsWizardProviderRepository,
             "from_credentials",
-            return_value=VoipMsWizardProviderRepository(client),
+            return_value=VoipMsWizardProviderRepository(VoipMsAccess(client)),
         ) as factory:
-            assert await VoipMsAdapter().check_connection(s, row) is None
+            assert (
+                await VoipMsAdapter().check_connection(
+                    s, row, tenancy=ProviderTenancy.DEDICATED
+                )
+                is None
+            )
         factory.assert_called_once_with("home@example.com", "pw")
 
         client.get_balance.side_effect = VoipMsError("invalid_credentials")
@@ -525,11 +549,13 @@ async def test_check_connection_direct_row(engine: Engine) -> None:
             patch.object(
                 VoipMsWizardProviderRepository,
                 "from_credentials",
-                return_value=VoipMsWizardProviderRepository(client),
+                return_value=VoipMsWizardProviderRepository(VoipMsAccess(client)),
             ),
             pytest.raises(InvalidCredentialsError),
         ):
-            await VoipMsAdapter().check_connection(s, row)
+            await VoipMsAdapter().check_connection(
+                s, row, tenancy=ProviderTenancy.DEDICATED
+            )
 
 
 def test_describe_connection_is_todays_label(engine: Engine) -> None:
@@ -545,14 +571,18 @@ async def test_wizard_connect_and_status_through_the_adapter(engine: Engine) -> 
     with Session(engine) as s:
         service = WizardService(
             s,
-            provider_factory=lambda aid: VoipMsWizardProviderRepository(AsyncMock()),
+            provider_factory=lambda aid: VoipMsWizardProviderRepository(
+                VoipMsAccess(AsyncMock())
+            ),
             adapter=VoipMsAdapter(),
         )
         await service.start_wizard(USER, ACCOUNT, WizardPath.FULL)
         with patch.object(
             VoipMsWizardProviderRepository,
             "from_credentials",
-            return_value=VoipMsWizardProviderRepository(_wizard_repo("40.00")),
+            return_value=VoipMsWizardProviderRepository(
+                VoipMsAccess(_wizard_repo("40.00"))
+            ),
         ):
             result = await service.connect_account(
                 USER, ACCOUNT, "parent@example.com", "api_pw"
@@ -582,7 +612,9 @@ def test_snapshot_409_with_zero_provider_calls_when_capability_false(
     def _bind(
         session: Session, account_id: uuid.UUID, did: str | None = None
     ) -> BoundProvider:
-        return VoipMsBoundProvider(session, fake_provider_account(), client, caps)
+        return VoipMsBoundProvider(
+            session, fake_provider_account(), VoipMsAccess(client), caps
+        )
 
     with patch("app.routers.diagnostics.get_provider", side_effect=_bind):
         resp = http.get("/api/diagnostics/snapshot", headers=CSRF_HEADERS)

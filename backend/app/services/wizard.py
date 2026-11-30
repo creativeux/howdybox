@@ -12,7 +12,11 @@ from sqlmodel import Session
 
 from app.encryption import decrypt, encrypt
 from app.models.balance import AccountBalance
-from app.models.provisioning import ProviderAccountNotOwnedError, PurchaseRequest
+from app.models.provisioning import (
+    ProviderAccountNotOwnedError,
+    ProviderTenancy,
+    PurchaseRequest,
+)
 from app.models.wizard import (
     AccountConnectionResponse,
     AccountNotConnectedError,
@@ -161,8 +165,10 @@ class WizardService:
         self._provider = self._provider_factory(account_id)
         return self._provider
 
-    def _get_active_session(self, user_id: uuid.UUID) -> WizardSession:
-        ws = self._wizard_repo.get_active_session(user_id)
+    def _get_active_session(
+        self, user_id: uuid.UUID, account_id: uuid.UUID
+    ) -> WizardSession:
+        ws = self._wizard_repo.get_active_session(user_id, account_id)
         if ws is None:
             raise NoActiveSessionError()
         return ws
@@ -174,7 +180,8 @@ class WizardService:
                 "Complete the number purchase step first."
             )
         phone = self._phone_repo.get_by_id(ws.phone_id)
-        if phone is None:
+        if phone is None or phone.account_id != ws.account_id:
+            # Only the session's own household's line, ever.
             raise WizardStateError("Phone record not found.")
         return phone
 
@@ -241,11 +248,11 @@ class WizardService:
         account_id: uuid.UUID,
         path: WizardPath,
     ) -> WizardStatusResponse:
-        existing = self._wizard_repo.get_active_session(user_id)
+        existing = self._wizard_repo.get_active_session(user_id, account_id)
         if existing is not None:
             return self._build_status(existing, account_id)
 
-        ws = self._wizard_repo.create_session(user_id, path)
+        ws = self._wizard_repo.create_session(user_id, account_id, path)
         # Welcome step is complete once the user picks a path — advance past it
         ws = self._wizard_repo.advance_step(
             ws.id,
@@ -261,7 +268,7 @@ class WizardService:
     async def get_status(
         self, user_id: uuid.UUID, account_id: uuid.UUID
     ) -> WizardStatusResponse:
-        ws = self._get_active_session(user_id)
+        ws = self._get_active_session(user_id, account_id)
         return self._build_status(ws, account_id)
 
     async def restart_wizard(
@@ -270,11 +277,11 @@ class WizardService:
         account_id: uuid.UUID,
         path: WizardPath,
     ) -> WizardStatusResponse:
-        existing = self._wizard_repo.get_active_session(user_id)
+        existing = self._wizard_repo.get_active_session(user_id, account_id)
         if existing is not None:
             self._wizard_repo.deactivate_session(existing.id)
 
-        ws = self._wizard_repo.create_session(user_id, path)
+        ws = self._wizard_repo.create_session(user_id, account_id, path)
         ws = self._wizard_repo.advance_step(
             ws.id,
             WizardStep.WELCOME,
@@ -300,7 +307,7 @@ class WizardService:
     )
 
     async def cancel_wizard(self, user_id: uuid.UUID, account_id: uuid.UUID) -> None:
-        ws = self._get_active_session(user_id)
+        ws = self._get_active_session(user_id, account_id)
 
         if ws.current_step not in self._CANCELLABLE_STEPS:
             raise WizardNotCancellableError()
@@ -329,7 +336,7 @@ class WizardService:
         self, user_id: uuid.UUID, account_id: uuid.UUID
     ) -> WizardStatusResponse:
         """Advance past account_connection without re-validating credentials."""
-        ws = self._get_active_session(user_id)
+        ws = self._get_active_session(user_id, account_id)
         account = self._provider_account_repo.get(account_id, self._adapter.slug)
         if account is None:
             raise AccountNotConnectedError()
@@ -369,7 +376,7 @@ class WizardService:
         rewind, no provider call). The BYO ``connect_account`` keeps its
         UI-driven behaviour of re-running the step.
         """
-        ws = self._get_active_session(user_id)
+        ws = self._get_active_session(user_id, account_id)
         row = self._provider_account_repo.get_by_id(provider_account_id)
         if row is None or row.account_id != account_id:
             raise ProviderAccountNotOwnedError()
@@ -382,7 +389,9 @@ class WizardService:
             # own-checked; no provider call is needed to report the status.
             return self._build_status(ws, account_id)
 
-        await self._adapter.check_connection(self._session, row)
+        await self._adapter.check_connection(
+            self._session, row, tenancy=self._strategy.provider_tenancy
+        )
 
         # Advance exactly as the BYO connect step does.
         ws = self._wizard_repo.set_current_step(ws.id, WizardStep.ACCOUNT_CONNECTION)
@@ -431,7 +440,7 @@ class WizardService:
         api_username: str,
         api_password: str,
     ) -> AccountConnectionResponse:
-        ws = self._get_active_session(user_id)
+        ws = self._get_active_session(user_id, account_id)
 
         # Verify the typed credentials with the provider before storing them.
         verified = await self._adapter.verify_connection(
@@ -489,7 +498,7 @@ class WizardService:
         account_id: uuid.UUID,
         step: WizardStep,
     ) -> WizardStatusResponse:
-        ws = self._get_active_session(user_id)
+        ws = self._get_active_session(user_id, account_id)
         ws = self._wizard_repo.advance_step(
             ws.id,
             step,
@@ -539,7 +548,7 @@ class WizardService:
         billing_type: BillingType,
         friendly_name: str = "",
     ) -> PurchaseNumberResponse:
-        ws = self._get_active_session(user_id)
+        ws = self._get_active_session(user_id, account_id)
         provider = self._provider_for(account_id)
         monthly_cost = MONTHLY_COST
 
@@ -715,10 +724,15 @@ class WizardService:
         )
         if owners - {account_id}:
             raise DIDNotAvailableError()
-        # WS6 (shared tenancy): when scoped, additionally require
-        # read_back.routed_sub_account == session_sub_account — the number's
-        # provider assignment must be the sub-account this wizard session
-        # created. Dedicated tenancy (the only mode today) has no such check.
+        # Shared tenancy (WS6): the provider account holds every household's
+        # numbers, so the read-back number must also be assigned to the
+        # sub-account this wizard session created. A dedicated provider
+        # account is the household's own; no such check.
+        if self._strategy.provider_tenancy == ProviderTenancy.SHARED and (
+            not session_sub_account
+            or read_back.routed_sub_account != session_sub_account
+        ):
+            raise DIDNotAvailableError()
 
     # --- Step 5: Sub-Account ---
 
@@ -739,7 +753,7 @@ class WizardService:
         username: str | None = None,
         pop_server: str | None = None,
     ) -> SubAccountResponse:
-        ws = self._get_active_session(user_id)
+        ws = self._get_active_session(user_id, account_id)
         provider = self._provider_for(account_id)
 
         # VoIP.ms requires alphanumeric usernames only
@@ -830,8 +844,10 @@ class WizardService:
 
     # --- Step 6: ATA Config ---
 
-    async def get_ata_config(self, user_id: uuid.UUID) -> ATAConfigResponse:
-        ws = self._get_active_session(user_id)
+    async def get_ata_config(
+        self, user_id: uuid.UUID, account_id: uuid.UUID
+    ) -> ATAConfigResponse:
+        ws = self._get_active_session(user_id, account_id)
         phone = self._get_phone(ws)
 
         password = decrypt(phone.encrypted_sub_account_password)
@@ -862,7 +878,7 @@ class WizardService:
         account_id: uuid.UUID,
         address: ConfigureE911Request,
     ) -> E911ConfigResponse:
-        ws = self._get_active_session(user_id)
+        ws = self._get_active_session(user_id, account_id)
         phone = self._get_phone(ws)
         provider = self._provider_for(account_id)
 
@@ -916,7 +932,7 @@ class WizardService:
     async def skip_e911(
         self, user_id: uuid.UUID, account_id: uuid.UUID
     ) -> WizardStatusResponse:
-        ws = self._get_active_session(user_id)
+        ws = self._get_active_session(user_id, account_id)
         ws = self._wizard_repo.advance_step(
             ws.id,
             WizardStep.E911_SETUP,
@@ -935,7 +951,7 @@ class WizardService:
     async def get_registration_status(
         self, user_id: uuid.UUID, account_id: uuid.UUID
     ) -> RegistrationStatusResponse:
-        ws = self._get_active_session(user_id)
+        ws = self._get_active_session(user_id, account_id)
         phone = self._get_phone(ws)
         provider = self._provider_for(account_id)
 
@@ -943,8 +959,10 @@ class WizardService:
 
     # --- Complete ---
 
-    async def complete_wizard(self, user_id: uuid.UUID) -> WizardCompleteResponse:
-        ws = self._get_active_session(user_id)
+    async def complete_wizard(
+        self, user_id: uuid.UUID, account_id: uuid.UUID
+    ) -> WizardCompleteResponse:
+        ws = self._get_active_session(user_id, account_id)
         phone = self._get_phone(ws)
 
         # Transition phone to active

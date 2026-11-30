@@ -109,6 +109,30 @@ async def capture_snapshot(
     return StreamingResponse(event_stream(), media_type="text/event-stream")
 
 
+@router.get("/api/diagnostics/snapshot/availability", status_code=204)
+async def snapshot_availability(
+    did: str | None = None,
+    session: Session = Depends(get_session),
+    account_id: uuid.UUID = Depends(get_current_account_id),
+) -> None:
+    """Whether a snapshot capture is available, without capturing anything.
+
+    204 when it is; the same 409 ``{"detail": "Not available on this
+    deployment"}`` as the capture endpoint when it is not (e.g. scoped access
+    under shared provider tenancy). No provider call is made either way. The
+    snapshot page reads this when its event stream fails, because
+    ``EventSource`` cannot read a non-200 response body.
+    """
+    if did is not None and not did.strip():
+        raise HTTPException(400, detail="DID parameter cannot be empty")
+    provider = get_provider(session, account_id, did)
+    try:
+        # CapabilityUnavailableError (→ 409); never starts a capture.
+        provider.account_snapshot()
+    finally:
+        await provider.close()
+
+
 @router.get(
     "/api/diagnostics/remediate/registration-interval/status",
     response_model=RegistrationIntervalStatus,

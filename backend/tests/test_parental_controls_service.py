@@ -10,6 +10,7 @@ from app.models.parental_controls import (
     DuplicateContactError,
     MultipleVoicemailsError,
     NotConfiguredError,
+    UnknownVoicemailError,
 )
 from app.repositories.protocols import ProviderLookupError
 from app.repositories.voipms.models.diagnostics import (
@@ -27,6 +28,7 @@ from app.repositories.voipms.models.parental_controls import (
 from app.repositories.voipms.parental_controls import (
     VoipMsParentalControlsRepository,
 )
+from app.repositories.voipms.scope import VoipMsAccess
 from app.services.parental_controls import (
     ParentalControlsService,
     _parse_time,
@@ -51,7 +53,14 @@ def _make_service(
     # through unchanged. Provider failures surface as ProviderLookupError.
     client = AsyncMock(spec=VoipMsClient)
     service = ParentalControlsService(
-        session, VoipMsParentalControlsRepository(client), TEST_ACCOUNT_ID
+        session, VoipMsParentalControlsRepository(VoipMsAccess(client)), TEST_ACCOUNT_ID
+    )
+    # The account's own mailbox: a supplied voicemail_id must be one of them
+    # (WS6 review). Tests that need other boxes override this.
+    client.get_voicemails = AsyncMock(
+        return_value=VoipMsVoicemailsResponse(
+            status="success", voicemails=[VoipMsVoicemail(mailbox="101", name="VM")]
+        )
     )
     service._client = client  # type: ignore[attr-defined]  # test handle
     return service
@@ -60,7 +69,9 @@ def _make_service(
 def _mock_voicemails(
     count: int = 1,
 ) -> VoipMsVoicemailsResponse:
-    vms = [VoipMsVoicemail(mailbox=str(100 + i), name=f"VM {i}") for i in range(count)]
+    # Boxes start at 101: the mailbox the enable tests pass explicitly must be
+    # one of the account's own (WS6 review).
+    vms = [VoipMsVoicemail(mailbox=str(101 + i), name=f"VM {i}") for i in range(count)]
     return VoipMsVoicemailsResponse(status="success", voicemails=vms)
 
 
@@ -162,8 +173,18 @@ class TestEnableControls:
 
         assert result.enabled is True
         assert result.voicemail_id == "101"
-        # Should not call get_voicemails when ID is provided
-        service._client.get_voicemails.assert_not_awaited()
+        # WS6 review: a supplied ID is checked against the account's boxes.
+        service._client.get_voicemails.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_enable_with_unknown_voicemail_is_rejected(self, session):
+        service = _make_service(session)
+        self._mock_sub_resolution(service)
+        service._client.set_did_routing = AsyncMock()
+
+        with pytest.raises(UnknownVoicemailError):
+            await service.enable_controls(did="5551234567", voicemail_id="999")
+        service._client.set_did_routing.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_enable_already_enabled_raises(self, session):

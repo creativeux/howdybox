@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from sqlmodel import Session
 
 from app.models.provider import ProviderAccount
+from app.models.provisioning import ProviderTenancy
 from app.models.snapshot import SnapshotProgress, SnapshotReport
 from app.repositories.protocols import (
     BalanceRepository,
@@ -36,16 +37,23 @@ from app.repositories.protocols import (
 
 
 class ProviderAccessUnavailableError(Exception):
-    """No adapter is registered for a provider slug (→ 503).
+    """Provider access cannot be established for a stored row (→ 503).
 
-    Raised for a stored ``provider_account`` row whose slug no adapter handles;
-    the row is left intact and no default adapter is substituted. The slug is
-    deliberately not part of the HTTP response.
+    Raised for a stored ``provider_account`` row whose slug no adapter handles
+    (the default ``reason``), and by an adapter whose row cannot give access
+    (WS6: an unregistered credential resolver, a credential kind that
+    contradicts the deployment's tenancy, a scope the provider rejects). The
+    row is left intact and nothing is substituted — no default adapter, no
+    other credential, no unscoped access. Neither the slug nor the reason is
+    part of the HTTP response; the reason never carries a credential value.
     """
 
-    def __init__(self, slug: str) -> None:
+    def __init__(
+        self, slug: str, reason: str = "no provider adapter registered"
+    ) -> None:
         self.slug = slug
-        super().__init__(f"no provider adapter registered for {slug!r}")
+        self.reason = reason
+        super().__init__(f"{reason} ({slug!r})")
 
 
 class CapabilityUnavailableError(Exception):
@@ -187,8 +195,22 @@ class ProviderAdapter(ABC):
     capabilities: ProviderCapabilities
 
     @abstractmethod
-    def bind(self, session: Session, account: ProviderAccount) -> BoundProvider:
-        """Access to one stored provider account for one request."""
+    def bind(
+        self,
+        session: Session,
+        account: ProviderAccount,
+        *,
+        tenancy: ProviderTenancy,
+    ) -> BoundProvider:
+        """Access to one stored provider account for one request.
+
+        ``tenancy`` is the deployment's (the active provisioning strategy's).
+        Under ``SHARED`` tenancy the adapter must confine every call to the
+        household's slice of the provider account, and must raise
+        ``ProviderAccessUnavailableError`` rather than bind a row that would
+        give access to the whole account (WS6). How a row's credentials and
+        scope are resolved stays inside the adapter.
+        """
         ...
 
     @abstractmethod
@@ -202,13 +224,21 @@ class ProviderAdapter(ABC):
 
     @abstractmethod
     async def check_connection(
-        self, session: Session, account: ProviderAccount
+        self,
+        session: Session,
+        account: ProviderAccount,
+        *,
+        tenancy: ProviderTenancy,
     ) -> None:
         """Check that a stored row gives working provider access.
 
         Returns nothing; raises the same domain errors as
-        ``verify_connection``. How the row's credentials are resolved (direct
-        or delegated) stays inside the adapter.
+        ``verify_connection`` for a row holding the household's own
+        credentials. A row whose access is resolved for the household (WS6
+        delegated rows) raises ``ProviderAccessUnavailableError`` (→ 503) when
+        that resolution or the household's scope fails — never a credential
+        error the household could act on. How the row's credentials are
+        resolved stays inside the adapter.
         """
         ...
 

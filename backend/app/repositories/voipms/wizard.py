@@ -6,6 +6,14 @@ types, registration status), sub-account create/configure, DID ordering, and
 E911 validate/provision. Absorbs the former stateless ``VoipMsProvisioningRepository``
 translation. Commands raise ``ProviderLookupError`` on generic provider failure;
 ``order_did``/``create_sub_account`` surface specific domain errors.
+
+Scoped (WS6, shared tenancy), the repository adds the household's scope to
+the calls that take one: a line is created for the reseller client (and its
+package, when set); a number is ordered for the session's sub-account and
+connected to the client with the scope's fees (zero when unset) in the same
+``orderDID``; the purchase balance is the client's ledger; and the WS7
+sub-account read-back lists only the client's sub-accounts. Catalog reads and
+calls keyed by an owned identifier are unchanged.
 """
 
 import logging
@@ -35,7 +43,10 @@ from app.repositories.protocols import (
     ProviderWriteUnconfirmedError,
     WizardProviderRepository,
 )
-from app.repositories.voipms.errors import classify_provider_error
+from app.repositories.voipms.errors import (
+    classify_provider_error,
+    raise_if_scope_rejected,
+)
 from app.repositories.voipms.models.diagnostics import (
     VoipMsRegistrationStatusResponse,
     VoipMsServerInfo,
@@ -47,6 +58,7 @@ from app.repositories.voipms.models.wizard import (
     VoipMsStatesResponse,
 )
 from app.repositories.voipms.routing import extract_sub_account_from_routing
+from app.repositories.voipms.scope import ZERO_DID_FEES, VoipMsAccess
 from app.repositories.voipms.write_reliability import (
     create_confirmed,
     read_back_or_unconfirmed,
@@ -66,8 +78,9 @@ _SUB_ACCOUNT_ABSENT_STATUSES = frozenset({"no_account"})
 class VoipMsWizardProviderRepository(WizardProviderRepository):
     """Implements ``WizardProviderRepository`` against VoIP.ms."""
 
-    def __init__(self, client: VoipMsClient, *, owns_client: bool = True) -> None:
-        self._client = client
+    def __init__(self, access: VoipMsAccess, *, owns_client: bool = True) -> None:
+        self._access = access
+        self._client = access.client
         # False when a BoundProvider owns the client (it closes it once).
         self._owns_client = owns_client
 
@@ -77,7 +90,7 @@ class VoipMsWizardProviderRepository(WizardProviderRepository):
     ) -> "VoipMsWizardProviderRepository":
         """Build a repository over a transient client for the given credentials
         (used to validate unsaved credentials during account connection)."""
-        return cls(VoipMsClient(username, password))
+        return cls(VoipMsAccess(VoipMsClient(username, password)))
 
     async def close(self) -> None:
         if self._owns_client:
@@ -95,11 +108,30 @@ class VoipMsWizardProviderRepository(WizardProviderRepository):
         return balance, ip_resp.ip
 
     async def get_balance(self) -> str:
+        client_id = self._access.client_id
         try:
+            if client_id is not None:
+                # The household's ledger, never the operator's funds.
+                reseller = await self._client.get_reseller_balance(client_id)
+                return reseller.balance.get("current_balance", "0.00")
             resp = await self._client.get_balance()
         except Exception as exc:
             _translate(exc)
         return resp.balance.get("current_balance", "0.00")
+
+    async def check_scope(self) -> None:
+        """One scoped read proving the household's scope is usable (delegated
+        rows, WS6): the reseller client's balance. A rejected client id is
+        ``ProviderAccessUnavailableError``; other failures translate as usual.
+        """
+        client_id = self._access.client_id
+        if client_id is None:
+            msg = "check_scope requires scoped access"
+            raise ValueError(msg)
+        try:
+            await self._client.get_reseller_balance(client_id)
+        except Exception as exc:
+            _translate(exc)
 
     async def list_locations(self, country: str) -> list[LocationOption]:
         try:
@@ -183,6 +215,21 @@ class VoipMsWizardProviderRepository(WizardProviderRepository):
         # Never retried: a second orderDID spends money. An indeterminate
         # answer (the live API has returned an empty body on an order that
         # did buy the number) is resolved by reading provider state.
+        scoped: dict[str, str] = {}
+        if self._access.scope is not None:
+            # One call orders the number AND connects it to the household's
+            # reseller client, through the sub-account it is routed to.
+            sub_account = extract_sub_account_from_routing(routing)
+            if not sub_account:
+                msg = "a scoped number order must route to a sub-account"
+                raise ValueError(msg)
+            fees = self._access.scope.did_fees or ZERO_DID_FEES
+            scoped = {
+                "account": sub_account,
+                "monthly": fees.monthly,
+                "setup": fees.setup,
+                "minute": fees.minute,
+            }
         try:
             await self._client.order_did(
                 did=did,
@@ -191,6 +238,7 @@ class VoipMsWizardProviderRepository(WizardProviderRepository):
                 dialtime=dialtime,
                 cnam=cnam,
                 billing_type=billing_type,
+                **scoped,
             )
         except VoipMsIndeterminateError as exc:
             logger.warning(
@@ -237,6 +285,14 @@ class VoipMsWizardProviderRepository(WizardProviderRepository):
         # would let the wizard reset another live line's SIP password.
         before = await snapshot_ids("createSubAccount", self._sub_account_ids)
 
+        scope = self._access.scope
+        if scope is not None:
+            # The line belongs to the household's reseller client (and its
+            # package, when the scope names one).
+            params = {**params, "reseller_client": scope.client_id}
+            if scope.package_id is not None:
+                params["reseller_package"] = scope.package_id
+
         async def create() -> SubAccountCreateResult:
             result = await self._client.create_sub_account(**params)
             return SubAccountCreateResult(id=result.id, account=result.account)
@@ -257,8 +313,15 @@ class VoipMsWizardProviderRepository(WizardProviderRepository):
             _translate(exc)
 
     async def _list_sub_accounts(self) -> list[VoipMsSubAccount]:
+        # Scoped: the household's sub-accounts only, so a same-named
+        # sub-account of another household is never adopted (WS7 read-back).
+        client_id = self._access.client_id
         try:
-            resp = await self._client.get_sub_accounts()
+            resp = (
+                await self._client.get_sub_accounts()
+                if client_id is None
+                else await self._client.get_sub_accounts(account=client_id)
+            )
         except VoipMsError as exc:
             if exc.status in _SUB_ACCOUNT_ABSENT_STATUSES:
                 return []
@@ -388,6 +451,7 @@ def _translate(exc: BaseException) -> NoReturn:
     errors; everything else becomes ``ProviderLookupError``. Provider detail is
     logged server-side only (never surfaced to the client).
     """
+    raise_if_scope_rejected(exc)
     if isinstance(exc, VoipMsError):
         # Log detail server-side; the client only ever sees generic messages.
         if exc.message:

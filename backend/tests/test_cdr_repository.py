@@ -8,6 +8,7 @@ from app.models.cdr import CallDirection, CallDisposition
 from app.repositories.protocols import CallLookupError, CdrRepository
 from app.repositories.voipms.cdr import VoipMsCdrRepository, _cdr_datetime_to_utc
 from app.repositories.voipms.models.cdr import VoipMsCDREntry, VoipMsCDRResponse
+from app.repositories.voipms.scope import VoipMsAccess
 
 
 def _entry(**overrides) -> VoipMsCDREntry:
@@ -37,7 +38,7 @@ def _repo(incoming=None, outgoing=None) -> tuple[VoipMsCdrRepository, AsyncMock]
     client.get_cdr = AsyncMock(
         side_effect=[_resp(incoming or []), _resp(outgoing or [])]
     )
-    return VoipMsCdrRepository(client), client
+    return VoipMsCdrRepository(VoipMsAccess(client)), client
 
 
 class TestCdrDatetimeToUtc:
@@ -155,7 +156,7 @@ class TestFetchCalls:
         client = AsyncMock(spec=VoipMsClient)
         client.get_cdr = AsyncMock(side_effect=exc)
         with pytest.raises(CallLookupError) as ei:
-            await VoipMsCdrRepository(client).fetch_calls(
+            await VoipMsCdrRepository(VoipMsAccess(client)).fetch_calls(
                 date_from="d", date_to="d", did=None
             )
         assert ei.value.kind == kind
@@ -165,14 +166,14 @@ class TestFetchCalls:
         client = AsyncMock(spec=VoipMsClient)
         client.get_cdr = AsyncMock(side_effect=ValueError("boom"))
         with pytest.raises(ValueError):
-            await VoipMsCdrRepository(client).fetch_calls(
+            await VoipMsCdrRepository(VoipMsAccess(client)).fetch_calls(
                 date_from="d", date_to="d", did=None
             )
 
     @pytest.mark.asyncio
     async def test_close_delegates_to_client(self):
         client = AsyncMock(spec=VoipMsClient)
-        await VoipMsCdrRepository(client).close()
+        await VoipMsCdrRepository(VoipMsAccess(client)).close()
         client.close.assert_awaited_once()
 
 

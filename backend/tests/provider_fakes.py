@@ -17,6 +17,7 @@ from sqlmodel import Session
 from app.models.provider import Provider, ProviderAccount
 from app.providers.base import BoundProvider
 from app.repositories.voipms.adapter import VoipMsBoundProvider
+from app.repositories.voipms.scope import VoipMsAccess
 
 
 def fake_provider_account(
@@ -39,7 +40,7 @@ def bound_provider(
     return VoipMsBoundProvider(
         session if session is not None else MagicMock(spec=Session),
         fake_provider_account(provider_account_id),
-        client if client is not None else AsyncMock(),  # type: ignore[arg-type]
+        VoipMsAccess(client if client is not None else AsyncMock()),  # type: ignore[arg-type]
     )
 
 

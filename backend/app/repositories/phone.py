@@ -1,7 +1,7 @@
 import uuid
 from datetime import UTC, datetime
 
-from sqlmodel import Session, col, or_, select
+from sqlmodel import Session, col, select
 
 from app.models.wizard import BillingType, Phone
 
@@ -29,15 +29,16 @@ class PhoneRepository:
     def get_by_sub_account(
         self, sub_account: str, account_id: uuid.UUID
     ) -> Phone | None:
-        """Owned phone whose provider sub-account name or id is ``sub_account``."""
+        """Owned phone whose provider sub-account **name** is ``sub_account``.
+
+        Only the line name is accepted, never the numeric sub-account id: the
+        provider reads a numeric ``getSubAccounts account=`` as a reseller
+        client id, which under shared tenancy names a whole household."""
         if not sub_account:
             return None
         stmt = select(Phone).where(
             Phone.account_id == account_id,
-            or_(
-                Phone.sub_account_name == sub_account,
-                Phone.sub_account_id == sub_account,
-            ),
+            Phone.sub_account_name == sub_account,
         )
         return self._session.exec(stmt).first()
 

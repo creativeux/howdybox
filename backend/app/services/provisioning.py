@@ -53,9 +53,11 @@ class ProvisioningStrategy(Protocol):
         (or ``InsufficientBalanceError``). Called by ``WizardService`` before
         ordering; returning means the purchase may proceed.
 
-        ``balance`` reads the balance of the provider account the purchase is
-        charged to. A ``SHARED`` strategy should not treat it as the
-        household's money: that balance is the operator's.
+        ``balance`` reads the balance the purchase is charged to, through the
+        household's provider access: under ``DEDICATED`` tenancy the
+        household's own provider account; under ``SHARED`` tenancy the
+        household's scoped ledger (WS6; VoIP.ms: its reseller client's
+        balance), never the operator's funds.
         """
         ...
 

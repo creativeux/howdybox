@@ -12,11 +12,12 @@ from app.repositories.voipms.models.diagnostics import (
     VoipMsVoicemail,
     VoipMsVoicemailsResponse,
 )
+from app.repositories.voipms.scope import VoipMsAccess
 
 
 def _repo() -> tuple[VoipMsLineDirectoryRepository, AsyncMock]:
     client = AsyncMock(spec=VoipMsClient)
-    return VoipMsLineDirectoryRepository(client), client
+    return VoipMsLineDirectoryRepository(VoipMsAccess(client)), client
 
 
 def test_conforms_to_protocol():

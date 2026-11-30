@@ -29,6 +29,7 @@ from app.repositories.voipms.models.wizard import (
     VoipMsIPResponse,
     VoipMsOrderDIDResponse,
 )
+from app.repositories.voipms.scope import VoipMsAccess
 from app.repositories.voipms.wizard import VoipMsWizardProviderRepository
 from app.services.wizard import WizardService
 
@@ -69,7 +70,9 @@ def _make_service(session: Session) -> WizardService:
     client = AsyncMock()
     service = WizardService(
         session,
-        provider_factory=lambda aid: VoipMsWizardProviderRepository(client),
+        provider_factory=lambda aid: VoipMsWizardProviderRepository(
+            VoipMsAccess(client)
+        ),
         adapter=VoipMsAdapter(),
     )
     service._client = client  # type: ignore[attr-defined]  # test handle
@@ -138,7 +141,7 @@ class TestConnectAccount:
         with patch.object(
             VoipMsWizardProviderRepository,
             "from_credentials",
-            return_value=VoipMsWizardProviderRepository(mock_client),
+            return_value=VoipMsWizardProviderRepository(VoipMsAccess(mock_client)),
         ):
             result = await service.connect_account(
                 USER_ID, ACCOUNT_ID, "test@example.com", "api_pass"
@@ -169,7 +172,7 @@ class TestConnectAccount:
         with patch.object(
             VoipMsWizardProviderRepository,
             "from_credentials",
-            return_value=VoipMsWizardProviderRepository(mock_client),
+            return_value=VoipMsWizardProviderRepository(VoipMsAccess(mock_client)),
         ):
             result = await service.connect_account(
                 USER_ID, ACCOUNT_ID, "test@example.com", "api_pass"
@@ -191,7 +194,7 @@ class TestPurchaseNumber:
         session.commit()
 
         # Simulate sub-account step completion (now comes before DID purchase)
-        ws = service._wizard_repo.get_active_session(USER_ID)
+        ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
         service._wizard_repo.advance_step(
             ws.id,
             WizardStep.SUB_ACCOUNT,
@@ -218,7 +221,7 @@ class TestPurchaseNumber:
         with patch.object(
             service,
             "_provider_factory",
-            return_value=VoipMsWizardProviderRepository(mock_client),
+            return_value=VoipMsWizardProviderRepository(VoipMsAccess(mock_client)),
         ):
             result = await service.purchase_number(
                 USER_ID,
@@ -255,7 +258,7 @@ class TestPurchaseNumber:
         service = _make_service(session)
         await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.HAS_HARDWARE)
         _connect(service)
-        ws = service._wizard_repo.get_active_session(USER_ID)
+        ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
         service._wizard_repo.advance_step(
             ws.id,
             WizardStep.SUB_ACCOUNT,
@@ -299,12 +302,12 @@ class TestCompleteWizard:
         phone = service._phone_repo.create(
             ACCOUNT_ID, "3035551234", BillingType.PER_MINUTE
         )
-        ws = service._wizard_repo.get_active_session(USER_ID)
+        ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
         service._wizard_repo.update_phone_id(ws.id, phone.id)
         service._wizard_repo.set_current_step(ws.id, WizardStep.TEST_CALL)
         session.commit()
 
-        result = await service.complete_wizard(USER_ID)
+        result = await service.complete_wizard(USER_ID, ACCOUNT_ID)
         assert result.status == PhoneStatus.ACTIVE
         assert result.did == "3035551234"
 
@@ -312,7 +315,7 @@ class TestCompleteWizard:
     async def test_no_session_raises(self, session):
         service = _make_service(session)
         with pytest.raises(NoActiveSessionError):
-            await service.complete_wizard(USER_ID)
+            await service.complete_wizard(USER_ID, ACCOUNT_ID)
 
 
 class TestGetStatus:
@@ -364,7 +367,7 @@ class TestCancelWizard:
 
         _connect(service)
 
-        ws = service._wizard_repo.get_active_session(USER_ID)
+        ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
         service._wizard_repo.advance_step(
             ws.id,
             WizardStep.SUB_ACCOUNT,
@@ -386,7 +389,7 @@ class TestCancelWizard:
         with patch.object(
             service,
             "_provider_factory",
-            return_value=VoipMsWizardProviderRepository(mock_client),
+            return_value=VoipMsWizardProviderRepository(VoipMsAccess(mock_client)),
         ):
             await service.cancel_wizard(USER_ID, ACCOUNT_ID)
 
@@ -399,7 +402,7 @@ class TestCancelWizard:
         service = _make_service(session)
         await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.HAS_HARDWARE)
 
-        ws = service._wizard_repo.get_active_session(USER_ID)
+        ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
         service._wizard_repo.set_current_step(ws.id, WizardStep.DID_PURCHASE)
         session.commit()
 
@@ -412,7 +415,7 @@ class TestCancelWizard:
         service = _make_service(session)
         await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.HAS_HARDWARE)
 
-        ws = service._wizard_repo.get_active_session(USER_ID)
+        ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
         service._wizard_repo.set_current_step(ws.id, WizardStep.ATA_CONFIG)
         session.commit()
 
@@ -434,7 +437,7 @@ class TestCancelWizard:
 
         _connect(service)
 
-        ws = service._wizard_repo.get_active_session(USER_ID)
+        ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
         service._wizard_repo.advance_step(
             ws.id,
             WizardStep.SUB_ACCOUNT,
@@ -458,7 +461,7 @@ class TestCancelWizard:
         with patch.object(
             service,
             "_provider_factory",
-            return_value=VoipMsWizardProviderRepository(mock_client),
+            return_value=VoipMsWizardProviderRepository(VoipMsAccess(mock_client)),
         ):
             await service.cancel_wizard(USER_ID, ACCOUNT_ID)
 
@@ -475,7 +478,7 @@ class TestCancelWizard:
         service = _make_service(session)
         await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.HAS_HARDWARE)
         _connect(service)
-        ws = service._wizard_repo.get_active_session(USER_ID)
+        ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
         service._wizard_repo.advance_step(
             ws.id,
             WizardStep.SUB_ACCOUNT,
@@ -532,7 +535,7 @@ class TestConfigureE911:
         phone = service._phone_repo.create(
             ACCOUNT_ID, "3035551234", BillingType.PER_MINUTE
         )
-        ws = service._wizard_repo.get_active_session(USER_ID)
+        ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
         service._wizard_repo.update_phone_id(ws.id, phone.id)
         service._wizard_repo.set_current_step(ws.id, WizardStep.E911_SETUP)
         session.commit()
@@ -565,7 +568,7 @@ class TestCreateSubAccountRetry:
         service = _make_service(session)
         await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.FULL)
         _connect(service, "u@example.com", "p")
-        ws = service._wizard_repo.get_active_session(USER_ID)
+        ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
         service._wizard_repo.set_current_step(ws.id, WizardStep.SUB_ACCOUNT)
         session.commit()
 

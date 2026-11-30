@@ -53,6 +53,7 @@ from app.repositories.voipms.adapter import VoipMsAdapter
 from app.repositories.voipms.credentials import VoipMsCredentials
 from app.repositories.voipms.models.balance import VoipMsBalanceResponse
 from app.repositories.voipms.models.wizard import VoipMsOrderDIDResponse
+from app.repositories.voipms.scope import VoipMsAccess
 from app.repositories.voipms.wizard import VoipMsWizardProviderRepository
 from app.services.provisioning import (
     BYO_CREDENTIALS_SLUG,
@@ -158,7 +159,9 @@ def _service(
     provider_client = client if client is not None else AsyncMock()
     return WizardService(
         session,
-        provider_factory=lambda aid: VoipMsWizardProviderRepository(provider_client),
+        provider_factory=lambda aid: VoipMsWizardProviderRepository(
+            VoipMsAccess(provider_client)
+        ),
         adapter=VoipMsAdapter(),
         strategy=strategy,
     )
@@ -182,7 +185,7 @@ async def _at_did_purchase(service: WizardService, session: Session) -> None:
     """Start a wizard, connect the account and stop at the purchase step."""
     await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.HAS_HARDWARE)
     _seed_row(session, ACCOUNT_ID)
-    ws = service._wizard_repo.get_active_session(USER_ID)
+    ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
     assert ws is not None
     service._wizard_repo.advance_step(
         ws.id,
@@ -353,7 +356,7 @@ async def test_vetoing_shared_strategy_attempts_no_purchase(
     # Core never consults the (operator's) balance for a SHARED strategy.
     client.get_balance.assert_not_awaited()
     assert service._phone_repo.get_by_account(ACCOUNT_ID) == []
-    ws = service._wizard_repo.get_active_session(USER_ID)
+    ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
     assert ws is not None and ws.current_step == WizardStep.DID_PURCHASE
 
 
@@ -563,7 +566,7 @@ async def test_complete_account_connection_retry_does_not_rewind(
     assert check.await_count == 1
 
     # The household moves on (the sub-account exists by DID purchase).
-    ws = service._wizard_repo.get_active_session(USER_ID)
+    ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
     assert ws is not None
     sub_account = {"sub_account_name": "kitchen_100000", "sub_account_id": "555"}
     if past_step == WizardStep.DID_PURCHASE:
@@ -582,7 +585,7 @@ async def test_complete_account_connection_retry_does_not_rewind(
     )
     if past_step == WizardStep.DID_PURCHASE:
         assert retry.step_data[WizardStep.SUB_ACCOUNT] == sub_account
-    ws = service._wizard_repo.get_active_session(USER_ID)
+    ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
     assert ws is not None and ws.current_step == past_step
     assert check.await_count == 1  # no second verification
     client.create_sub_account.assert_not_awaited()
@@ -618,7 +621,7 @@ async def test_complete_account_connection_unowned_row_is_not_found(
             await service.complete_account_connection(USER_ID, ACCOUNT_ID, row_id)
 
     check.assert_not_awaited()  # no provider call for a row we do not own
-    ws = service._wizard_repo.get_active_session(USER_ID)
+    ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
     assert ws is not None and ws.current_step == WizardStep.ACCOUNT_CONNECTION
 
 
@@ -634,7 +637,7 @@ async def test_complete_account_connection_failed_verification_does_not_advance(
     with pytest.raises(InvalidCredentialsError):
         await service.complete_account_connection(USER_ID, ACCOUNT_ID, row.id)
 
-    ws = service._wizard_repo.get_active_session(USER_ID)
+    ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
     assert ws is not None and ws.current_step == WizardStep.ACCOUNT_CONNECTION
 
 
@@ -721,7 +724,9 @@ def managed_http(
 def _start(engine: Engine) -> None:
     with Session(engine) as s:
         seeder = _service(s, strategy=ByoCredentialsStrategy())
-        seeder._wizard_repo.create_session(TEST_USER_ID, WizardPath.FULL)
+        seeder._wizard_repo.create_session(
+            TEST_USER_ID, TEST_ACCOUNT_ID, WizardPath.FULL
+        )
         s.commit()
 
 
@@ -807,7 +812,7 @@ async def test_open_wizard_service_builds_provider_lazily_and_closes_once(
     bound = MagicMock()
     bound.close = AsyncMock()
     bound.provisioning.return_value = VoipMsWizardProviderRepository(
-        AsyncMock(), owns_client=False
+        VoipMsAccess(AsyncMock()), owns_client=False
     )
     with patch("app.dependencies.get_provider", return_value=bound) as get:
         async with open_wizard_service(session) as service:
@@ -825,7 +830,7 @@ async def test_open_wizard_service_closes_on_error_and_does_not_map(
     bound = MagicMock()
     bound.close = AsyncMock()
     bound.provisioning.return_value = VoipMsWizardProviderRepository(
-        AsyncMock(), owns_client=False
+        VoipMsAccess(AsyncMock()), owns_client=False
     )
     with (
         patch("app.dependencies.get_provider", return_value=bound),

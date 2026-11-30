@@ -30,12 +30,13 @@ from app.repositories.voipms.models.wizard import (
     VoipMsState,
     VoipMsStatesResponse,
 )
+from app.repositories.voipms.scope import VoipMsAccess
 from app.repositories.voipms.wizard import VoipMsWizardProviderRepository
 
 
 def _repo() -> tuple[VoipMsWizardProviderRepository, AsyncMock]:
     client = AsyncMock(spec=VoipMsClient)
-    return VoipMsWizardProviderRepository(client), client
+    return VoipMsWizardProviderRepository(VoipMsAccess(client)), client
 
 
 def test_conforms_to_protocol():

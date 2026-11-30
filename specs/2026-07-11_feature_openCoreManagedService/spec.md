@@ -615,9 +615,13 @@ results go through the same normalization as `getCDR`
 (`repositories/voipms/cdr.py::_cdr_datetime_to_utc`); `CallRecord.date` stays
 UTC. `getCDR`'s `timezone=0` is known to mean "UTC plus US-Eastern DST", not
 true UTC. Whether `getResellerCDR` shares that quirk is **unverified** and must
-be established before WS6 merges by a controlled call and a future-dated-row
-check against a real shared account — not assumed from the docs, and not
-inferred from a relative "N minutes ago" reading.
+be established **before shared tenancy is used in production** by a controlled
+call and a future-dated-row check against a real shared account — not assumed
+from the docs, and not inferred from a relative "N minutes ago" reading.
+*(Amended 2026-11-30 at WS6 review, pending owner confirmation: the gate was
+"before WS6 merges". OSS registers no credential resolver, so `SHARED`
+tenancy — and with it `getResellerCDR` — is unreachable without the private
+extension; merging WS6 cannot expose the unverified path.)*
 
 The time-condition filter applies in **both** tenancies: it is correct for
 self-host too and removes an over-read.
@@ -1137,7 +1141,7 @@ code again within the same package.
 | `ProviderTenancy` + `ProvisioningStrategy.authorize_purchase` + `PurchaseRequest` | `app/services/provisioning.py` (`ProviderTenancy`, `PurchaseRequest` defined in `app/models/provisioning.py`) | same |
 | `WizardService.complete_account_connection` | `app/services/wizard.py` | same |
 | `open_wizard_service(session)` (async context manager: the public way to obtain a `WizardService` outside core's router; no HTTP mapping, closes provider access) | `app/dependencies.py` | same (added by WS3 review) |
-| `PurchaseRequest.monthly_cost` / `setup_cost` | `app/models/provisioning.py` | **provisional** — `None` until WS6 `DidFees`; strategies must not base money decisions on them |
+| `PurchaseRequest.monthly_cost` / `setup_cost` | `app/models/provisioning.py` | **provisional** — remain `None` after WS6: per-number fees live in the household's `VoipMsScope.did_fees`, which the strategy wrote and services never see; strategies must not base money decisions on these fields |
 | `ProviderAccountRepository` write path + `VoipMsDirectCredentials` / `VoipMsDelegatedCredentials` | existing + WS6 | same |
 | `VoipMsScope` / `DidFees` | `app/repositories/voipms/scope.py` | same |
 | `CredentialResolver` + `register_credential_resolver` | `app/providers/credentials.py` | same |
@@ -1226,3 +1230,9 @@ onboarding UX, per-tenant rate limiting, marketing site.
   speculative: the adapter `routers()` hook, the enforcement-mode and balance
   capabilities, and capabilities on the edition endpoint. WS8b reduced from a
   design to a direction plus ten constraints, and now requires its own spec.
+- **2026-11-30, WS6 review (pending owner confirmation)** — WS6 "Call-history
+  timestamps": the `getResellerCDR` timezone check is a gate on using shared
+  tenancy in production, not on merging WS6 (OSS registers no resolver, so
+  `SHARED` is unreachable without the private extension). Contracts table:
+  `PurchaseRequest` fee fields stay `None` after WS6; per-number fees are the
+  household's `VoipMsScope.did_fees`.
