@@ -1,9 +1,6 @@
 # Security Policy
 
-> **DRAFT: pending owner review.** Before this notice is removed, private
-> vulnerability reporting must be turned on for this repository (Settings →
-> Code security → Private vulnerability reporting). The reporting channel
-> below does not work until it is.
+> **DRAFT: pending owner review.**
 
 HowdyBox manages home phone lines used by children, including parental
 controls, provider credentials, and call records, so security reports are

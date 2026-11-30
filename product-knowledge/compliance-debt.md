@@ -41,7 +41,7 @@ Tracks architectural decisions that defer compliance requirements. Each entry mu
 - **Status**: Open
 - **Phase**: Boilerplate scaffold
 - **What**: No mechanism for data expiry, user data export, or account deletion.
-- **Why**: No data to retain or delete yet.
+- **Why**: Deferred from the scaffold; call data is now stored (diagnostic snapshots, see CD-020), so this is no longer theoretical.
 - **Affects**: COPPA (parental deletion rights), FERPA (access/amendment rights), SOC 2 (data lifecycle)
 - **Remediation**: Design retention policies for call logs, contacts, and account data. Implement hard-delete capability for account removal. Add data export endpoint.
 - **Priority**: P2 — must fix before paid users
@@ -163,3 +163,12 @@ Tracks architectural decisions that defer compliance requirements. Each entry mu
 - **Affects**: Data minimization (COPPA, SOC 2 privacy criteria); also a cost that grows with the number of households.
 - **Remediation**: Keep the WS6 filter as the boundary (with tests that other households' entries never reach a response or log). Future: caching, or a provider-side scoped alternative if one becomes available.
 - **Priority**: P3 — bounded by the WS6 filter; revisit as household count grows
+
+## CD-020: Diagnostic snapshots keep raw call records indefinitely
+- **Status**: Open
+- **Phase**: VoIP diagnostic tool (`specs/2026-03-05_feature_voipDiagnostic/`); logged 2026-11-30 from the PR #41 review
+- **What**: `DiagnosticSnapshot.raw_data` (`backend/app/models/snapshot.py`) stores the provider responses captured for a snapshot, including inbound call records (`cdr_inbound`: caller numbers, times, durations), in Postgres with no expiry. Allowed contacts (names and numbers) are also stored for as long as the household keeps them.
+- **Why**: Snapshots are useful for debugging line problems after the fact; no retention rule was set when the tool was built.
+- **Affects**: COPPA (data minimization, retention limits for data about children), SOC 2 (data lifecycle)
+- **Remediation**: Set a retention period for snapshots (or drop call records from stored snapshots) and enforce it with a scheduled cleanup; include snapshots in the CD-005 export and deletion design.
+- **Priority**: P1 before a managed launch; P2 for self-host
