@@ -1,6 +1,6 @@
 <!--
 GLaDOS-MANAGED DOCUMENT
-Last Updated: 2026-03-04 (revised with competitive positioning)
+Last Updated: 2026-11-30 (two-track privacy stance drafted, openCoreManagedService WS5; pending owner review)
 To modify: Edit this file directly. GLaDOS will read the current state before making future updates.
 -->
 
@@ -40,7 +40,14 @@ A management application that wraps the VoIP.ms API to provide a simple, guided 
 
 6. **No vendor lock-in**: Standard hardware (Grandstream ATA, any analog phone) and an open VoIP provider. Nothing becomes e-waste if a company shuts down or changes terms. Parents own the stack.
 
-7. **Privacy by architecture**: Calls flow directly through VoIP.ms infrastructure. No intermediary collecting voice audio from children's calls or building profiles on minors.
+7. **Privacy by architecture, on two tracks**:
+   <!-- DRAFT (2026-11-30, openCoreManagedService WS5): pending owner review. Replaces the earlier implicit "no intermediary" framing. -->
+   > _Draft, pending owner review._
+
+   Calls never pass through HowdyBox, and HowdyBox does not build profiles on minors. What differs between the two ways to run it is who holds the VoIP.ms account:
+
+   - **Self-hosted**: your infrastructure, your own VoIP.ms account, no third party. HowdyBox is software you run; no one but you and your VoIP.ms account sees your configuration or call records.
+   - **Managed service**: HowdyBox is the VoIP.ms account holder and runs the software for you, so it necessarily holds your line's telephony configuration and call metadata. In exchange it commits to: no recording of call audio and no call audio passing through HowdyBox systems (calls flow between your phone and VoIP.ms); keeping only the minimum call metadata needed to run the service; and letting you export and delete your data. Retention limits, export and deletion are not implemented yet; they are tracked in `compliance-debt.md` (CD-005, CD-020) and must be in place before the managed service launches.
 
 8. **Guided setup**: What currently takes days of research and technical configuration becomes a streamlined, step-by-step process that a non-technical parent can complete.
 

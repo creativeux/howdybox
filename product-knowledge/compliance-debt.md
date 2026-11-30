@@ -41,7 +41,7 @@ Tracks architectural decisions that defer compliance requirements. Each entry mu
 - **Status**: Open
 - **Phase**: Boilerplate scaffold
 - **What**: No mechanism for data expiry, user data export, or account deletion.
-- **Why**: No data to retain or delete yet.
+- **Why**: Deferred from the scaffold; call data is now stored (diagnostic snapshots, see CD-020), so this is no longer theoretical.
 - **Affects**: COPPA (parental deletion rights), FERPA (access/amendment rights), SOC 2 (data lifecycle)
 - **Remediation**: Design retention policies for call logs, contacts, and account data. Implement hard-delete capability for account removal. Add data export endpoint.
 - **Priority**: P2 — must fix before paid users
@@ -126,3 +126,49 @@ Tracks architectural decisions that defer compliance requirements. Each entry mu
 - **Affects**: SOC 2 (confidentiality), NIST (credential handling), COPPA/FERPA (PII minimization in logs)
 - **Remediation (done)**: `_call` now converts `HTTPStatusError` to a credential-free `VoipMsError` at the source (`from None`); the wizard branch logs the detail server-side and returns a generic message; the DEBUG log records only the status code. Regression test `test_http_error_does_not_leak_credentials` asserts the secret never appears in the raised error.
 - **Priority**: P1 — resolved.
+
+## CD-016: Single global encryption key for all tenants' provider credentials
+- **Status**: Open
+- **Phase**: Open-core managed service (`specs/2026-07-11_feature_openCoreManagedService/`, WS5)
+- **What**: Every `provider_account.encrypted_credentials` row is encrypted with the one deployment-wide Fernet `ENCRYPTION_KEY`. There are no per-tenant (per-account) keys, so a leak of that key exposes every account's stored credentials at once, and one household's credentials cannot be revoked cryptographically on their own.
+- **Why**: Acceptable for self-hosted deployments, which hold one household. Per-tenant keys (envelope encryption with a KMS) add infrastructure that the open-core work does not need.
+- **Affects**: SOC 2 (encryption, key management), NIST (SC-12, SC-28), COPPA (protection of data about children)
+- **Remediation**: Envelope encryption: a data key per account, wrapped by a key held in a managed KMS/secrets manager; key rotation and re-wrap procedure. Builds on CD-002 (move `ENCRYPTION_KEY` out of `.env`). Note this does **not** mitigate CD-018: delegated rows under shared tenancy hold no secret.
+- **Priority**: P2 — deferred; priority raised by the managed-service launch (must fix before a hosted multi-tenant deployment holds per-household credentials)
+
+## CD-017: No managed-service DPA, terms of service, or privacy policy
+- **Status**: Open
+- **Phase**: Open-core managed service (`specs/2026-07-11_feature_openCoreManagedService/`, WS5)
+- **What**: A managed deployment makes HowdyBox the provider account holder and the operator holding households' telephony configuration and call metadata for phones used by children. There is no data processing agreement, terms of service, or privacy policy covering that role, and the privacy commitments in `MISSION.md` (no call audio, minimal metadata retention, data export) are not yet written down as binding terms.
+- **Why**: Legal documents belong to the managed-service launch, which is tracked outside this repository.
+- **Affects**: COPPA (parental notice, consent, access and deletion), FERPA (scope statement), SOC 2 (privacy criteria)
+- **Remediation**: Draft, legally review, and publish a DPA, ToS, and privacy policy as part of the managed-service launch work (private repository). They must match the two-track stance in `MISSION.md` and the COPPA/FERPA posture in `philosophies/compliance-awareness.md`, and depend on CD-005 (retention, deletion, export) being implemented.
+- **Priority**: P1 — must exist before the managed service accepts any household
+
+## CD-018: Shared provider credential reaches every household under shared tenancy
+- **Status**: Open (partially mitigated by design)
+- **Phase**: Open-core managed service (`specs/2026-07-11_feature_openCoreManagedService/`, WS5/WS6; added to the spec 2026-11-29)
+- **What**: Under `shared` provider tenancy one provider API credential serves the whole deployment, so it reaches every household's telephony configuration (DIDs, filters, time conditions, sub-accounts) and call metadata. The provider enforces no boundary between households; HowdyBox is the only isolation boundary. Per-tenant encryption keys (CD-016) do not mitigate this: `delegated` credential rows hold no secret, only a resolver name and the household's scope.
+- **Why**: A reseller-style provider account has one API credential by construction.
+- **Affects**: SOC 2 (logical access, least privilege), NIST (AC-6, IA-5, AU family), COPPA (protection of data about children)
+- **Mitigations in scope of the spec**: WS1 (account-scoped per-DID tables, ownership hard-fail) and WS6 (provider-scope checks on every provider read and write) as the isolation boundary; the deployment credential held outside the database (environment or secret store), rotated in one place.
+- **Remediation (deferred)**: A documented rotation procedure for the deployment credential, and an access audit trail recording each use of it (which account, which operation), building on CD-003.
+- **Priority**: P1 — rotation procedure and audit trail must exist before a shared-tenancy deployment holds real households
+
+## CD-019: Unscoped time-condition read under shared tenancy
+- **Status**: Open (accepted, bounded)
+- **Phase**: Open-core managed service (`specs/2026-07-11_feature_openCoreManagedService/`, WS6 "Known limits"; added to the spec 2026-11-29)
+- **What**: The provider's time-condition listing (`getTimeConditions`) cannot be scoped to one household, so under shared tenancy each use reads the whole deployment's time conditions and HowdyBox filters them to the household afterwards. Other households' entries are held in memory for that request only, never returned and never logged.
+- **Why**: Provider API limitation; no scoped alternative exists.
+- **Affects**: Data minimization (COPPA, SOC 2 privacy criteria); also a cost that grows with the number of households.
+- **Remediation**: Keep the WS6 filter as the boundary (with tests that other households' entries never reach a response or log). Future: caching, or a provider-side scoped alternative if one becomes available.
+- **Priority**: P3 — bounded by the WS6 filter; revisit as household count grows
+
+## CD-020: Diagnostic snapshots keep raw call records indefinitely
+- **Status**: Open
+- **Phase**: VoIP diagnostic tool (`specs/2026-03-05_feature_voipDiagnostic/`); logged 2026-11-30 from the PR #41 review
+- **What**: `DiagnosticSnapshot.raw_data` (`backend/app/models/snapshot.py`) stores the provider responses captured for a snapshot, including inbound call records (`cdr_inbound`: caller numbers, times, durations), in Postgres with no expiry. Allowed contacts (names and numbers) are also stored for as long as the household keeps them.
+- **Why**: Snapshots are useful for debugging line problems after the fact; no retention rule was set when the tool was built.
+- **Affects**: COPPA (data minimization, retention limits for data about children), SOC 2 (data lifecycle)
+- **Remediation**: Set a retention period for snapshots (or drop call records from stored snapshots) and enforce it with a scheduled cleanup; include snapshots in the CD-005 export and deletion design.
+- **Priority**: P1 before a managed launch; P2 for self-host
