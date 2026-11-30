@@ -9,6 +9,10 @@ from sqlmodel import Session, SQLModel, create_engine
 from app.clients.voipms import VoipMsError
 from app.db import get_session
 from app.main import app
+from app.repositories.voipms.models.diagnostics import (
+    VoipMsDIDInfo,
+    VoipMsDIDsInfoResponse,
+)
 from tests.provider_fakes import patch_get_provider
 
 client = TestClient(app)
@@ -40,12 +44,17 @@ def mock_client():
 
 class TestListDIDs:
     def test_200(self, mock_client):
-        did_obj = AsyncMock()
-        did_obj.did = "5551234567"
-        did_obj.description = "Home Phone"
-        did_obj.routing = "account:100000_home"
-        resp_obj = AsyncMock()
-        resp_obj.dids = [did_obj]
+        resp_obj = VoipMsDIDsInfoResponse(
+            status="success",
+            dids=[
+                VoipMsDIDInfo(
+                    did="5551234567",
+                    description="Home Phone",
+                    routing="account:100000_home",
+                    reseller_account="0",
+                )
+            ],
+        )
         mock_client.get_dids_info = AsyncMock(return_value=resp_obj)
 
         resp = client.get("/api/v1/account/dids")
@@ -55,9 +64,26 @@ class TestListDIDs:
         assert data[0]["did"] == "5551234567"
         assert data[0]["description"] == "Home Phone"
 
+    def test_skips_numbers_assigned_to_a_reseller_client(self, mock_client):
+        # Dedicated tenancy: a number assigned to a reseller client's
+        # sub-account belongs to that client, so it is neither listed nor
+        # adopted. Unassigned numbers ("0" or absent) are listed.
+        resp_obj = VoipMsDIDsInfoResponse(
+            status="success",
+            dids=[
+                VoipMsDIDInfo(did="5551230001", reseller_account="0"),
+                VoipMsDIDInfo(did="5551230002", reseller_account="100000_client"),
+                VoipMsDIDInfo(did="5551230003"),
+            ],
+        )
+        mock_client.get_dids_info = AsyncMock(return_value=resp_obj)
+
+        resp = client.get("/api/v1/account/dids")
+        assert resp.status_code == 200
+        assert [d["did"] for d in resp.json()] == ["5551230001", "5551230003"]
+
     def test_empty(self, mock_client):
-        resp_obj = AsyncMock()
-        resp_obj.dids = []
+        resp_obj = VoipMsDIDsInfoResponse(status="success", dids=[])
         mock_client.get_dids_info = AsyncMock(return_value=resp_obj)
 
         resp = client.get("/api/v1/account/dids")
@@ -81,8 +107,7 @@ class TestListDIDs:
         assert resp.status_code == 504
 
     def test_client_closed(self, mock_client):
-        resp_obj = AsyncMock()
-        resp_obj.dids = []
+        resp_obj = VoipMsDIDsInfoResponse(status="success", dids=[])
         mock_client.get_dids_info = AsyncMock(return_value=resp_obj)
 
         client.get("/api/v1/account/dids")

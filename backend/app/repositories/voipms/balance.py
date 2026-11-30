@@ -14,7 +14,10 @@ from app.repositories.protocols import (
     BalanceRepository,
     ProviderLookupError,
 )
-from app.repositories.voipms.errors import classify_scoped_error
+from app.repositories.voipms.errors import (
+    classify_scoped_error,
+    describe_provider_error,
+)
 from app.repositories.voipms.models.balance import (
     VoipMsBalanceResponse,
     VoipMsResellerBalanceResponse,
@@ -46,7 +49,7 @@ class VoipMsBalanceRepository(BalanceRepository):
         except Exception as exc:
             kind = classify_scoped_error(exc)
             if kind is not None:
-                raise ProviderLookupError(kind) from exc
+                raise ProviderLookupError(kind, describe_provider_error(exc)) from exc
             raise
         if isinstance(raw, VoipMsResellerBalanceResponse):
             return self._reseller_to_domain(raw)

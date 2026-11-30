@@ -199,12 +199,17 @@ async def fix_registration_interval(
                 504, detail="Request timed out. Please try again."
             ) from exc
         if exc.kind == "unreachable":
-            logger.error("VoIP.ms connection failure during remediation", exc_info=True)
+            logger.error(
+                "VoIP.ms connection failure during remediation (%s)",
+                exc.detail or exc.kind,
+            )
             raise HTTPException(
                 502,
                 detail="Unable to reach phone service. Please try again later.",
             ) from exc
-        logger.error("VoIP.ms API error during remediation", exc_info=True)
+        logger.error(
+            "VoIP.ms API error during remediation (%s)", exc.detail or exc.kind
+        )
         raise HTTPException(  # upstream
             502, detail="Unable to update registration interval"
         ) from exc

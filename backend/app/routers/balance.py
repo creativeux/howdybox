@@ -31,11 +31,17 @@ async def get_balance(
                 504, detail="Balance request timed out. Please try again."
             ) from exc
         if exc.kind == "unreachable":
-            logger.error("VoIP.ms connection failure while fetching balance")
+            logger.error(
+                "VoIP.ms connection failure while fetching balance (%s)",
+                exc.detail or exc.kind,
+            )
             raise HTTPException(
                 502,
                 detail="Unable to reach phone service. Please try again later.",
             ) from exc
+        logger.error(
+            "VoIP.ms API error while fetching balance (%s)", exc.detail or exc.kind
+        )
         raise HTTPException(  # upstream
             502, detail="Unable to retrieve account balance"
         ) from exc

@@ -41,6 +41,9 @@ class VoipMsError(Exception):
     def __init__(self, status: str, message: str = ""):
         self.status = status
         self.message = message
+        # The API method that failed, stamped by ``VoipMsTransport.call`` for
+        # diagnostics. Never carries parameters or credentials.
+        self.method = ""
         super().__init__(f"VoIP.ms API error: {status} {message}".strip())
 
 
@@ -97,6 +100,14 @@ class VoipMsTransport:
         return "VoipMsTransport()"
 
     async def call(self, method: str, **params: str) -> dict[str, Any]:
+        try:
+            return await self._call(method, **params)
+        except VoipMsError as exc:
+            if not exc.method:
+                exc.method = method
+            raise
+
+    async def _call(self, method: str, **params: str) -> dict[str, Any]:
         params_with_auth = {
             "api_username": self._username,
             "api_password": self._password,

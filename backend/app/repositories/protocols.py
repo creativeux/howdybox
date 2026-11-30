@@ -46,8 +46,11 @@ class ProviderLookupError(Exception):
     exceptions) so they never cross into a service or router as provider types.
     """
 
-    def __init__(self, kind: ProviderErrorKind) -> None:
+    def __init__(self, kind: ProviderErrorKind, detail: str = "") -> None:
         self.kind = kind
+        # Short, safe diagnostic from the adapter (for logs only, never shown
+        # to users), e.g. ``"setCallerIDFiltering: invalid_did"``.
+        self.detail = detail
         super().__init__(f"provider lookup failed: {kind}")
 
 

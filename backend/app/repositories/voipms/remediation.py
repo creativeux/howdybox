@@ -12,7 +12,10 @@ from app.repositories.protocols import (
     ProviderLookupError,
     RemediationRepository,
 )
-from app.repositories.voipms.errors import classify_scoped_error
+from app.repositories.voipms.errors import (
+    classify_scoped_error,
+    describe_provider_error,
+)
 from app.repositories.voipms.scope import VoipMsAccess
 from app.repositories.voipms.write_reliability import retry_once_if_indeterminate
 
@@ -98,5 +101,5 @@ class VoipMsRemediationRepository(RemediationRepository):
     def _raise_domain(exc: BaseException) -> NoReturn:
         kind = classify_scoped_error(exc)
         if kind is not None:
-            raise ProviderLookupError(kind) from exc
+            raise ProviderLookupError(kind, describe_provider_error(exc)) from exc
         raise exc

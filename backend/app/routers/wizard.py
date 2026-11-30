@@ -88,11 +88,14 @@ async def _wizard_service(
                     detail="VoIP.ms request timed out. Please try again.",
                 ) from exc
             if exc.kind == "unreachable":
-                logger.error("VoIP.ms connection failure in wizard")
+                logger.error(
+                    "VoIP.ms connection failure in wizard (%s)", exc.detail or exc.kind
+                )
                 raise HTTPException(
                     502,
                     detail="Unable to reach VoIP.ms. Please try again later.",
                 ) from exc
+            logger.error("VoIP.ms API error in wizard (%s)", exc.detail or exc.kind)
             raise HTTPException(  # upstream
                 502,
                 detail="A VoIP.ms error occurred. Please try again.",

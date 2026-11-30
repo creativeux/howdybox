@@ -30,7 +30,10 @@ from app.repositories.protocols import (
     ProviderWriteUnconfirmedError,
     SubAccountConfig,
 )
-from app.repositories.voipms.errors import classify_scoped_error
+from app.repositories.voipms.errors import (
+    classify_scoped_error,
+    describe_provider_error,
+)
 from app.repositories.voipms.line_directory import owned_voicemails
 from app.repositories.voipms.models.diagnostics import (
     VoipMsCallerIDFilter,
@@ -402,5 +405,5 @@ class VoipMsParentalControlsRepository(ParentalControlsProviderRepository):
 def _translate(exc: BaseException) -> NoReturn:
     kind = classify_scoped_error(exc)
     if kind is not None:
-        raise ProviderLookupError(kind) from exc
+        raise ProviderLookupError(kind, describe_provider_error(exc)) from exc
     raise exc

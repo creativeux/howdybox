@@ -16,6 +16,24 @@ from app.providers.base import ProviderAccessUnavailableError
 from app.repositories.protocols import ProviderErrorKind
 
 
+def describe_provider_error(exc: BaseException) -> str:
+    """``"<method>: <status>"`` for the VoIP.ms error behind ``exc``, for logs.
+
+    Walks the cause chain. Only the API method name and VoIP.ms's status code
+    are used: never parameters, messages or credentials. Empty when no VoIP.ms
+    error is found.
+    """
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, VoipMsError):
+            method = current.method or "unknown method"
+            return f"{method}: {current.status}"
+        current = current.__cause__ or current.__context__
+    return ""
+
+
 def classify_provider_error(exc: BaseException) -> ProviderErrorKind | None:
     """Map a VoIP.ms failure to a HowdyBox ``ProviderErrorKind``.
 

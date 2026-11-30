@@ -60,17 +60,27 @@ async def parental_controls_service(
         yield service
     except ProviderLookupError as exc:
         if exc.kind == "timeout":
+            logger.warning(
+                "VoIP.ms timed out configuring phone restrictions (%s)",
+                exc.detail or exc.kind,
+            )
             raise HTTPException(
                 504,
                 detail="Phone service request timed out. Please try again.",
             ) from exc
         if exc.kind == "unreachable":
-            logger.error("VoIP.ms connection failure configuring phone restrictions")
+            logger.error(
+                "VoIP.ms connection failure configuring phone restrictions (%s)",
+                exc.detail or exc.kind,
+            )
             raise HTTPException(
                 502,
                 detail="Unable to reach phone service. Please try again later.",
             ) from exc
-        logger.error("VoIP.ms API error configuring phone restrictions")
+        logger.error(
+            "VoIP.ms API error configuring phone restrictions (%s)",
+            exc.detail or exc.kind,
+        )
         raise HTTPException(  # upstream
             502, detail="Unable to configure phone restrictions"
         ) from exc
@@ -105,12 +115,18 @@ async def line_directory_service(
                 detail="Phone service request timed out. Please try again.",
             ) from exc
         if exc.kind == "unreachable":
-            logger.error("VoIP.ms connection failure while listing account directory")
+            logger.error(
+                "VoIP.ms connection failure while listing account directory (%s)",
+                exc.detail or exc.kind,
+            )
             raise HTTPException(
                 502,
                 detail="Unable to reach phone service. Please try again later.",
             ) from exc
-        logger.error("VoIP.ms API error while listing account directory")
+        logger.error(
+            "VoIP.ms API error while listing account directory (%s)",
+            exc.detail or exc.kind,
+        )
         raise HTTPException(  # upstream
             502, detail="Unable to retrieve account information"
         ) from exc

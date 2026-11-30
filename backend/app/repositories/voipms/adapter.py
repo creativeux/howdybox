@@ -263,8 +263,10 @@ class VoipMsAdapter(ProviderAdapter):
             async with httpx.AsyncClient(timeout=_PING_TIMEOUT_SECONDS) as http:
                 resp = await http.head(BASE_URL)
                 resp.raise_for_status()
-        except (httpx.HTTPError, httpx.TimeoutException):
-            logger.warning("VoIP.ms reachability check failed", exc_info=True)
+        except (httpx.HTTPError, httpx.TimeoutException) as exc:
+            # One line, no traceback: a slow first connection after start-up
+            # is routine and the health check reports it anyway.
+            logger.warning("VoIP.ms reachability check failed (%s)", type(exc).__name__)
             return False
         return True
 

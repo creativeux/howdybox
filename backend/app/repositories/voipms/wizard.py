@@ -45,6 +45,7 @@ from app.repositories.protocols import (
 )
 from app.repositories.voipms.errors import (
     classify_provider_error,
+    describe_provider_error,
     raise_if_scope_rejected,
 )
 from app.repositories.voipms.models.diagnostics import (
@@ -464,5 +465,5 @@ def _translate(exc: BaseException) -> NoReturn:
             raise E911NotActivatableError() from exc
     kind = classify_provider_error(exc)
     if kind is not None:
-        raise ProviderLookupError(kind) from exc
+        raise ProviderLookupError(kind, describe_provider_error(exc)) from exc
     raise exc

@@ -114,7 +114,10 @@ def _safe_seconds(entry: VoipMsCDREntry) -> int:
 
 
 def _map_disposition(raw: str) -> CallDisposition:
-    mapped = DISPOSITION_MAP.get(raw.upper())
+    # VoIP.ms has sent both "NOANSWER" and "NO ANSWER"; compare without
+    # spaces, underscores or hyphens.
+    key = re.sub(r"[\s_-]+", "", raw).upper()
+    mapped = DISPOSITION_MAP.get(key)
     if mapped is None:
         logger.warning("Unknown CDR disposition '%s', defaulting to FAILED", raw)
         return CallDisposition.FAILED
