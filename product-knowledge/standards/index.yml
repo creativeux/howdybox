@@ -18,5 +18,5 @@ standards:
     scope: [backend]
     severity: must
   - file: extension-architecture.md
-    scope: [backend, api]
+    scope: [backend, api, frontend]
     severity: must

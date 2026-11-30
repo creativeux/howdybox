@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { RegistrationStatus } from "../api/generated/models";
 import { useDiagnostics } from "../hooks/useDiagnostics";
+import { useEditionContext } from "../hooks/useEditionContext";
 import type { RoutingMode } from "../types/diagnostics";
 
 type DotColor = "green" | "red" | "yellow";
@@ -111,6 +112,8 @@ function overallHealth(data: {
 
 export function DiagnosticsCard({ did }: { did?: string }) {
   const { data, isLoading, isError, refetch } = useDiagnostics(did);
+  // The full diagnostic is a whole-account snapshot: dedicated tenancy only.
+  const { isDedicatedTenancy } = useEditionContext();
 
   const health: DotColor = data ? overallHealth(data) : "yellow";
 
@@ -390,25 +393,27 @@ export function DiagnosticsCard({ did }: { did?: string }) {
           </svg>
           Refresh
         </button>
-        <Link
-          to="/diagnostic?trigger=true"
-          className="inline-flex items-center gap-1 text-xs font-semibold text-[#2c2316] transition-colors hover:text-[#c27d0e]"
-        >
-          Full Diagnostic
-          <svg
-            className="h-3 w-3"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            strokeWidth={2.5}
+        {isDedicatedTenancy && (
+          <Link
+            to="/diagnostic?trigger=true"
+            className="inline-flex items-center gap-1 text-xs font-semibold text-[#2c2316] transition-colors hover:text-[#c27d0e]"
           >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3"
-            />
-          </svg>
-        </Link>
+            Full Diagnostic
+            <svg
+              className="h-3 w-3"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth={2.5}
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3"
+              />
+            </svg>
+          </Link>
+        )}
       </div>
     </div>
   );

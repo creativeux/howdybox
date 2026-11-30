@@ -6,7 +6,9 @@ import {
   AuthContext,
   type AuthContextValue,
 } from "../contexts/auth-context-value";
+import type { EditionResponse } from "../api/generated/models";
 import { mockSelectedPhone } from "../test/mock-phone-context";
+import { TestEditionProvider } from "../test/edition";
 import type { SnapshotReport, SnapshotSummary } from "../types/snapshot";
 import { Diagnostic } from "./Diagnostic";
 
@@ -76,16 +78,18 @@ const mockAuth: AuthContextValue = {
   refreshUser: async () => {},
 };
 
-function renderDiagnostic() {
+function renderDiagnostic(edition: Partial<EditionResponse> = {}) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={queryClient}>
       <AuthContext.Provider value={mockAuth}>
-        <MemoryRouter>
-          <Diagnostic />
-        </MemoryRouter>
+        <TestEditionProvider edition={edition}>
+          <MemoryRouter>
+            <Diagnostic />
+          </MemoryRouter>
+        </TestEditionProvider>
       </AuthContext.Provider>
     </QueryClientProvider>,
   );
@@ -253,5 +257,64 @@ describe("Diagnostic", () => {
 
     fireEvent.click(screen.getByText("Back to diagnostics"));
     expect(mockReset).toHaveBeenCalled();
+  });
+
+  describe("tenancy-gated snapshot action", () => {
+    it("is present under dedicated tenancy", () => {
+      snapshotsState.data = [];
+      renderDiagnostic({ provider_tenancy: "dedicated" });
+      expect(screen.getByText("Run Full Diagnostic")).toBeInTheDocument();
+    });
+
+    it("is hidden under shared tenancy", () => {
+      snapshotsState.data = [];
+      renderDiagnostic({
+        edition: "managed",
+        provisioning_strategy: "managed_reseller",
+        provider_tenancy: "shared",
+      });
+      expect(screen.queryByText("Run Full Diagnostic")).not.toBeInTheDocument();
+      // History stays visible.
+      expect(screen.getByText(/No snapshots yet/)).toBeInTheDocument();
+    });
+
+    it("hides the trigger prompt and retry under shared tenancy", () => {
+      captureState.error = "Not available on this deployment";
+      snapshotsState.data = [];
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <AuthContext.Provider value={mockAuth}>
+            <TestEditionProvider edition={{ provider_tenancy: "shared" }}>
+              <MemoryRouter initialEntries={["/diagnostic?trigger=true"]}>
+                <Diagnostic />
+              </MemoryRouter>
+            </TestEditionProvider>
+          </AuthContext.Provider>
+        </QueryClientProvider>,
+      );
+      expect(
+        screen.queryByText("Run a full diagnostic?"),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByText("Try again")).not.toBeInTheDocument();
+      expect(
+        screen.getByText("Not available on this deployment"),
+      ).toBeInTheDocument();
+    });
+
+    it("shows the trigger prompt under dedicated tenancy", () => {
+      snapshotsState.data = [];
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <AuthContext.Provider value={mockAuth}>
+            <TestEditionProvider>
+              <MemoryRouter initialEntries={["/diagnostic?trigger=true"]}>
+                <Diagnostic />
+              </MemoryRouter>
+            </TestEditionProvider>
+          </AuthContext.Provider>
+        </QueryClientProvider>,
+      );
+      expect(screen.getByText("Run a full diagnostic?")).toBeInTheDocument();
+    });
   });
 });

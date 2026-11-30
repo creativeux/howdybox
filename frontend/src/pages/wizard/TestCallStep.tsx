@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useEditionContext } from "../../hooks/useEditionContext";
 import { useWizard } from "../../hooks/useWizard";
 import { useWizardATA } from "../../hooks/useWizardATA";
 import { useWizardRegistration } from "../../hooks/useWizardRegistration";
@@ -16,6 +17,11 @@ const TROUBLESHOOTING: Record<string, string> = {
     "If outbound works but inbound doesn't ring, check DID routing in VoIP.ms — it should point to your sub-account. For rotary phones, verify the yellow wire is connected.",
 };
 
+// Under shared provider tenancy the household has no provider portal of its
+// own, so the tip must not send them there.
+const INCOMING_TIP_NO_PORTAL =
+  "If outbound works but inbound doesn't ring: for rotary phones, verify the yellow wire is connected.";
+
 export function TestCallStep({
   status,
   onComplete,
@@ -24,6 +30,7 @@ export function TestCallStep({
   onComplete: (result: WizardCompleteResponse) => void;
 }) {
   const { completeWizard, isCompleting } = useWizard();
+  const { isDedicatedTenancy } = useEditionContext();
   const { config: ataConfig } = useWizardATA();
   const { registrationStatus, isPolling, startPolling } =
     useWizardRegistration();
@@ -257,7 +264,9 @@ export function TestCallStep({
                 </div>
                 {showTroubleshooting === "incoming" && (
                   <p className="mt-2 rounded bg-[#fdf5f0] p-2 text-xs text-[#8c7e6e]">
-                    {TROUBLESHOOTING.incoming}
+                    {isDedicatedTenancy
+                      ? TROUBLESHOOTING.incoming
+                      : INCOMING_TIP_NO_PORTAL}
                   </p>
                 )}
               </div>

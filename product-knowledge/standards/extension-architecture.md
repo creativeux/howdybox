@@ -1,7 +1,7 @@
 ---
-scope: [backend, api]
+scope: [backend, api, frontend]
 severity: must
-keywords: [tenancy, ownership, provisioning strategy, register_strategy, PROVISIONING_STRATEGY, ProviderTenancy, complete_account_connection, provider adapter, get_provider, register_provider, PROVIDER, account_id, provider identifier, did, sub-account, filter, time condition, mailbox, 404, extension, multi-tenant, create_app, entry point, ENABLED_EXTENSIONS, alembic, migration, packaging]
+keywords: [tenancy, ownership, provisioning strategy, register_strategy, PROVISIONING_STRATEGY, ProviderTenancy, complete_account_connection, provider adapter, get_provider, register_provider, PROVIDER, account_id, provider identifier, did, sub-account, filter, time condition, mailbox, 404, extension, multi-tenant, create_app, entry point, ENABLED_EXTENSIONS, alembic, migration, packaging, edition, EDITION, register_edition_feature, feature flag, EditionProvider, useEditionContext, lib.ts]
 ---
 # Extension Architecture
 
@@ -16,9 +16,9 @@ never let a request reach a provider object the calling account does not own.
 > `specs/2026-07-11_feature_openCoreManagedService/` and extended by WS2
 > (extension protocol, explicit gating, database and layering rules,
 > packaging), WS8a (provider access through `get_provider`, the adapter
-> registry) and WS3 (one provisioning strategy, and so one provider tenancy,
-> per deployment). WS6 extends it next (provider listings filtered to the
-> account's stored identifiers).
+> registry), WS3 (one provisioning strategy, and so one provider tenancy,
+> per deployment), WS6 (provider listings filtered to the account's stored
+> identifiers) and WS4 (edition endpoint, feature flags, frontend seam).
 
 ## Rules
 
@@ -240,6 +240,35 @@ time-condition id, a mailbox, or any future equivalent.
   An extension that needs a provider method core does not wrap builds on it
   rather than copying it.
 
+### Edition and the frontend seam (WS4)
+
+- `GET /api/v1/meta/edition` (unauthenticated, `Cache-Control: public,
+  max-age=300`) returns `EditionResponse`: `edition` (`Settings.edition`, env
+  `EDITION`, `self_hosted` | `managed`), the active `provisioning_strategy`
+  slug, its `provider_tenancy`, and `features`. It discloses deployment
+  flavour only; never add tenant data, secrets or provider capabilities to it.
+- An extension switches a feature on with `register_edition_feature(slug)`
+  (`app/extensions.py`, lower-case slug, idempotent) from `register(app)`.
+  `create_app` freezes the response after the extension loop
+  (`app.state.edition`); a later registration is never served. Features are
+  deny-by-default: unlisted = off.
+- Frontend: components read `useEditionContext()` (never `useEdition` or
+  `useQuery`); `EditionProvider` is mounted above the router. If the endpoint
+  fails, the self-host defaults apply (`SELF_HOSTED_EDITION`), so a self-host
+  UI never depends on it.
+- UI that only makes sense with a dedicated provider account (the
+  whole-account snapshot, provider-portal instructions) is gated on
+  `isDedicatedTenancy` — the typed `provider_tenancy`, never the strategy
+  slug — and stays hidden until the edition is known.
+- The wizard's account step renders the BYO form for `byo_credentials` and
+  `ExternalProvisioningStep` (polls status until the step advances) for any
+  other strategy. A managed app replaces that step in its own shell.
+- A managed frontend consumes `howdybox-frontend` as **source** through
+  `src/lib.ts` (`package.json` `exports`), compiles it with its own Vite, and
+  adds the package path to Tailwind's `@source`. No runtime plugin loading
+  and no build flags in the OSS app; anything not exported from `lib.ts` is
+  internal.
+
 ### Packaging (WS2)
 
 - `backend/` is an installable distribution, `howdybox-backend` (hatchling;
@@ -343,7 +372,10 @@ PhoneRepository(session).create(...)  # use the core service instead
   credential kinds, tenancy invariant;
   `backend/tests/test_shared_tenancy_isolation.py` — every router against
   one provider account holding two households
-- `backend/app/extensions.py` — protocol, entry-point discovery, gating
+- `backend/app/extensions.py` — protocol, entry-point discovery, gating,
+  `register_edition_feature`; `backend/app/routers/meta.py`,
+  `backend/tests/test_edition.py`; `frontend/src/contexts/EditionContext.tsx`,
+  `frontend/src/lib.ts`
 - `backend/app/services/provisioning.py` — strategy protocol, registry, BYO
   strategy; `backend/tests/test_provisioning_strategy.py`
 - `backend/app/main.py` — `create_app`

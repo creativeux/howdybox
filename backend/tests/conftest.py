@@ -6,6 +6,7 @@ from sqlmodel import Session
 
 from app.db import get_session
 from app.dependencies import get_current_account_id, get_current_user_id
+from app.extensions import reset_edition_features
 from app.main import app
 from app.providers.credentials import reset_credential_resolvers
 from app.providers.registry import reset_registry
@@ -74,3 +75,11 @@ def _provisioning_registry():
     reset_strategies()
     yield
     reset_strategies()
+
+
+@pytest.fixture(autouse=True)
+def _edition_features():
+    """Edition feature flags (WS4) are module-level: none survive a test."""
+    reset_edition_features()
+    yield
+    reset_edition_features()

@@ -135,6 +135,43 @@ def load_extensions(names: Sequence[str]) -> tuple[HowdyBoxExtension, ...]:
     return validate_extensions([_load_one(name, available[name]) for name in names])
 
 
+# --- Edition feature flags (WS4) ---------------------------------------------
+#
+# Slugs an extension switches on for the frontend (e.g. ``"billing"``), served
+# in ``EditionResponse.features``. Empty in OSS. Deny-by-default: a slug not
+# registered is off. Register from ``register(app)`` only: ``create_app``
+# freezes the list into the edition response after the extension loop, so a
+# later registration is never served.
+
+_FEATURE_PATTERN = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
+
+EDITION_FEATURES: list[str] = []
+
+
+class EditionFeatureError(ValueError):
+    """A feature slug is malformed."""
+
+
+def register_edition_feature(slug: str) -> None:
+    """Switch on feature ``slug`` for this deployment.
+
+    Idempotent: registering an already-registered slug changes nothing (a
+    feature is on or off). A malformed slug raises ``EditionFeatureError``.
+    """
+    if not isinstance(slug, str) or not _FEATURE_PATTERN.match(slug):
+        raise EditionFeatureError(
+            f"Invalid edition feature {slug!r}: use a lower-case slug "
+            "(letters, digits, underscores; starts with a letter)"
+        )
+    if slug not in EDITION_FEATURES:
+        EDITION_FEATURES.append(slug)
+
+
+def reset_edition_features() -> None:
+    """Clear every registered feature (tests)."""
+    EDITION_FEATURES.clear()
+
+
 def load_configured_extensions(
     settings: Settings | None = None,
 ) -> tuple[HowdyBoxExtension, ...]:

@@ -297,8 +297,40 @@ Carried from earlier workstreams:
 
 ## WS4 — Edition config + frontend seam
 
-- [ ] `EditionResponse.provider_tenancy` reads
+- [x] `app/models/edition.py`: `Edition` (StrEnum), `EditionResponse`
+      (`edition`, `provisioning_strategy`, `provider_tenancy`, `features`)
+- [x] `Settings.edition` (env `EDITION`, default `self_hosted`)
+- [x] `EDITION_FEATURES` registry in `app/extensions.py`:
+      `register_edition_feature` (slug-validated, idempotent),
+      `reset_edition_features` + autouse conftest fixture
+- [x] `EditionResponse.provider_tenancy` reads
       `app.services.provisioning.active_strategy().provider_tenancy`
       (`ProviderTenancy` lives in `app/models/provisioning.py`) (WS3 note)
+- [x] `app/services/edition.py::describe_edition`, frozen into
+      `app.state.edition` in `create_app` after the extension loop and
+      start-up checks (never at import)
+- [x] `app/routers/meta.py`: `GET /api/v1/meta/edition`, unauthenticated,
+      `Cache-Control: public, max-age=300`
+- [x] No provider capabilities on the endpoint (WS8 review)
+- [x] Generated TS: `Edition`, `EditionResponse`, `ProviderTenancy`,
+      `generated/meta/meta.ts` (orval from a dumped OpenAPI)
+- [x] Frontend: `useEdition` (TanStack Query, `staleTime: Infinity`),
+      `EditionContext`/`EditionProvider` mounted in `App.tsx` above the
+      router, `useEditionContext`; self-host fallback when the endpoint fails
+- [x] `AccountStep` renders the BYO form for `byo_credentials`, otherwise
+      `ExternalProvisioningStep` (polls wizard status until the step advances,
+      `useWizardStepPolling`)
+- [x] Tenancy-gated UI: diagnostic snapshot actions (Diagnostic page run
+      button / trigger prompt / retry, Dashboard card link) and the
+      provider-portal tip in the test-call step hidden unless dedicated
+- [x] Library entry `src/lib.ts`; `package.json` `exports` → source, no
+      `private`; `NavBar` extracted from `App.tsx` as an exported layout
+      component
+- [x] Tests (spec WS4 "Tests"): backend shape / extension feature /
+      unauthenticated; frontend AccountStep per strategy, polling (fake
+      timers), `useEdition` caching, provider wiring + fallback, snapshot
+      action hidden under shared and present under dedicated
+- [x] `extension-architecture.md` WS4 rules; README `## Implementation — WS4`
+- [x] Quality gate green (+ `pnpm run build`)
 
 ## WS5 — License, contributions, positioning

@@ -3,6 +3,8 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { EditionResponse } from "../../api/generated/models";
+import { TestEditionProvider } from "../../test/edition";
 import type {
   AccountConnectionResponse,
   WizardStatus,
@@ -37,23 +39,31 @@ interface UseWizardAccountMock {
 let wizardMock: UseWizardMock;
 let accountMock: UseWizardAccountMock;
 
+const mockStepPolling = vi.fn();
+
 vi.mock("../../hooks/useWizard", () => ({
   useWizard: () => wizardMock,
+  useWizardStepPolling: (step: string) => mockStepPolling(step),
 }));
 
 vi.mock("../../hooks/useWizardAccount", () => ({
   useWizardAccount: () => accountMock,
 }));
 
-function renderAccountStep() {
+function renderAccountStep(
+  edition: Partial<EditionResponse> = {},
+  isLoading = false,
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>
-        <AccountStep />
-      </MemoryRouter>
+      <TestEditionProvider edition={edition} isLoading={isLoading}>
+        <MemoryRouter>
+          <AccountStep />
+        </MemoryRouter>
+      </TestEditionProvider>
     </QueryClientProvider>,
   );
 }
@@ -251,5 +261,48 @@ describe("AccountStep", () => {
     expect(wizardMock.markStepComplete).toHaveBeenCalledWith(
       "/api/v1/wizard/connect-account/continue",
     );
+  });
+
+  describe("per provisioning strategy", () => {
+    beforeEach(() => {
+      mockStepPolling.mockReset();
+      mockStepPolling.mockReturnValue({
+        status: undefined,
+        hasAdvanced: false,
+        error: null,
+      });
+    });
+
+    it("renders the credentials form for byo_credentials", () => {
+      renderAccountStep({ provisioning_strategy: "byo_credentials" });
+      expect(screen.getByLabelText("API Password")).toBeInTheDocument();
+      expect(
+        screen.queryByText("Setting up your phone service"),
+      ).not.toBeInTheDocument();
+      expect(mockStepPolling).not.toHaveBeenCalled();
+    });
+
+    it("renders ExternalProvisioningStep for any other strategy", () => {
+      renderAccountStep({
+        edition: "managed",
+        provisioning_strategy: "managed_reseller",
+        provider_tenancy: "shared",
+      });
+      expect(
+        screen.getByText("Setting up your phone service"),
+      ).toBeInTheDocument();
+      expect(screen.queryByLabelText("API Password")).not.toBeInTheDocument();
+      expect(screen.queryByText(/VoIP\.ms/)).not.toBeInTheDocument();
+      expect(mockStepPolling).toHaveBeenCalledWith("account_connection");
+    });
+
+    it("renders neither while the edition is loading", () => {
+      renderAccountStep({}, true);
+      expect(screen.getByLabelText("Loading")).toBeInTheDocument();
+      expect(screen.queryByLabelText("API Password")).not.toBeInTheDocument();
+      expect(
+        screen.queryByText("Setting up your phone service"),
+      ).not.toBeInTheDocument();
+    });
   });
 });

@@ -6,6 +6,7 @@ import {
   AuthContext,
   type AuthContextValue,
 } from "../contexts/auth-context-value";
+import { TestEditionProvider } from "../test/edition";
 import { PhoneProvider } from "../contexts/PhoneContext";
 import { Dashboard } from "./Dashboard";
 
@@ -96,11 +97,13 @@ function renderDashboard(hasCredentials = true) {
   return render(
     <QueryClientProvider client={queryClient}>
       <AuthContext.Provider value={makeAuth(hasCredentials)}>
-        <MemoryRouter>
-          <PhoneProvider>
-            <Dashboard />
-          </PhoneProvider>
-        </MemoryRouter>
+        <TestEditionProvider>
+          <MemoryRouter>
+            <PhoneProvider>
+              <Dashboard />
+            </PhoneProvider>
+          </MemoryRouter>
+        </TestEditionProvider>
       </AuthContext.Provider>
     </QueryClientProvider>,
   );

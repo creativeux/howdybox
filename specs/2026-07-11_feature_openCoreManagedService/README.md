@@ -1516,3 +1516,183 @@ unchecked fast path, both then fixed. Gate: backend 1075, frontend 262.
 
 **Owner confirmation needed:** the `getResellerCDR` timezone check now gates
 production use of shared tenancy rather than merging WS6 (spec amended).
+
+## Implementation — WS4
+
+Edition config + frontend seam (spec "WS4"). Uncommitted on
+`feat/open-core-managed-service`.
+
+**Backend**
+
+- `app/models/edition.py` — `Edition` (`self_hosted` | `managed`),
+  `EditionResponse` (`edition`, `provisioning_strategy`, `provider_tenancy`,
+  `features: list[str]`); no `Any`.
+- `app/config.py` — `Settings.edition` (env `EDITION`, default
+  `self_hosted`; an unknown value fails settings validation).
+- `app/extensions.py` — `EDITION_FEATURES`, `register_edition_feature(slug)`
+  (lower-case slug, max 64; idempotent), `reset_edition_features()` (tests).
+- `app/services/edition.py::describe_edition()` — reads
+  `active_strategy()` (slug + tenancy) and the feature registry.
+- `app/main.py` — `meta` router included; `app.state.edition =
+  describe_edition()` after the extension loop and the start-up checks (WS2
+  rule: registries read only after `register()`).
+- `app/routers/meta.py` — `GET /api/v1/meta/edition`, no auth dependency,
+  `Cache-Control: public, max-age=300`. No provider capabilities (WS8
+  review).
+- `tests/conftest.py` — autouse `_edition_features` reset fixture (wiring).
+- `tests/test_edition.py` (13): default shape, cache header, unauthenticated
+  on a fresh `create_app()` (no overrides), extension-contributed feature +
+  `SHARED` strategy appear, frozen at start-up, idempotent registration,
+  malformed slugs (5), `EDITION` env default/parse/reject.
+
+**Frontend**
+
+- Generated (orval from a dumped OpenAPI; only these differed):
+  `api/generated/models/{Edition,EditionResponse,ProviderTenancy}.ts`,
+  `models/index.ts`, `api/generated/meta/meta.ts`.
+- `hooks/useEdition.ts` (TanStack Query, `staleTime`/`gcTime: Infinity`,
+  `retry: false`, 3 s request timeout),
+  `contexts/edition-context-value.ts` (`EditionContext`,
+  `SELF_HOSTED_EDITION`, `BYO_CREDENTIALS_STRATEGY`, `editionContextValue`),
+  `contexts/EditionContext.tsx` (`EditionProvider`),
+  `hooks/useEditionContext.ts` (throws outside the provider, like
+  `useAuth`). Context value: `edition`, `isLoading`, `isFallback`,
+  `hasFeature` (deny-by-default), `isDedicatedTenancy`.
+- `App.tsx` — `EditionProvider` above `BrowserRouter`; `NavBar` moved
+  unchanged to `components/NavBar.tsx` (exported layout component).
+- `pages/wizard/AccountStep.tsx` — strategy switch: loading placeholder →
+  BYO form (`byo_credentials`, body unchanged as internal
+  `ByoCredentialsStep`) or `ExternalProvisioningStep`.
+- `pages/wizard/ExternalProvisioningStep.tsx` + `useWizardStepPolling` in
+  `hooks/useWizard.ts` (shares the status cache; 5 s interval; stops once
+  `current_step` leaves `account_connection`, and the wizard renders the
+  next step from the same cache).
+- Tenancy gating on `isDedicatedTenancy`: `Diagnostic.tsx` (run button,
+  `?trigger=true` prompt, "Try again"; history still listed),
+  `DiagnosticsCard.tsx` ("Full Diagnostic" link), `TestCallStep.tsx`
+  (incoming-call tip that sends the user to VoIP.ms DID routing → a
+  portal-free tip).
+- `src/lib.ts` library entry (API client, generated models, contexts, hooks,
+  components, pages, wizard steps); `package.json`: `private` kept (see
+  review fixes), name
+  `howdybox-frontend`, `exports` `.` → `./src/lib.ts`, `./index.css` →
+  `./src/index.css`. `main.tsx` does not import `lib.ts`, so the app bundle
+  is unchanged in content.
+- `test/edition.tsx` — `TestEditionProvider` (fixed edition, no fetch).
+- New tests: `useEdition.test.ts` (3: endpoint, fetched once/cached across
+  remount and concurrent consumers, error), `EditionContext.test.tsx` (6:
+  wiring, loading, fallback on network failure and on 502, deny-by-default
+  features, throws outside provider), `ExternalProvisioningStep.test.tsx` (3,
+  fake timers: neutral copy, polls until advance then stops, interval),
+  `DiagnosticsCard.test.tsx` (3), plus 3 in `AccountStep.test.tsx`, 4 in
+  `Diagnostic.test.tsx`, 2 in `TestCallStep.test.tsx`.
+
+**Existing tests changed (wiring only, no assertion changed):**
+`Diagnostic.test.tsx`, `Dashboard.test.tsx`, `wizard/TestCallStep.test.tsx`,
+`wizard/AccountStep.test.tsx` — render wrapped in `TestEditionProvider`
+(self-host default) because the rendered components now read
+`useEditionContext()`; `AccountStep.test.tsx`'s `useWizard` module mock also
+gains `useWizardStepPolling` (the module now exports it and the account step
+imports it). Backend: none (conftest gains a reset fixture).
+
+**Fallback (unreachable edition endpoint):** `EditionProvider` serves
+`SELF_HOSTED_EDITION` (BYO, dedicated, no features) with `isFallback: true`
+on any fetch error — self-host UI is identical to today. While loading,
+dedicated-only surfaces and the account step wait (placeholder) so a managed
+household never sees the BYO form or snapshot action flash. In a managed
+deployment a fallback degrades safely: the BYO endpoints answer 409 and the
+snapshot answers 409 (WS6 availability probe shows the message).
+
+**Judgement calls**
+
+- Response frozen at start-up in `app.state.edition` rather than computed
+  per request: matches "static" and the start-up-only registration rule; a
+  late `register_edition_feature` is ignored (tested).
+- Feature registration idempotent (a flag is on/off) whereas strategy
+  registration raises on duplicates; malformed slugs raise.
+- `Cache-Control: public, max-age=300` — conservative because the value only
+  changes on redeploy; spec said "cacheable" without a number.
+- `useEditionContext` throws without a provider (repo convention) instead of
+  silently defaulting — a managed app that forgets the provider fails loudly
+  rather than showing the BYO form.
+- Tenancy gate is "dedicated and loaded" (deny-by-default), not "not shared".
+- Only the incoming-call tip was treated as provider-portal copy. VoIP.ms
+  naming elsewhere (welcome step, `SetupRequired`, Dashboard status label,
+  BYO form) is left: it is either BYO-only or naming, not a portal
+  instruction; the managed frontend owns its own copy.
+- `lib.ts` resolves the `InviteResponse` name clash (hand-written mirror in
+  `useAccount.ts`, CD-007) by exporting the generated type explicitly.
+- Package renamed `frontend` → `howdybox-frontend` (mirrors
+  `howdybox-backend`; nothing referenced the old name; lockfile unaffected).
+- `EDITION` not added to `.env.example` — WS5 is editing that file
+  concurrently; add it when the two land.
+
+**Not done:** no consuming app was built against `lib.ts` (no cloud repo
+here); verified by `tsc -b` only. `pnpm run build` byte-identity with the
+previous commit was not diffed (the app's import graph changed: `NavBar`
+moved, new provider), so the bundle is functionally but not byte-identical
+to the pre-WS4 build.
+
+**Counts:** backend 1088 passed (1075 + 13); frontend 286 passed (262 + 24),
+44 files. Gate green: ruff check, ruff format, pytest, prettier, eslint,
+typecheck, vitest, `pnpm run build`.
+
+### Review fixes (Architect / QA, 2026-11-30)
+
+- **Spec deviation:** `"private": true` is **kept** in
+  `frontend/package.json` (the spec said to drop it). It only blocks registry
+  publishing; git, workspace and file installs, which is how the managed
+  frontend consumes the package, are unaffected. Spec WS4 wording amended.
+- **Loading gate could hang:** a request that never answered kept the
+  account step and dedicated-only surfaces hidden indefinitely. `useEdition`
+  now uses `retry: false` and aborts after `EDITION_TIMEOUT_MS` (3 s, an
+  `AbortController` + timer passed through `apiFetch`'s `signal`, fakeable in
+  tests), so any failure — including a hang — falls back to the self-host
+  defaults within 3 s. New test: hanging request → fallback after the
+  timeout, one fetch (no retry).
+- **`"prepare": "husky"` on a git-subdirectory install:** checked, no change
+  needed. husky 9 exits 0 with ".git can't be found" when the package dir has
+  no `.git` (verified by running its bin in an empty directory), and pnpm
+  installs devDependencies before running `prepare` for git dependencies.
+  `HUSKY=0` also skips it.
+
+**Counts after fixes:** frontend 287 passed (44 files); backend unchanged
+(1088). Frontend gate green (prettier, eslint, typecheck, vitest, build).
+
+### Persona review — WS4 code (2026-11-30)
+
+QA and PM pass; Architect required restoring `"private": true` on the
+frontend package (it does not block git/workspace installs) — done, spec
+wording amended. QA note fixed: the edition query no longer retries and gives
+up after 3 s, so self-host surfaces cannot stay hidden on a hanging request.
+Gate: backend 1088, frontend 287, build green.
+
+## Implementation — WS5 (2026-11-30)
+
+Drafted for owner and legal review, per the kickoff decision:
+- `LICENSE`: unmodified GNU AGPL-3.0 text from gnu.org (661 lines, sha256
+  `0d96a4ff…abcb0`), cross-checked against the SPDX copy.
+- Root `README.md` license section (the stray `</content></invoke>` at the
+  end of the file removed). `CONTRIBUTING.md` requiring a CLA, marked DRAFT,
+  **no CLA text adopted**. `SECURITY.md`, marked DRAFT, pointing at GitHub
+  private vulnerability reporting — **not yet enabled on the repo**.
+- `MISSION.md` two-track privacy stance and a COPPA/FERPA posture note in
+  `compliance-awareness.md`, both marked drafts.
+- `compliance-debt.md` CD-016 to CD-019 (per-tenant keys; managed
+  DPA/ToS/privacy; shared provider credential; unscoped time-condition read).
+- `.env.example`: no real values found; comments updated and the new
+  settings (EDITION, ENABLED_EXTENSIONS, PROVIDER, PROVISIONING_STRATEGY)
+  added.
+- Repo-hygiene audit: nothing safe to rewrite automatically. For the owner:
+  the home line's DID and sub-account name appear in older specs, a
+  migration and tests; two other possibly real numbers in docstrings/tests;
+  Railway service IDs in the deploy workflow; removing any of them leaves
+  them in git history.
+
+### Persona review — WS5 (2026-11-30)
+
+Architect and QA pass. PM required one wording change in `CONTRIBUTING.md`
+("stays legal" → "is only sustainable", which is the spec's claim, not a
+legal conclusion) — done. No private business detail in the public files.
+`docs/marketing/` (untracked, holds consumer pricing and competitor names)
+is deliberately left out of every commit.

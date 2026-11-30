@@ -39,9 +39,11 @@ from app.routers import (
     cdr,
     diagnostics,
     health,
+    meta,
     parental_controls,
     wizard,
 )
+from app.services.edition import describe_edition
 from app.services.provisioning import check_provisioning_configuration
 
 logging.basicConfig(
@@ -209,6 +211,7 @@ def create_app(extensions: Sequence[HowdyBoxExtension] = ()) -> FastAPI:
     app.include_router(account.router)
     app.include_router(auth.router)
     app.include_router(health.router)
+    app.include_router(meta.router)
     app.include_router(balance.router)
     app.include_router(cdr.router)
     app.include_router(diagnostics.router)
@@ -223,6 +226,8 @@ def create_app(extensions: Sequence[HowdyBoxExtension] = ()) -> FastAPI:
     # loop, never at import time, or an extension registers too late.
     strategy = check_provisioning_configuration(settings.provisioning_strategy)
     check_provider_configuration(settings.provider, strategy.provider_tenancy)
+    # Frozen here: the edition response is static for the app's lifetime.
+    app.state.edition = describe_edition()
     app.state.extensions = tuple(ext.name for ext in enabled)
     return app
 

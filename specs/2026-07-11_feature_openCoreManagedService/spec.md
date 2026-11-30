@@ -429,7 +429,9 @@ class EditionResponse(BaseModel):
 - **Composition model for cloud-only pages**: the OSS frontend adds a library
   entry (`src/lib.ts`) exporting pages, layout components, contexts, hooks,
   and the generated API types, plus a `package.json` `exports` map pointing at
-  **source** (drop `"private": true`; no built-library/rollup step — the
+  **source** (keep `"private": true` — it only blocks registry publishing,
+  not git/workspace/file installs; amended at WS4 implementation review
+  2026-11-30; no built-library/rollup step — the
   consuming app compiles the sources with its own identical Vite toolchain
   and adds the package path to Tailwind's `@source` scan). The private repo
   is a separate small Vite app depending on the OSS frontend as a git package

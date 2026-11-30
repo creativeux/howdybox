@@ -3,7 +3,9 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { EditionResponse } from "../../api/generated/models";
 import type { WizardStatus } from "../../types/wizard";
+import { TestEditionProvider } from "../../test/edition";
 import { TestCallStep } from "./TestCallStep";
 
 vi.mock("../../hooks/useWizard", () => ({
@@ -39,18 +41,23 @@ const baseStatus: WizardStatus = {
   existing_phones: [],
 };
 
-function renderTestCallStep(statusOverrides: Partial<WizardStatus> = {}) {
+function renderTestCallStep(
+  statusOverrides: Partial<WizardStatus> = {},
+  edition: Partial<EditionResponse> = {},
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>
-        <TestCallStep
-          status={{ ...baseStatus, ...statusOverrides }}
-          onComplete={() => {}}
-        />
-      </MemoryRouter>
+      <TestEditionProvider edition={edition}>
+        <MemoryRouter>
+          <TestCallStep
+            status={{ ...baseStatus, ...statusOverrides }}
+            onComplete={() => {}}
+          />
+        </MemoryRouter>
+      </TestEditionProvider>
     </QueryClientProvider>,
   );
 }
@@ -132,5 +139,27 @@ describe("TestCallStep", () => {
     expect(
       screen.getByRole("button", { name: "Complete Setup" }),
     ).toBeInTheDocument();
+  });
+
+  async function answerNoToIncoming() {
+    const user = userEvent.setup();
+    await user.click(screen.getAllByRole("button", { name: "Yes" })[0]);
+    await user.click(screen.getAllByRole("button", { name: "Yes" })[1]);
+    await user.click(screen.getAllByRole("button", { name: "No" })[2]);
+  }
+
+  it("points to provider DID routing under dedicated tenancy", async () => {
+    renderTestCallStep({}, { provider_tenancy: "dedicated" });
+    await answerNoToIncoming();
+    expect(
+      screen.getByText(/check DID routing in VoIP\.ms/),
+    ).toBeInTheDocument();
+  });
+
+  it("never sends the user to a provider portal under shared tenancy", async () => {
+    renderTestCallStep({}, { provider_tenancy: "shared" });
+    await answerNoToIncoming();
+    expect(screen.getByText(/verify the yellow wire/)).toBeInTheDocument();
+    expect(screen.queryByText(/DID routing/)).not.toBeInTheDocument();
   });
 });

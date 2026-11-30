@@ -1,8 +1,12 @@
 {
-  "name": "frontend",
+  "name": "howdybox-frontend",
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "exports": {
+    ".": "./src/lib.ts",
+    "./index.css": "./src/index.css"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",

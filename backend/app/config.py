@@ -5,6 +5,8 @@ from typing import Annotated
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode
 
+from app.models.edition import Edition
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
 _MIN_SECRET_LENGTH = 32
@@ -44,6 +46,10 @@ class Settings(BaseSettings):
     # household's provider account comes to exist. Exactly one per deployment,
     # so one provider tenancy. Must name a registered strategy (start-up check).
     provisioning_strategy: str = "byo_credentials"
+
+    # Deployment flavour (env ``EDITION``: ``self_hosted`` | ``managed``),
+    # reported by ``GET /api/v1/meta/edition``. Self-host by default.
+    edition: Edition = Edition.SELF_HOSTED
 
     # Set to True in tests to skip secret validation
     testing: bool = False
