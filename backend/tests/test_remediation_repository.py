@@ -4,8 +4,11 @@ import httpx
 import pytest
 
 from app.clients.voipms import VoipMsClient, VoipMsError
-from app.models.diagnostics import VoipMsSubAccount, VoipMsSubAccountsResponse
 from app.repositories.protocols import ProviderLookupError, RemediationRepository
+from app.repositories.voipms.models.diagnostics import (
+    VoipMsSubAccount,
+    VoipMsSubAccountsResponse,
+)
 from app.repositories.voipms.remediation import VoipMsRemediationRepository
 
 _SAMPLE_CONFIG_FIELDS = {

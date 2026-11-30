@@ -936,7 +936,7 @@ function EnableForm({
 
 export function ParentalControls() {
   const { user } = useAuth();
-  const hasCredentials = user?.has_voipms_credentials ?? false;
+  const hasCredentials = user?.has_provider_connection ?? false;
   const { selectedDid: did = "" } = useSelectedPhone();
   const {
     data: controls,

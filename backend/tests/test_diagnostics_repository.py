@@ -5,9 +5,24 @@ import httpx
 import pytest
 
 from app.clients.voipms import VoipMsClient, VoipMsError
-from app.models.diagnostics import (
-    RegistrationStatus,
-    RoutingMode,
+from app.models.diagnostics import RegistrationStatus, RoutingMode
+from app.models.parental_controls import (
+    AfterHoursAction,
+    AllowedContact,
+    ParentalControls,
+    PhoneSchedule,
+    ScheduleType,
+)
+from app.repositories.protocols import DiagnosticsRepository
+from app.repositories.voipms.diagnostics import (
+    VoipMsDiagnosticsRepository,
+    _resolves_to_sub_account,
+    build_pop_map,
+    to_did_routing,
+    to_sip_registrations,
+    to_sub_account_status,
+)
+from app.repositories.voipms.models.diagnostics import (
     VoipMsDIDInfo,
     VoipMsDIDsInfoResponse,
     VoipMsRegistrationEntry,
@@ -19,23 +34,9 @@ from app.models.diagnostics import (
     VoipMsTimeCondition,
     VoipMsTimeConditionsResponse,
 )
-from app.models.parental_controls import (
-    AfterHoursAction,
-    AllowedContact,
-    ParentalControls,
-    PhoneSchedule,
-    ScheduleType,
-)
-from app.repositories.protocols import DiagnosticsRepository
-from app.repositories.voipms.diagnostics import (
-    VoipMsDiagnosticsRepository,
+from app.services.diagnostics import (
     _is_in_active_window,
-    _resolves_to_sub_account,
     build_parental_controls_summary,
-    build_pop_map,
-    to_did_routing,
-    to_sip_registrations,
-    to_sub_account_status,
 )
 
 
@@ -564,7 +565,7 @@ class TestToParentalControlsSummary:
                 did="5551234567",
                 phone_number=f"555000{i:04d}",
                 display_name=f"Contact {i}",
-                voipms_filtering_id=str(i + 1),
+                provider_ref=str(i + 1),
             )
             for i in range(count)
         ]
@@ -576,7 +577,7 @@ class TestToParentalControlsSummary:
                 schedule_type=ScheduleType.WEEKDAY,
                 active_start=time(8, 0),
                 active_end=time(20, 0),
-                voipms_tc_id="10",
+                provider_ref="10",
             ),
         ]
 
@@ -620,7 +621,7 @@ class TestIsInActiveWindow:
             schedule_type=ScheduleType.WEEKDAY,
             active_start=time(8, 0),
             active_end=time(20, 0),
-            voipms_tc_id="10",
+            provider_ref="10",
         )
 
     def _make_weekend_schedule(self) -> PhoneSchedule:
@@ -629,7 +630,7 @@ class TestIsInActiveWindow:
             schedule_type=ScheduleType.WEEKEND,
             active_start=time(9, 0),
             active_end=time(21, 0),
-            voipms_tc_id="11",
+            provider_ref="11",
         )
 
     def test_weekday_match(self):

@@ -24,28 +24,7 @@ from app.clients.voipms import (
     VoipMsIndeterminateError,
 )
 from app.main import app
-from app.models.balance import VoipMsBalanceResponse
-from app.models.diagnostics import (
-    VoipMsCallerIDFilter,
-    VoipMsCallerIDFilteringResponse,
-    VoipMsDIDInfo,
-    VoipMsDIDsInfoResponse,
-    VoipMsServersInfoResponse,
-    VoipMsSubAccount,
-    VoipMsSubAccountsResponse,
-    VoipMsTimeCondition,
-    VoipMsTimeConditionsResponse,
-)
-from app.models.parental_controls import (
-    VoipMsSetFilteringResponse,
-    VoipMsSetSubAccountResponse,
-    VoipMsSetTimeConditionResponse,
-)
 from app.models.provider import Provider
-from app.models.voipms_wizard import (
-    VoipMsCreateSubAccountResponse,
-    VoipMsOrderDIDResponse,
-)
 from app.models.wizard import (
     BillingType,
     DIDNotAvailableError,
@@ -57,9 +36,31 @@ from app.repositories.protocols import (
     NumberOrderUnconfirmedError,
     ProviderLookupError,
     ProviderWriteUnconfirmedError,
-    classify_provider_error,
 )
+from app.repositories.voipms.adapter import VoipMsAdapter
 from app.repositories.voipms.credentials import VoipMsCredentials
+from app.repositories.voipms.errors import classify_provider_error
+from app.repositories.voipms.models.balance import VoipMsBalanceResponse
+from app.repositories.voipms.models.diagnostics import (
+    VoipMsCallerIDFilter,
+    VoipMsCallerIDFilteringResponse,
+    VoipMsDIDInfo,
+    VoipMsDIDsInfoResponse,
+    VoipMsServersInfoResponse,
+    VoipMsSubAccount,
+    VoipMsSubAccountsResponse,
+    VoipMsTimeCondition,
+    VoipMsTimeConditionsResponse,
+)
+from app.repositories.voipms.models.parental_controls import (
+    VoipMsSetFilteringResponse,
+    VoipMsSetSubAccountResponse,
+    VoipMsSetTimeConditionResponse,
+)
+from app.repositories.voipms.models.wizard import (
+    VoipMsCreateSubAccountResponse,
+    VoipMsOrderDIDResponse,
+)
 from app.repositories.voipms.parental_controls import (
     VoipMsParentalControlsRepository,
 )
@@ -289,6 +290,7 @@ async def _service_at_did_purchase(session: Session, fake: FakeVoipMs) -> Wizard
     service = WizardService(
         session,
         provider_factory=lambda aid: VoipMsWizardProviderRepository(fake),  # type: ignore[arg-type]
+        adapter=VoipMsAdapter(),
     )
     await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.HAS_HARDWARE)
     service._provider_account_repo.create(
@@ -635,7 +637,9 @@ class TestSubAccountCreate:
             return_value=VoipMsSetSubAccountResponse(status="success")
         )
         service = WizardService(
-            session, provider_factory=lambda aid: VoipMsWizardProviderRepository(client)
+            session,
+            provider_factory=lambda aid: VoipMsWizardProviderRepository(client),
+            adapter=VoipMsAdapter(),
         )
         await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.HAS_HARDWARE)
 

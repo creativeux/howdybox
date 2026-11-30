@@ -6,24 +6,27 @@ converts those provider responses into HowdyBox selection options. Implements
 """
 
 from app.clients.voipms import VoipMsClient
-from app.models.diagnostics import VoipMsDIDsInfoResponse
 from app.models.parental_controls import DIDOption, ProviderLine, VoicemailOption
 from app.repositories.protocols import (
     LineDirectoryRepository,
     ProviderLookupError,
-    classify_provider_error,
 )
+from app.repositories.voipms.errors import classify_provider_error
+from app.repositories.voipms.models.diagnostics import VoipMsDIDsInfoResponse
 from app.repositories.voipms.routing import extract_sub_account_from_routing
 
 
 class VoipMsLineDirectoryRepository(LineDirectoryRepository):
     """Implements ``LineDirectoryRepository`` against VoIP.ms."""
 
-    def __init__(self, client: VoipMsClient) -> None:
+    def __init__(self, client: VoipMsClient, *, owns_client: bool = True) -> None:
         self._client = client
+        # False when a BoundProvider owns the client (it closes it once).
+        self._owns_client = owns_client
 
     async def close(self) -> None:
-        await self._client.close()
+        if self._owns_client:
+            await self._client.close()
 
     async def _dids_info(self) -> VoipMsDIDsInfoResponse:
         try:

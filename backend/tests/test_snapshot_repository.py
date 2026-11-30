@@ -1,7 +1,8 @@
 import pytest
 
-from app.models.cdr import VoipMsCDREntry, VoipMsCDRResponse
-from app.models.diagnostics import (
+from app.models.snapshot import AnomalySeverity, SnapshotData
+from app.repositories.voipms.models.cdr import VoipMsCDREntry, VoipMsCDRResponse
+from app.repositories.voipms.models.diagnostics import (
     VoipMsBalanceAdvancedResponse,
     VoipMsBalanceDetail,
     VoipMsCallerIDFilteringResponse,
@@ -22,7 +23,6 @@ from app.models.diagnostics import (
     VoipMsTimeConditionsResponse,
     VoipMsVoicemailsResponse,
 )
-from app.models.snapshot import AnomalySeverity, SnapshotData
 from app.repositories.voipms.snapshot import (
     SnapshotRepository,
     _check_high_inbound_failure_rate,

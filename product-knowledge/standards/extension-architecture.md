@@ -1,7 +1,7 @@
 ---
 scope: [backend, api]
 severity: must
-keywords: [tenancy, ownership, account_id, provider identifier, did, sub-account, filter, time condition, mailbox, 404, extension, multi-tenant, create_app, entry point, ENABLED_EXTENSIONS, alembic, migration, packaging]
+keywords: [tenancy, ownership, provider adapter, get_provider, register_provider, PROVIDER, account_id, provider identifier, did, sub-account, filter, time condition, mailbox, 404, extension, multi-tenant, create_app, entry point, ENABLED_EXTENSIONS, alembic, migration, packaging]
 ---
 # Extension Architecture
 
@@ -15,7 +15,8 @@ never let a request reach a provider object the calling account does not own.
 > **Status**: this document is introduced by WS1 of
 > `specs/2026-07-11_feature_openCoreManagedService/` and extended by WS2
 > (extension protocol, explicit gating, database and layering rules,
-> packaging). Later workstreams extend it (WS3: one provisioning strategy per
+> packaging) and WS8a (provider access through `get_provider`, the adapter
+> registry). Later workstreams extend it (WS3: one provisioning strategy per
 > deployment; WS6: provider listings filtered to the account's stored
 > identifiers).
 
@@ -39,6 +40,10 @@ time-condition id, a mailbox, or any future equivalent.
   response; log it at DEBUG at most.
 - There is no fallback for unowned identifiers. Account-level credentials
   serve only phones the account owns.
+- `app.dependencies.get_provider(session, account_id, did=None)` is the
+  **only** place a `provider_account` row becomes provider access, and it
+  carries the DID ownership check. Never build a provider client or adapter
+  binding any other way.
 
 - **Adoption** is the only way a DID becomes owned outside the wizard: a DID
   listed by the account's *own* provider credentials with no `phone` row in
@@ -106,6 +111,27 @@ time-condition id, a mailbox, or any future equivalent.
 - Every rule above about provider identifier ownership applies to extension
   code too.
 
+### Provider adapters (WS8a)
+
+- Provider access is a `BoundProvider` from `get_provider`; repositories come
+  from its accessors (`provider.cdr()`, `provider.parental_controls()`, …).
+  The caller closes the bound provider once (`await provider.close()`);
+  repository `close()` calls on bound repositories are no-ops.
+- Adapters are registered by string slug in `app/providers/registry.py`
+  (`register_provider`, `get_adapter`). The slug is the value stored in
+  `provider_account.provider`. `Settings.provider` (env `PROVIDER`, default
+  `voipms`) names the adapter used before a row exists and for account-level
+  access; it must name a registered adapter or start-up fails. Start-up
+  checks run **after** extensions register, so an extension that calls
+  `register_provider` from `register()` satisfies them.
+- `ProviderAdapter` / `BoundProvider` and `register_provider` are
+  **provisional** — possible for an extension, not a promised contract —
+  until WS8b settles the call-policy and provisioning accessors.
+- A stored row whose slug no adapter handles is a 503
+  (`ProviderAccessUnavailableError`); never substitute a default adapter.
+- A capability the bound provider lacks (e.g. `account_snapshot`) raises
+  `CapabilityUnavailableError` → 409 before any provider call.
+
 ### Packaging (WS2)
 
 - `backend/` is an installable distribution, `howdybox-backend` (hatchling;
@@ -122,16 +148,21 @@ time-condition id, a mailbox, or any future equivalent.
 
 ```python
 # Correct: DID own-checked (raises PhoneNotOwnedError → 404) before any call
-client = get_voipms_client_for_phone(session, did, account_id)
+provider = get_provider(session, account_id, did)
+try:
+    service = CDRService(provider.cdr())
+    ...
+finally:
+    await provider.close()
 
 # Correct: request-supplied sub-account own-checked first
 if account is not None:
     require_owned_sub_account(session, account, account_id)
-client = get_voipms_client(session, account_id)
+provider = get_provider(session, account_id)
 
 # Wrong: request value passed straight to the provider
-client = get_voipms_client(session, account_id)
-await client.get_sub_accounts(account=request_account)
+provider = get_provider(session, account_id)
+await provider.remediation().get_max_expiry(request_account)
 ```
 
 ```toml
@@ -156,11 +187,14 @@ PhoneRepository(session).create(...)  # use the core service instead
 
 ## Reference implementation
 
-- `backend/app/dependencies.py` — `get_voipms_client_for_phone`,
-  `require_owned_sub_account`
+- `backend/app/dependencies.py` — `get_provider`, `require_owned_sub_account`
+- `backend/app/providers/` — adapter contracts (`base.py`) and registry
+- `backend/tests/test_provider_adapter.py` — registry, `get_provider`,
+  start-up checks
 - `backend/app/repositories/parental_controls.py` — account-scoped repository
 - `backend/tests/test_tenancy_isolation.py` — cross-tenant 404 with no
   provider client built
+
 ### Pitfalls for extension authors (WS2 review)
 
 - Never import `app.main` from an extension module: it is only partly

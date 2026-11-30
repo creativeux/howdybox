@@ -15,14 +15,17 @@ import re
 from typing import NoReturn
 
 from app.clients.voipms import VoipMsClient, VoipMsError
-from app.models.diagnostics import VoipMsCallerIDFilter, VoipMsTimeCondition
 from app.models.parental_controls import VoicemailOption
 from app.repositories.protocols import (
     ParentalControlsProviderRepository,
     ProviderLookupError,
     ProviderWriteUnconfirmedError,
     SubAccountConfig,
-    classify_provider_error,
+)
+from app.repositories.voipms.errors import classify_provider_error
+from app.repositories.voipms.models.diagnostics import (
+    VoipMsCallerIDFilter,
+    VoipMsTimeCondition,
 )
 from app.repositories.voipms.write_reliability import (
     create_confirmed,
@@ -78,11 +81,14 @@ def _tc_matches(tc: VoipMsTimeCondition, wanted: dict[str, str]) -> bool:
 class VoipMsParentalControlsRepository(ParentalControlsProviderRepository):
     """Implements ``ParentalControlsProviderRepository`` against VoIP.ms."""
 
-    def __init__(self, client: VoipMsClient) -> None:
+    def __init__(self, client: VoipMsClient, *, owns_client: bool = True) -> None:
         self._client = client
+        # False when a BoundProvider owns the client (it closes it once).
+        self._owns_client = owns_client
 
     async def close(self) -> None:
-        await self._client.close()
+        if self._owns_client:
+            await self._client.close()
 
     async def resolve_sub_account(self, did: str) -> tuple[str, SubAccountConfig]:
         try:

@@ -110,7 +110,7 @@ def fake_client_cls() -> Iterator[MagicMock]:
     """Stands in for VoipMsClient; records construction and every call."""
     cls = MagicMock(name="VoipMsClient")
     cls.return_value = AsyncMock(spec=VoipMsClient)
-    with patch("app.dependencies.VoipMsClient", cls):
+    with patch("app.repositories.voipms.adapter.VoipMsClient", cls):
         yield cls
 
 

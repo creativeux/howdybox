@@ -1,5 +1,4 @@
-import uuid
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -10,6 +9,7 @@ from sqlmodel import Session, SQLModel, create_engine
 from app.clients.voipms import VoipMsError
 from app.db import get_session
 from app.main import app
+from tests.provider_fakes import patch_get_provider
 
 client = TestClient(app)
 
@@ -30,15 +30,8 @@ def mock_client():
             yield s
 
     app.dependency_overrides[get_session] = _session
-    with (
-        patch("app.routers.parental_controls.get_voipms_client") as mock,
-        patch(
-            "app.routers.parental_controls.get_voipms_provider_account_id",
-            return_value=uuid.uuid4(),
-        ),
-    ):
-        vc = AsyncMock()
-        mock.return_value = vc
+    vc = AsyncMock()
+    with patch_get_provider("app.routers.parental_controls.get_provider", vc):
         yield vc
 
 

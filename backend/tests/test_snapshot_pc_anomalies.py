@@ -89,7 +89,7 @@ class TestRoutingConfigDrift:
             schedules=[
                 {
                     "schedule_type": "weekday",
-                    "voipms_tc_id": "10",
+                    "provider_ref": "10",
                     "active_start": "08:00",
                     "active_end": "20:00",
                 }
@@ -104,7 +104,7 @@ class TestRoutingConfigDrift:
             schedules=[
                 {
                     "schedule_type": "weekday",
-                    "voipms_tc_id": "10",
+                    "provider_ref": "10",
                     "active_start": "08:00",
                     "active_end": "20:00",
                 }
@@ -121,13 +121,13 @@ class TestRoutingConfigDrift:
             schedules=[
                 {
                     "schedule_type": "weekday",
-                    "voipms_tc_id": "10",
+                    "provider_ref": "10",
                     "active_start": "08:00",
                     "active_end": "20:00",
                 },
                 {
                     "schedule_type": "weekend",
-                    "voipms_tc_id": "11",
+                    "provider_ref": "11",
                     "active_start": "09:00",
                     "active_end": "21:00",
                 },
@@ -148,8 +148,8 @@ class TestMissingFilteringRules:
     def test_all_contacts_have_rules(self):
         ctx = _pc_context(
             contacts=[
-                {"phone_number": "5550001", "voipms_filtering_id": "1"},
-                {"phone_number": "5550002", "voipms_filtering_id": "2"},
+                {"phone_number": "5550001", "provider_ref": "1"},
+                {"phone_number": "5550002", "provider_ref": "2"},
             ]
         )
         data = _base_data()
@@ -162,9 +162,9 @@ class TestMissingFilteringRules:
     def test_missing_rule_flags(self):
         ctx = _pc_context(
             contacts=[
-                {"phone_number": "5550001", "voipms_filtering_id": "1"},
-                {"phone_number": "5550002", "voipms_filtering_id": "2"},
-                {"phone_number": "5550003", "voipms_filtering_id": "3"},
+                {"phone_number": "5550001", "provider_ref": "1"},
+                {"phone_number": "5550002", "provider_ref": "2"},
+                {"phone_number": "5550003", "provider_ref": "3"},
             ]
         )
         data = _base_data()
@@ -195,7 +195,7 @@ class TestMissingTimeConditions:
             schedules=[
                 {
                     "schedule_type": "weekday",
-                    "voipms_tc_id": "10",
+                    "provider_ref": "10",
                     "active_start": "08:00",
                     "active_end": "20:00",
                 }
@@ -210,7 +210,7 @@ class TestMissingTimeConditions:
             schedules=[
                 {
                     "schedule_type": "weekday",
-                    "voipms_tc_id": "10",
+                    "provider_ref": "10",
                     "active_start": "08:00",
                     "active_end": "20:00",
                 }
@@ -256,7 +256,7 @@ class TestTcScheduleMismatch:
             schedules=[
                 {
                     "schedule_type": "weekday",
-                    "voipms_tc_id": "10",
+                    "provider_ref": "10",
                     "active_start": "08:00",
                     "active_end": "20:00",
                 }
@@ -279,7 +279,7 @@ class TestTcScheduleMismatch:
             schedules=[
                 {
                     "schedule_type": "weekday",
-                    "voipms_tc_id": "10",
+                    "provider_ref": "10",
                     "active_start": "08:00",
                     "active_end": "20:00",
                 }
@@ -309,7 +309,7 @@ class TestTcScheduleMismatch:
             schedules=[
                 {
                     "schedule_type": "weekday",
-                    "voipms_tc_id": "10",
+                    "provider_ref": "10",
                     "active_start": "08:00",
                     "active_end": "20:00",
                 }
@@ -329,7 +329,7 @@ class TestTcScheduleMismatch:
             schedules=[
                 {
                     "schedule_type": "weekday",
-                    "voipms_tc_id": "10",
+                    "provider_ref": "10",
                     "active_start": "07:00",
                     "active_end": "20:30",
                 }
@@ -355,7 +355,7 @@ class TestTcScheduleMismatch:
             schedules=[
                 {
                     "schedule_type": "weekday",
-                    "voipms_tc_id": "10",
+                    "provider_ref": "10",
                     "active_start": "07:00",
                     "active_end": "20:30",
                 }
@@ -386,7 +386,7 @@ class TestTcScheduleMismatch:
             schedules=[
                 {
                     "schedule_type": "weekday",
-                    "voipms_tc_id": "10",
+                    "provider_ref": "10",
                     "active_start": "07:00",
                     "active_end": "20:30",
                 }
@@ -412,7 +412,7 @@ class TestTcScheduleMismatch:
             schedules=[
                 {
                     "schedule_type": "weekday",
-                    "voipms_tc_id": "10",
+                    "provider_ref": "10",
                     "active_start": "08:00",
                     "active_end": "20:00",
                 }

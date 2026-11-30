@@ -27,7 +27,7 @@ def _mock_httpx(head_side_effect=None):
     return mock_ctx
 
 
-@patch("app.routers.health.httpx.AsyncClient")
+@patch("app.repositories.voipms.adapter.httpx.AsyncClient")
 def test_health_returns_ok(mock_http_cls):
     mock_http_cls.return_value = _mock_httpx()
 
@@ -39,7 +39,7 @@ def test_health_returns_ok(mock_http_cls):
     assert data["voipms"] == "reachable"
 
 
-@patch("app.routers.health.httpx.AsyncClient")
+@patch("app.repositories.voipms.adapter.httpx.AsyncClient")
 def test_health_voipms_unavailable(mock_http_cls):
     mock_http_cls.return_value = _mock_httpx(
         head_side_effect=httpx.ReadTimeout("timeout")
@@ -53,7 +53,7 @@ def test_health_voipms_unavailable(mock_http_cls):
     assert data["voipms"] == "unavailable"
 
 
-@patch("app.routers.health.httpx.AsyncClient")
+@patch("app.repositories.voipms.adapter.httpx.AsyncClient")
 def test_health_database_unavailable(mock_http_cls):
     mock_http_cls.return_value = _mock_httpx()
 

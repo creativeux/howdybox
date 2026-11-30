@@ -7,11 +7,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlmodel import Session
 from starlette.responses import Response
 
+from app.config import settings
 from app.db import get_session
 from app.dependencies import (
     get_current_account_id,
     get_current_user_id,
-    get_voipms_client,
+    get_provider,
 )
 from app.models.wizard import (
     AccountConnectionResponse,
@@ -47,8 +48,9 @@ from app.models.wizard import (
     WizardStatusResponse,
     WizardStep,
 )
-from app.repositories.protocols import ProviderLookupError
-from app.repositories.voipms.wizard import VoipMsWizardProviderRepository
+from app.providers.base import BoundProvider
+from app.providers.registry import get_adapter
+from app.repositories.protocols import ProviderLookupError, WizardProviderRepository
 from app.services.wizard import WizardService
 
 logger = logging.getLogger(__name__)
@@ -60,11 +62,19 @@ router = APIRouter(prefix="/api/v1/wizard")
 async def wizard_service(
     session: Session,
 ) -> AsyncGenerator[WizardService, None]:
+    # One BoundProvider (one client) per request, built on first use: most
+    # wizard steps never reach the provider. Closed once, after the service.
+    bound: list[BoundProvider] = []
+
+    def provisioning(account_id: uuid.UUID) -> WizardProviderRepository:
+        if not bound:
+            bound.append(get_provider(session, account_id))
+        return bound[0].provisioning()
+
     service = WizardService(
         session,
-        provider_factory=lambda aid: VoipMsWizardProviderRepository(
-            get_voipms_client(session, aid)
-        ),
+        provider_factory=provisioning,
+        adapter=get_adapter(settings.provider),
     )
     try:
         yield service
@@ -111,6 +121,8 @@ async def wizard_service(
         raise HTTPException(409, detail=str(exc)) from exc
     finally:
         await service.close()
+        for provider in bound:
+            await provider.close()
 
 
 # --- Wizard Lifecycle ---

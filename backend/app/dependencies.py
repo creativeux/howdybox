@@ -6,15 +6,15 @@ from fastapi import Depends, HTTPException, status
 from sqlmodel import Session, select
 from starlette.requests import Request
 
-from app.clients.voipms import VoipMsClient
+from app.config import settings
 from app.db import get_session
 from app.jwt import decode_access_token
 from app.models.account import AccountMembership
-from app.models.provider import Provider
 from app.models.wizard import AccountNotConnectedError, PhoneNotOwnedError
+from app.providers.base import BoundProvider
+from app.providers.registry import get_adapter
 from app.repositories.phone import PhoneRepository
 from app.repositories.provider_account import ProviderAccountRepository
-from app.repositories.voipms.credentials import VoipMsCredentials
 
 logger = logging.getLogger(__name__)
 
@@ -57,51 +57,40 @@ def get_current_account_id(
     return membership.account_id
 
 
-def get_voipms_client(session: Session, account_id: uuid.UUID) -> VoipMsClient:
-    """Build a VoipMsClient from the account's stored DB credentials.
-
-    For accounts with multiple VoIP.ms credential sets, returns the first one.
-    Use get_voipms_client_for_phone() when you need the client for a specific phone.
-    """
-    pa = ProviderAccountRepository(session).get(account_id, Provider.VOIPMS)
-    if pa is None:
-        raise AccountNotConnectedError()
-    creds = VoipMsCredentials.from_provider_account(pa)
-    return VoipMsClient(creds.api_username, creds.api_password)
-
-
-def get_voipms_provider_account_id(
-    session: Session, account_id: uuid.UUID
-) -> uuid.UUID:
-    """Id of the provider account ``get_voipms_client`` builds its client from."""
-    pa = ProviderAccountRepository(session).get(account_id, Provider.VOIPMS)
-    if pa is None:
-        raise AccountNotConnectedError()
-    return pa.id
-
-
-def get_voipms_client_for_phone(
+def get_provider(
     session: Session,
-    did: str,
     account_id: uuid.UUID,
-) -> VoipMsClient:
-    """Build a VoipMsClient for a phone the account owns.
+    did: str | None = None,
+) -> BoundProvider:
+    """The single place a ``provider_account`` row becomes provider access.
 
-    Raises ``PhoneNotOwnedError`` (→ 404) when ``did`` has no ``phone`` row for
-    ``account_id``. There is no fallback for unowned DIDs: under shared provider
-    tenancy the provider would happily act on another household's number.
+    With a ``did``: the account must own it — ``PhoneNotOwnedError`` (→ 404)
+    otherwise, before any provider client exists. There is no fallback for
+    unowned DIDs: under shared provider tenancy the provider would happily act
+    on another household's number. The phone's own provider account is used;
+    owned legacy phones without that link use the account-level row.
+
+    Without a ``did`` (or with an empty one): the account's row for
+    ``Settings.provider``; ``AccountNotConnectedError`` (→ 403) if none.
+
+    The row's ``provider`` slug selects the adapter; an unregistered slug
+    raises ``ProviderAccessUnavailableError`` (→ 503), never a default. The
+    caller closes the returned ``BoundProvider`` (once) when done.
     """
-    phone = PhoneRepository(session).get_by_did(did, account_id)
-    if phone is None:
-        logger.debug("Phone ownership check failed for DID %s", did)
-        raise PhoneNotOwnedError(did)
-    if phone.provider_account_id:
-        pa = ProviderAccountRepository(session).get_by_id(phone.provider_account_id)
-        if pa is not None:
-            creds = VoipMsCredentials.from_provider_account(pa)
-            return VoipMsClient(creds.api_username, creds.api_password)
-    # Account-level credentials, for owned legacy phones without the FK.
-    return get_voipms_client(session, account_id)
+    provider_accounts = ProviderAccountRepository(session)
+    if did:
+        phone = PhoneRepository(session).get_by_did(did, account_id)
+        if phone is None:
+            logger.debug("Phone ownership check failed for DID %s", did)
+            raise PhoneNotOwnedError(did)
+        if phone.provider_account_id:
+            pa = provider_accounts.get_by_id(phone.provider_account_id)
+            if pa is not None:
+                return get_adapter(pa.provider).bind(session, pa)
+    pa = provider_accounts.get(account_id, settings.provider)
+    if pa is None:
+        raise AccountNotConnectedError()
+    return get_adapter(pa.provider).bind(session, pa)
 
 
 def require_owned_sub_account(

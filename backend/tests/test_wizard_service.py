@@ -6,13 +6,7 @@ from cryptography.fernet import Fernet
 from sqlmodel import Session, SQLModel, create_engine
 
 from app.clients.voipms import VoipMsError
-from app.models.balance import VoipMsBalanceResponse
-from app.models.diagnostics import VoipMsServerInfo, VoipMsServersInfoResponse
 from app.models.provider import Provider
-from app.models.voipms_wizard import (
-    VoipMsIPResponse,
-    VoipMsOrderDIDResponse,
-)
 from app.models.wizard import (
     BillingType,
     ConfigureE911Request,
@@ -24,7 +18,17 @@ from app.models.wizard import (
     WizardPath,
     WizardStep,
 )
+from app.repositories.voipms.adapter import VoipMsAdapter
 from app.repositories.voipms.credentials import VoipMsCredentials
+from app.repositories.voipms.models.balance import VoipMsBalanceResponse
+from app.repositories.voipms.models.diagnostics import (
+    VoipMsServerInfo,
+    VoipMsServersInfoResponse,
+)
+from app.repositories.voipms.models.wizard import (
+    VoipMsIPResponse,
+    VoipMsOrderDIDResponse,
+)
 from app.repositories.voipms.wizard import VoipMsWizardProviderRepository
 from app.services.wizard import WizardService
 
@@ -66,6 +70,7 @@ def _make_service(session: Session) -> WizardService:
     service = WizardService(
         session,
         provider_factory=lambda aid: VoipMsWizardProviderRepository(client),
+        adapter=VoipMsAdapter(),
     )
     service._client = client  # type: ignore[attr-defined]  # test handle
     return service

@@ -35,6 +35,11 @@ class Settings(BaseSettings):
     # JSON list (``["cloud"]``). Default: none (self-host behaviour).
     enabled_extensions: Annotated[list[str], NoDecode] = []
 
+    # Provider adapter slug (env ``PROVIDER``): the adapter used before a
+    # ``provider_account`` row exists (wizard connect, ``/health``) and for
+    # account-level access. Must name a registered adapter (start-up check).
+    provider: str = "voipms"
+
     # Set to True in tests to skip secret validation
     testing: bool = False
 

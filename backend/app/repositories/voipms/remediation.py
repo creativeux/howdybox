@@ -12,8 +12,8 @@ from app.models.remediation import MaxExpiryOutcome
 from app.repositories.protocols import (
     ProviderLookupError,
     RemediationRepository,
-    classify_provider_error,
 )
+from app.repositories.voipms.errors import classify_provider_error
 from app.repositories.voipms.write_reliability import retry_once_if_indeterminate
 
 # Fields from getSubAccounts that are read-only or not accepted by
@@ -29,11 +29,14 @@ _EXCLUDED_FIELDS: frozenset[str] = frozenset(
 class VoipMsRemediationRepository(RemediationRepository):
     """Implements ``RemediationRepository`` against VoIP.ms."""
 
-    def __init__(self, client: VoipMsClient) -> None:
+    def __init__(self, client: VoipMsClient, *, owns_client: bool = True) -> None:
         self._client = client
+        # False when a BoundProvider owns the client (it closes it once).
+        self._owns_client = owns_client
 
     async def close(self) -> None:
-        await self._client.close()
+        if self._owns_client:
+            await self._client.close()
 
     async def get_max_expiry(self, sub_account: str) -> str:
         config = await self._get_config(sub_account)

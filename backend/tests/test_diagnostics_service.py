@@ -16,6 +16,7 @@ from app.models.diagnostics import (
     LineDiagnostics,
     RegistrationStatus,
     RoutingMode,
+    RoutingTargetKind,
     SipRegistration,
     SubAccountStatus,
 )
@@ -70,10 +71,15 @@ def _line(
     did_routing: DIDRoutingInfo | None = None,
     sub_account: SubAccountStatus | None = None,
 ) -> LineDiagnostics:
+    # WS8a: the repository sets the routing kind; the service no longer parses
+    # the routing string.
     return LineDiagnostics(
         sip_registrations=[SipRegistration(status=RegistrationStatus.REGISTERED)],
         sub_account=sub_account,
         did_routing=did_routing,
+        routing_target_kind=(
+            RoutingTargetKind.VOICEMAIL if did_routing == _vm_routing() else None
+        ),
     )
 
 
@@ -109,7 +115,7 @@ def _mock_pc_repo(
         c = MagicMock()
         c.phone_number = f"555000{i:04d}"
         c.display_name = f"Contact {i}"
-        c.voipms_filtering_id = str(i + 1)
+        c.provider_ref = str(i + 1)
         contacts.append(c)
     repo.get_contacts.return_value = contacts
 
@@ -119,7 +125,7 @@ def _mock_pc_repo(
         s.schedule_type = ScheduleType.WEEKDAY
         s.active_start = time(8, 0)
         s.active_end = time(20, 0)
-        s.voipms_tc_id = "10"
+        s.provider_ref = "10"
         schedules.append(s)
     repo.get_schedules.return_value = schedules
 

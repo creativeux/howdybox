@@ -49,13 +49,21 @@ def _collect_raw(
 
 
 class SnapshotService:
-    def __init__(self, session: Session, client: VoipMsClient | None = None) -> None:
+    def __init__(
+        self,
+        session: Session,
+        client: VoipMsClient | None = None,
+        *,
+        owns_client: bool = True,
+    ) -> None:
         self._session = session
         self._client = client
+        # False when the VoIP.ms BoundProvider owns the client (WS8a).
+        self._owns_client = owns_client
         self._repo = SnapshotRepository()
 
     async def close(self) -> None:
-        if self._client is not None:
+        if self._client is not None and self._owns_client:
             await self._client.close()
 
     def _build_pc_context(
@@ -85,14 +93,14 @@ class SnapshotService:
                 "contacts": [
                     {
                         "phone_number": c.phone_number,
-                        "voipms_filtering_id": c.voipms_filtering_id,
+                        "provider_ref": c.provider_ref,
                     }
                     for c in contacts
                 ],
                 "schedules": [
                     {
                         "schedule_type": str(s.schedule_type),
-                        "voipms_tc_id": s.voipms_tc_id,
+                        "provider_ref": s.provider_ref,
                         "active_start": s.active_start.strftime("%H:%M"),
                         "active_end": s.active_end.strftime("%H:%M"),
                     }

@@ -185,7 +185,11 @@ def test_round_trip_legacy_self_host(tmp_path, monkeypatch):
         }
 
     # Scoping through the real repositories: the owner sees its rows (legacy
-    # DID included), another account sees nothing.
+    # DID included), another account sees nothing. The ORM models are the
+    # current code's, so bring the schema to head first (WS8a's provider_ref
+    # expand revision follows this one); the downgrade below passes back
+    # through it.
+    command.upgrade(cfg, "head")
     acct_uuid = uuid.UUID(acct)
     other = uuid.uuid4()
     with Session(engine) as session:

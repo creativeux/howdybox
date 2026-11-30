@@ -4,14 +4,10 @@ import httpx
 import pytest
 
 from app.clients.voipms import VoipMsClient, VoipMsError
-from app.models.cdr import (
-    CallDirection,
-    CallDisposition,
-    VoipMsCDREntry,
-    VoipMsCDRResponse,
-)
+from app.models.cdr import CallDirection, CallDisposition
 from app.repositories.protocols import CallLookupError, CdrRepository
 from app.repositories.voipms.cdr import VoipMsCdrRepository, _cdr_datetime_to_utc
+from app.repositories.voipms.models.cdr import VoipMsCDREntry, VoipMsCDRResponse
 
 
 def _entry(**overrides) -> VoipMsCDREntry:

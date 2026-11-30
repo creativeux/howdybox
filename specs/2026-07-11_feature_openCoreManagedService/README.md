@@ -863,3 +863,177 @@ re-checked by the reviewer. Non-blocking notes applied by the orchestrator:
 marking where start-up registry checks go (after the extension loop), with a
 task under WS8a and WS3; three author pitfalls added to the
 extension-architecture standard. Gate: backend 905 passed.
+
+## Implementation — WS8a
+
+Provider adapter composition (spec "WS8a", G1 + G4; requirements gap 8,
+success criterion 9a). Uncommitted on `feat/open-core-managed-service`, on top
+of WS2 (`f23da8c`). No live provider calls; WS8b not started.
+
+**Added**
+- `backend/app/providers/base.py` — `ProviderCapabilities`,
+  `VerifiedConnection`, `ConnectionSummary`, `AccountSnapshotSource`,
+  `BoundProvider`, `ProviderAdapter` (marked provisional),
+  `ProviderAccessUnavailableError` (→ 503), `CapabilityUnavailableError`
+  (→ 409), `SnapshotCaptureError`.
+- `backend/app/providers/registry.py` — composition root: `PROVIDERS`,
+  `register_provider`, `get_adapter`, `check_provider_configuration`,
+  built-in registration, `reset_registry` (tests).
+- `backend/app/repositories/voipms/adapter.py` (`VoipMsAdapter`,
+  `VoipMsBoundProvider`), `errors.py` (`classify_provider_error`),
+  `snapshot_source.py` (`VoipMsSnapshotSource`), `models/` (wire models from
+  `app/models/{balance,cdr,diagnostics,parental_controls,voipms_wizard}.py`).
+- `backend/alembic/versions/p6q7r8s9t0u1_provider_ref_expand.py`.
+- Tests: `test_architecture.py` (10) + `fixtures/architecture/forbidden_imports.py`,
+  `test_provider_adapter.py` (25), `test_migration_provider_ref.py` (3),
+  `test_provider_neutral_api.py` (10), helper `provider_fakes.py`.
+
+**Modified**
+- `dependencies.py`: `get_provider` replaces `get_voipms_client`,
+  `get_voipms_client_for_phone`, `get_voipms_provider_account_id` (removed).
+- `config.py` (`provider`), `main.py` (503/409 handlers; start-up check after
+  the extension loop).
+- Routers: balance, cdr, diagnostics, parental_controls, wizard, health.
+- Services: wizard (adapter for connect/status label), diagnostics (summary
+  moved in; routing kind), snapshot (`owns_client`), auth
+  (`has_provider_connection`, `Settings.provider`).
+- Models: provider (`str` slug), diagnostics (`RoutingTargetKind`,
+  `LineDiagnostics.routing_target_kind`), parental_controls (`provider_ref`
+  + mirror), user / health (new fields, deprecated aliases).
+- Repositories: all VoIP.ms translators take `owns_client`; protocols imports
+  no provider module; provider_account typed `str`; credentials `to_payload`.
+- Frontend: generated `UserResponse.ts` / `HealthResponse.ts` (orval run
+  against a dumped OpenAPI into scratch; only these two differed), `AuthUser`,
+  readers in `Dashboard`, `CallLog`, `Diagnostic`, `ParentalControls`.
+- Standards: `backend-layered-architecture.md` (intent/mechanism rule,
+  adapter + composition, enforced import rule, wire models, adding a
+  provider), `extension-architecture.md` (get_provider, adapters section,
+  examples). `tasks.md`.
+
+**Counts**: backend 905 → 953 passed (+48). Frontend 260 → 260 (40 files).
+ruff check/format, prettier, eslint, `tsc -b` clean. Autogenerate comparison
+at head shows no model/schema drift for the touched tables.
+
+**Deploy-migration conclusion (spec "Deploy note")**
+- *Self-host Compose*: the backend's `command` is `alembic upgrade head &&
+  uvicorn …` in the same container; `docker compose up` stops the old
+  container first → stop → migrate → start. No window.
+- *Hosted (Railway)*: `backend/railway.toml` runs `preDeployCommand =
+  "alembic upgrade head"` in a separate container after build, and the
+  previous deployment keeps serving until the new one passes
+  `healthcheckPath = "/api/health"` (no volume, so zero-downtime overlap
+  applies; `Dockerfile` CMD runs only uvicorn). Old code therefore serves
+  against the migrated schema for the start-up/health-check window. **It
+  rolls**, so the single-step rename was not used.
+- *Implemented*: the spec's safe path, split into expand / switch / contract.
+  This release is **expand**: revision `p6q7r8s9t0u1` adds `provider_ref`
+  (`server_default ''`, so the previous release's inserts still work) and
+  copies; the code's attribute is `provider_ref` everywhere but is still
+  stored in the legacy column (the one the previous release writes during the
+  window) and an ORM listener mirrors every write into the new column. Switch
+  and contract are tracked as follow-up releases in `tasks.md` (each a
+  separate hosted deploy; a self-hoster may take both at once).
+
+**Existing tests changed** (no assertion changed except for the renamed
+column; everything else is wiring)
+- Router suites `test_{balance,cdr,diagnostics,parental_controls,remediation,
+  snapshot}_router.py`, `test_account_router.py`, `test_exception_handlers.py`:
+  the autouse fixture / patch target is `get_provider` (via
+  `patch_get_provider`) instead of `get_voipms_client*`.
+- `test_snapshot_router.py`: capture tests patch `SnapshotService` where the
+  VoIP.ms snapshot source builds it (`app.repositories.voipms.snapshot_source`).
+- `test_health.py`: httpx patched at `app.repositories.voipms.adapter`.
+- `test_tenancy_isolation.py`: `VoipMsClient` patched at the adapter (the
+  WS1 suite re-pointed at `get_provider`).
+- `test_wizard_service.py`, `test_provider_write_reliability.py`:
+  `WizardService(..., adapter=VoipMsAdapter())`; `classify_provider_error`
+  imported from `voipms.errors`.
+- `test_auth_router.py`: `UserResponse(...)` gets `has_provider_connection`.
+- `test_diagnostics_service.py`: `_line` helper sets `routing_target_kind`
+  (the repository's job now); mock attributes renamed.
+- `test_diagnostics_repository.py`, `test_schedule_timezone.py`: import the
+  summary helpers from `app.services.diagnostics`; renamed kwargs.
+- `test_parental_controls_repository.py` (2 asserts),
+  `test_snapshot_pc_anomalies.py` (18 keys): renamed column / context key.
+- `test_migration_tenancy.py`: upgrades to head before the ORM reads (the
+  models now map `provider_ref`); assertions unchanged.
+- Wire-model import paths in 12 test files.
+- Frontend fixtures (7 test files) add `has_provider_connection` /
+  `provider` beside the old fields.
+
+**Judgement calls / deviations**
+1. Rename split (above) instead of one revision with a rename.
+2. `VerifiedConnection.credential_payload` is the plaintext JSON
+   (`repr=False`); the service encrypts it without reading it.
+   `provider_native_id` stays `""` for VoIP.ms (unchanged stored row).
+3. `WizardService` takes a required keyword `adapter` (3 test constructors);
+   services do not import the registry. The wizard router builds one
+   `BoundProvider` lazily per request and closes it after the service.
+4. Snapshot: `VoipMsSnapshotSource` (in the VoIP.ms package) wraps
+   `SnapshotService` with `owns_client=False`; that upward import is inside
+   the snapshot exemption. The router no longer imports httpx or VoIP.ms
+   errors.
+5. Deprecated fields use `json_schema_extra={"deprecated": True}` (OpenAPI
+   flag without runtime warnings); a model validator rejects disagreement.
+6. `routing_target_kind` is on `LineDiagnostics`, not on `DIDRoutingInfo`,
+   so the diagnostics API response is unchanged.
+7. The architecture test scans all of `app/providers/` (stricter than
+   `base.py`), discovers provider packages as sub-packages of
+   `app/repositories/` plus `app.clients`, and fails on a stale allow-list
+   entry so the list can only shrink.
+8. SHARED-tenancy start-up check deferred to WS3 (no strategy yet);
+   `check_connection` handles direct rows only (delegated in WS6). Tasks added.
+9. The 503 for an unknown stored slug has a generic detail; the slug is logged.
+10. DB repository method names (`update_contact_filtering_id`,
+    `update_schedule_tc_id`) kept to limit churn; candidates for 8b.
+11. `get_provider` treats an empty `did` like none (as the old `if did`).
+
+**Learnings for WS8b**
+- *Wizard contract*: `WizardService` still gets a `provider_factory` called
+  several times per request; 8b should inject the provisioning repository
+  (or `BoundProvider`) directly. `connect_account(api_username, api_password)`
+  and `ConnectAccountRequest` are VoIP.ms-shaped — the adapter takes a
+  `Mapping[str, str]`, but the API/service signature needs a neutral credential
+  input. `_generate_password` encodes VoIP.ms complexity rules, purchase
+  hard-codes `monthly_cost = "0.85"`, `get_server_ip` exists for VoIP.ms IP
+  whitelisting, `_PROVIDER_FAILURES` lists VoIP.ms-flavoured domain errors
+  (`IpNotWhitelistedError`), and the wizard router's error copy names VoIP.ms.
+  E911 still passes `**addr: str`.
+- *Parental controls*: provider identifiers persist in core columns beyond
+  `provider_ref`: `parental_controls.sub_account_id` (holds the sub-account
+  *name*) and `voicemail_id`. 8b's "line handle" constraint should decide
+  where those live, and any column change needs the same expand/contract
+  sequence as `provider_ref` (Railway rolls).
+- The snapshot anomaly checks (`_check_routing_config_drift`) rebuild the
+  expected `tc:`/`account:`/`vm:` routing and the weekday-first chain from
+  `pc_context`; they must move with the call-policy mechanism (same package,
+  so no layering problem, but the policy must feed them).
+- `DIDRoutingInfo.routing_target` still sends the raw VoIP.ms routing string
+  to the frontend; the new `routing_target_kind` could replace it in the API.
+  `RoutingMode.FILTERED_ONLY` is a VoIP.ms heuristic (vm routing + contacts).
+- `RemediationService.sync_parental_controls` builds a
+  `ParentalControlsService` — the natural caller of 8b's `reconcile`.
+- Router suites mock the service classes, so they only prove wiring; the
+  behaviour oracle is the service suites' client assertions (confirms 8b
+  constraint 7). The new `tests/provider_fakes.py` and `FakeAdapter` in
+  `test_provider_adapter.py` are a starting point for the dual-adapter suite.
+- Once every repository is obtained through `BoundProvider`, the ABCs'
+  `close()` can go (today only `from_credentials` and tests own clients).
+- A provider without `account_snapshot` gets a 409 from the snapshot
+  endpoint; the frontend opens it with `EventSource` (`useSnapshot.ts`), which
+  cannot read a non-200 body, so it would show "Connection lost during
+  diagnostic capture" instead of the 409 detail. Unreachable today (VoIP.ms
+  has the capability); WS6's scoped access will make it reachable.
+
+### Persona review — WS8a code (2026-11-30)
+
+Architect approves with one required (documentation) change; QA and PM
+approve. Reviewer verified: no provider imports outside the allow-list; WS1
+ownership 404 preserved on every path; one client per request, closed once,
+including the SSE snapshot stream (checked with a throwaway test); ORM mirror
+listener correct for inserts/updates; only the renamed-column assertions
+changed. Applied by the orchestrator: the switch release must **reverse** the
+mirror (new → legacy) rather than unmap the legacy column, since the expand
+release still serves during the switch window; Core `update()` warning in the
+model comment; registry-reset fixture moved to `conftest.py`; snapshot-page
+409 handling carried as a WS6 task.

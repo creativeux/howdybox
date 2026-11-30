@@ -135,7 +135,7 @@ class TestContacts:
         session.commit()
 
         contacts = repo.get_contacts("5551234567")
-        assert contacts[0].voipms_filtering_id == "filter_123"
+        assert contacts[0].provider_ref == "filter_123"
 
     def test_remove_contact(self, repo, session):
         self._setup_controls(repo, session)
@@ -243,7 +243,7 @@ class TestSchedules:
         session.commit()
 
         schedules = repo.get_schedules("5551234567")
-        assert schedules[0].voipms_tc_id == "tc_456"
+        assert schedules[0].provider_ref == "tc_456"
 
     def test_remove_schedules(self, repo, session):
         self._setup_controls(repo, session)

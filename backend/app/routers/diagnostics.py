@@ -3,23 +3,16 @@ import json
 import logging
 import uuid
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import Session
 
-from app.clients.voipms import (
-    VoipMsError,
-    is_provider_connection_lost,
-    is_provider_timeout,
-)
 from app.db import get_session
 from app.dependencies import (
     get_current_account_id,
     get_current_user_id,
-    get_voipms_client,
-    get_voipms_client_for_phone,
+    get_provider,
     require_owned_sub_account,
 )
 from app.models.diagnostics import DiagnosticsResponse
@@ -29,12 +22,8 @@ from app.models.snapshot import (
     SnapshotReport,
     SnapshotSummary,
 )
+from app.providers.base import SnapshotCaptureError
 from app.repositories.protocols import ProviderLookupError
-from app.repositories.voipms.diagnostics import VoipMsDiagnosticsRepository
-from app.repositories.voipms.parental_controls import (
-    VoipMsParentalControlsRepository,
-)
-from app.repositories.voipms.remediation import VoipMsRemediationRepository
 from app.services.diagnostics import DiagnosticsService
 from app.services.parental_controls import ParentalControlsService
 from app.services.remediation import RemediationService
@@ -57,13 +46,9 @@ async def get_diagnostics(
     if account is not None:
         require_owned_sub_account(session, account, account_id)
 
-    client = (
-        get_voipms_client_for_phone(session, did, account_id)
-        if did
-        else get_voipms_client(session, account_id)
-    )
+    provider = get_provider(session, account_id, did)
     service = DiagnosticsService(
-        VoipMsDiagnosticsRepository(client), session=session, account_id=account_id
+        provider.diagnostics(), session=session, account_id=account_id
     )
     # run_diagnostics degrades gracefully on partial provider failure (see the
     # repository's gather) and does not raise provider errors, so no provider
@@ -72,6 +57,7 @@ async def get_diagnostics(
         return await service.run_diagnostics(account=account, did=did)
     finally:
         await service.close()
+        await provider.close()
 
 
 @router.get("/api/diagnostics/snapshot")
@@ -90,16 +76,17 @@ async def capture_snapshot(
     if account is not None:
         require_owned_sub_account(session, account, account_id)
 
-    client = (
-        get_voipms_client_for_phone(session, did, account_id)
-        if did
-        else get_voipms_client(session, account_id)
-    )
-    service = SnapshotService(session, client)
+    provider = get_provider(session, account_id, did)
+    try:
+        # CapabilityUnavailableError (→ 409) before any provider call.
+        source = provider.account_snapshot()
+    except Exception:
+        await provider.close()
+        raise
 
     async def event_stream():  # type: ignore[no-untyped-def]
         try:
-            async for event in service.capture(
+            async for event in source.capture(
                 account=account, did=did, user_id=user_id, account_id=account_id
             ):
                 if isinstance(event, SnapshotProgress):
@@ -108,25 +95,16 @@ async def capture_snapshot(
                     yield (f"event: complete\ndata: {event.model_dump_json()}\n\n")
         except asyncio.CancelledError:
             raise
+        except SnapshotCaptureError as exc:
+            # Provider failure, already logged and worded by the adapter.
+            error_data = json.dumps({"detail": exc.message})
+            yield f"event: error\ndata: {error_data}\n\n"
         except Exception as exc:
-            if is_provider_timeout(exc):
-                logger.error("Snapshot capture timed out: %s", exc, exc_info=True)
-                detail = "Phone service timed out"
-            elif isinstance(exc, VoipMsError) and not is_provider_connection_lost(exc):
-                logger.error("Snapshot capture failed: %s", exc, exc_info=True)
-                detail = "Phone service returned an error"
-            elif isinstance(exc, httpx.HTTPError) or is_provider_connection_lost(exc):
-                logger.error(
-                    "Snapshot capture connection failure: %s", exc, exc_info=True
-                )
-                detail = "Unable to reach phone service"
-            else:
-                logger.error("Snapshot capture failed: %s", exc, exc_info=True)
-                detail = "Unable to complete diagnostic"
-            error_data = json.dumps({"detail": detail})
+            logger.error("Snapshot capture failed: %s", exc, exc_info=True)
+            error_data = json.dumps({"detail": "Unable to complete diagnostic"})
             yield f"event: error\ndata: {error_data}\n\n"
         finally:
-            await service.close()
+            await provider.close()
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
 
@@ -145,8 +123,8 @@ async def check_registration_interval(
     if account is not None:
         require_owned_sub_account(session, account, account_id)
 
-    client = get_voipms_client(session, account_id)
-    service = RemediationService(repo=VoipMsRemediationRepository(client))
+    provider = get_provider(session, account_id)
+    service = RemediationService(repo=provider.remediation())
     try:
         return await service.check_registration_interval(sub_account=account)
     except ProviderLookupError as exc:
@@ -170,6 +148,7 @@ async def check_registration_interval(
         raise HTTPException(404, detail=str(exc)) from exc
     finally:
         await service.close()
+        await provider.close()
 
 
 @router.post(
@@ -186,8 +165,8 @@ async def fix_registration_interval(
     if account is not None:
         require_owned_sub_account(session, account, account_id)
 
-    client = get_voipms_client(session, account_id)
-    service = RemediationService(repo=VoipMsRemediationRepository(client))
+    provider = get_provider(session, account_id)
+    service = RemediationService(repo=provider.remediation())
     try:
         return await service.fix_registration_interval(sub_account=account)
     except ProviderLookupError as exc:
@@ -209,6 +188,7 @@ async def fix_registration_interval(
         raise HTTPException(404, detail=str(exc)) from exc
     finally:
         await service.close()
+        await provider.close()
 
 
 @router.post(
@@ -223,18 +203,19 @@ async def sync_parental_controls(
     if not did.strip():
         raise HTTPException(400, detail="DID parameter cannot be empty")
 
-    client = get_voipms_client_for_phone(session, did, account_id)
+    provider = get_provider(session, account_id, did)
     # sync_parental_controls converts provider failures into a RemediationResult
     # (success=False) itself, so no provider-error mapping is needed here.
     service = RemediationService(
         pc_service=ParentalControlsService(
-            session, VoipMsParentalControlsRepository(client), account_id
+            session, provider.parental_controls(), account_id
         )
     )
     try:
         return await service.sync_parental_controls(did=did)
     finally:
         await service.close()
+        await provider.close()
 
 
 @router.get(

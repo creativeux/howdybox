@@ -7,14 +7,12 @@ contract — a partial provider failure degrades the affected field (e.g.
 registration ``UNKNOWN``) rather than raising, preserving the live behavior.
 
 Translation is done by the pure module functions below (like ``build_pop_map``),
-which the repository orchestrates. ``build_parental_controls_summary`` /
-``_is_in_active_window`` translate DB models (and the line's IANA timezone), so
-the service calls them directly — they are not provider translation.
+which the repository orchestrates. The parental-controls summary reads only
+HowdyBox tables, so it lives with the diagnostics service (WS8a).
 """
 
 import asyncio
 import logging
-from datetime import datetime
 
 import httpx
 
@@ -22,22 +20,21 @@ from app.clients.voipms import VoipMsClient, VoipMsError
 from app.models.diagnostics import (
     DIDRoutingInfo,
     LineDiagnostics,
-    ParentalControlsSummary,
     RegistrationStatus,
     RoutingMode,
-    ScheduleSummary,
+    RoutingTargetKind,
     SipRegistration,
     SubAccountStatus,
+)
+from app.repositories.protocols import DiagnosticsRepository
+from app.repositories.voipms.models.diagnostics import (
     VoipMsDIDsInfoResponse,
     VoipMsRegistrationStatusResponse,
     VoipMsServersInfoResponse,
     VoipMsSubAccountsResponse,
     VoipMsTimeCondition,
 )
-from app.models.parental_controls import AllowedContact, ParentalControls, PhoneSchedule
-from app.repositories.protocols import DiagnosticsRepository
 from app.repositories.voipms.routing import resolve_did_to_sub_account
-from app.schedule_timezone import resolve_zone
 
 logger = logging.getLogger(__name__)
 
@@ -152,6 +149,17 @@ def _derive_routing_mode(
     return RoutingMode.UNREACHABLE
 
 
+def routing_target_kind(routing: str) -> RoutingTargetKind:
+    """Classify a VoIP.ms routing string (``account:``/``tc:``/``vm:``/other)."""
+    if routing.startswith("account:"):
+        return RoutingTargetKind.SUB_ACCOUNT
+    if routing.startswith("tc:"):
+        return RoutingTargetKind.TIME_CONDITION
+    if routing.startswith("vm:"):
+        return RoutingTargetKind.VOICEMAIL
+    return RoutingTargetKind.OTHER
+
+
 def to_did_routing(
     raw: VoipMsDIDsInfoResponse,
     sub_account: str,
@@ -186,11 +194,14 @@ def to_did_routing(
 class VoipMsDiagnosticsRepository(DiagnosticsRepository):
     """Implements ``DiagnosticsRepository`` against VoIP.ms."""
 
-    def __init__(self, client: VoipMsClient) -> None:
+    def __init__(self, client: VoipMsClient, *, owns_client: bool = True) -> None:
         self._client = client
+        # False when a BoundProvider owns the client (it closes it once).
+        self._owns_client = owns_client
 
     async def close(self) -> None:
-        await self._client.close()
+        if self._owns_client:
+            await self._client.close()
 
     async def fetch_line_diagnostics(
         self, *, account: str | None, did: str | None
@@ -267,64 +278,9 @@ class VoipMsDiagnosticsRepository(DiagnosticsRepository):
             sip_registrations=sip_registrations,
             sub_account=sub_account_status,
             did_routing=did_routing,
+            routing_target_kind=(
+                routing_target_kind(did_routing.routing_target)
+                if did_routing is not None
+                else None
+            ),
         )
-
-
-# --- Parental-controls summary (DB translation; called by the service) --------
-
-
-def _is_in_active_window(
-    schedules: list[PhoneSchedule],
-    tz_name: str,
-    now: datetime | None = None,
-) -> bool:
-    """Check if the current time falls within any schedule window.
-
-    Schedule times are naive local times in the phone line's own timezone
-    (``tz_name``), so "now" is evaluated in that zone — not server time
-    (which on a UTC host is wrong) and not VoIP.ms's Eastern clock.
-    Overnight windows (start > end) are supported.
-    """
-    if not schedules:
-        return True  # No schedules = always active
-    if now is None:
-        now = datetime.now(resolve_zone(tz_name))
-    current_time = now.time()
-    weekday = now.weekday()  # 0=Mon, 6=Sun
-    is_weekend = weekday >= 5
-
-    for sched in schedules:
-        stype = str(sched.schedule_type)
-        if stype == "weekday" and is_weekend:
-            continue
-        if stype == "weekend" and not is_weekend:
-            continue
-        if sched.active_start <= sched.active_end:
-            if sched.active_start <= current_time < sched.active_end:
-                return True
-        # Overnight window (e.g. 20:00–07:00): active across midnight.
-        elif current_time >= sched.active_start or current_time < sched.active_end:
-            return True
-    return False
-
-
-def build_parental_controls_summary(
-    controls: ParentalControls,
-    contacts: list[AllowedContact],
-    schedules: list[PhoneSchedule],
-) -> ParentalControlsSummary:
-    return ParentalControlsSummary(
-        enabled=controls.enabled,
-        allow_all_callers=controls.allow_all_callers,
-        contact_count=len(contacts),
-        schedules=[
-            ScheduleSummary(
-                schedule_type=s.schedule_type,
-                active_start=s.active_start.strftime("%H:%M"),
-                active_end=s.active_end.strftime("%H:%M"),
-            )
-            for s in schedules
-        ],
-        after_hours_action=controls.after_hours_action,
-        in_active_window=_is_in_active_window(schedules, controls.timezone),
-    )

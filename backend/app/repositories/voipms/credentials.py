@@ -18,13 +18,15 @@ class VoipMsCredentials:
     api_username: str
     api_password: str
 
+    def to_payload(self) -> str:
+        """Serialize to the plaintext JSON that is encrypted for storage."""
+        return json.dumps(
+            {"api_username": self.api_username, "api_password": self.api_password}
+        )
+
     def to_encrypted(self) -> str:
         """Serialize to a Fernet-encrypted JSON blob for storage."""
-        return encrypt(
-            json.dumps(
-                {"api_username": self.api_username, "api_password": self.api_password}
-            )
-        )
+        return encrypt(self.to_payload())
 
     @classmethod
     def from_provider_account(cls, pa: ProviderAccount) -> "VoipMsCredentials":

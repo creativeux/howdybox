@@ -8,12 +8,75 @@ from app.models.diagnostics import (
     DiagnosticsResponse,
     ParentalControlsSummary,
     RoutingMode,
+    RoutingTargetKind,
+    ScheduleSummary,
 )
+from app.models.parental_controls import AllowedContact, ParentalControls, PhoneSchedule
 from app.repositories.parental_controls import ParentalControlsRepository
 from app.repositories.protocols import DiagnosticsRepository
-from app.repositories.voipms.diagnostics import build_parental_controls_summary
+from app.schedule_timezone import resolve_zone
 
 logger = logging.getLogger(__name__)
+
+
+# --- Parental-controls summary (reads HowdyBox tables only) -------------------
+
+
+def _is_in_active_window(
+    schedules: list[PhoneSchedule],
+    tz_name: str,
+    now: datetime | None = None,
+) -> bool:
+    """Check if the current time falls within any schedule window.
+
+    Schedule times are naive local times in the phone line's own timezone
+    (``tz_name``), so "now" is evaluated in that zone — not server time
+    (which on a UTC host is wrong) and not VoIP.ms's Eastern clock.
+    Overnight windows (start > end) are supported.
+    """
+    if not schedules:
+        return True  # No schedules = always active
+    if now is None:
+        now = datetime.now(resolve_zone(tz_name))
+    current_time = now.time()
+    weekday = now.weekday()  # 0=Mon, 6=Sun
+    is_weekend = weekday >= 5
+
+    for sched in schedules:
+        stype = str(sched.schedule_type)
+        if stype == "weekday" and is_weekend:
+            continue
+        if stype == "weekend" and not is_weekend:
+            continue
+        if sched.active_start <= sched.active_end:
+            if sched.active_start <= current_time < sched.active_end:
+                return True
+        # Overnight window (e.g. 20:00–07:00): active across midnight.
+        elif current_time >= sched.active_start or current_time < sched.active_end:
+            return True
+    return False
+
+
+def build_parental_controls_summary(
+    controls: ParentalControls,
+    contacts: list[AllowedContact],
+    schedules: list[PhoneSchedule],
+) -> ParentalControlsSummary:
+    return ParentalControlsSummary(
+        enabled=controls.enabled,
+        allow_all_callers=controls.allow_all_callers,
+        contact_count=len(contacts),
+        schedules=[
+            ScheduleSummary(
+                schedule_type=s.schedule_type,
+                active_start=s.active_start.strftime("%H:%M"),
+                active_end=s.active_end.strftime("%H:%M"),
+            )
+            for s in schedules
+        ],
+        after_hours_action=controls.after_hours_action,
+        in_active_window=_is_in_active_window(schedules, controls.timezone),
+    )
 
 
 class DiagnosticsService:
@@ -68,7 +131,7 @@ class DiagnosticsService:
                 pc_summary is not None
                 and pc_summary.enabled
                 and did_routing.routing_mode == RoutingMode.UNREACHABLE
-                and did_routing.routing_target.startswith("vm:")
+                and line.routing_target_kind == RoutingTargetKind.VOICEMAIL
                 and pc_summary.contact_count > 0
             ):
                 did_routing.routing_mode = RoutingMode.FILTERED_ONLY

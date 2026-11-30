@@ -4,7 +4,9 @@ from datetime import UTC, datetime, time
 from enum import StrEnum
 
 from pydantic import BaseModel, field_validator, model_validator
-from sqlalchemy import UniqueConstraint
+from sqlalchemy import Column, UniqueConstraint, event
+from sqlalchemy.engine import Connection
+from sqlalchemy.orm import Mapper
 from sqlmodel import Field, SQLModel
 from sqlmodel.sql.sqltypes import AutoString
 
@@ -69,7 +71,18 @@ class AllowedContact(SQLModel, table=True):
     # Emergency contacts ring any hour (bypass the schedule); regular allowed
     # contacts are subject to operating hours. See app/services/parental_controls.
     emergency: bool = Field(default=False)
-    voipms_filtering_id: str = Field(default="")
+    # Opaque provider handle for this contact's allow rule (VoIP.ms: the
+    # CallerID-filter id). See "provider_ref columns" below for the storage.
+    provider_ref: str = Field(
+        default="",
+        sa_column=Column("voipms_filtering_id", AutoString(), nullable=False),
+    )
+    provider_ref_copy: str = Field(
+        default="",
+        sa_column=Column(
+            "provider_ref", AutoString(), nullable=False, server_default=""
+        ),
+    )
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
@@ -87,49 +100,56 @@ class PhoneSchedule(SQLModel, table=True):
     schedule_type: ScheduleType
     active_start: time
     active_end: time
-    voipms_tc_id: str = Field(default="")
+    # Opaque provider handle for this window (VoIP.ms: the time-condition id).
+    # See "provider_ref columns" below for the storage.
+    provider_ref: str = Field(
+        default="",
+        sa_column=Column("voipms_tc_id", AutoString(), nullable=False),
+    )
+    provider_ref_copy: str = Field(
+        default="",
+        sa_column=Column(
+            "provider_ref", AutoString(), nullable=False, server_default=""
+        ),
+    )
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
-# --- VoIP.ms Write Response Models (Client layer) ---
+# --- provider_ref columns (WS8a expand/contract rename) ----------------------
+#
+# ``voipms_filtering_id`` / ``voipms_tc_id`` are being renamed ``provider_ref``.
+# The hosted deployment migrates (Railway ``preDeployCommand``) while the
+# previous release still serves, so the rename is split over three releases
+# instead of one ``ALTER ... RENAME`` that the old code could not run against:
+#
+# 1. expand (this release, revision p6q7r8s9t0u1): add ``provider_ref``, copy.
+#    Code reads and writes the attribute ``provider_ref``, still stored in the
+#    legacy column (the one the previous release writes during the deploy
+#    window), and mirrors every write into the new column below.
+# 2. switch (next release): re-copy legacy → ``provider_ref`` in its migration;
+#    the attribute maps to the ``provider_ref`` column, and a listener mirrors
+#    every write back into the legacy column, because the expand release still
+#    serves (and reads the legacy column) during the switch deploy window.
+# 3. contract (the release after): stop mirroring; drop the legacy columns.
+#
+# The listener fires on ORM flushes only. Never write these tables with a Core
+# ``update()``/bulk statement during the rename, or the copies diverge.
+#
+# ``provider_ref_copy`` is written only by the listener below; never read it.
 
 
-class VoipMsSetFilteringResponse(BaseModel):
-    """Response from setCallerIDFiltering."""
-
-    status: str
-    filtering: str
-
-    @field_validator("filtering", mode="before")
-    @classmethod
-    def _coerce_filtering(cls, v: object) -> str:
-        return str(v)
+def _mirror_provider_ref(
+    mapper: Mapper[AllowedContact | PhoneSchedule],
+    connection: Connection,
+    target: AllowedContact | PhoneSchedule,
+) -> None:
+    target.provider_ref_copy = target.provider_ref
 
 
-class VoipMsSetTimeConditionResponse(BaseModel):
-    """Response from setTimeCondition."""
-
-    status: str
-    timecondition: str
-
-    @field_validator("timecondition", mode="before")
-    @classmethod
-    def _coerce_timecondition(cls, v: object) -> str:
-        return str(v)
-
-
-class VoipMsSetSubAccountResponse(BaseModel):
-    """Response from setSubAccount."""
-
-    status: str
-
-
-class VoipMsCreateVoicemailResponse(BaseModel):
-    """Response from createVoicemail."""
-
-    status: str
-
+for _model in (AllowedContact, PhoneSchedule):
+    event.listen(_model, "before_insert", _mirror_provider_ref)
+    event.listen(_model, "before_update", _mirror_provider_ref)
 
 # --- Account-Level Option Schemas ---
 

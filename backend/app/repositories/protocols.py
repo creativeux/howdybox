@@ -14,13 +14,6 @@ type checker.
 from abc import ABC, abstractmethod
 from typing import Literal
 
-import httpx
-
-from app.clients.voipms import (
-    VoipMsError,
-    is_provider_connection_lost,
-    is_provider_timeout,
-)
 from app.models.balance import AccountBalance
 from app.models.cdr import CallRecord
 from app.models.diagnostics import LineDiagnostics
@@ -49,8 +42,8 @@ CallLookupErrorKind = ProviderErrorKind
 class ProviderLookupError(Exception):
     """Raised by a repository when a provider read fails.
 
-    Wraps provider-specific failures (``VoipMsError``/``httpx`` errors) so they
-    never cross into a service or router as provider types.
+    Wraps provider-specific failures (each adapter classifies its own
+    exceptions) so they never cross into a service or router as provider types.
     """
 
     def __init__(self, kind: ProviderErrorKind) -> None:
@@ -85,23 +78,6 @@ class CallLookupError(ProviderLookupError):
     Subclasses ``ProviderLookupError`` so routers may catch either; kept as a
     distinct type because the CDR vertical shipped with it.
     """
-
-
-def classify_provider_error(exc: BaseException) -> ProviderErrorKind | None:
-    """Map a provider failure to a HowdyBox ``ProviderErrorKind``.
-
-    Returns ``None`` for non-provider errors, which should propagate unchanged
-    (and surface as a generic 500 at the router).
-    """
-    if is_provider_timeout(exc):
-        return "timeout"
-    if is_provider_connection_lost(exc):
-        return "unreachable"
-    if isinstance(exc, VoipMsError):
-        return "upstream"
-    if isinstance(exc, httpx.HTTPError):
-        return "unreachable"
-    return None
 
 
 class CdrRepository(ABC):

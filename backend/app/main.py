@@ -18,6 +18,11 @@ from app.extensions import (
 )
 from app.middleware import CSRFHeaderMiddleware
 from app.models.wizard import AccountNotConnectedError, PhoneNotOwnedError
+from app.providers.base import (
+    CapabilityUnavailableError,
+    ProviderAccessUnavailableError,
+)
+from app.providers.registry import check_provider_configuration
 from app.rate_limit import limiter
 from app.repositories.protocols import (
     NumberOrderUnconfirmedError,
@@ -94,6 +99,28 @@ async def provider_write_unconfirmed_handler(
     )
 
 
+async def provider_access_unavailable_handler(
+    request: object, exc: ProviderAccessUnavailableError
+) -> JSONResponse:
+    # A stored provider_account row names a provider no adapter is registered
+    # for. The row is left intact; the slug is logged, never returned.
+    logging.getLogger(__name__).error(
+        "No provider adapter registered for stored slug %r", exc.slug
+    )
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "Phone service is not available. Please try again later."},
+    )
+
+
+async def capability_unavailable_handler(
+    request: object, exc: CapabilityUnavailableError
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=409, content={"detail": "Not available on this deployment"}
+    )
+
+
 def create_app(extensions: Sequence[HowdyBoxExtension] = ()) -> FastAPI:
     """Build the HowdyBox app, then let each extension register on it.
 
@@ -114,6 +141,12 @@ def create_app(extensions: Sequence[HowdyBoxExtension] = ()) -> FastAPI:
     )
     app.add_exception_handler(
         ProviderWriteUnconfirmedError, provider_write_unconfirmed_handler
+    )
+    app.add_exception_handler(
+        ProviderAccessUnavailableError, provider_access_unavailable_handler
+    )
+    app.add_exception_handler(
+        CapabilityUnavailableError, capability_unavailable_handler
     )
 
     app.add_middleware(
@@ -148,6 +181,7 @@ def create_app(extensions: Sequence[HowdyBoxExtension] = ()) -> FastAPI:
     # Start-up checks that read extension-populated registries (provider
     # adapters, provisioning strategies, edition features) belong after this
     # loop, never at import time, or an extension registers too late.
+    check_provider_configuration(settings.provider)
     app.state.extensions = tuple(ext.name for ext in enabled)
     return app
 

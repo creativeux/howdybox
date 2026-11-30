@@ -4,7 +4,11 @@ import httpx
 import pytest
 
 from app.clients.voipms import VoipMsClient, VoipMsError
-from app.models.diagnostics import (
+from app.repositories.protocols import (
+    ParentalControlsProviderRepository,
+    ProviderLookupError,
+)
+from app.repositories.voipms.models.diagnostics import (
     VoipMsCallerIDFilter,
     VoipMsCallerIDFilteringResponse,
     VoipMsDIDInfo,
@@ -14,13 +18,9 @@ from app.models.diagnostics import (
     VoipMsVoicemail,
     VoipMsVoicemailsResponse,
 )
-from app.models.parental_controls import (
+from app.repositories.voipms.models.parental_controls import (
     VoipMsSetFilteringResponse,
     VoipMsSetTimeConditionResponse,
-)
-from app.repositories.protocols import (
-    ParentalControlsProviderRepository,
-    ProviderLookupError,
 )
 from app.repositories.voipms.parental_controls import VoipMsParentalControlsRepository
 

@@ -95,13 +95,88 @@ Pre-work (done): `5c12933` sqlmodel pinned `<0.0.45`; `e049b5c` spec committed.
 
 ## WS8a — Provider adapter composition
 
-- [ ] Start-up registry checks run after the extension `register()` loop in `create_app` (WS2 review note), not at import.
+- [x] `app/providers/base.py`: `ProviderCapabilities`, `VerifiedConnection`,
+      `ConnectionSummary`, `AccountSnapshotSource`, `BoundProvider`,
+      `ProviderAdapter` (provisional), `ProviderAccessUnavailableError`,
+      `CapabilityUnavailableError`, `SnapshotCaptureError`
+- [x] `app/providers/registry.py`: `register_provider` (duplicate raises),
+      `get_adapter` (unknown → `ProviderAccessUnavailableError`),
+      `check_provider_configuration`, built-in VoIP.ms registration,
+      `reset_registry` for tests
+- [x] `Settings.provider` (env `PROVIDER`, default `voipms`)
+- [x] VoIP.ms adapter (`repositories/voipms/adapter.py`): `bind` → one client
+      per request, closed once; `verify_connection`, `check_connection`
+      (direct rows), `describe_connection`, `ping`; `shared_tenancy=False`
+- [x] Repositories take `owns_client=False` when bound (their `close()` is a
+      no-op); `SnapshotService` likewise
+- [x] `get_provider(session, account_id, did=None)` replaces
+      `get_voipms_client` / `get_voipms_client_for_phone` /
+      `get_voipms_provider_account_id` (removed); carries WS1's ownership
+      hard-fail; app handlers: 503 unknown stored slug, 409 capability
+- [x] Routers rewired (balance, cdr, diagnostics, parental controls, wizard,
+      health); wizard service uses the adapter for connect / status label
+- [x] Snapshot through `provider.account_snapshot()`; VoIP.ms source
+      translates to `SnapshotCaptureError` with today's messages
+- [x] Start-up registry checks run after the extension `register()` loop in
+      `create_app` (WS2 review note), not at import
+- [x] G4: `classify_provider_error` → `repositories/voipms/errors.py`
+      (`protocols.py` imports no provider module);
+      `build_parental_controls_summary` → `services/diagnostics.py`;
+      `LineDiagnostics.routing_target_kind` replaces `startswith("vm:")`;
+      `ProviderAccount.provider` and `ProviderAccountRepository` typed `str`;
+      `VoipMs*` wire models → `repositories/voipms/models/`
+- [x] `provider_ref` rename, **expand step** (revision `p6q7r8s9t0u1`, own,
+      reversible): add + copy; ORM attribute `provider_ref` reads the legacy
+      column and mirrors writes (deploy rolls — see README)
+- [x] `has_provider_connection` / `HealthResponse.provider` added; old fields
+      kept, equal (validator), `deprecated` in OpenAPI; frontend readers and
+      generated models switched
+- [x] Architecture test (`tests/test_architecture.py`) with allow-list and
+      fixture self-test
+- [x] Tests: registry, start-up, `get_provider`, connection, snapshot 409,
+      migration round trip + mirror, API fields, export keys
+- [x] Standards: `backend-layered-architecture.md`,
+      `extension-architecture.md`
+- [x] Quality gate green; README trace `## Implementation — WS8a`
+
+### WS8a follow-ups (later releases; each a separate hosted deploy)
+
+- [ ] `provider_ref` **switch** release (after WS8a is live everywhere): a
+      migration re-copies legacy → `provider_ref`; the ORM attribute maps to
+      the `provider_ref` column; the legacy columns get `server_default ''`;
+      the listener is **reversed** (mirror `provider_ref` → legacy column),
+      because the expand release still serves and reads the legacy column
+      during the switch deploy window (WS8a review)
+- [ ] `provider_ref` **contract** release (after the switch is live): drop
+      the mirror listener and `voipms_filtering_id` / `voipms_tc_id`
+- [ ] Remove `has_voipms_credentials` and `HealthResponse.voipms` in the minor
+      release after the contract-anchoring tag, with an upgrade note
 
 ## WS3 — Provisioning strategy
 
 - [ ] Start-up registry checks run after the extension `register()` loop in `create_app` (WS2 review note), not at import.
+- [ ] Start-up tenancy check (WS8a, deferred here because the strategy and
+      `ProviderTenancy` arrive with WS3): if the active strategy's tenancy is
+      `SHARED`, `get_adapter(settings.provider).capabilities.shared_tenancy`
+      must be true, else start-up fails; extend
+      `app/providers/registry.py::check_provider_configuration` and add the
+      test to `tests/test_provider_adapter.py`
+- [ ] WS3's "working provider access" check on a stored row calls
+      `adapter.check_connection(session, account)` (WS8a; delegated rows
+      land in WS6)
 
 ## WS6 — Provider scope
+
+- [ ] Snapshot page: the frontend opens the capture with `EventSource`; a 409 (scoped access) would show "Connection lost". Fetch-check or surface the 409 message before opening the stream (WS8a review).
+
+- [ ] Flip `VOIPMS_CAPABILITIES.shared_tenancy` to `True`
+      (`repositories/voipms/adapter.py`); scoped access makes
+      `account_snapshot()` raise `CapabilityUnavailableError`;
+      `check_connection` covers delegated rows; `CredentialResolver` lives in
+      `app/providers/` (WS8a)
+- [ ] Snapshot 409 under scoped access: `useSnapshot.ts` uses `EventSource`,
+      which cannot read a non-200 body (it would show "Connection lost…");
+      preflight or hide the capture for scoped/unsupported access (WS8a note)
 
 - [ ] Keep `GET /api/v1/account/dids` listing the household's **own** DIDs
       under shared tenancy (scoped `getDIDsInfo client=`): WS1's line adoption

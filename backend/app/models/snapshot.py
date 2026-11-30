@@ -7,8 +7,8 @@ from pydantic import BaseModel, field_validator
 from sqlalchemy import JSON, Column
 from sqlmodel import Field, SQLModel
 
-from app.models.cdr import VoipMsCDREntry
-from app.models.diagnostics import (
+from app.repositories.voipms.models.cdr import VoipMsCDREntry
+from app.repositories.voipms.models.diagnostics import (
     VoipMsBalanceDetail,
     VoipMsCallerIDFilter,
     VoipMsCallHunting,

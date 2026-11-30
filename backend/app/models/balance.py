@@ -1,13 +1,6 @@
 from pydantic import BaseModel
 
 
-class VoipMsBalanceResponse(BaseModel):
-    """Raw VoIP.ms API response shape for getBalance."""
-
-    status: str
-    balance: dict[str, str]
-
-
 class AccountBalance(BaseModel):
     """Domain model for account balance."""
 

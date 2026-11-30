@@ -7,6 +7,7 @@ from sqlmodel import Session
 from app.db import get_session
 from app.dependencies import get_current_account_id, get_current_user_id
 from app.main import app
+from app.providers.registry import reset_registry
 from app.rate_limit import limiter
 
 TEST_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
@@ -45,3 +46,12 @@ def _override_dependencies():
     app.dependency_overrides.pop(get_current_user_id, None)
     app.dependency_overrides.pop(get_current_account_id, None)
     app.dependency_overrides.pop(get_session, None)
+
+
+@pytest.fixture(autouse=True)
+def _provider_registry():
+    """The provider registry is module-level: restore built-ins around every
+    test so an adapter registered by one test cannot leak into another."""
+    reset_registry()
+    yield
+    reset_registry()

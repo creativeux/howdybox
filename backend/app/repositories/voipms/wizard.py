@@ -13,16 +13,6 @@ import re
 from typing import NoReturn
 
 from app.clients.voipms import VoipMsClient, VoipMsError, VoipMsIndeterminateError
-from app.models.diagnostics import (
-    VoipMsRegistrationStatusResponse,
-    VoipMsServerInfo,
-    VoipMsSubAccount,
-)
-from app.models.voipms_wizard import (
-    VoipMsAvailableDID,
-    VoipMsProvincesResponse,
-    VoipMsStatesResponse,
-)
 from app.models.wizard import (
     AvailableNumber,
     DIDNotAvailableError,
@@ -44,7 +34,17 @@ from app.repositories.protocols import (
     ProviderLookupError,
     ProviderWriteUnconfirmedError,
     WizardProviderRepository,
-    classify_provider_error,
+)
+from app.repositories.voipms.errors import classify_provider_error
+from app.repositories.voipms.models.diagnostics import (
+    VoipMsRegistrationStatusResponse,
+    VoipMsServerInfo,
+    VoipMsSubAccount,
+)
+from app.repositories.voipms.models.wizard import (
+    VoipMsAvailableDID,
+    VoipMsProvincesResponse,
+    VoipMsStatesResponse,
 )
 from app.repositories.voipms.routing import extract_sub_account_from_routing
 from app.repositories.voipms.write_reliability import (
@@ -66,8 +66,10 @@ _SUB_ACCOUNT_ABSENT_STATUSES = frozenset({"no_account"})
 class VoipMsWizardProviderRepository(WizardProviderRepository):
     """Implements ``WizardProviderRepository`` against VoIP.ms."""
 
-    def __init__(self, client: VoipMsClient) -> None:
+    def __init__(self, client: VoipMsClient, *, owns_client: bool = True) -> None:
         self._client = client
+        # False when a BoundProvider owns the client (it closes it once).
+        self._owns_client = owns_client
 
     @classmethod
     def from_credentials(
@@ -78,7 +80,8 @@ class VoipMsWizardProviderRepository(WizardProviderRepository):
         return cls(VoipMsClient(username, password))
 
     async def close(self) -> None:
-        await self._client.close()
+        if self._owns_client:
+            await self._client.close()
 
     # --- Reads ---
 

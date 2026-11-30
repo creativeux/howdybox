@@ -21,14 +21,9 @@ from app.clients.voipms import (
     is_provider_timeout,
 )
 from app.duration import format_duration
-from app.models.cdr import (
-    CallDirection,
-    CallDisposition,
-    CallRecord,
-    VoipMsCDREntry,
-    VoipMsCDRResponse,
-)
+from app.models.cdr import CallDirection, CallDisposition, CallRecord
 from app.repositories.protocols import CallLookupError, CdrRepository
+from app.repositories.voipms.models.cdr import VoipMsCDREntry, VoipMsCDRResponse
 from app.repositories.voipms.routing import resolve_did_to_sub_account
 
 logger = logging.getLogger(__name__)
@@ -134,11 +129,14 @@ def _classify_error(exc: BaseException) -> CallLookupError | None:
 class VoipMsCdrRepository(CdrRepository):
     """Implements ``CdrRepository`` against VoIP.ms."""
 
-    def __init__(self, client: VoipMsClient) -> None:
+    def __init__(self, client: VoipMsClient, *, owns_client: bool = True) -> None:
         self._client = client
+        # False when a BoundProvider owns the client (it closes it once).
+        self._owns_client = owns_client
 
     async def close(self) -> None:
-        await self._client.close()
+        if self._owns_client:
+            await self._client.close()
 
     async def fetch_calls(
         self, *, date_from: str, date_to: str, did: str | None

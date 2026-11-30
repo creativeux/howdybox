@@ -4,14 +4,14 @@ import httpx
 import pytest
 
 from app.clients.voipms import VoipMsClient, VoipMsError
-from app.models.diagnostics import (
+from app.repositories.protocols import LineDirectoryRepository, ProviderLookupError
+from app.repositories.voipms.line_directory import VoipMsLineDirectoryRepository
+from app.repositories.voipms.models.diagnostics import (
     VoipMsDIDInfo,
     VoipMsDIDsInfoResponse,
     VoipMsVoicemail,
     VoipMsVoicemailsResponse,
 )
-from app.repositories.protocols import LineDirectoryRepository, ProviderLookupError
-from app.repositories.voipms.line_directory import VoipMsLineDirectoryRepository
 
 
 def _repo() -> tuple[VoipMsLineDirectoryRepository, AsyncMock]:

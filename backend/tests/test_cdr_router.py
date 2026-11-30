@@ -6,16 +6,14 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.models.cdr import CallLogResponse, CallStats
 from app.repositories.protocols import CallLookupError
+from tests.provider_fakes import patch_get_provider
 
 client = TestClient(app)
 
 
 @pytest.fixture(autouse=True)
 def _mock_get_client():
-    with (
-        patch("app.routers.cdr.get_voipms_client"),
-        patch("app.routers.cdr.get_voipms_client_for_phone"),
-    ):
+    with patch_get_provider("app.routers.cdr.get_provider"):
         yield
 
 

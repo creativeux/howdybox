@@ -4,9 +4,9 @@ from typing import Any
 
 import httpx
 
-from app.models.balance import VoipMsBalanceResponse
-from app.models.cdr import VoipMsCDRResponse
-from app.models.diagnostics import (
+from app.repositories.voipms.models.balance import VoipMsBalanceResponse
+from app.repositories.voipms.models.cdr import VoipMsCDRResponse
+from app.repositories.voipms.models.diagnostics import (
     VoipMsBalanceAdvancedResponse,
     VoipMsCallerIDFilteringResponse,
     VoipMsCallHuntingsResponse,
@@ -23,13 +23,13 @@ from app.models.diagnostics import (
     VoipMsTimeConditionsResponse,
     VoipMsVoicemailsResponse,
 )
-from app.models.parental_controls import (
+from app.repositories.voipms.models.parental_controls import (
     VoipMsCreateVoicemailResponse,
     VoipMsSetFilteringResponse,
     VoipMsSetSubAccountResponse,
     VoipMsSetTimeConditionResponse,
 )
-from app.models.voipms_wizard import (
+from app.repositories.voipms.models.wizard import (
     VoipMsAvailableDIDsResponse,
     VoipMsCreateSubAccountResponse,
     VoipMsE911AddressTypesResponse,

@@ -11,7 +11,6 @@ import httpx
 from sqlmodel import Session
 
 from app.encryption import decrypt, encrypt
-from app.models.provider import Provider
 from app.models.wizard import (
     AccountConnectionResponse,
     AccountNotConnectedError,
@@ -48,6 +47,7 @@ from app.models.wizard import (
     WizardStep,
     get_steps,
 )
+from app.providers.base import ProviderAdapter
 from app.repositories.phone import PhoneRepository
 from app.repositories.protocols import (
     ProviderLookupError,
@@ -55,8 +55,6 @@ from app.repositories.protocols import (
     WizardProviderRepository,
 )
 from app.repositories.provider_account import ProviderAccountRepository
-from app.repositories.voipms.credentials import VoipMsCredentials
-from app.repositories.voipms.wizard import VoipMsWizardProviderRepository
 from app.repositories.wizard import PENDING_DID_ORDER_KEY, WizardRepository
 from app.utils.phone import format_phone_number
 
@@ -98,7 +96,13 @@ class WizardService:
         self,
         session: Session,
         provider_factory: Callable[[uuid.UUID], WizardProviderRepository],
+        *,
+        adapter: ProviderAdapter,
     ):
+        # ``adapter`` is the deployment's provider (``Settings.provider``): it
+        # verifies typed credentials before a row exists and labels a stored
+        # connection. ``provider_factory`` gives provider access for a stored row.
+        self._adapter = adapter
         self._provider_account_repo = ProviderAccountRepository(session)
         self._phone_repo = PhoneRepository(session)
         self._wizard_repo = WizardRepository(session)
@@ -162,12 +166,10 @@ class WizardService:
         ws: WizardSession,
         account_id: uuid.UUID,
     ) -> WizardStatusResponse:
-        account = self._provider_account_repo.get(account_id, Provider.VOIPMS)
+        account = self._provider_account_repo.get(account_id, self._adapter.slug)
         phones = self._phone_repo.get_by_account(account_id)
         account_username = (
-            VoipMsCredentials.from_provider_account(account).api_username
-            if account
-            else None
+            self._adapter.describe_connection(account).label if account else None
         )
         return WizardStatusResponse(
             session_id=str(ws.id),
@@ -289,7 +291,7 @@ class WizardService:
     ) -> WizardStatusResponse:
         """Advance past account_connection without re-validating credentials."""
         ws = self._get_active_session(user_id)
-        account = self._provider_account_repo.get(account_id, Provider.VOIPMS)
+        account = self._provider_account_repo.get(account_id, self._adapter.slug)
         if account is None:
             raise AccountNotConnectedError()
 
@@ -327,29 +329,26 @@ class WizardService:
     ) -> AccountConnectionResponse:
         ws = self._get_active_session(user_id)
 
-        # Validate credentials against the provider (getBalance + getIP)
-        provider = VoipMsWizardProviderRepository.from_credentials(
-            api_username, api_password
+        # Verify the typed credentials with the provider before storing them.
+        verified = await self._adapter.verify_connection(
+            {"api_username": api_username, "api_password": api_password}
         )
-        try:
-            balance, server_ip = await provider.validate_credentials()
-        finally:
-            await provider.close()
+        balance, server_ip = verified.balance, verified.server_ip
 
-        # Store encrypted credentials (opaque JSON blob keyed by provider)
-        encrypted_credentials = VoipMsCredentials(
-            api_username=api_username, api_password=api_password
-        ).to_encrypted()
-        existing = self._provider_account_repo.get(account_id, Provider.VOIPMS)
+        # Store the adapter's payload encrypted, without reading it.
+        encrypted_credentials = encrypt(verified.credential_payload)
+        slug = self._adapter.slug
+        existing = self._provider_account_repo.get(account_id, slug)
         if existing is not None:
             self._provider_account_repo.update_credentials(
-                account_id, Provider.VOIPMS, encrypted_credentials
+                account_id, slug, encrypted_credentials
             )
         else:
             self._provider_account_repo.create(
                 account_id,
-                Provider.VOIPMS,
+                slug,
                 encrypted_credentials=encrypted_credentials,
+                provider_native_id=verified.provider_native_id,
             )
 
         # Advance wizard
@@ -511,7 +510,7 @@ class WizardService:
 
         # DID purchased — persist immediately so state is recoverable
         # even if subsequent operations fail
-        pa = self._provider_account_repo.get(account_id, Provider.VOIPMS)
+        pa = self._provider_account_repo.get(account_id, self._adapter.slug)
         monthly_cost = "0.85"  # default per-minute
         phone = self._phone_repo.get_by_did(did, account_id)
         if phone is None:

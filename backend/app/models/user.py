@@ -3,7 +3,8 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
-from pydantic import BaseModel, EmailStr, field_validator
+from pydantic import BaseModel, EmailStr, field_validator, model_validator
+from pydantic import Field as PydanticField
 from sqlalchemy import Column, DateTime, UniqueConstraint
 from sqlmodel import Field, SQLModel
 from sqlmodel.sql.sqltypes import AutoString
@@ -104,7 +105,19 @@ class UserResponse(BaseModel):
     email: str
     name: str
     avatar_url: str
-    has_voipms_credentials: bool
+    # The household has a stored provider connection (Settings.provider).
+    has_provider_connection: bool
+    # Deprecated alias of ``has_provider_connection`` (always equal). Kept
+    # through the contract-anchoring release; removed in the next minor.
+    has_voipms_credentials: bool = PydanticField(json_schema_extra={"deprecated": True})
+
+    @model_validator(mode="after")
+    def _deprecated_alias_agrees(self) -> "UserResponse":
+        if self.has_voipms_credentials != self.has_provider_connection:
+            msg = "has_voipms_credentials must equal has_provider_connection"
+            raise ValueError(msg)
+        return self
+
     account_id: str
     account_name: str
     created_at: str

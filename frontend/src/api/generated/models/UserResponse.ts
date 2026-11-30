@@ -10,6 +10,8 @@ export interface UserResponse {
   email: string;
   name: string;
   avatar_url: string;
+  has_provider_connection: boolean;
+  /** @deprecated */
   has_voipms_credentials: boolean;
   account_id: string;
   account_name: string;

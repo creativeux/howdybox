@@ -246,7 +246,7 @@ class ParentalControlsService:
             # filtering IDs
             contacts = self._repo.get_contacts(did)
             for contact in contacts:
-                if not contact.voipms_filtering_id:
+                if not contact.provider_ref:
                     filtering_id = await self._provider.set_caller_id_filter(
                         callerid=contact.phone_number,
                         did=did,
@@ -284,8 +284,8 @@ class ParentalControlsService:
             # Delete time conditions from VoIP.ms
             schedules = self._repo.get_schedules(did)
             for schedule in schedules:
-                if schedule.voipms_tc_id:
-                    await self._provider.delete_time_condition(schedule.voipms_tc_id)
+                if schedule.provider_ref:
+                    await self._provider.delete_time_condition(schedule.provider_ref)
 
             # Update DB after successful pushes
             self._repo.update_enabled(did, enabled=False)
@@ -347,11 +347,11 @@ class ParentalControlsService:
         if not schedules:
             return None
         if len(schedules) == 1:
-            tc_id = schedules[0].voipms_tc_id
+            tc_id = schedules[0].provider_ref
             return f"tc:{tc_id}" if tc_id else None
         for s in schedules:
-            if s.schedule_type == ScheduleType.WEEKDAY and s.voipms_tc_id:
-                return f"tc:{s.voipms_tc_id}"
+            if s.schedule_type == ScheduleType.WEEKDAY and s.provider_ref:
+                return f"tc:{s.provider_ref}"
         return None
 
     def _contact_routing(
@@ -382,10 +382,8 @@ class ParentalControlsService:
         """
         for contact in self._repo.get_contacts(did):
             routing = self._contact_routing(did, controls, contact.emergency)
-            if contact.voipms_filtering_id:
-                await self._provider.delete_caller_id_filter(
-                    contact.voipms_filtering_id
-                )
+            if contact.provider_ref:
+                await self._provider.delete_caller_id_filter(contact.provider_ref)
             filtering_id = await self._provider.set_caller_id_filter(
                 callerid=contact.phone_number,
                 did=did,
@@ -448,10 +446,8 @@ class ParentalControlsService:
             self._repo.update_contact_emergency(parsed_id, emergency)
 
             # Re-push this contact's filter with the new routing.
-            if contact.voipms_filtering_id:
-                await self._provider.delete_caller_id_filter(
-                    contact.voipms_filtering_id
-                )
+            if contact.provider_ref:
+                await self._provider.delete_caller_id_filter(contact.provider_ref)
             filtering_id = await self._provider.set_caller_id_filter(
                 callerid=contact.phone_number,
                 did=did,
@@ -493,10 +489,8 @@ class ParentalControlsService:
 
         try:
             # Delete from VoIP.ms first (if we have an ID)
-            if contact.voipms_filtering_id:
-                await self._provider.delete_caller_id_filter(
-                    contact.voipms_filtering_id
-                )
+            if contact.provider_ref:
+                await self._provider.delete_caller_id_filter(contact.provider_ref)
 
             self._repo.remove_contact(parsed_id)
             self._session.commit()
@@ -549,8 +543,8 @@ class ParentalControlsService:
 
                 # Delete old TC then create new
                 # (VoIP.ms has no update, only create/delete)
-                if schedule.voipms_tc_id:
-                    await self._provider.delete_time_condition(schedule.voipms_tc_id)
+                if schedule.provider_ref:
+                    await self._provider.delete_time_condition(schedule.provider_ref)
 
                 wds, wde = _weekday_params(si.schedule_type)
                 nomatch = _nomatch_routing(
@@ -597,8 +591,8 @@ class ParentalControlsService:
         try:
             schedules = self._repo.get_schedules(did)
             for schedule in schedules:
-                if schedule.voipms_tc_id:
-                    await self._provider.delete_time_condition(schedule.voipms_tc_id)
+                if schedule.provider_ref:
+                    await self._provider.delete_time_condition(schedule.provider_ref)
 
             # Revert DID routing (respects allow_all_callers)
             if controls.enabled:
@@ -764,7 +758,7 @@ class ParentalControlsService:
             # Re-sync filtering rules for contacts
             contacts = self._repo.get_contacts(did)
             for contact in contacts:
-                if not contact.voipms_filtering_id:
+                if not contact.provider_ref:
                     filtering_id = await self._provider.set_caller_id_filter(
                         callerid=contact.phone_number,
                         did=did,
@@ -819,8 +813,8 @@ class ParentalControlsService:
         if len(schedules) == 1:
             # Re-create with current after_hours_action
             sched = schedules[0]
-            if sched.voipms_tc_id:
-                await self._provider.delete_time_condition(sched.voipms_tc_id)
+            if sched.provider_ref:
+                await self._provider.delete_time_condition(sched.provider_ref)
             wds, wde = _weekday_params(sched.schedule_type)
             nomatch = _nomatch_routing(after_hours, vm_id)
             tc_id = await self._provider.create_time_condition(
@@ -853,8 +847,8 @@ class ParentalControlsService:
             # Re-create weekend TC with the final fallback
             # routing (what happens outside ALL active hours).
             final_nomatch = _nomatch_routing(after_hours, vm_id)
-            if weekend_sched.voipms_tc_id:
-                await self._provider.delete_time_condition(weekend_sched.voipms_tc_id)
+            if weekend_sched.provider_ref:
+                await self._provider.delete_time_condition(weekend_sched.provider_ref)
             wds_we, wde_we = _weekday_params(ScheduleType.WEEKEND)
             we_tc_id = await self._provider.create_time_condition(
                 name=_tc_name(did, ScheduleType.WEEKEND),
@@ -871,8 +865,8 @@ class ParentalControlsService:
             self._repo.update_schedule_tc_id(weekend_sched.id, we_tc_id)
 
             # Re-create weekday TC with nomatch → weekend TC
-            if weekday_sched.voipms_tc_id:
-                await self._provider.delete_time_condition(weekday_sched.voipms_tc_id)
+            if weekday_sched.provider_ref:
+                await self._provider.delete_time_condition(weekday_sched.provider_ref)
             wds, wde = _weekday_params(ScheduleType.WEEKDAY)
             tc_id = await self._provider.create_time_condition(
                 name=_tc_name(did, ScheduleType.WEEKDAY),

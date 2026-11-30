@@ -5,8 +5,9 @@ import pytest
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
-from app.models.cdr import VoipMsCDRResponse
-from app.models.diagnostics import (
+from app.models.snapshot import DiagnosticSnapshot, SnapshotData, SnapshotStatus
+from app.repositories.voipms.models.cdr import VoipMsCDRResponse
+from app.repositories.voipms.models.diagnostics import (
     VoipMsBalanceAdvancedResponse,
     VoipMsBalanceDetail,
     VoipMsCallerIDFilteringResponse,
@@ -28,7 +29,6 @@ from app.models.diagnostics import (
     VoipMsTimeConditionsResponse,
     VoipMsVoicemailsResponse,
 )
-from app.models.snapshot import DiagnosticSnapshot, SnapshotData, SnapshotStatus
 from app.services.snapshot import _MAX_READ_ATTEMPTS, SnapshotService
 
 

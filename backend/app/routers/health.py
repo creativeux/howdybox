@@ -1,18 +1,17 @@
 import logging
 
-import httpx
 from fastapi import APIRouter, Depends
 from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import Session, text
 
+from app.config import settings
 from app.db import get_session
 from app.models.health import HealthResponse
+from app.providers.registry import get_adapter
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
-
-VOIPMS_API_URL = "https://voip.ms/api/v1/rest.php"
 
 
 @router.get("/api/health", response_model=HealthResponse)
@@ -26,13 +25,13 @@ async def health_check(
         logger.warning("Database health check failed", exc_info=True)
         db_status = "unavailable"
 
-    try:
-        async with httpx.AsyncClient(timeout=5.0) as http:
-            resp = await http.head(VOIPMS_API_URL)
-            resp.raise_for_status()
-        voipms_status = "reachable"
-    except (httpx.HTTPError, httpx.TimeoutException):
-        logger.warning("VoIP.ms reachability check failed", exc_info=True)
-        voipms_status = "unavailable"
+    # Unauthenticated reachability of the deployment's provider (no account).
+    reachable = await get_adapter(settings.provider).ping()
+    provider_status = "reachable" if reachable else "unavailable"
 
-    return HealthResponse(status="ok", database=db_status, voipms=voipms_status)
+    return HealthResponse(
+        status="ok",
+        database=db_status,
+        provider=provider_status,
+        voipms=provider_status,
+    )

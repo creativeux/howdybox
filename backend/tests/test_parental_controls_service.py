@@ -4,7 +4,15 @@ import pytest
 from sqlmodel import Session, SQLModel, create_engine
 
 from app.clients.voipms import VoipMsClient, VoipMsError
-from app.models.diagnostics import (
+from app.models.parental_controls import (
+    AlreadyDisabledError,
+    AlreadyEnabledError,
+    DuplicateContactError,
+    MultipleVoicemailsError,
+    NotConfiguredError,
+)
+from app.repositories.protocols import ProviderLookupError
+from app.repositories.voipms.models.diagnostics import (
     VoipMsDIDInfo,
     VoipMsDIDsInfoResponse,
     VoipMsSubAccount,
@@ -12,16 +20,10 @@ from app.models.diagnostics import (
     VoipMsVoicemail,
     VoipMsVoicemailsResponse,
 )
-from app.models.parental_controls import (
-    AlreadyDisabledError,
-    AlreadyEnabledError,
-    DuplicateContactError,
-    MultipleVoicemailsError,
-    NotConfiguredError,
+from app.repositories.voipms.models.parental_controls import (
     VoipMsSetFilteringResponse,
     VoipMsSetTimeConditionResponse,
 )
-from app.repositories.protocols import ProviderLookupError
 from app.repositories.voipms.parental_controls import (
     VoipMsParentalControlsRepository,
 )
@@ -239,7 +241,10 @@ class TestEnableControls:
             return_value=_mock_dids_info(routing="vm:1")
         )
         # Return sub-accounts with non-matching callerid_number
-        from app.models.diagnostics import VoipMsSubAccount, VoipMsSubAccountsResponse
+        from app.repositories.voipms.models.diagnostics import (
+            VoipMsSubAccount,
+            VoipMsSubAccountsResponse,
+        )
 
         service._client.get_sub_accounts = AsyncMock(
             return_value=VoipMsSubAccountsResponse(

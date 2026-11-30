@@ -133,7 +133,7 @@ class ParentalControlsRepository:
     ) -> None:
         stmt = self._contact_by_id(contact_id)
         contact = self._session.exec(stmt).one()
-        contact.voipms_filtering_id = filtering_id
+        contact.provider_ref = filtering_id
         self._session.add(contact)
         self._session.flush()
 
@@ -260,7 +260,7 @@ class ParentalControlsRepository:
             PhoneSchedule.account_id == self._account_id,
         )
         schedule = self._session.exec(stmt).one()
-        schedule.voipms_tc_id = tc_id
+        schedule.provider_ref = tc_id
         self._session.add(schedule)
         self._session.flush()
 
