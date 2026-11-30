@@ -55,23 +55,26 @@ class VoipMsServersInfoResponse(BaseModel):
 
 
 class VoipMsSubAccount(BaseModel):
-    """Single sub-account from getSubAccounts."""
+    """Single sub-account from getSubAccounts.
+
+    VoIP.ms returns some of these as numbers (``max_expiry`` came back as
+    ``3600`` in 2026-11), so every field is coerced to ``str``."""
 
     model_config = {"extra": "allow"}
 
-    id: str = ""
-    account: str = ""
-    username: str = ""
-    description: str = ""
-    protocol: str = ""
-    device_type: str = ""
-    pop_restriction: str = ""
-    enable_pop_restriction: str = ""
-    nat: str = ""
-    allowed_codecs: str = ""
-    max_expiry: str = ""
-    internal_dialtime: str = ""
-    callerid_number: str = ""
+    id: CoercedStr = ""
+    account: CoercedStr = ""
+    username: CoercedStr = ""
+    description: CoercedStr = ""
+    protocol: CoercedStr = ""
+    device_type: CoercedStr = ""
+    pop_restriction: CoercedStr = ""
+    enable_pop_restriction: CoercedStr = ""
+    nat: CoercedStr = ""
+    allowed_codecs: CoercedStr = ""
+    max_expiry: CoercedStr = ""
+    internal_dialtime: CoercedStr = ""
+    callerid_number: CoercedStr = ""
 
 
 class VoipMsSubAccountsResponse(BaseModel):
@@ -92,6 +95,9 @@ class VoipMsDIDInfo(BaseModel):
     failover_unreachable: str = ""
     failover_noanswer: str = ""
     dialtime: str = ""
+    # The reseller sub-account the number is assigned to; "0" (or absent) when
+    # the number is not assigned to a reseller client.
+    reseller_account: CoercedStr = ""
 
 
 class VoipMsDIDsInfoResponse(BaseModel):

@@ -14,6 +14,11 @@ Scoped (WS6, shared tenancy):
   A mailbox created through the API cannot be given a client owner, so the
   provider's ``client`` filter alone would hide the household's own boxes;
   the unfiltered list is never returned.
+
+Unscoped (dedicated tenancy): the whole provider account is the household's,
+except numbers assigned to a reseller client (``reseller_account`` set). Those
+belong to whoever that client is, so they are left out of the listing and are
+never adopted.
 """
 
 from typing import NoReturn
@@ -23,13 +28,22 @@ from app.repositories.protocols import (
     LineDirectoryRepository,
     ProviderLookupError,
 )
-from app.repositories.voipms.errors import classify_scoped_error
+from app.repositories.voipms.errors import (
+    classify_scoped_error,
+    describe_provider_error,
+)
 from app.repositories.voipms.models.diagnostics import (
+    VoipMsDIDInfo,
     VoipMsDIDsInfoResponse,
     VoipMsVoicemail,
 )
 from app.repositories.voipms.routing import extract_sub_account_from_routing
 from app.repositories.voipms.scope import VoipMsAccess
+
+
+def _assigned_to_client(did: VoipMsDIDInfo) -> bool:
+    """True when the number is assigned to a reseller client's sub-account."""
+    return did.reseller_account.strip() not in ("", "0")
 
 
 class VoipMsLineDirectoryRepository(LineDirectoryRepository):
@@ -49,7 +63,12 @@ class VoipMsLineDirectoryRepository(LineDirectoryRepository):
         try:
             client_id = self._access.client_id
             if client_id is None:
-                return await self._client.get_dids_info()
+                resp = await self._client.get_dids_info()
+                return resp.model_copy(
+                    update={
+                        "dids": [d for d in resp.dids if not _assigned_to_client(d)]
+                    }
+                )
             return await self._client.get_dids_info(client=client_id)
         except Exception as exc:
             _translate(exc)
@@ -108,5 +127,5 @@ async def owned_voicemails(
 def _translate(exc: BaseException) -> NoReturn:
     kind = classify_scoped_error(exc)
     if kind is not None:
-        raise ProviderLookupError(kind) from exc
+        raise ProviderLookupError(kind, describe_provider_error(exc)) from exc
     raise exc
