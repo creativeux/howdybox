@@ -448,7 +448,9 @@ class TestOrderDIDReadBack:
         with pytest.raises(DIDNotAvailableError):
             await _purchase(service)
 
-        assert fake.calls.count("orderDID") == 1
+        # ``phone.did`` is unique: a number another household holds a row for
+        # is refused before anything is ordered (no money spent).
+        assert "orderDID" not in fake.calls
         assert service._phone_repo.get_by_account(ACCOUNT_ID) == []
         session.expire_all()
         theirs = service._phone_repo.get_by_id(other_id)
@@ -463,6 +465,33 @@ class TestOrderDIDReadBack:
         ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
         assert ws.current_step == WizardStep.DID_PURCHASE
         assert PENDING_DID_ORDER_KEY not in ws.step_data
+
+    @pytest.mark.asyncio
+    async def test_record_race_with_own_adoption_completes_that_row(
+        self, session, monkeypatch
+    ):
+        """The line listing adopted the number between the wizard's lookup and
+        its insert: the unique ``phone.did`` sends the wizard to that row."""
+        fake = FakeVoipMs()
+        service = await _service_at_did_purchase(session, fake)
+        adopted = service._phone_repo.create_adopted(ACCOUNT_ID, DID, None)
+        session.commit()
+        real_get = service._phone_repo.get_by_did
+        calls = {"n": 0}
+
+        def stale_first(did, account_id):
+            calls["n"] += 1
+            return None if calls["n"] == 1 else real_get(did, account_id)
+
+        monkeypatch.setattr(service._phone_repo, "get_by_did", stale_first)
+
+        result = await _purchase(service)
+
+        assert result.did == DID
+        phones = service._phone_repo.get_by_account(ACCOUNT_ID)
+        assert [p.id for p in phones] == [adopted.id]
+        assert phones[0].billing_type == BillingType.PER_MINUTE
+        assert phones[0].sub_account_name == SUB_ACCOUNT
 
     @pytest.mark.asyncio
     async def test_definite_order_failure_unchanged(self, session):

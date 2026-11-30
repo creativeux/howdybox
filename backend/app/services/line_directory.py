@@ -11,6 +11,10 @@ also reconciles with ``phone`` ownership (WS1):
   hard-fail on unowned DIDs) work for numbers bought outside the wizard;
 - a listed DID that another account owns is neither adopted nor listed.
 
+Adoption runs on a GET, so two requests can race to adopt the same DID.
+``phone.did`` is unique; the losing insert rolls back to its savepoint and the
+row the winner wrote decides (same account → listed; another → skipped).
+
 Adoption is sound only because the listing comes from the account's **own**
 provider credentials. Under shared provider tenancy WS6 must keep that true
 (listing scoped to the household's provider client).
@@ -22,7 +26,7 @@ import uuid
 from sqlmodel import Session
 
 from app.models.parental_controls import DIDOption, VoicemailOption
-from app.repositories.phone import PhoneRepository
+from app.repositories.phone import DidAlreadyRecordedError, PhoneRepository
 from app.repositories.protocols import LineDirectoryRepository
 
 logger = logging.getLogger(__name__)
@@ -68,14 +72,24 @@ class LineDirectoryService:
                 logger.debug("Skipping DID owned by another account: %s", line.did)
                 continue
             if not line_owners:
-                phones.create_adopted(
-                    account_id,
-                    line.did,
-                    self._provider_account_id,
-                    sub_account_name=line.sub_account,
-                )
+                try:
+                    phones.create_adopted(
+                        account_id,
+                        line.did,
+                        self._provider_account_id,
+                        sub_account_name=line.sub_account,
+                    )
+                    adopted = True
+                except DidAlreadyRecordedError as exc:
+                    # A concurrent request recorded the DID first: ours if it
+                    # was this account, otherwise the ownership rule applies.
+                    owners[line.did] = {exc.owner}
+                    if exc.owner != account_id:
+                        logger.debug(
+                            "Skipping DID owned by another account: %s", line.did
+                        )
+                        continue
                 owners[line.did] = {account_id}  # duplicate DIDs in one listing
-                adopted = True
             result.append(DIDOption(did=line.did, description=line.description))
         if adopted:
             session.commit()

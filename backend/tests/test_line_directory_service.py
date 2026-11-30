@@ -130,3 +130,48 @@ async def test_listing_is_idempotent(session):
 def test_scoped_listing_requires_account_id(session):
     with pytest.raises(ValueError, match="account_id"):
         LineDirectoryService(FakeLineDirectoryRepository(), session=session)
+
+
+# --- PR #40 review: adoption race on a GET (phone.did is unique) ---
+
+
+def _stale_owners(monkeypatch) -> None:
+    """Simulate a concurrent request: the ownership read sees no row, but one
+    is committed before this request's insert."""
+    monkeypatch.setattr(PhoneRepository, "owners_by_did", lambda self, dids: {})
+
+
+@pytest.mark.asyncio
+async def test_concurrent_adoption_by_same_account_yields_one_row(session, monkeypatch):
+    PhoneRepository(session).create_adopted(OWN, "7205551234", PA_ID)
+    session.commit()
+    _stale_owners(monkeypatch)
+    lines = [ProviderLine(did="7205551234", description="Kitchen")]
+
+    result = await _scoped(session, lines).list_dids()
+
+    assert result == [DIDOption(did="7205551234", description="Kitchen")]
+    rows = session.exec(select(Phone).where(Phone.did == "7205551234")).all()
+    assert [r.account_id for r in rows] == [OWN]
+
+
+@pytest.mark.asyncio
+async def test_lost_adoption_race_to_another_account_is_not_listed(
+    session, monkeypatch
+):
+    PhoneRepository(session).create(OTHER, "7205559999", BillingType.FLAT)
+    session.commit()
+    _stale_owners(monkeypatch)
+    lines = [
+        ProviderLine(did="7205559999", description="Theirs"),
+        ProviderLine(did="7205551234", description="Mine"),
+    ]
+
+    result = await _scoped(session, lines).list_dids()
+
+    assert [d.did for d in result] == ["7205551234"]
+    rows = session.exec(select(Phone)).all()
+    assert sorted((r.did, r.account_id) for r in rows) == [
+        ("7205551234", OWN),
+        ("7205559999", OTHER),
+    ]

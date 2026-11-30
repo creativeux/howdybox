@@ -55,7 +55,8 @@ class Phone(SQLModel, table=True):
     provider_account_id: uuid.UUID | None = Field(
         default=None, foreign_key="provider_account.id", index=True
     )
-    did: str = Field(index=True)
+    # One row per DID across all accounts (a number has one owner).
+    did: str = Field(index=True, unique=True)
     friendly_name: str = Field(default="")
     sub_account_id: str = Field(default="")
     sub_account_name: str = Field(default="")

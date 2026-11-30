@@ -12,6 +12,7 @@ from sqlmodel import Session
 
 from app.encryption import decrypt, encrypt
 from app.models.balance import AccountBalance
+from app.models.provider import ProviderAccount
 from app.models.provisioning import (
     ProviderAccountNotOwnedError,
     ProviderTenancy,
@@ -53,7 +54,7 @@ from app.models.wizard import (
     get_steps,
 )
 from app.providers.base import ProviderAccessUnavailableError, ProviderAdapter
-from app.repositories.phone import PhoneRepository
+from app.repositories.phone import DidAlreadyRecordedError, PhoneRepository
 from app.repositories.protocols import (
     BalanceRepository,
     ProviderLookupError,
@@ -618,6 +619,11 @@ class WizardService:
                 self._wizard_repo.set_pending_did_order(ws.id, None)
 
         if read_back is None:
+            # ``phone.did`` is unique: never buy a number another household
+            # already holds a row for (it could not be recorded afterwards).
+            if self._phone_repo.owners_by_did([did]).get(did, set()) - {account_id}:
+                raise DIDNotAvailableError()
+
             # The deployment's provisioning strategy may veto the purchase
             # (BYO: today's balance precheck) before anything is ordered.
             await self._strategy.authorize_purchase(
@@ -665,22 +671,33 @@ class WizardService:
         pa = self._provider_account_repo.get(account_id, self._adapter.slug)
         phone = self._phone_repo.get_by_did(did, account_id)
         if phone is None:
-            phone = self._phone_repo.create(
-                account_id=account_id,
-                did=did,
-                billing_type=billing_type,
-                friendly_name=friendly_name,
-                provider_account_id=pa.id if pa else None,
-            )
+            try:
+                phone = self._phone_repo.create(
+                    account_id=account_id,
+                    did=did,
+                    billing_type=billing_type,
+                    friendly_name=friendly_name,
+                    provider_account_id=pa.id if pa else None,
+                )
+            except DidAlreadyRecordedError as exc:
+                if exc.owner != account_id:
+                    # Lost a race to another household after the precheck.
+                    # The number is bought; say so in the logs (no DID: PII).
+                    logger.error(
+                        "Purchased number is already recorded for another "
+                        "account; not recorded for this one"
+                    )
+                    raise DIDNotAvailableError() from exc
+                # A concurrent request (the line listing's adoption) recorded
+                # it for this household first: complete that row below.
+                phone = self._phone_repo.get_by_did(did, account_id)
+                if phone is None:  # pragma: no cover - the row was just seen
+                    raise
+                self._complete_recorded_phone(phone, billing_type, friendly_name, pa)
         else:
             # Already recorded for this household (e.g. adopted from the line
             # listing while the order was unconfirmed): complete that row.
-            self._phone_repo.update(
-                phone.id,
-                billing_type=billing_type,
-                friendly_name=friendly_name or phone.friendly_name,
-                provider_account_id=pa.id if pa else phone.provider_account_id,
-            )
+            self._complete_recorded_phone(phone, billing_type, friendly_name, pa)
         self._wizard_repo.set_pending_did_order(ws.id, None)
         self._phone_repo.update(
             phone.id,
@@ -744,6 +761,21 @@ class WizardService:
             billing_type=billing_type,
             phone_id=str(phone.id),
             adopted_earlier_order=adopted_earlier_order,
+        )
+
+    def _complete_recorded_phone(
+        self,
+        phone: Phone,
+        billing_type: BillingType,
+        friendly_name: str,
+        pa: ProviderAccount | None,
+    ) -> None:
+        """Fill in a ``phone`` row this household already had for the number."""
+        self._phone_repo.update(
+            phone.id,
+            billing_type=billing_type,
+            friendly_name=friendly_name or phone.friendly_name,
+            provider_account_id=pa.id if pa else phone.provider_account_id,
         )
 
     def _assert_did_adoptable(

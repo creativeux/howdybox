@@ -4,7 +4,7 @@ import pytest
 from sqlmodel import Session, SQLModel, create_engine
 
 from app.models.wizard import BillingType, PhoneStatus
-from app.repositories.phone import PhoneRepository
+from app.repositories.phone import DidAlreadyRecordedError, PhoneRepository
 
 
 @pytest.fixture
@@ -94,17 +94,29 @@ class TestLineAdoptionHelpers:
 
     def test_owners_by_did_spans_accounts(self, repo, session):
         repo.create(USER_ID, "3035551234", BillingType.FLAT)
-        repo.create(OTHER_USER_ID, "3035551234", BillingType.FLAT)
         repo.create(OTHER_USER_ID, "3035559999", BillingType.FLAT)
         session.commit()
 
         owners = repo.owners_by_did(["3035551234", "3035559999", "3035550000"])
 
         assert owners == {
-            "3035551234": {USER_ID, OTHER_USER_ID},
+            "3035551234": {USER_ID},
             "3035559999": {OTHER_USER_ID},
         }
         assert repo.owners_by_did([]) == {}
+
+    def test_did_is_unique_and_a_lost_insert_keeps_the_transaction(self, repo, session):
+        repo.create(OTHER_USER_ID, "3035551234", BillingType.FLAT)
+        kept = repo.create(USER_ID, "3035550000", BillingType.FLAT)  # uncommitted
+
+        with pytest.raises(DidAlreadyRecordedError) as info:
+            repo.create_adopted(USER_ID, "3035551234", None)
+        assert info.value.owner == OTHER_USER_ID
+
+        # Only the losing insert rolled back (savepoint); earlier work stands.
+        session.commit()
+        assert repo.get_by_id(kept.id) is not None
+        assert repo.owners_by_did(["3035551234"]) == {"3035551234": {OTHER_USER_ID}}
 
     def test_get_by_sub_account_is_name_only_and_scoped(self, repo, session):
         phone = repo.create(USER_ID, "3035551234", BillingType.FLAT)
