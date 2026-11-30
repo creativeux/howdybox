@@ -25,12 +25,21 @@ re-raised as the same ``httpx`` type with no ``request``), but never log
 """
 
 import logging
+import time
 from enum import StrEnum
 from typing import Any
 
 import httpx
 
 logger = logging.getLogger(__name__)
+
+# One INFO line per API call, for measuring VoIP.ms reliability over time:
+#   voipms_call method=<name> outcome=<outcome> duration_ms=<n>
+# ``outcome`` is ``success``, VoIP.ms's status code (e.g. ``invalid_did``),
+# ``indeterminate:<reason>`` (timeout, connection_lost, empty_body, ...) or
+# ``not_sent:<httpx error type>``. Never parameters, messages or credentials.
+# A dedicated logger so it can be filtered or silenced on its own.
+metrics_logger = logging.getLogger("app.metrics.voipms")
 
 BASE_URL = "https://voip.ms/api/v1/rest.php"
 
@@ -100,12 +109,34 @@ class VoipMsTransport:
         return "VoipMsTransport()"
 
     async def call(self, method: str, **params: str) -> dict[str, Any]:
+        started = time.perf_counter()
+        outcome = "success"
         try:
             return await self._call(method, **params)
-        except VoipMsError as exc:
+        except VoipMsIndeterminateError as exc:
+            outcome = f"indeterminate:{exc.reason.value}"
             if not exc.method:
                 exc.method = method
             raise
+        except VoipMsError as exc:
+            outcome = exc.status or "unknown"
+            if not exc.method:
+                exc.method = method
+            raise
+        except httpx.RequestError as exc:
+            outcome = f"not_sent:{type(exc).__name__}"
+            raise
+        except Exception as exc:
+            outcome = f"error:{type(exc).__name__}"
+            raise
+        finally:
+            duration_ms = round((time.perf_counter() - started) * 1000)
+            metrics_logger.info(
+                "voipms_call method=%s outcome=%s duration_ms=%d",
+                method,
+                outcome,
+                duration_ms,
+            )
 
     async def _call(self, method: str, **params: str) -> dict[str, Any]:
         params_with_auth = {

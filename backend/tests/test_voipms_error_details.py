@@ -92,3 +92,72 @@ async def test_router_logs_the_provider_detail(monkeypatch, caplog) -> None:
             raise ProviderLookupError("upstream", "setTimeCondition: invalid_routing")
     assert ei.value.status_code == 502
     assert "setTimeCondition: invalid_routing" in caplog.text
+
+
+# --- Per-call reliability metrics (app.metrics.voipms) ---
+
+
+def _transport_returning(monkeypatch, result) -> VoipMsTransport:
+    transport = VoipMsTransport("me@example.com", "hunter2-secret")
+
+    async def _get(*args: object, **kwargs: object) -> httpx.Response:
+        if isinstance(result, Exception):
+            raise result
+        return httpx.Response(
+            200,
+            json=result,
+            request=httpx.Request("GET", "https://voip.ms/api/v1/rest.php"),
+        )
+
+    monkeypatch.setattr(transport._http, "get", _get)
+    return transport
+
+
+@pytest.mark.parametrize(
+    ("result", "outcome"),
+    [
+        ({"status": "success"}, "success"),
+        ({"status": "invalid_did"}, "invalid_did"),
+        (httpx.ReadTimeout("slow"), "indeterminate:timeout"),
+        (httpx.ConnectError("refused"), "not_sent:ConnectError"),
+    ],
+)
+async def test_every_call_logs_one_metrics_line(
+    monkeypatch, caplog, result, outcome
+) -> None:
+    transport = _transport_returning(monkeypatch, result)
+    caplog.set_level(logging.INFO, logger="app.metrics.voipms")
+    try:
+        await transport.call("getDIDsInfo", did="5551230001")
+    except Exception:
+        pass
+    lines = [r.getMessage() for r in caplog.records if r.name == "app.metrics.voipms"]
+    assert len(lines) == 1
+    assert lines[0].startswith(f"voipms_call method=getDIDsInfo outcome={outcome} ")
+    assert "duration_ms=" in lines[0]
+    assert "5551230001" not in lines[0] and "hunter2" not in lines[0]
+    await transport.close()
+
+
+def test_stats_script_summarises_metrics_lines() -> None:
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[2] / "scripts" / "voipms_api_stats.py"
+    spec = importlib.util.spec_from_file_location("voipms_api_stats", path)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    prefix = "INFO app.metrics.voipms: voipms_call "
+    out = mod.summarise(
+        [
+            prefix + "method=getBalance outcome=success duration_ms=200",
+            prefix
+            + "method=getBalance outcome=indeterminate:timeout duration_ms=30001",
+            "unrelated line",
+            prefix + "method=getDIDsInfo outcome=invalid_did duration_ms=150",
+        ]
+    )
+    assert "ALL" in out and "getBalance" in out
+    assert "indeterminate:timeout: 1" in out and "invalid_did: 1" in out
+    assert mod.summarise(["nothing here"]) == "No voipms_call lines found."
