@@ -30,9 +30,9 @@ A management application that wraps the VoIP.ms API to provide a simple, guided 
 
 1. **Zero screen time**: A rotary phone has no apps, no notifications, no distractions — just a phone that makes and receives calls.
 
-2. **Parental controls that don't exist elsewhere**: Whitelist-only dialing, time-of-day restrictions, and call logging, on an ordinary home phone line.
+2. **Parental controls that don't exist elsewhere**: Whitelist-only dialing, time-of-day restrictions, and call logging — controls ordinary home phone services don't offer.
 
-3. **Reliable calls on proven infrastructure**: Built on VoIP.ms — a production-grade VoIP provider, not a startup's proprietary network. No echo, no dropped calls.
+3. **Reliable calls on proven infrastructure**: Built on VoIP.ms — an established, production-grade VoIP provider. No echo, no dropped calls.
 
 4. **Low-cost foundation**: Pay-as-you-go VoIP service and off-the-shelf hardware keep running and upfront costs low, with no proprietary markup.
 

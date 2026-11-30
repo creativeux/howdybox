@@ -372,6 +372,8 @@ DialGizmo "PHONE" port ──RJ11──► 4-prong adapter ──► Rotary Phon
 | Usage (~100 minutes) | ~$1.00 |
 | **Total** | **~$3-4/month** |
 
+---
+
 ## Alternative Approaches Considered
 
 ### Raspberry Pi as VoIP Gateway
