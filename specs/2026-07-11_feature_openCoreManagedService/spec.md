@@ -862,9 +862,14 @@ further:
 - **Per-line diagnostics without a DID.** `GET /api/diagnostics` used to read
   the whole account's `getDIDsInfo` and check its first number. Scoped, it now
   lists `getDIDsInfo client=` (found by the isolation suite).
-- **Time-condition filter, self-host release note.** A line routed through a
+- **Time-condition filter, self-host release note.** ~~A line routed through a
   time condition that HowdyBox did not create now resolves to no sub-account.
-  Re-saving the schedule in HowdyBox recreates a known condition.
+  Re-saving the schedule in HowdyBox recreates a known condition.~~
+  *(amended 2026-11-30, PR review)* The filter applies only under `SHARED`
+  tenancy (scoped access). Under `DEDICATED` tenancy the whole provider
+  account is the household's, so every time condition is followed, including
+  ones made in the provider portal or whose stored id drifted; self-host
+  routing resolution is unchanged from before WS6.
 
 **Call-history timestamps (timezone-strategy standard).** `getResellerCDR`
 results go through the same normalization as `getCDR`
@@ -1001,8 +1006,10 @@ unchanged.
 - Mixed deployment (some rows `direct`, some `delegated`) is **not
   supported**: tenancy is per deployment. A row whose kind contradicts the
   active tenancy fails with `ProviderAccessUnavailableError`.
-- A time condition referenced by an owned DID's routing but not stored for the
-  account (drift, or created by hand at the provider) is treated as unknown:
+- Under `SHARED` tenancy *(amended 2026-11-30, PR review: not under
+  `DEDICATED`)*, a time condition referenced by an owned DID's routing but not
+  stored for the account (drift, or created by hand at the provider) is
+  treated as unknown:
   the existing "routing may be inaccurate" degraded path, never a read of a
   foreign object.
 
@@ -1023,7 +1030,9 @@ unchanged.
 - `VoipMsTransport`: an HTTP error never surfaces the request URL or password
   in the exception text or logs (existing test, re-pointed).
 - Time-condition filter: a foreign time condition in the provider response is
-  ignored for routing resolution in both tenancies.
+  ignored for routing resolution under `SHARED` tenancy. *(amended 2026-11-30,
+  PR review: under `DEDICATED` tenancy every time condition on the account is
+  followed, and an unrecorded one still resolves.)*
 - Scoped call history: timestamps normalized to UTC across a DST boundary
   (same fixtures as the existing CDR normalization tests, fed through the
   scoped path).

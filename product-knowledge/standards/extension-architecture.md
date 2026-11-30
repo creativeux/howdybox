@@ -227,9 +227,12 @@ time-condition id, a mailbox, or any future equivalent.
   `BoundProvider` and its repositories. Scoped bindings have no
   `account_snapshot` capability (the whole-account snapshot → 409).
 - **A provider listing that cannot be scoped is filtered to the account's
-  stored identifiers before use**, in both tenancies (time conditions:
+  stored identifiers before use** under `SHARED` tenancy (time conditions:
   ids stored in `phone_schedule`; scoped voicemail listings: mailboxes
-  recorded for the account or routed to by its own numbers). Never rely on
+  recorded for the account or routed to by its own numbers). Under
+  `DEDICATED` tenancy the whole provider account is the household's: do not
+  filter it to HowdyBox-recorded ids — that only loses objects made in the
+  provider portal or whose stored id drifted. Never rely on
   passing a filter parameter the provider may silently ignore — VoIP.ms
   `getTimeConditions` / `getCallerIDFiltering` ignore `client` and fail open.
 - Fleet-wide namespaces (sub-account usernames, mailbox numbers,

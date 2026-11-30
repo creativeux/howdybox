@@ -713,7 +713,7 @@ async def test_repository_maps_rejected_scope_to_access_unavailable() -> None:
         await repo.list_dids()
 
 
-# --- time-condition filter (both tenancies) -------------------------------------
+# --- time-condition filter (shared tenancy only) -------------------------------
 
 
 def _tc_world() -> VoipMsWorld:
@@ -725,7 +725,8 @@ def _tc_world() -> VoipMsWorld:
         VoipMsTimeCondition(
             timecondition="11", routing_match=f"account:{SUB_A}", routing_nomatch=""
         ),
-        # Foreign: another household's (or hand-made) condition.
+        # Foreign under shared tenancy: another household's condition. Under
+        # dedicated tenancy: one made in the provider portal (or a drifted id).
         VoipMsTimeCondition(
             timecondition="22", routing_match=f"account:{SUB_B}", routing_nomatch=""
         ),
@@ -733,10 +734,9 @@ def _tc_world() -> VoipMsWorld:
     return world
 
 
-@pytest.mark.parametrize("scope", [None, _scope()], ids=["dedicated", "shared"])
-async def test_only_stored_time_conditions_resolve_routing(scope) -> None:
+async def test_shared_tenancy_resolves_only_stored_time_conditions() -> None:
     world = _tc_world()
-    owned = _access(world, scope, tcs=frozenset({"11"}))
+    owned = _access(world, _scope(), tcs=frozenset({"11"}))
     assert await resolve_did_to_sub_account(owned, DID_A) == SUB_A
 
     # The routing names a condition not stored for the account: unknown.
@@ -744,14 +744,43 @@ async def test_only_stored_time_conditions_resolve_routing(scope) -> None:
     assert await resolve_did_to_sub_account(owned, DID_A) is None
 
 
-@pytest.mark.parametrize("scope", [None, _scope()], ids=["dedicated", "shared"])
-async def test_diagnostics_ignore_a_foreign_time_condition(scope) -> None:
+async def test_dedicated_tenancy_resolves_an_unrecorded_time_condition() -> None:
+    """The whole provider account is the household's: a condition HowdyBox did
+    not record (portal-made, or a drifted stored id) still resolves."""
     world = _tc_world()
     world.dids[0].routing = "tc:22"
-    repo = VoipMsDiagnosticsRepository(_access(world, scope, tcs=frozenset({"11"})))
+    access = _access(world, None, tcs=frozenset({"11"}))
+    assert await resolve_did_to_sub_account(access, DID_A) == SUB_B
+
+
+async def test_dedicated_call_log_scopes_outgoing_cdrs_via_unrecorded_tc() -> None:
+    world = _tc_world()
+    world.dids[0].routing = "tc:22"
+    repo = VoipMsCdrRepository(_access(world, None, tcs=frozenset()))
+    await repo.fetch_calls(date_from="d", date_to="d", did=DID_A)
+    outgoing = [
+        p for m, p in world.calls if m == "getCDR" and p["calltype"] == "outgoing"
+    ]
+    assert len(outgoing) == 1
+    assert outgoing[0]["account"] == SUB_B
+
+
+async def test_shared_diagnostics_ignore_a_foreign_time_condition() -> None:
+    world = _tc_world()
+    world.dids[0].routing = "tc:22"
+    repo = VoipMsDiagnosticsRepository(_access(world, _scope(), tcs=frozenset({"11"})))
     line = await repo.fetch_line_diagnostics(account=SUB_B, did=DID_A)
     assert line.did_routing is not None
     assert line.did_routing.routes_to_sub_account is False
+
+
+async def test_dedicated_diagnostics_follow_an_unrecorded_time_condition() -> None:
+    world = _tc_world()
+    world.dids[0].routing = "tc:22"
+    repo = VoipMsDiagnosticsRepository(_access(world, None, tcs=frozenset({"11"})))
+    line = await repo.fetch_line_diagnostics(account=SUB_B, did=DID_A)
+    assert line.did_routing is not None
+    assert line.did_routing.routes_to_sub_account is True
 
 
 def test_owned_refs_read_the_accounts_own_rows(engine) -> None:

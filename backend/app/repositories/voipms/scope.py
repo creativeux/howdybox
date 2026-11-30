@@ -56,9 +56,11 @@ class OwnedProviderRefs:
     Read lazily (only the calls that need them touch the database) from the
     household's own, account-scoped rows (WS1).
 
-    - ``time_conditions``: time-condition ids stored for the account. Routing
-      resolution discards every other time condition, in both tenancies — a
-      ``getTimeConditions`` listing cannot be scoped at the provider.
+    - ``time_conditions``: time-condition ids stored for the account. Under
+      ``SHARED`` tenancy routing resolution discards every other time
+      condition — a ``getTimeConditions`` listing cannot be scoped at the
+      provider. Under ``DEDICATED`` tenancy the whole account is the
+      household's and no filter is applied.
     - ``voicemails``: mailbox numbers recorded for the account (the scoped
       voicemail listing is limited to these plus the household's own DID
       routing).

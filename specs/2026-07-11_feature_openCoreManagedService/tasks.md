@@ -218,8 +218,9 @@ Checklist (expanded at implementation start):
       `getResellerBalance`, create line / order number with reseller params)
 - [x] Provider rejecting the scope's client (`invalid_client`) →
       `ProviderAccessUnavailableError` (503), never retried or degraded
-- [x] Time-condition filter (both tenancies): only TCs stored for the account
-      are used for routing resolution (CDR, diagnostics)
+- [x] Time-condition filter (shared tenancy only — amended 2026-11-30, PR
+      review): only TCs stored for the account are used for routing
+      resolution (CDR, diagnostics); dedicated tenancy follows every TC
 - [x] Mailbox allocation retries on a "taken" status (fleet-wide namespace)
 - [x] Tests: credentials, resolver registry, tenancy invariant, scoped calls,
       TC filter, scoped CDR across DST, transport leak test re-pointed,

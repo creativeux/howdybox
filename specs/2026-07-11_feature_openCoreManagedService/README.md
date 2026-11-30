@@ -1279,7 +1279,8 @@ of WS3 (`fa3c2ee`). No live provider calls; all provider traffic is faked.
   minute`. `invalid_client` → `ProviderAccessUnavailableError`
   (`errors.raise_if_scope_rejected`).
 - `repositories/voipms/routing.py`: `owned_time_conditions` — the
-  time-condition filter, both tenancies (CDR + diagnostics routing).
+  time-condition filter (CDR + diagnostics routing); shared tenancy only
+  since the PR #40 review fixes.
 - `repositories/parental_controls.py`: `stored_time_condition_ids`,
   `recorded_voicemail_ids`. `protocols.py`: `create_voicemail` returns the
   mailbox actually created; `services/parental_controls.py` records it.

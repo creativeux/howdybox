@@ -10,9 +10,10 @@ Translation is done by the pure module functions below (like ``build_pop_map``),
 which the repository orchestrates. The parental-controls summary reads only
 HowdyBox tables, so it lives with the diagnostics service (WS8a).
 
-WS6: routing through a time condition is resolved only against the time
-conditions stored for the account (both tenancies). Scoped, a check with no
-resolved sub-account lists the household's own sub-accounts
+WS6: scoped (``SHARED`` tenancy), routing through a time condition is resolved
+only against the time conditions stored for the account; unscoped
+(``DEDICATED``), every condition on the account is followed. Scoped, a check
+with no resolved sub-account lists the household's own sub-accounts
 (``getSubAccounts account=<client_id>``), never the whole provider account.
 """
 
