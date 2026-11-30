@@ -1,7 +1,9 @@
+import json
 from pathlib import Path
+from typing import Annotated
 
-from pydantic import model_validator
-from pydantic_settings import BaseSettings
+from pydantic import field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -27,8 +29,24 @@ class Settings(BaseSettings):
     password_auth_enabled: bool = True
     secure_cookies: bool = True
 
+    # Extensions (open-core seam): slugs resolved against the
+    # ``howdybox.extensions`` entry-point group. Nothing installed loads unless
+    # listed here. Env ``ENABLED_EXTENSIONS``: comma-separated (``cloud``) or a
+    # JSON list (``["cloud"]``). Default: none (self-host behaviour).
+    enabled_extensions: Annotated[list[str], NoDecode] = []
+
     # Set to True in tests to skip secret validation
     testing: bool = False
+
+    @field_validator("enabled_extensions", mode="before")
+    @classmethod
+    def _parse_enabled_extensions(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        text = value.strip()
+        if text.startswith("["):
+            return json.loads(text)
+        return [part.strip() for part in text.split(",") if part.strip()]
 
     @model_validator(mode="after")
     def _validate_secrets(self) -> "Settings":

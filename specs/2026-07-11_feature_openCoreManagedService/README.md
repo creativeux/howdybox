@@ -760,3 +760,106 @@ connection-lost classification restored ("unreachable", no raw exception
 text); (4) purchase-specific 503 message and an `adopted_earlier_order` flag.
 Verified `orderDID` is never retried on any path (call-count tests). Gate
 green: backend 873 passed, frontend 260 passed.
+
+## Implementation — WS2
+
+App factory + extension protocol (spec "WS2"). Uncommitted on
+`feat/open-core-managed-service`, on top of WS7 (`7a775bd`).
+
+**Added**
+- `backend/app/extensions.py`: the `HowdyBoxExtension` protocol
+  (`runtime_checkable`), `ExtensionLoadError`, `validate_extensions`,
+  `load_extensions(names)`, `load_configured_extensions(settings=None)`, and
+  `ENTRY_POINT_GROUP = "howdybox.extensions"`.
+- `backend/app/migrations.py`: `core_script_location()` finds core's Alembic
+  directory in a source checkout (`backend/alembic`) or an install
+  (`app/alembic`).
+- `backend/tests/test_extensions.py` (28 tests) and
+  `backend/tests/test_packaging.py` (4 tests).
+
+**Modified**
+- `app/main.py`: `create_app(extensions=())`. Exception handlers are now
+  module-level functions registered inside the factory. The order is the same
+  as before: handlers, CORS, CSRF, Session, routers. Extensions come after
+  that. Then `app = create_app(load_configured_extensions())`.
+- `app/config.py`: `enabled_extensions: Annotated[list[str], NoDecode]`
+  (env `ENABLED_EXTENSIONS`, comma-separated or JSON list, default `[]`).
+- `app/__init__.py`: `__version__ = "0.1.0"` (one source for FastAPI's
+  `version` and the hatch dynamic version).
+- `backend/pyproject.toml`: `[build-system]` hatchling, `dynamic = ["version"]`,
+  runtime `dependencies` (the same as `requirements.txt`), wheel
+  `packages = ["app"]`, `force-include` `alembic` → `app/alembic`, sdist
+  include list.
+- `backend/requirements.txt`: `pydantic-settings>=2.7.0` (was `>=2.0.0`).
+- `product-knowledge/standards/extension-architecture.md`: added sections for
+  the extension protocol and gating, the database contract and packaging,
+  plus an example and reference files.
+- `tasks.md`.
+
+**Tests**: 873 passed before, 905 after (+32). ruff check and format are
+clean. Frontend untouched. `uvicorn app.main:app` was started from `backend/`
+and served `/openapi.json` with a 200.
+
+**Packaging verification**: run in a throwaway venv in the session
+scratchpad, not the project venv. `pip install ./backend` built and installed
+`howdybox-backend 0.1.0`. The wheel contains `app/alembic/**`, with no
+`__pycache__` and no tests. From the installed package (`python -I`, outside
+the repo), `create_app` loaded with `extensions == ()`.
+`core_script_location()` pointed at `site-packages/app/alembic`, and
+`alembic upgrade head` on a SQLite file reached `o5p6q7r8s9t0`. A throwaway
+`demo-ext` package with a `howdybox.extensions` entry point served its route
+with `ENABLED_EXTENSIONS=demo`, and `ENABLED_EXTENSIONS=nonexistent` raised
+`ExtensionLoadError` at import. pip fetched hatchling from the index, so the
+network was available.
+
+**Existing tests changed**: none. The suite imports `app.main.app`, which is
+now `create_app()` output. A new test asserts that it has no extensions and
+the same OpenAPI paths and methods as a fresh `create_app()`.
+
+**Judgement calls / deviations**
+1. *Dependency floor raised*: `pydantic-settings>=2.7.0`, for `NoDecode`.
+   Without it, `ENABLED_EXTENSIONS=nonexistent`, the spec's own example,
+   would fail as a JSON parse error rather than a clear unknown-extension
+   error. The installed version is 2.16. A JSON list is still accepted. No
+   other dependency changed; the `sqlmodel<0.0.45` pin is kept.
+2. *`register(app)` signature kept exactly as specified*, with no
+   registration-context object. Later registries (WS8a `register_provider`,
+   WS3 `register_strategy`, WS4 edition contributions) are module-level
+   functions that an extension calls from `register()`, as the spec describes.
+   A context argument would have changed the stated contract.
+3. *Entry-point semantics, which the spec leaves open*: the value is a
+   zero-argument factory (usually the class), and the entry-point name must
+   equal `ext.name`. Two distributions that provide the same name fail
+   startup, as does an import error. The error names the exception type only,
+   with the cause chained, so a path or secret in the message is never
+   echoed.
+4. *Slug validation* (`^[a-z][a-z0-9_]{0,31}$`) and duplicate rejection in
+   `create_app`. The slug becomes a table prefix and
+   `alembic_version_<slug>`, so it must be a safe SQL identifier.
+5. *Migrations are force-included, not moved.* `backend/alembic/` stays where
+   it is, so `alembic.ini`, the Dockerfile, Railway's `preDeployCommand`,
+   Compose and the existing migration tests are untouched. Only the wheel maps
+   it to `app/alembic`. `core_script_location()` hides the difference.
+6. *Drift guard*: `requirements.txt` remains the Docker install source, and a
+   test fails if it and `[project].dependencies` diverge. The test uses
+   `packaging`, which is a transitive dependency of pytest.
+7. *FastAPI 0.165 keeps included routers as `_IncludedRouter` entries in
+   `app.routes`.* Route-order assertions therefore use the OpenAPI path order.
+8. The standard also records that extension tables must stay out of core
+   autogenerate (own `MetaData` or an `include_object` filter). This is a
+   practical consequence of the shared `SQLModel.metadata` that the spec did
+   not state.
+
+**Not done**: no Docker image build (the Dockerfile is unchanged, and the
+only requirements change is the floor raise). The `v1.x` contract tag is
+deferred to after WS6, per the spec's rollout.
+
+### Persona review — WS2 code (2026-11-30)
+
+Architect, QA, PM: all **approve**, no required changes. Wheel build,
+installed `alembic upgrade head`, and entry-point gating independently
+re-checked by the reviewer. Non-blocking notes applied by the orchestrator:
+`packaging` declared in `requirements-dev.txt`; a comment in `create_app`
+marking where start-up registry checks go (after the extension loop), with a
+task under WS8a and WS3; three author pitfalls added to the
+extension-architecture standard. Gate: backend 905 passed.

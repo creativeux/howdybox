@@ -1,8 +1,47 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
 [project]
 name = "howdybox-backend"
-version = "0.1.0"
+dynamic = ["version"]
 description = "HowdyBox backend — VoIP management for family phones"
 requires-python = ">=3.12"
+# Runtime dependencies. Keep identical to requirements.txt (the Docker image
+# installs from that file); tests/test_packaging.py fails on drift.
+dependencies = [
+    "fastapi>=0.115.0,<1.0.0",
+    "uvicorn[standard]>=0.32.0,<1.0.0",
+    "sqlmodel>=0.0.22,<0.0.45",
+    "alembic>=1.14.0,<2.0.0",
+    "psycopg2-binary>=2.9.0,<3.0.0",
+    "pydantic>=2.0.0,<3.0.0",
+    "pydantic-settings>=2.7.0,<3.0.0",
+    "httpx>=0.28.0,<1.0.0",
+    "cryptography>=43.0.0,<44.0.0",
+    "authlib>=1.3.0,<2.0.0",
+    "PyJWT>=2.8.0,<3.0.0",
+    "itsdangerous>=2.1.0,<3.0.0",
+    "bcrypt>=4.2.0,<5.0.0",
+    "email-validator>=2.1.0,<3.0.0",
+    "slowapi>=0.1.9,<1.0.0",
+]
+
+[tool.hatch.version]
+path = "app/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]
+
+# Core's Alembic migrations ship inside the package (installed as
+# app/alembic/) so a deployment that installs core as a dependency can run
+# core's `upgrade head` before its own extension migrations. See
+# app/migrations.py.
+[tool.hatch.build.targets.wheel.force-include]
+"alembic" = "app/alembic"
+
+[tool.hatch.build.targets.sdist]
+include = ["app", "alembic", "alembic.ini", "requirements.txt"]
 
 [tool.ruff]
 target-version = "py312"

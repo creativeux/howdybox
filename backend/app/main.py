@@ -1,5 +1,6 @@
 import logging
 import os
+from collections.abc import Sequence
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -8,7 +9,13 @@ from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from starlette.middleware.sessions import SessionMiddleware
 
+from app import __version__
 from app.config import settings
+from app.extensions import (
+    HowdyBoxExtension,
+    load_configured_extensions,
+    validate_extensions,
+)
 from app.middleware import CSRFHeaderMiddleware
 from app.models.wizard import AccountNotConnectedError, PhoneNotOwnedError
 from app.rate_limit import limiter
@@ -39,12 +46,7 @@ logging.basicConfig(
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
 
-app = FastAPI(title="HowdyBox", version="0.1.0")
-app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
-
-@app.exception_handler(AccountNotConnectedError)
 async def account_not_connected_handler(
     request: object, exc: AccountNotConnectedError
 ) -> JSONResponse:
@@ -54,7 +56,6 @@ async def account_not_connected_handler(
     )
 
 
-@app.exception_handler(PhoneNotOwnedError)
 async def phone_not_owned_handler(
     request: object, exc: PhoneNotOwnedError
 ) -> JSONResponse:
@@ -63,7 +64,6 @@ async def phone_not_owned_handler(
     return JSONResponse(status_code=404, content={"detail": "Phone not found"})
 
 
-@app.exception_handler(NumberOrderUnconfirmedError)
 async def number_order_unconfirmed_handler(
     request: object, exc: NumberOrderUnconfirmedError
 ) -> JSONResponse:
@@ -78,7 +78,6 @@ async def number_order_unconfirmed_handler(
     )
 
 
-@app.exception_handler(ProviderWriteUnconfirmedError)
 async def provider_write_unconfirmed_handler(
     request: object, exc: ProviderWriteUnconfirmedError
 ) -> JSONResponse:
@@ -95,29 +94,64 @@ async def provider_write_unconfirmed_handler(
     )
 
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*", "X-Requested-With"],
-)
+def create_app(extensions: Sequence[HowdyBoxExtension] = ()) -> FastAPI:
+    """Build the HowdyBox app, then let each extension register on it.
 
-app.add_middleware(CSRFHeaderMiddleware)
+    Extensions register **after** core exception handlers, middleware and
+    routers, so extension middleware wraps outermost and extension routes are
+    added after every core route. ``app.state.extensions`` records the slugs
+    of the extensions registered, in order.
+    """
+    enabled = validate_extensions(extensions)
 
-# SessionMiddleware is required by authlib for OAuth state (CSRF protection).
-# It is NOT used for user sessions — those use JWT.
-app.add_middleware(
-    SessionMiddleware,
-    secret_key=settings.session_secret,
-)
+    app = FastAPI(title="HowdyBox", version=__version__)
+    app.state.limiter = limiter
+    app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+    app.add_exception_handler(AccountNotConnectedError, account_not_connected_handler)
+    app.add_exception_handler(PhoneNotOwnedError, phone_not_owned_handler)
+    app.add_exception_handler(
+        NumberOrderUnconfirmedError, number_order_unconfirmed_handler
+    )
+    app.add_exception_handler(
+        ProviderWriteUnconfirmedError, provider_write_unconfirmed_handler
+    )
 
-app.include_router(account.router)
-app.include_router(auth.router)
-app.include_router(health.router)
-app.include_router(balance.router)
-app.include_router(cdr.router)
-app.include_router(diagnostics.router)
-app.include_router(parental_controls.router)
-app.include_router(parental_controls.account_router)
-app.include_router(wizard.router)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*", "X-Requested-With"],
+    )
+
+    app.add_middleware(CSRFHeaderMiddleware)
+
+    # SessionMiddleware is required by authlib for OAuth state (CSRF protection).
+    # It is NOT used for user sessions — those use JWT.
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=settings.session_secret,
+    )
+
+    app.include_router(account.router)
+    app.include_router(auth.router)
+    app.include_router(health.router)
+    app.include_router(balance.router)
+    app.include_router(cdr.router)
+    app.include_router(diagnostics.router)
+    app.include_router(parental_controls.router)
+    app.include_router(parental_controls.account_router)
+    app.include_router(wizard.router)
+
+    for ext in enabled:
+        ext.register(app)
+    # Start-up checks that read extension-populated registries (provider
+    # adapters, provisioning strategies, edition features) belong after this
+    # loop, never at import time, or an extension registers too late.
+    app.state.extensions = tuple(ext.name for ext in enabled)
+    return app
+
+
+# ``uvicorn app.main:app`` (Docker, Compose, Railway) is unchanged. With the
+# default ``ENABLED_EXTENSIONS`` (none) this is the plain core app.
+app = create_app(load_configured_extensions())

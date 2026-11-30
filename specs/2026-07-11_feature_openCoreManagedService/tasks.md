@@ -69,9 +69,37 @@ Pre-work (done): `5c12933` sqlmodel pinned `<0.0.45`; `e049b5c` spec committed.
 
 ## WS2 — App factory + extension protocol
 
+- [x] `app/extensions.py`: `HowdyBoxExtension` protocol (`name` slug +
+      `register(app)`), `ExtensionLoadError`, slug/duplicate validation
+- [x] Discovery: `Settings.enabled_extensions` (env `ENABLED_EXTENSIONS`,
+      comma-separated or JSON, default `[]`) resolved against entry-point
+      group `howdybox.extensions`; unknown / ambiguous / mismatched /
+      failing entry point → startup error; nothing auto-loaded
+- [x] `create_app(extensions=())` in `app/main.py`: core handlers, middleware,
+      routers, then extensions; `app.state.extensions`; module-level
+      `app = create_app(load_configured_extensions())` (uvicorn unchanged)
+- [x] Packaging: `[build-system]` hatchling, declared runtime dependencies,
+      wheel package `app`, Alembic shipped as `app/alembic`, version from
+      `app/__init__.py`; `app/migrations.py::core_script_location()`
+- [x] Verified: wheel built + installed into a throwaway venv; core
+      `upgrade head` from the installed package; entry-point extension
+      enabled / unknown slug rejected in that venv
+- [x] Tests: `DummyExtension` (router, middleware, exception handler,
+      lifespan) live vs absent; middleware outermost; route order;
+      `ENABLED_EXTENSIONS=nonexistent` → startup error; discovery edge
+      cases; packaging drift (`test_packaging.py`); existing suite unchanged
+      against `create_app()` output
+- [x] `extension-architecture.md`: protocol + gating, database contract,
+      packaging rules
+- [x] Quality gate green; README trace `## Implementation — WS2`
+
 ## WS8a — Provider adapter composition
 
+- [ ] Start-up registry checks run after the extension `register()` loop in `create_app` (WS2 review note), not at import.
+
 ## WS3 — Provisioning strategy
+
+- [ ] Start-up registry checks run after the extension `register()` loop in `create_app` (WS2 review note), not at import.
 
 ## WS6 — Provider scope
 
