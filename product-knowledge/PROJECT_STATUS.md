@@ -106,7 +106,7 @@ Resolved: CD-001 (JWT auth/RBAC), CD-008 (placeholder user id), CD-009 (token re
 - 2026-03-05: Manual VoIP.ms diagnostic performed — root cause: NAT binding expiration. Report at `docs/voipms/diagnostic-report-2026-03-05.md`
 - 2026-03-05: VoIP Diagnostic Tool feature planned — `specs/2026-03-05_feature_voipDiagnostic/`
 - 2026-03-04: Product planning — MISSION.md, TECH_STACK.md, ROADMAP.md created
-- 2026-03-04: Competitive research completed (Tin Can, Pinwheel, ISP providers) — see `docs/market-analysis/`
+- 2026-03-04: Market research completed (kept outside this repository)
 - 2026-03-04: VoIP.ms API reference consolidated — see `docs/voipms/`
 - 2026-03-04: Spam protection feature captured — see `specs/2026-03-04_feature_spam-protection/`
 - 2026-03-04: Architectural standards established — backend layering, frontend state management, type flow. See `product-knowledge/standards/`

@@ -33,7 +33,7 @@ This feature is a follow-on step in the new phone number setup flow.
 
 - [ ] Does Nomorobo's API support VoIP.ms directly, or do we need to implement filtering at our application layer?
 - [ ] What is Nomorobo's API pricing model?
-- [ ] Should whitelist-only mode be the default for kid phones? (Likely yes — it's the safest option and aligns with Tin Can's model)
+- [ ] Should whitelist-only mode be the default for kid phones? (Likely yes — it's the safest option)
 - [ ] How do we handle calls from numbers not in the whitelist? Options: silent reject, voicemail, parent notification
 - [ ] Should we support a "trusted caller" tier (e.g., grandparents ring through, unknown goes to voicemail, blocked numbers are rejected)?
 

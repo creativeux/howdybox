@@ -30,11 +30,11 @@ A management application that wraps the VoIP.ms API to provide a simple, guided 
 
 1. **Zero screen time**: A rotary phone has no apps, no notifications, no distractions — just a phone that makes and receives calls.
 
-2. **Parental controls that don't exist elsewhere**: Whitelist-only dialing, time-of-day restrictions, and call logging. No ISP phone service or consumer VoIP provider (Ooma, magicJack, Vonage) offers any of these. Tin Can and Pinwheel Home offer basic whitelisting, but at 3x the monthly cost.
+2. **Parental controls that don't exist elsewhere**: Whitelist-only dialing, time-of-day restrictions, and call logging, on an ordinary home phone line.
 
-3. **Reliable calls on proven infrastructure**: Built on VoIP.ms — a production-grade VoIP provider, not a startup's proprietary network. No echo, no dropped calls, no Christmas Day outages.
+3. **Reliable calls on proven infrastructure**: Built on VoIP.ms — a production-grade VoIP provider, not a startup's proprietary network. No echo, no dropped calls.
 
-4. **Low-cost foundation**: The underlying VoIP infrastructure costs ~$3-4/month, giving us significant pricing flexibility compared to Tin Can/Pinwheel ($10/month) and cable providers ($20-50/month). Off-the-shelf hardware keeps upfront costs low (~$75-90) with no proprietary markup.
+4. **Low-cost foundation**: Pay-as-you-go VoIP service and off-the-shelf hardware keep running and upfront costs low, with no proprietary markup.
 
 5. **Direct reachability**: Friends and family can call the child directly on a real phone number, rather than routing through a parent's mobile phone or requiring the other party to own a specific device.
 
@@ -57,11 +57,6 @@ A management application that wraps the VoIP.ms API to provide a simple, guided 
 
 This is not another kid-safe phone or parental control app. It's a fundamentally different model: a **home phone for kids** — a stationary, shared, screen-free device that lives in the house.
 
-Existing alternatives each leave a gap:
-
-- **Kid-focused devices** (Tin Can, Pinwheel Home) offer the concept but with proprietary lock-in, unproven infrastructure, and privacy tradeoffs.
-- **ISP phone service** (Xfinity, Spectrum) is the "obvious" option but is significantly more expensive and offers zero parental controls — no whitelisting, no time restrictions, nothing.
-- **Consumer VoIP** (Ooma, magicJack) is affordable but offers no parental controls and requires parents to figure out the setup themselves.
-- **DIY VoIP** (VoIP.ms directly) has the right cost and capability, but demands days of research, terminal commands, and telecom knowledge.
+Existing options each leave a gap: kid-focused devices tend to mean proprietary hardware and lock-in; ordinary home phone and consumer VoIP services offer no parental controls; and running VoIP directly has the right cost and capability but demands days of research, terminal commands, and telecom knowledge.
 
 This product bridges the last gap: it makes the most capable and affordable option accessible to parents who aren't telecom engineers, while delivering parental controls that no other home phone solution provides.
