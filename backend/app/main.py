@@ -17,6 +17,10 @@ from app.extensions import (
     validate_extensions,
 )
 from app.middleware import CSRFHeaderMiddleware
+from app.models.provisioning import (
+    ProviderAccountNotOwnedError,
+    PurchaseNotAuthorizedError,
+)
 from app.models.wizard import AccountNotConnectedError, PhoneNotOwnedError
 from app.providers.base import (
     CapabilityUnavailableError,
@@ -38,6 +42,7 @@ from app.routers import (
     parental_controls,
     wizard,
 )
+from app.services.provisioning import check_provisioning_configuration
 
 logging.basicConfig(
     level=getattr(
@@ -67,6 +72,33 @@ async def phone_not_owned_handler(
     # 404, not 403: a 403 would confirm the identifier exists in another
     # tenant. The identifier itself is never echoed.
     return JSONResponse(status_code=404, content={"detail": "Phone not found"})
+
+
+async def provider_account_not_owned_handler(
+    request: object, exc: ProviderAccountNotOwnedError
+) -> JSONResponse:
+    # Same leak-avoidance rule as PhoneNotOwnedError: 404, id never echoed.
+    return JSONResponse(
+        status_code=404, content={"detail": "Provider account not found"}
+    )
+
+
+async def purchase_not_authorized_handler(
+    request: object, exc: PurchaseNotAuthorizedError
+) -> JSONResponse:
+    # The provisioning strategy vetoed a number purchase; its reason stays in
+    # server logs.
+    if exc.reason:
+        logging.getLogger(__name__).info("Purchase not authorized: %s", exc.reason)
+    return JSONResponse(
+        status_code=402,
+        content={
+            "detail": (
+                "This number purchase isn't available on your account. "
+                "Contact support if you think this is wrong."
+            )
+        },
+    )
 
 
 async def number_order_unconfirmed_handler(
@@ -137,6 +169,12 @@ def create_app(extensions: Sequence[HowdyBoxExtension] = ()) -> FastAPI:
     app.add_exception_handler(AccountNotConnectedError, account_not_connected_handler)
     app.add_exception_handler(PhoneNotOwnedError, phone_not_owned_handler)
     app.add_exception_handler(
+        ProviderAccountNotOwnedError, provider_account_not_owned_handler
+    )
+    app.add_exception_handler(
+        PurchaseNotAuthorizedError, purchase_not_authorized_handler
+    )
+    app.add_exception_handler(
         NumberOrderUnconfirmedError, number_order_unconfirmed_handler
     )
     app.add_exception_handler(
@@ -181,7 +219,8 @@ def create_app(extensions: Sequence[HowdyBoxExtension] = ()) -> FastAPI:
     # Start-up checks that read extension-populated registries (provider
     # adapters, provisioning strategies, edition features) belong after this
     # loop, never at import time, or an extension registers too late.
-    check_provider_configuration(settings.provider)
+    strategy = check_provisioning_configuration(settings.provisioning_strategy)
+    check_provider_configuration(settings.provider, strategy.provider_tenancy)
     app.state.extensions = tuple(ext.name for ext in enabled)
     return app
 

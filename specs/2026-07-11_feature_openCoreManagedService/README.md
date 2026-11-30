@@ -1037,3 +1037,183 @@ mirror (new → legacy) rather than unmap the legacy column, since the expand
 release still serves during the switch window; Core `update()` warning in the
 model comment; registry-reset fixture moved to `conftest.py`; snapshot-page
 409 handling carried as a WS6 task.
+
+## Implementation — WS3
+
+Pluggable provisioning strategy (spec "WS3"). Uncommitted on
+`feat/open-core-managed-service`, on top of WS8a (`74d77d2`). No live provider
+calls; frontend untouched.
+
+**Added**
+- `backend/app/models/provisioning.py` — `ProviderTenancy` (StrEnum),
+  `PurchaseRequest` (`did`, `billing_type`, `monthly_cost: str`,
+  `setup_cost: str`), `PurchaseNotAuthorizedError` (→ 402),
+  `ProviderAccountNotOwnedError` (→ 404).
+- `backend/app/services/provisioning.py` — `ProvisioningStrategy` protocol,
+  `PROVISIONING_REGISTRY`, `register_strategy` (duplicate raises),
+  `get_strategy`, `active_strategy`, `check_provisioning_configuration`,
+  `reset_strategies` (tests), `ByoCredentialsStrategy` (`DEDICATED`, holds
+  the moved balance precheck), `BYO_CREDENTIALS_SLUG`.
+- `backend/tests/test_provisioning_strategy.py` (32 tests).
+
+**Modified**
+- `app/config.py`: `provisioning_strategy` (env `PROVISIONING_STRATEGY`,
+  default `byo_credentials`).
+- `app/services/wizard.py`: `purchase_number` calls
+  `strategy.authorize_purchase(...)` where the inline balance check was;
+  `complete_account_connection`; optional `strategy=` constructor keyword
+  (default: the active strategy); `_ProvisioningBalance`.
+- `app/routers/wizard.py`: `connect-account` and `/continue` → 409 under a
+  non-BYO strategy (checked before body validation and before any service is
+  built).
+- `app/main.py`: 404 / 402 app-level handlers; start-up runs
+  `check_provisioning_configuration` then
+  `check_provider_configuration(settings.provider, strategy.provider_tenancy)`
+  after the extension loop.
+- `app/providers/registry.py`: `check_provider_configuration` takes the
+  tenancy; `SHARED` requires `capabilities.shared_tenancy`.
+- `tests/conftest.py`: autouse `reset_strategies` fixture.
+- `tests/test_provider_adapter.py`: 3 tenancy start-up tests (added, none
+  changed).
+- `product-knowledge/standards/extension-architecture.md`: "Provisioning
+  strategy (WS3)" section, example, reference files.
+- `tasks.md` (WS3 ticked; WS6 delegated-row task; WS4 tenancy note).
+
+**Counts**: backend 953 → 988 passed (+35), also green with
+`-p no:randomly`. ruff check / format clean. Frontend not touched (the veto's
+string `detail` is already handled by `api/client.ts`).
+
+**Existing tests changed**: none. The existing wizard suite passes
+unmodified. There was no existing test of the insufficient-balance path, so
+WS3 adds characterisation tests (raw balance string in the error, unparseable
+→ 402, a credential failure on the balance read stays a 401, the 402 body
+shape) to pin today's behaviour.
+
+**Judgement calls / deviations**
+1. *Balance precheck kept byte-identical.* The BYO strategy reads the balance
+   through a `BalanceRepository`, as the spec requires. The wizard does not
+   pass `BoundProvider.balance()` (`VoipMsBalanceRepository`), because that
+   repository formats the balance to two decimals, raises on an unparseable
+   value and maps a credential error to a generic lookup error. Each of those
+   would change self-host behaviour (402 message text, 402 → 500, 401 → 502).
+   Instead, the wizard wraps its own provisioning access in
+   `_ProvisioningBalance`, which keeps the same call, the same error
+   translation and the raw string. It reads only `current_balance`. The call
+   counters are reported as zero, as documented in the class. Under WS6 the
+   provisioning access is scoped too, so the protocol's "already
+   tenancy-scoped" promise holds.
+2. *`ProviderTenancy` lives in `app/models/provisioning.py`* (re-imported by
+   the services module) rather than in `app/services/provisioning.py` as the
+   spec sketch shows. This is so `app/providers/registry.py` (the tenancy
+   check) and WS4's `EditionResponse` can use it without importing upward
+   into services.
+3. *Registration*: `ByoCredentialsStrategy` is registered at import of
+   `app.services.provisioning`. `app.services.wizard` imports that module, so
+   the spec's "at import of `app.services.wizard`" holds transitively. Keeping
+   it in the registry module lets `reset_strategies()` restore it without a
+   circular import.
+4. *`WizardService(strategy=None)`* defaults to `active_strategy()`, read per
+   construction (per request). Existing constructors needed no change.
+5. *Fees in `PurchaseRequest`*: `monthly_cost="0.85"` (today's hard-coded
+   value, now `MONTHLY_COST`) and `setup_cost="0.00"`. Real per-number fees
+   are WS6 (`DidFees`) or WS8b territory.
+6. *`complete_account_connection`* advances exactly like `connect_account`:
+   set the current step to `account_connection`, advance, then move to the
+   next step. It does not record a balance in `step_data`, because a shared
+   balance is the operator's. A row whose `provider` is not the deployment's
+   adapter is `ProviderAccessUnavailableError` (→ 503). This stands in for
+   the spec's "unregistered resolver → 503" until WS6 adds delegated rows
+   (task added under WS6). Own-check failures (foreign **or** non-existent
+   id) are the same 404 and make no provider call.
+7. *Error mapping is app-level* (`PurchaseNotAuthorizedError` → 402 with the
+   generic detail "This number purchase is not available right now.";
+   `ProviderAccountNotOwnedError` → 404 "Provider account not found"). This
+   means an extension's own endpoint gets the mapping too. `NoActiveSessionError`
+   was **not** given a global handler, because existing endpoints map it with
+   different texts and an uncaught case would silently turn from 500 into
+   404. Extension endpoints map it themselves (documented in the standard and
+   shown in the test extension).
+8. *The 409 check runs before the 400 body check* on `connect-account`, so a
+   non-BYO deployment never hints at the credential form.
+9. *`authorize_purchase` runs only when an order will actually be placed.*
+   When a pending unconfirmed order is resolved by read-back, there is no new
+   purchase, so there is nothing to authorise. This matches where the balance
+   check used to sit.
+
+**Not done**: delegated-row verification and its 503 test (WS6, task
+added); `EditionResponse.provider_tenancy` (WS4, task added).
+
+**Learnings for WS8b**
+- The composition an extension needs to call `complete_account_connection`
+  is the wizard router's `wizard_service(session)` context manager (service,
+  adapter, lazy `BoundProvider`, and error mapping). Extensions importing a
+  router module is awkward. 8b should expose a public, non-HTTP way to build
+  the wizard service (or move the error mapping to app-level handlers) as
+  part of the provisioning contract.
+- The strategy receives `_ProvisioningBalance` because the wizard's
+  provisioning repository and `BalanceRepository` translate errors and format
+  money differently. 8b should unify the balance read (one domain error
+  vocabulary, the raw-vs-formatted decision made once) so the wizard can pass
+  `BoundProvider.balance()` directly.
+- `PurchaseRequest` fees are placeholders (`0.85` / `0.00`). The intent-level
+  provisioning contract should return the real fees from availability or
+  order lookup so a strategy's policy sees the true cost.
+- `ConnectAccountRequest` / `connect_account(api_username, api_password)`
+  remain VoIP.ms-shaped. They are the BYO strategy's surface, so 8b can
+  neutralise them without affecting other strategies.
+
+### Review fixes (Architect / PM, 2026-11-30)
+
+1. **`complete_account_connection` is idempotent** (Architect). When
+   `account_connection` is already recorded and the session has moved past it
+   (or is `complete`), a repeat call returns the current status unchanged:
+   no rewind, no `check_connection`, no provider call. The own-check still
+   runs first, so a foreign row is still 404 on a retry. Tests: retry at
+   `hardware_guide` (FULL path) and at `did_purchase` (HAS_HARDWARE path, with
+   a recorded sub-account) leave the step and `step_data` unchanged, with zero
+   provider calls and no `create_sub_account`; a retry with a foreign row is
+   still 404. The BYO `connect_account` is **left as is**: it is UI-driven and
+   still resets to `account_connection` and re-advances when the user
+   re-submits credentials. That is the existing self-host behaviour, and
+   changing it would be a behaviour change.
+2. **Public composition** (Architect). `app/dependencies.py::open_wizard_service(session)`
+   is an async context manager. It builds the service with the deployment's
+   adapter and active strategy, makes one `BoundProvider` lazily on first
+   provider use, closes it once on exit (also on error), and does no HTTP
+   mapping. The wizard router's helper is now the internal `_wizard_service`,
+   which wraps it and adds the router's HTTP mapping. Both the standard and
+   the test extension use `open_wizard_service`. Added to the spec's
+   "Explicit contracts" table with the same semver promise as
+   `complete_account_connection`. Tests: lazy build plus a single close; close
+   on error with the domain error propagating unmapped.
+3. **Fees** (PM). The fee fields in `PurchaseRequest` are now
+   `str | None = None`, and the wizard sends `None` for both. Sending `0.85`
+   for FLAT would have been wrong, and empty-string sentinels are ambiguous. I
+   chose this over a per-billing-type placeholder because the wizard has no
+   real flat price to send. The `PurchaseRequest` docstring, the standard and
+   the spec contract table all say the fields are provisional until WS6
+   `DidFees` and must not drive money decisions. The purchase **response**
+   still shows `monthly_cost="0.85"`, so the display is unchanged.
+4. **Veto 402 text** (PM). It is now "This number purchase isn't available on
+   your account. Contact support if you think this is wrong." The
+   insufficient-balance 402 body is unchanged; a test pins it.
+
+**Existing tests changed (wiring only)**: in `test_wizard_router.py` (19),
+`test_provider_write_reliability.py` (2) and `test_provisioning_strategy.py`
+(3), the `@patch` target moved from `app.routers.wizard.WizardService` to
+`app.dependencies.WizardService`, because the service is now constructed in
+`open_wizard_service`. No assertion changed.
+
+**Counts**: backend 988 → 993 passed (+5). ruff check and format are clean.
+The frontend is untouched.
+
+### Persona review — WS3 code (2026-11-30)
+
+QA passes; Architect and PM approved with required changes, fixed before
+commit: (1) `complete_account_connection` could rewind a household past
+account connection and later create a second sub-account — now idempotent;
+(2) extensions had to import a router helper — public
+`open_wizard_service(session)` factory added to the contracts table;
+(3) placeholder fees on `PurchaseRequest` are now `None` and documented as
+provisional until WS6 `DidFees`; (4) neutral veto 402 wording (the
+insufficient-balance 402 is unchanged and pinned). Gate: backend 993 passed.

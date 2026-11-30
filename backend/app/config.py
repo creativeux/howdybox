@@ -40,6 +40,11 @@ class Settings(BaseSettings):
     # account-level access. Must name a registered adapter (start-up check).
     provider: str = "voipms"
 
+    # Provisioning strategy slug (env ``PROVISIONING_STRATEGY``): how a
+    # household's provider account comes to exist. Exactly one per deployment,
+    # so one provider tenancy. Must name a registered strategy (start-up check).
+    provisioning_strategy: str = "byo_credentials"
+
     # Set to True in tests to skip secret validation
     testing: bool = False
 

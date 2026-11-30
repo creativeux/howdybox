@@ -7,12 +7,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlmodel import Session
 from starlette.responses import Response
 
-from app.config import settings
 from app.db import get_session
 from app.dependencies import (
     get_current_account_id,
     get_current_user_id,
-    get_provider,
+    open_wizard_service,
 )
 from app.models.wizard import (
     AccountConnectionResponse,
@@ -48,9 +47,8 @@ from app.models.wizard import (
     WizardStatusResponse,
     WizardStep,
 )
-from app.providers.base import BoundProvider
-from app.providers.registry import get_adapter
-from app.repositories.protocols import ProviderLookupError, WizardProviderRepository
+from app.repositories.protocols import ProviderLookupError
+from app.services.provisioning import BYO_CREDENTIALS_SLUG, active_strategy
 from app.services.wizard import WizardService
 
 logger = logging.getLogger(__name__)
@@ -59,70 +57,65 @@ router = APIRouter(prefix="/api/v1/wizard")
 
 
 @asynccontextmanager
-async def wizard_service(
+async def _wizard_service(
     session: Session,
 ) -> AsyncGenerator[WizardService, None]:
-    # One BoundProvider (one client) per request, built on first use: most
-    # wizard steps never reach the provider. Closed once, after the service.
-    bound: list[BoundProvider] = []
-
-    def provisioning(account_id: uuid.UUID) -> WizardProviderRepository:
-        if not bound:
-            bound.append(get_provider(session, account_id))
-        return bound[0].provisioning()
-
-    service = WizardService(
-        session,
-        provider_factory=provisioning,
-        adapter=get_adapter(settings.provider),
-    )
-    try:
-        yield service
-    except InvalidCredentialsError as exc:
-        raise HTTPException(
-            401,
-            detail=(
-                "Invalid credentials. Check your VoIP.ms API password "
-                "(this is separate from your portal login password)."
-            ),
-        ) from exc
-    except IpNotWhitelistedError as exc:
-        raise HTTPException(
-            502,
-            detail="Your server's IP address is not whitelisted in VoIP.ms.",
-        ) from exc
-    except E911NotActivatableError as exc:
-        raise HTTPException(422, detail="E911 could not be activated.") from exc
-    except ProviderLookupError as exc:
-        if exc.kind == "timeout":
+    # Internal to this router: the public composition
+    # (``app.dependencies.open_wizard_service``) plus this router's HTTP mapping
+    # of the wizard's provider errors.
+    async with open_wizard_service(session) as service:
+        try:
+            yield service
+        except InvalidCredentialsError as exc:
             raise HTTPException(
-                504,
-                detail="VoIP.ms request timed out. Please try again.",
+                401,
+                detail=(
+                    "Invalid credentials. Check your VoIP.ms API password "
+                    "(this is separate from your portal login password)."
+                ),
             ) from exc
-        if exc.kind == "unreachable":
-            logger.error("VoIP.ms connection failure in wizard")
+        except IpNotWhitelistedError as exc:
             raise HTTPException(
                 502,
-                detail="Unable to reach VoIP.ms. Please try again later.",
+                detail="Your server's IP address is not whitelisted in VoIP.ms.",
             ) from exc
-        raise HTTPException(  # upstream
-            502,
-            detail="A VoIP.ms error occurred. Please try again.",
-        ) from exc
-    except SubAccountUsernameTakenError as exc:
-        # All retry attempts collided on a taken username (matches the prior
-        # generic 502 for an exhausted retry).
-        logger.error("Sub-account username collisions exhausted")
+        except E911NotActivatableError as exc:
+            raise HTTPException(422, detail="E911 could not be activated.") from exc
+        except ProviderLookupError as exc:
+            if exc.kind == "timeout":
+                raise HTTPException(
+                    504,
+                    detail="VoIP.ms request timed out. Please try again.",
+                ) from exc
+            if exc.kind == "unreachable":
+                logger.error("VoIP.ms connection failure in wizard")
+                raise HTTPException(
+                    502,
+                    detail="Unable to reach VoIP.ms. Please try again later.",
+                ) from exc
+            raise HTTPException(  # upstream
+                502,
+                detail="A VoIP.ms error occurred. Please try again.",
+            ) from exc
+        except SubAccountUsernameTakenError as exc:
+            # All retry attempts collided on a taken username (matches the prior
+            # generic 502 for an exhausted retry).
+            logger.error("Sub-account username collisions exhausted")
+            raise HTTPException(
+                502,
+                detail="A VoIP.ms error occurred. Please try again.",
+            ) from exc
+        except WizardStateError as exc:
+            raise HTTPException(409, detail=str(exc)) from exc
+
+
+def _require_manual_credentials() -> None:
+    """The connect-account endpoints are the ``byo_credentials`` strategy's
+    surface; under any other strategy they do not exist (409)."""
+    if active_strategy().slug != BYO_CREDENTIALS_SLUG:
         raise HTTPException(
-            502,
-            detail="A VoIP.ms error occurred. Please try again.",
-        ) from exc
-    except WizardStateError as exc:
-        raise HTTPException(409, detail=str(exc)) from exc
-    finally:
-        await service.close()
-        for provider in bound:
-            await provider.close()
+            409, detail="This deployment does not use manual credentials"
+        )
 
 
 # --- Wizard Lifecycle ---
@@ -135,7 +128,7 @@ async def start_wizard(
     user_id: uuid.UUID = Depends(get_current_user_id),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> WizardStatusResponse:
-    async with wizard_service(session) as service:
+    async with _wizard_service(session) as service:
         return await service.start_wizard(user_id, account_id, body.path)
 
 
@@ -145,7 +138,7 @@ async def get_status(
     user_id: uuid.UUID = Depends(get_current_user_id),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> WizardStatusResponse:
-    async with wizard_service(session) as service:
+    async with _wizard_service(session) as service:
         try:
             return await service.get_status(user_id, account_id)
         except NoActiveSessionError as exc:
@@ -162,7 +155,7 @@ async def restart_wizard(
     user_id: uuid.UUID = Depends(get_current_user_id),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> WizardStatusResponse:
-    async with wizard_service(session) as service:
+    async with _wizard_service(session) as service:
         return await service.restart_wizard(user_id, account_id, body.path)
 
 
@@ -174,7 +167,7 @@ async def complete_wizard(
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
 ) -> WizardCompleteResponse:
-    async with wizard_service(session) as service:
+    async with _wizard_service(session) as service:
         try:
             return await service.complete_wizard(user_id)
         except NoActiveSessionError as exc:
@@ -190,7 +183,7 @@ async def cancel_wizard(
     user_id: uuid.UUID = Depends(get_current_user_id),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> Response:
-    async with wizard_service(session) as service:
+    async with _wizard_service(session) as service:
         try:
             await service.cancel_wizard(user_id, account_id)
         except NoActiveSessionError as exc:
@@ -211,7 +204,7 @@ async def get_server_ip(
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
 ) -> ServerIPResponse:
-    async with wizard_service(session) as service:
+    async with _wizard_service(session) as service:
         return await service.get_server_ip()
 
 
@@ -225,12 +218,13 @@ async def connect_account(
     user_id: uuid.UUID = Depends(get_current_user_id),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> AccountConnectionResponse:
+    _require_manual_credentials()
     if not body.api_username or not body.api_password:
         raise HTTPException(
             400,
             detail="VoIP.ms email and API password are required",
         )
-    async with wizard_service(session) as service:
+    async with _wizard_service(session) as service:
         try:
             return await service.connect_account(
                 user_id,
@@ -251,7 +245,8 @@ async def continue_account_step(
     user_id: uuid.UUID = Depends(get_current_user_id),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> WizardStatusResponse:
-    async with wizard_service(session) as service:
+    _require_manual_credentials()
+    async with _wizard_service(session) as service:
         try:
             return await service.continue_account_step(user_id, account_id)
         except NoActiveSessionError as exc:
@@ -272,7 +267,7 @@ async def hardware_complete(
     user_id: uuid.UUID = Depends(get_current_user_id),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> WizardStatusResponse:
-    async with wizard_service(session) as service:
+    async with _wizard_service(session) as service:
         try:
             return await service.mark_step_complete(
                 user_id,
@@ -293,7 +288,7 @@ async def get_locations(
     user_id: uuid.UUID = Depends(get_current_user_id),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> LocationsResponse:
-    async with wizard_service(session) as service:
+    async with _wizard_service(session) as service:
         try:
             return await service.get_locations(account_id, country)
         except AccountNotConnectedError as exc:
@@ -311,7 +306,7 @@ async def get_rate_centers(
     user_id: uuid.UUID = Depends(get_current_user_id),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> RateCentersResponse:
-    async with wizard_service(session) as service:
+    async with _wizard_service(session) as service:
         try:
             return await service.get_rate_centers(account_id, country, location)
         except AccountNotConnectedError as exc:
@@ -330,7 +325,7 @@ async def get_available_numbers(
     user_id: uuid.UUID = Depends(get_current_user_id),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> AvailableNumbersResponse:
-    async with wizard_service(session) as service:
+    async with _wizard_service(session) as service:
         try:
             return await service.get_available_numbers(
                 account_id,
@@ -352,7 +347,7 @@ async def purchase_number(
     user_id: uuid.UUID = Depends(get_current_user_id),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> PurchaseNumberResponse:
-    async with wizard_service(session) as service:
+    async with _wizard_service(session) as service:
         try:
             return await service.purchase_number(
                 user_id,
@@ -395,7 +390,7 @@ async def get_servers(
     user_id: uuid.UUID = Depends(get_current_user_id),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> ServersResponse:
-    async with wizard_service(session) as service:
+    async with _wizard_service(session) as service:
         try:
             return await service.get_servers(account_id)
         except AccountNotConnectedError as exc:
@@ -412,7 +407,7 @@ async def create_sub_account(
     user_id: uuid.UUID = Depends(get_current_user_id),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> SubAccountResponse:
-    async with wizard_service(session) as service:
+    async with _wizard_service(session) as service:
         try:
             return await service.create_sub_account(
                 user_id,
@@ -432,7 +427,7 @@ async def get_ata_config(
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
 ) -> ATAConfigResponse:
-    async with wizard_service(session) as service:
+    async with _wizard_service(session) as service:
         try:
             return await service.get_ata_config(user_id)
         except NoActiveSessionError as exc:
@@ -448,7 +443,7 @@ async def ata_complete(
     user_id: uuid.UUID = Depends(get_current_user_id),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> WizardStatusResponse:
-    async with wizard_service(session) as service:
+    async with _wizard_service(session) as service:
         try:
             return await service.mark_step_complete(
                 user_id,
@@ -468,7 +463,7 @@ async def get_e911_address_types(
     user_id: uuid.UUID = Depends(get_current_user_id),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> E911AddressTypesResponse:
-    async with wizard_service(session) as service:
+    async with _wizard_service(session) as service:
         try:
             return await service.get_e911_address_types(account_id)
         except AccountNotConnectedError as exc:
@@ -485,7 +480,7 @@ async def configure_e911(
     user_id: uuid.UUID = Depends(get_current_user_id),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> E911ConfigResponse:
-    async with wizard_service(session) as service:
+    async with _wizard_service(session) as service:
         try:
             return await service.configure_e911(
                 user_id,
@@ -516,7 +511,7 @@ async def skip_e911(
             400,
             detail="You must acknowledge the safety warning to skip E911 configuration",
         )
-    async with wizard_service(session) as service:
+    async with _wizard_service(session) as service:
         try:
             return await service.skip_e911(user_id, account_id)
         except NoActiveSessionError as exc:
@@ -535,7 +530,7 @@ async def get_registration_status(
     user_id: uuid.UUID = Depends(get_current_user_id),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> RegistrationStatusResponse:
-    async with wizard_service(session) as service:
+    async with _wizard_service(session) as service:
         try:
             return await service.get_registration_status(user_id, account_id)
         except NoActiveSessionError as exc:

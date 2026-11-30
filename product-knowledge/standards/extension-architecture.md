@@ -1,7 +1,7 @@
 ---
 scope: [backend, api]
 severity: must
-keywords: [tenancy, ownership, provider adapter, get_provider, register_provider, PROVIDER, account_id, provider identifier, did, sub-account, filter, time condition, mailbox, 404, extension, multi-tenant, create_app, entry point, ENABLED_EXTENSIONS, alembic, migration, packaging]
+keywords: [tenancy, ownership, provisioning strategy, register_strategy, PROVISIONING_STRATEGY, ProviderTenancy, complete_account_connection, provider adapter, get_provider, register_provider, PROVIDER, account_id, provider identifier, did, sub-account, filter, time condition, mailbox, 404, extension, multi-tenant, create_app, entry point, ENABLED_EXTENSIONS, alembic, migration, packaging]
 ---
 # Extension Architecture
 
@@ -15,10 +15,10 @@ never let a request reach a provider object the calling account does not own.
 > **Status**: this document is introduced by WS1 of
 > `specs/2026-07-11_feature_openCoreManagedService/` and extended by WS2
 > (extension protocol, explicit gating, database and layering rules,
-> packaging) and WS8a (provider access through `get_provider`, the adapter
-> registry). Later workstreams extend it (WS3: one provisioning strategy per
-> deployment; WS6: provider listings filtered to the account's stored
-> identifiers).
+> packaging), WS8a (provider access through `get_provider`, the adapter
+> registry) and WS3 (one provisioning strategy, and so one provider tenancy,
+> per deployment). WS6 extends it next (provider listings filtered to the
+> account's stored identifiers).
 
 ## Rules
 
@@ -132,6 +132,58 @@ time-condition id, a mailbox, or any future equivalent.
 - A capability the bound provider lacks (e.g. `account_snapshot`) raises
   `CapabilityUnavailableError` → 409 before any provider call.
 
+### Provisioning strategy (WS3)
+
+- A `ProvisioningStrategy` (`app/services/provisioning.py`) declares how a
+  household's `provider_account` row comes to exist, the deployment's
+  `ProviderTenancy` (`DEDICATED` or `SHARED`), and `authorize_purchase`, which
+  may veto a number purchase. Strategies are services-layer code: they never
+  import a provider package or touch a client (the architecture test scans
+  `app/services/`); provider data arrives as a repository protocol
+  (`authorize_purchase` receives a `BalanceRepository`).
+- **Exactly one strategy is active per deployment**
+  (`Settings.provisioning_strategy`, env `PROVISIONING_STRATEGY`, default
+  `byo_credentials`), **so a deployment has exactly one provider tenancy.**
+  Mixing tenancies, or picking a strategy per household, is unsupported.
+- Core registers `ByoCredentialsStrategy` (`DEDICATED`; its
+  `authorize_purchase` is the BYO balance precheck). An extension registers
+  its own by calling `register_strategy(...)` from `register(app)`; a
+  duplicate slug raises. Never register per request.
+- Start-up (in `create_app`, after every extension's `register()`) fails if
+  `PROVISIONING_STRATEGY` names no registered strategy, or if the strategy is
+  `SHARED` and the `PROVIDER` adapter lacks `capabilities.shared_tenancy`.
+- A `SHARED` strategy keeps its purchase policy in its own
+  `authorize_purchase`; the provider-account balance it is handed is the
+  operator's, not the household's. A veto raises `PurchaseNotAuthorizedError`
+  (→ 402, generic detail; the reason is logged only).
+- The `connect-account` endpoints are the `byo_credentials` strategy's
+  surface and answer **409** under any other strategy. A non-BYO strategy
+  owns its endpoints: it provisions the household by its own means, writes
+  the `provider_account` row through core's `ProviderAccountRepository`, then
+  calls `WizardService.complete_account_connection(user_id, account_id,
+  provider_account_id)`. That call own-checks the row
+  (`ProviderAccountNotOwnedError` → 404, id never echoed, no provider call),
+  checks working provider access through the adapter's `check_connection`
+  (a row the deployment's adapter cannot serve → 503), and advances the wizard
+  exactly as the BYO connect step does. It is **idempotent**: once the step
+  is complete and the session has moved past it, a repeat call returns the
+  current status unchanged (no rewind, no provider call), so a retry can
+  never lead to a second sub-account.
+- Obtain the service with `app.dependencies.open_wizard_service(session)`
+  (an async context manager: it builds provider access lazily and closes it
+  on exit). It does no HTTP mapping: domain errors propagate. App-level
+  handlers already map `ProviderAccountNotOwnedError` (404),
+  `ProviderAccessUnavailableError` (503) and `PurchaseNotAuthorizedError`
+  (402). Your endpoint maps the rest (`NoActiveSessionError`,
+  `InvalidCredentialsError`, `ProviderLookupError`, …). Never import the
+  wizard router's internal helper.
+- **`PurchaseRequest` fee fields (`monthly_cost`, `setup_cost`) are
+  provisional placeholders** — `None` (unknown) until WS6's `DidFees`. A
+  strategy must not base a money decision on them; key policy on `did`,
+  `billing_type` and its own records.
+- Never accept an untyped payload to "configure" a strategy through a core
+  endpoint (type-flow standard).
+
 ### Packaging (WS2)
 
 - `backend/` is an installable distribution, `howdybox-backend` (hatchling;
@@ -179,6 +231,30 @@ class CloudExtension:
     def register(self, app: FastAPI) -> None:
         app.include_router(billing_router)  # router may carry a lifespan
         app.add_exception_handler(QuotaExceededError, quota_handler)
+        register_strategy(ManagedResellerStrategy())  # PROVISIONING_STRATEGY
+
+
+class ManagedResellerStrategy:
+    slug = "managed_reseller"
+    display_name = "Managed"
+    provider_tenancy = ProviderTenancy.SHARED
+
+    async def authorize_purchase(
+        self, account_id: UUID, purchase: PurchaseRequest,
+        balance: BalanceRepository,
+    ) -> None:
+        if not await quota_allows(account_id, purchase):  # its own policy
+            raise PurchaseNotAuthorizedError("number quota reached")
+
+
+# Its own endpoint, after writing the provider_account row:
+async with open_wizard_service(session) as service:  # app.dependencies
+    try:
+        status = await service.complete_account_connection(
+            user_id, account_id, provider_account.id
+        )
+    except NoActiveSessionError as exc:
+        raise HTTPException(404, detail="No active setup wizard") from exc
 
 
 # Wrong: extension writing a core table through a core repository
@@ -187,7 +263,8 @@ PhoneRepository(session).create(...)  # use the core service instead
 
 ## Reference implementation
 
-- `backend/app/dependencies.py` — `get_provider`, `require_owned_sub_account`
+- `backend/app/dependencies.py` — `get_provider`, `require_owned_sub_account`,
+  `open_wizard_service`
 - `backend/app/providers/` — adapter contracts (`base.py`) and registry
 - `backend/tests/test_provider_adapter.py` — registry, `get_provider`,
   start-up checks
@@ -206,6 +283,8 @@ PhoneRepository(session).create(...)  # use the core service instead
   skips Alembic's `fileConfig` logging setup; configure logging yourself.
 
 - `backend/app/extensions.py` — protocol, entry-point discovery, gating
+- `backend/app/services/provisioning.py` — strategy protocol, registry, BYO
+  strategy; `backend/tests/test_provisioning_strategy.py`
 - `backend/app/main.py` — `create_app`
 - `backend/app/migrations.py` — `core_script_location()`
 - `backend/tests/test_extensions.py`, `backend/tests/test_packaging.py`

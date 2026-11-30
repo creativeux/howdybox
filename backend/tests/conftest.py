@@ -9,6 +9,7 @@ from app.dependencies import get_current_account_id, get_current_user_id
 from app.main import app
 from app.providers.registry import reset_registry
 from app.rate_limit import limiter
+from app.services.provisioning import reset_strategies
 
 TEST_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
 TEST_ACCOUNT_ID = uuid.UUID("00000000-0000-0000-0000-000000000099")
@@ -55,3 +56,12 @@ def _provider_registry():
     reset_registry()
     yield
     reset_registry()
+
+
+@pytest.fixture(autouse=True)
+def _provisioning_registry():
+    """The provisioning-strategy registry is module-level too: restore the
+    built-in strategy around every test."""
+    reset_strategies()
+    yield
+    reset_strategies()

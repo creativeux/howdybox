@@ -154,18 +154,48 @@ Pre-work (done): `5c12933` sqlmodel pinned `<0.0.45`; `e049b5c` spec committed.
 
 ## WS3 — Provisioning strategy
 
-- [ ] Start-up registry checks run after the extension `register()` loop in `create_app` (WS2 review note), not at import.
-- [ ] Start-up tenancy check (WS8a, deferred here because the strategy and
+- [x] `app/models/provisioning.py`: `ProviderTenancy` (StrEnum),
+      `PurchaseRequest` (money as strings), `PurchaseNotAuthorizedError`,
+      `ProviderAccountNotOwnedError`
+- [x] `app/services/provisioning.py`: `ProvisioningStrategy` protocol
+      (`authorize_purchase(account_id, purchase, balance: BalanceRepository)`),
+      `PROVISIONING_REGISTRY`, `register_strategy` (duplicate raises),
+      `get_strategy`, `active_strategy`, `check_provisioning_configuration`,
+      `reset_strategies` (tests); built-in `ByoCredentialsStrategy`
+      (`DEDICATED`) holding today's balance precheck
+- [x] `Settings.provisioning_strategy` (env `PROVISIONING_STRATEGY`, default
+      `byo_credentials`)
+- [x] `WizardService.purchase_number` calls the active strategy's
+      `authorize_purchase` before ordering (inline balance check removed);
+      `PurchaseNotAuthorizedError` → 402 generic detail
+- [x] `WizardService.complete_account_connection(user_id, account_id,
+      provider_account_id)`: own-check (→ 404), working provider access,
+      advance like the BYO connect
+- [x] `connect-account` and `/continue` → 409 when the active strategy is not
+      `byo_credentials`
+- [x] Start-up registry checks run after the extension `register()` loop in `create_app` (WS2 review note), not at import.
+- [x] Start-up tenancy check (WS8a, deferred here because the strategy and
       `ProviderTenancy` arrive with WS3): if the active strategy's tenancy is
       `SHARED`, `get_adapter(settings.provider).capabilities.shared_tenancy`
       must be true, else start-up fails; extend
       `app/providers/registry.py::check_provider_configuration` and add the
       test to `tests/test_provider_adapter.py`
-- [ ] WS3's "working provider access" check on a stored row calls
+- [x] WS3's "working provider access" check on a stored row calls
       `adapter.check_connection(session, account)` (WS8a; delegated rows
       land in WS6)
+- [x] Tests (spec WS3 "Tests"): registry, start-up, 409, completion API,
+      BYO balance characterisation, vetoing SHARED strategy makes no order
+- [x] `extension-architecture.md`: WS3 rules; README `## Implementation — WS3`
+- [x] Quality gate green
 
 ## WS6 — Provider scope
+
+- [ ] WS3 follow-up: `complete_account_connection` on a **delegated** row —
+      `VoipMsAdapter.check_connection` resolves through the registered
+      resolver and performs one scoped read; an unregistered resolver or a
+      scope the provider rejects raises `ProviderAccessUnavailableError`
+      (→ 503, never 401). Add the spec's "unregistered resolver → 503" test
+      for a delegated row (WS3 covers the unknown-adapter-slug case only).
 
 - [ ] Snapshot page: the frontend opens the capture with `EventSource`; a 409 (scoped access) would show "Connection lost". Fetch-check or surface the 409 message before opening the stream (WS8a review).
 
@@ -191,5 +221,9 @@ Pre-work (done): `5c12933` sqlmodel pinned `<0.0.45`; `e049b5c` spec committed.
       adopted
 
 ## WS4 — Edition config + frontend seam
+
+- [ ] `EditionResponse.provider_tenancy` reads
+      `app.services.provisioning.active_strategy().provider_tenancy`
+      (`ProviderTenancy` lives in `app/models/provisioning.py`) (WS3 note)
 
 ## WS5 — License, contributions, positioning

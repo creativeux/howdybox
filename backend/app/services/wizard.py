@@ -11,6 +11,8 @@ import httpx
 from sqlmodel import Session
 
 from app.encryption import decrypt, encrypt
+from app.models.balance import AccountBalance
+from app.models.provisioning import ProviderAccountNotOwnedError, PurchaseRequest
 from app.models.wizard import (
     AccountConnectionResponse,
     AccountNotConnectedError,
@@ -23,7 +25,6 @@ from app.models.wizard import (
     E911ConfigResponse,
     E911NotActivatableError,
     E911ProvisioningError,
-    InsufficientBalanceError,
     InvalidCredentialsError,
     IpNotWhitelistedError,
     LocationsResponse,
@@ -47,15 +48,17 @@ from app.models.wizard import (
     WizardStep,
     get_steps,
 )
-from app.providers.base import ProviderAdapter
+from app.providers.base import ProviderAccessUnavailableError, ProviderAdapter
 from app.repositories.phone import PhoneRepository
 from app.repositories.protocols import (
+    BalanceRepository,
     ProviderLookupError,
     ProviderWriteUnconfirmedError,
     WizardProviderRepository,
 )
 from app.repositories.provider_account import ProviderAccountRepository
 from app.repositories.wizard import PENDING_DID_ORDER_KEY, WizardRepository
+from app.services.provisioning import ProvisioningStrategy, active_strategy
 from app.utils.phone import format_phone_number
 
 logger = logging.getLogger(__name__)
@@ -74,6 +77,11 @@ _PROVIDER_FAILURES = (
 # Estimated minimum balance for setup (DID + E911 + buffer)
 MIN_BALANCE_ESTIMATE = "5.00"
 
+# Monthly cost shown in the purchase response (unchanged display placeholder:
+# the per-minute default, whatever the billing type). Not sent to the
+# provisioning strategy, which gets ``None`` (unknown) until WS6's DidFees.
+MONTHLY_COST = "0.85"
+
 PASSWORD_CHARS = string.ascii_letters + string.digits + "!#$%&*[]_:.,{}+-"
 PASSWORD_SPECIALS = "!#$%&*[]_:.,{}+-"
 PASSWORD_LENGTH = 20
@@ -91,6 +99,33 @@ def _generate_password() -> str:
             return pw
 
 
+class _ProvisioningBalance(BalanceRepository):
+    """The wizard's balance read, offered to the strategy as a
+    ``BalanceRepository``.
+
+    Reads through the same provisioning access (and so the same error
+    translation and the same unformatted balance string) the wizard's purchase
+    precheck has always used, so the BYO strategy behaves exactly as before.
+    Only ``current_balance`` is read from the provider; the call counters are
+    not part of a purchase decision and are reported as zero.
+    """
+
+    def __init__(self, provider: WizardProviderRepository) -> None:
+        self._provider = provider
+
+    async def fetch_balance(self) -> AccountBalance:
+        return AccountBalance(
+            current_balance=await self._provider.get_balance(),
+            calls_in_progress=0,
+            calls_total=0,
+            time_played="00:00:00",
+        )
+
+    async def close(self) -> None:
+        # The wizard closes its provider access itself.
+        return None
+
+
 class WizardService:
     def __init__(
         self,
@@ -98,10 +133,14 @@ class WizardService:
         provider_factory: Callable[[uuid.UUID], WizardProviderRepository],
         *,
         adapter: ProviderAdapter,
+        strategy: ProvisioningStrategy | None = None,
     ):
         # ``adapter`` is the deployment's provider (``Settings.provider``): it
         # verifies typed credentials before a row exists and labels a stored
         # connection. ``provider_factory`` gives provider access for a stored row.
+        # ``strategy`` is the deployment's provisioning strategy (default: the
+        # active one, ``Settings.provisioning_strategy``).
+        self._strategy = strategy if strategy is not None else active_strategy()
         self._adapter = adapter
         self._provider_account_repo = ProviderAccountRepository(session)
         self._phone_repo = PhoneRepository(session)
@@ -305,6 +344,71 @@ class WizardService:
         self._session.commit()
         return self._build_status(ws, account_id)
 
+    # --- Strategy-agnostic account connection (WS3) ---
+
+    async def complete_account_connection(
+        self,
+        user_id: uuid.UUID,
+        account_id: uuid.UUID,
+        provider_account_id: uuid.UUID,
+    ) -> WizardStatusResponse:
+        """Mark the account_connection step done for an externally-provisioned
+        ``provider_account`` row and advance the wizard.
+
+        The contract a provisioning strategy's own endpoint calls once it has
+        written the row. Validates that the row belongs to ``account_id``
+        (otherwise ``ProviderAccountNotOwnedError`` → 404, before any provider
+        call) and that it gives working provider access (the adapter's
+        ``check_connection``; a direct row fails with the connect step's
+        errors, e.g. ``InvalidCredentialsError``). A row for a provider other
+        than the deployment's is ``ProviderAccessUnavailableError`` (→ 503).
+        No active wizard session → ``NoActiveSessionError``.
+
+        Idempotent: once ``account_connection`` is complete and the session has
+        moved past it, a repeat call returns the current status unchanged (no
+        rewind, no provider call). The BYO ``connect_account`` keeps its
+        UI-driven behaviour of re-running the step.
+        """
+        ws = self._get_active_session(user_id)
+        row = self._provider_account_repo.get_by_id(provider_account_id)
+        if row is None or row.account_id != account_id:
+            raise ProviderAccountNotOwnedError()
+        if row.provider != self._adapter.slug:
+            raise ProviderAccessUnavailableError(row.provider)
+
+        if self._account_connection_done(ws):
+            # A retry after the household moved on: never rewind the wizard
+            # (a rewind would lead to a second sub-account). The row is already
+            # own-checked; no provider call is needed to report the status.
+            return self._build_status(ws, account_id)
+
+        await self._adapter.check_connection(self._session, row)
+
+        # Advance exactly as the BYO connect step does.
+        ws = self._wizard_repo.set_current_step(ws.id, WizardStep.ACCOUNT_CONNECTION)
+        ws = self._wizard_repo.advance_step(
+            ws.id,
+            WizardStep.ACCOUNT_CONNECTION,
+            step_data={"completed_at": datetime.now(UTC).isoformat()},
+        )
+        next_step = self._next_step(ws)
+        ws = self._wizard_repo.set_current_step(ws.id, next_step)
+        self._session.commit()
+        return self._build_status(ws, account_id)
+
+    @staticmethod
+    def _account_connection_done(ws: WizardSession) -> bool:
+        """``account_connection`` is recorded complete and the session has
+        moved past it."""
+        if WizardStep.ACCOUNT_CONNECTION.value not in (ws.step_data or {}):
+            return False
+        if ws.current_step == WizardStep.COMPLETE:
+            return True
+        steps = get_steps(ws.path)
+        if ws.current_step not in steps:
+            return False
+        return steps.index(ws.current_step) > steps.index(WizardStep.ACCOUNT_CONNECTION)
+
     # --- Step 2: Account Connection ---
 
     async def get_server_ip(self) -> ServerIPResponse:
@@ -437,6 +541,7 @@ class WizardService:
     ) -> PurchaseNumberResponse:
         ws = self._get_active_session(user_id)
         provider = self._provider_for(account_id)
+        monthly_cost = MONTHLY_COST
 
         # Read sub-account info from previous step
         sub_data = ws.step_data.get("sub_account", {})
@@ -469,15 +574,13 @@ class WizardService:
                 self._wizard_repo.set_pending_did_order(ws.id, None)
 
         if read_back is None:
-            # Check balance
-            balance = await provider.get_balance()
-            try:
-                balance_dec = Decimal(balance)
-            except InvalidOperation as exc:
-                logger.warning("Could not parse balance %r", balance)
-                raise InsufficientBalanceError(balance, "1.00") from exc
-            if balance_dec < Decimal("1.00"):
-                raise InsufficientBalanceError(balance, "1.00")
+            # The deployment's provisioning strategy may veto the purchase
+            # (BYO: today's balance precheck) before anything is ordered.
+            await self._strategy.authorize_purchase(
+                account_id,
+                PurchaseRequest(did=did, billing_type=billing_type),
+                _ProvisioningBalance(provider),
+            )
 
             # Order DID — route to sub-account (raises DIDNotAvailableError if
             # taken). Never retried; an unconfirmed outcome is remembered so a
@@ -511,7 +614,6 @@ class WizardService:
         # DID purchased — persist immediately so state is recoverable
         # even if subsequent operations fail
         pa = self._provider_account_repo.get(account_id, self._adapter.slug)
-        monthly_cost = "0.85"  # default per-minute
         phone = self._phone_repo.get_by_did(did, account_id)
         if phone is None:
             phone = self._phone_repo.create(

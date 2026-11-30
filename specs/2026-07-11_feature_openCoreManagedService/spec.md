@@ -1134,8 +1134,10 @@ code again within the same package.
 | `HowdyBoxExtension` protocol + entry-point group `howdybox.extensions` | `app/extensions.py` | semver-stable from first tagged release (cut a `v1.x` tag when WS2 merges to anchor this) |
 | `create_app(extensions=...)` | `app/main.py` | same |
 | `ProvisioningStrategy` + `register_strategy` + `PROVISIONING_STRATEGY` env | `app/services/provisioning.py` | same |
-| `ProviderTenancy` + `ProvisioningStrategy.authorize_purchase` + `PurchaseRequest` | `app/services/provisioning.py` | same |
+| `ProviderTenancy` + `ProvisioningStrategy.authorize_purchase` + `PurchaseRequest` | `app/services/provisioning.py` (`ProviderTenancy`, `PurchaseRequest` defined in `app/models/provisioning.py`) | same |
 | `WizardService.complete_account_connection` | `app/services/wizard.py` | same |
+| `open_wizard_service(session)` (async context manager: the public way to obtain a `WizardService` outside core's router; no HTTP mapping, closes provider access) | `app/dependencies.py` | same (added by WS3 review) |
+| `PurchaseRequest.monthly_cost` / `setup_cost` | `app/models/provisioning.py` | **provisional** — `None` until WS6 `DidFees`; strategies must not base money decisions on them |
 | `ProviderAccountRepository` write path + `VoipMsDirectCredentials` / `VoipMsDelegatedCredentials` | existing + WS6 | same |
 | `VoipMsScope` / `DidFees` | `app/repositories/voipms/scope.py` | same |
 | `CredentialResolver` + `register_credential_resolver` | `app/providers/credentials.py` | same |

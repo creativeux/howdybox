@@ -21,6 +21,7 @@ from app.db import get_session
 from app.dependencies import get_current_account_id, get_provider
 from app.main import app, create_app
 from app.models.provider import Provider, ProviderAccount
+from app.models.provisioning import ProviderTenancy, PurchaseRequest
 from app.models.wizard import (
     AccountNotConnectedError,
     BillingType,
@@ -42,6 +43,7 @@ from app.providers.registry import (
     PROVIDERS,
     ProviderConfigurationError,
     ProviderRegistrationError,
+    check_provider_configuration,
     get_adapter,
     register_provider,
     reset_registry,
@@ -66,6 +68,7 @@ from app.repositories.voipms.credentials import VoipMsCredentials
 from app.repositories.voipms.models.balance import VoipMsBalanceResponse
 from app.repositories.voipms.models.wizard import VoipMsIPResponse
 from app.repositories.voipms.wizard import VoipMsWizardProviderRepository
+from app.services.provisioning import register_strategy
 from app.services.wizard import WizardService
 from tests.conftest import CSRF_HEADERS
 from tests.provider_fakes import bound_provider, fake_provider_account
@@ -264,6 +267,64 @@ def test_startup_check_runs_after_extensions_register(
     monkeypatch.setattr(settings, "provider", "fakeprov")
     built = create_app(extensions=[ProviderExtension()])
     assert built.state.extensions == ("fakeprov",)
+
+
+class _SharedStrategy:
+    slug = "shared_test"
+    display_name = "Shared (test)"
+    provider_tenancy = ProviderTenancy.SHARED
+
+    async def authorize_purchase(
+        self,
+        account_id: uuid.UUID,
+        purchase: PurchaseRequest,
+        balance: BalanceRepository,
+    ) -> None:
+        return None
+
+
+class _SharedCapableAdapter(FakeAdapter):
+    capabilities = ProviderCapabilities(account_snapshot=False, shared_tenancy=True)
+
+
+def test_shared_tenancy_strategy_needs_a_shared_capable_adapter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A SHARED strategy over VoIP.ms (``shared_tenancy=False`` until WS6)
+    fails start-up, even when the strategy registers from an extension."""
+
+    class SharedExtension:
+        name = "sharedext"
+
+        def register(self, target: FastAPI) -> None:
+            register_strategy(_SharedStrategy())
+
+    monkeypatch.setattr(settings, "provisioning_strategy", "shared_test")
+    with pytest.raises(ProviderConfigurationError, match="shared provider tenancy"):
+        create_app(extensions=[SharedExtension()])
+
+
+def test_shared_tenancy_strategy_with_shared_capable_adapter_starts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class SharedExtension:
+        name = "sharedext"
+
+        def register(self, target: FastAPI) -> None:
+            register_provider(_SharedCapableAdapter("sharedprov"))
+            register_strategy(_SharedStrategy())
+
+    monkeypatch.setattr(settings, "provider", "sharedprov")
+    monkeypatch.setattr(settings, "provisioning_strategy", "shared_test")
+    built = create_app(extensions=[SharedExtension()])
+    assert built.state.extensions == ("sharedext",)
+
+
+def test_dedicated_tenancy_does_not_need_shared_capability() -> None:
+    # The default deployment: BYO (DEDICATED) over VoIP.ms.
+    check_provider_configuration("voipms", ProviderTenancy.DEDICATED)
+    with pytest.raises(ProviderConfigurationError):
+        check_provider_configuration("voipms", ProviderTenancy.SHARED)
 
 
 # --- get_provider ---------------------------------------------------------------

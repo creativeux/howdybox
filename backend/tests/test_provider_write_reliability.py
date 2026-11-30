@@ -479,7 +479,7 @@ class TestUnconfirmedHttpMapping:
             headers=CSRF_HEADERS,
         )
 
-    @patch("app.routers.wizard.WizardService")
+    @patch("app.dependencies.WizardService")
     def test_number_order_unconfirmed_is_503_purchase_specific(self, mock_cls):
         resp = self._post_purchase(mock_cls, NumberOrderUnconfirmedError())
 
@@ -492,7 +492,7 @@ class TestUnconfirmedHttpMapping:
         }
         assert DID not in resp.text
 
-    @patch("app.routers.wizard.WizardService")
+    @patch("app.dependencies.WizardService")
     def test_other_write_unconfirmed_is_503_generic(self, mock_cls):
         resp = self._post_purchase(mock_cls, ProviderWriteUnconfirmedError())
 

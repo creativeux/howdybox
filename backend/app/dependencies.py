@@ -1,5 +1,7 @@
 import logging
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 import jwt as pyjwt
 from fastapi import Depends, HTTPException, status
@@ -14,7 +16,9 @@ from app.models.wizard import AccountNotConnectedError, PhoneNotOwnedError
 from app.providers.base import BoundProvider
 from app.providers.registry import get_adapter
 from app.repositories.phone import PhoneRepository
+from app.repositories.protocols import WizardProviderRepository
 from app.repositories.provider_account import ProviderAccountRepository
+from app.services.wizard import WizardService
 
 logger = logging.getLogger(__name__)
 
@@ -108,3 +112,41 @@ def require_owned_sub_account(
     if PhoneRepository(session).get_by_sub_account(sub_account, account_id) is None:
         logger.debug("Sub-account ownership check failed for %s", sub_account)
         raise PhoneNotOwnedError(sub_account)
+
+
+@asynccontextmanager
+async def open_wizard_service(session: Session) -> AsyncIterator[WizardService]:
+    """A ``WizardService`` for one request, with its provider access closed after.
+
+    The public way to obtain the wizard service outside core's wizard router —
+    e.g. a provisioning strategy's own endpoint calling
+    ``complete_account_connection``. Composition only: the deployment's adapter
+    (``Settings.provider``), the active provisioning strategy, and one
+    ``BoundProvider`` built lazily from the account's row on first provider use
+    (most steps never reach the provider) and closed once on exit.
+
+    No HTTP mapping happens here: the service's domain errors propagate
+    unchanged (provider-neutral types such as ``NoActiveSessionError``,
+    ``InvalidCredentialsError``, ``ProviderLookupError``; app-level handlers
+    already map ``ProviderAccountNotOwnedError`` → 404,
+    ``ProviderAccessUnavailableError`` → 503,
+    ``PurchaseNotAuthorizedError`` → 402). The caller maps the rest.
+    """
+    bound: list[BoundProvider] = []
+
+    def provisioning(account_id: uuid.UUID) -> WizardProviderRepository:
+        if not bound:
+            bound.append(get_provider(session, account_id))
+        return bound[0].provisioning()
+
+    service = WizardService(
+        session,
+        provider_factory=provisioning,
+        adapter=get_adapter(settings.provider),
+    )
+    try:
+        yield service
+    finally:
+        await service.close()
+        for provider in bound:
+            await provider.close()
