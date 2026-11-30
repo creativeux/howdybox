@@ -1,0 +1,292 @@
+# Trace Log — Intent-Level Provider Contracts (WS8b)
+
+**Feature**: `providerIntentContracts`
+**Type**: feature (architecture refactor + a reviewed set of behaviour fixes)
+**Created**: 2026-11-30
+**Status**: Spec drafted, then revised after persona review on 2026-11-30.
+The standards gate **passed** (orchestrator, 2026-11-30).
+**Parent**: `specs/2026-07-11_feature_openCoreManagedService/` (WS8b, success
+criterion 9b)
+
+## Summary
+
+**What parents get.** Today several bugs bite parents:
+
+- Schedules silently stop working after controls are turned off and on
+  again (D2).
+- Allowed contacts may stop ringing after schedules are removed (D5).
+- Turning controls off may not let contacts ring (D3).
+- With allow-all off, unknown callers still ring during active hours (D1,
+  which needs owner approval).
+- A failed change leaves stale provider ids behind, so later retries fail
+  (D6, D16).
+
+8b fixes these, each in its own reviewable step.
+
+**What the code gets.** Two contracts that still expose provider mechanism
+are replaced:
+
+- `ParentalControlsProviderRepository` becomes `CallPolicyRepository`, which
+  takes a HowdyBox `CallPolicy`. Its methods are `attach_line`, a pure
+  `check`, `apply` (convergent, scoped by aspect) and `reconcile`. The
+  adapter returns opaque handles.
+- `WizardProviderRepository` becomes `LineProvisioningRepository`, with typed
+  requests. The parent's choices of plan and server stay inputs.
+
+Routing strings, the time-condition chain and names, the reference-clock
+conversion, password rules, order codes and the STUN host all move into the
+VoIP.ms adapter. The thin-command exception is removed at the end.
+
+**How it is proven.**
+
+- A frozen v0 call-sequence baseline is recorded before any refactor. Every
+  difference from it must cite one of 15 deviations on a reviewed list.
+- A behaviour suite runs over the VoIP.ms adapter and an in-memory adapter.
+  It asserts ring / busy / voicemail through a pure `decide` function and a
+  routing interpreter.
+- Concurrency is an **accepted limit**.
+- The provisioning half can ship later as "8b-2".
+
+## Session Log
+
+- 2026-11-30 — Spec session opened autonomously, without the owner, so no
+  clarifying questions were asked. Conservative choices were made, and those
+  needing confirmation are listed below.
+- Inputs read:
+  - parent `spec.md`: WS8 in full, including 8a as built, the 8b direction
+    with its ten constraints, the known remainders and "Not in WS8"; also
+    the WS6 and WS7 sections and the contracts table;
+  - parent `README.md`: the WS8 persona review, "Changed by review", the
+    "Learnings for WS8b" lists in WS8a, WS3 and WS6, the WS7 judgement
+    calls, and the verification section;
+  - parent `requirements.md`: criterion 9b;
+  - current code: `protocols.py`, `providers/base.py`,
+    `services/parental_controls.py`, `services/wizard.py`,
+    `repositories/voipms/{parental_controls,wizard,write_reliability,scope,adapter}.py`,
+    `repositories/parental_controls.py`, `models/parental_controls.py`,
+    `schedule_timezone.py`, `routers/parental_controls.py`,
+    `services/remediation.py`, the snapshot drift check, and the tests
+    `test_parental_controls_service.py`, `test_shared_tenancy_isolation.py`,
+    `voipms_world.py` and `provider_fakes.py`;
+  - `backend-layered-architecture.md`;
+  - the original parental-controls and trusted-callers specs, for the
+    intended routing model;
+  - `docs/voipms/voipms-api-reference.md`.
+- Same day: revised after three persona reviews and the orchestrator's decisions (see below).
+- Drafted `requirements.md` and `spec.md`. Persona review and the standards
+  gate followed the same day (sections below).
+
+## Findings from reading the code (new since the parent spec)
+
+1. **Allow-all is not honoured when schedules exist.**
+   `_update_did_routing_for_schedules` routes the DID to the time condition
+   whatever `allow_all_callers` says, so unknown callers ring during hours
+   with allow-all **off**. That contradicts the confirmed routing model.
+   Tracked as deviation D1, which needs owner confirmation.
+2. **Three operations can leave contact filters pointing at deleted time
+   conditions**: disable (D3), remove schedules (D5) and re-enable (D2). What
+   the provider does with such a filter is unverified.
+3. **The parent's constraint 10 says "the same 422"**, but
+   `ScheduleWrapsMidnightError` is a `ValueError` and the routers map it to
+   **400** on `/schedule` and `/timezone`. It is an unmapped 500 on enable and after-hours. The spec maps it to 400 everywhere (D19, Decision 3).
+4. **A first enable that fails under shared tenancy leaks a mailbox.** The
+   rollback drops the record of the created box, the scoped listing cannot
+   see it, and the retry creates another. Tracked as D10.
+5. The post-purchase `setSubAccount` omits `max_expiry`. It may undo the 120 s
+   set at create. This is unverified and was recorded, not changed.
+6. Re-enable routes with a freshly resolved line and with an explicitly
+   requested box, but stores neither (D11, D12).
+
+## Decisions made in drafting (for owner confirmation)
+
+1. **`apply` scoped by aspect, plus `reconcile`, with no `previous`
+   argument** (spec §3.3–3.4). Same-value re-saves still send what they send
+   today. Enable, disable and sync use `reconcile`.
+2. **Where handles are stored.** The line handle goes in
+   `parental_controls.sub_account_id`, the voicemail box in `voicemail_id`,
+   and the rules in `provider_ref`. There is **no migration**.
+3. **Window that cannot be represented → 400 with today's message.**
+   Schedule and timezone requests already return 400. Enable, after-hours and
+   sync change from a 500 to a 400 (D19). The parent spec said "422"; this
+   corrects it.
+4. **Concurrency is an accepted limit** (orchestrator decision after review).
+   The lease as drafted would not produce a 409: on PostgreSQL the second
+   request waits and then proceeds, and on SQLite it fails with "database is
+   locked". It also cost a migration. The failure mode, and what a future fix
+   needs, are in spec §6.
+5. **Write model** (orchestrator decision, from the Architect review).
+   `desired` stays in memory. After `apply`/`reconcile` the service commits
+   desired plus handles once. On failure it commits only `e.handles` for
+   existing rows. The one deliberate early write is enable's attachment,
+   committed after `attach_line` and before `reconcile` (D10).
+6. **The provisioning half is separable** (orchestrator decision). It stays
+   in the spec because parent constraint 9 is binding. The owner may ship
+   P1–P7 plus the call-policy cleanup as "8b-1" and defer P8–P9 (spec §11.1).
+7. **Behaviour changes that need the owner's confirmation**, each its own
+   step and each declinable:
+   - D1: allow-all is honoured when schedules exist. The D1 rollout steps
+     (an affected-line count, a release note, and a decision on whether to
+     tell hosted households) come first.
+   - D3: disable re-points contacts.
+   - D7: sync re-asserts the international lock.
+   - D10: a failed enable leaves controls showing off and the line routed
+     back to ringing.
+   - D13: a timezone change is checked even while controls are off.
+8. **Deviations without a gate**, because they are named by the parent or
+   are pure consistency fixes: D2, D4, D5, D6, D8, D11, D12, D16, D18, D19.
+9. **`decide` lives in `tests/`.** `ProviderAdapter` and `BoundProvider` stay
+   provisional until a second adapter exists.
+10. **The wizard keeps `provider_factory`** (one client per request already).
+
+## Known limits (accepted)
+
+- **No per-line lock.** Overlapping changes to one line can orphan provider
+  objects or point a rule at a deleted time condition until the next save or
+  sync (spec §6).
+- **A failed schedule rebuild can leave the DID naming a deleted time
+  condition until a retry**, as today (no make-before-break, spec §14).
+
+## Learnings from the parent not adopted, and why
+
+- **Unify the balance read** (WS3). It would change the 402 text and the
+  401 → 502 mapping on self-host, so it is separate work.
+- **Real fees in `PurchaseRequest`** (WS3). This is strategy and money
+  policy. WS6 `DidFees` already covers shared tenancy.
+- **Inject `BoundProvider` instead of `provider_factory`** (WS8a). It brings
+  no behavioural gain (Decision 10).
+- **Rename `sub_account_id` and the DB repository method names** (WS8a). The
+  rename needs expand/contract, so it is deferred to the `provider_ref`
+  contract release.
+- **Replace `routing_target` in the diagnostics API, and the
+  `FILTERED_ONLY` heuristic** (WS8a). This is a diagnostics API change, which
+  is out of scope.
+- **Tenancy as an adapter setting rather than a `bind` argument** (WS6).
+  8b does not need it.
+- **ipify `get_server_ip`, the `MONTHLY_COST` display, the
+  `IpNotWhitelistedError` naming, and wizard error copy naming VoIP.ms.**
+  These are BYO-only surfaces or UI wording, which are non-goals.
+
+**Adopted**:
+
+- neutral `connect_account` credentials;
+- password, order and STUN details moved into the adapter;
+- mailbox numbers treated as provider-allocated;
+- stored identifiers filtering listings kept inside the adapter;
+- `voipms_world` and the isolation fixtures reused for parity and behaviour
+  tests;
+- `RemediationService.sync` → `reconcile`;
+- the snapshot drift check fed by `plan()`;
+- `close()` dropped from the two new ABCs.
+
+## Files created / modified
+
+- Created: [`requirements.md`](requirements.md), [`spec.md`](spec.md), this
+  `README.md`.
+- Revised after persona review: `spec.md` (largely rewritten),
+  `requirements.md` (R13, success criteria 5 and 8, non-goals).
+- Modified:
+  - parent `spec.md`: a one-line pointer in the WS8b section;
+  - parent `README.md`: a respec line;
+  - `product-knowledge/PROJECT_STATUS.md`: a status line.
+- No application code or tests were changed.
+
+## Persona Review — Spec (2026-11-30)
+
+Three independent reviewers read the spec against the code. All three
+**approved with required changes**. Every required change is folded into
+`spec.md`.
+
+**Architect.**
+
+- *The lease would not give a 409.* The DB repository flushes inside the
+  request transaction. Resolved: dropped; concurrency is now an accepted
+  limit (§6).
+- *Simplify the write model.* Resolved: `desired` stays in memory and there
+  is one commit (§4.2).
+- *`plan(policy)` cannot name `tc:<entry>`.* Resolved: it is now
+  `plan(policy, window_refs)`. The empty-entry fallback is pinned to today's
+  `account:`. A new self-heal (D18) forces `HOURS` when a desired window has
+  no handle. The drift check uses the same rule.
+- *Undocumented sequence changes.* Resolved:
+  - `ADMISSION` with windows sends nothing until D1;
+  - `set_timezone` on with no windows keeps routing and the contact refresh;
+  - after-hours and timezone while off send nothing;
+  - after-hours without windows touches the database only.
+- *The wrapping-window error is a 500 on after-hours and enable.* Resolved:
+  an app-level handler, recorded as D19, and the "keeps today's 400" claims
+  are corrected.
+- *Wrap every exception after the first write.* Resolved (§4.1).
+- *Non-blocking.* An indeterminate delete keeps its old ref. The `ENABLED`
+  aspect is dropped (disable is now `reconcile`). Keys that have no row and
+  are not desired are dropped. Two factual slips are fixed: the assertion
+  count, and the claim about `check_scope`/`from_credentials`.
+
+**QA.**
+
+- *Failure injections that would not fire.* Resolved:
+  - re-enable is now injected at `setSubAccount`;
+  - schedules now use two windows;
+  - allow-all is injected only without windows;
+  - `world.fail` asserts that it fired.
+- *The fake needs more control.* Resolved: `times=` and `applied=` on
+  injections, `used_filter`, the filter note, and the lock state in the
+  world.
+- *The baseline could drift.* Resolved: the v0 hash test,
+  `REGENERATE_PARITY=D<n>` stamping, and symbolic ids.
+- *The P2 invariants need xfails.* Resolved: D8 after disable, D6 after
+  failures.
+- *R11 contradicted P1.* Resolved: the fixtures are imported, not moved, and
+  the isolation suite stays unedited.
+- *Non-blocking, all addressed:*
+  - remediation-sync error handling;
+  - `recorded_voicemail=""` means none;
+  - disabled lines with unrepresentable windows are refused at enable;
+  - what happens to the oracle when a deviation is declined;
+  - what memory-green proves;
+  - P10's exact 9b checks.
+
+**Product Manager.**
+
+- *Say what parents notice.* Resolved: a "What the parent notices" column in
+  the deviation table.
+- *D10 showed the wrong state.* Resolved: a failed enable routes the line
+  back to ringing as a best effort; the remaining mismatch is stated.
+- *The D1 rollout needs a plan.* Resolved: an affected-line count, a
+  release note, and an owner decision on telling hosted households.
+- *D16 relied on a live check.* Resolved: it now verifies absence with a
+  read, whatever status the provider returns, so no live check is needed.
+- *User-visible errors.* Resolved: a success criterion (shows `detail`, no
+  automatic retry).
+- *Non-blocking.* The summary now leads with what parents get, and the
+  provider contracts stay provisional.
+
+**Synthesis.** No reviewer blocks the revised spec. The reviewers have not
+re-read the revision.
+
+## Standards Gate Report (pre-implementation)
+
+Run by the orchestrator, 2026-11-30, against the revised spec.
+
+| Standard | Scope | Severity | Verdict |
+|---|---|---|---|
+| backend-layered-architecture | backend | must | ✅ PASSES — services stop composing provider routing; mechanism moves into the VoIP.ms adapter behind intent-level ABCs; the thin-command exception is deleted at P10 and a guard test keeps provider strings out of the two services |
+| extension-architecture | backend/frontend | must | ✅ PASSES — no new extension contract; `ProviderAdapter`/`BoundProvider` stay provisional; WS6 scoping and WS7 read-back move unchanged inside the adapter (§10); identifier-ownership rule unaffected |
+| type-flow | api/backend/frontend | must | ✅ PASSES — no API schema change; `CallPolicy`/`PolicyHandles` are internal frozen domain dataclasses, not API models; one status change (500 → 400, D19) recorded as a deviation |
+| timezone-strategy | backend | must | ✅ PASSES — the line-local → reference-clock conversion moves into the adapter unchanged; windows stay line-local wall-clock times in the domain |
+| quality-gate | all | must | ✅ PASSES — every rollout step is one PR with the full gate green; P1–P2 are tests only |
+| auth-strategy | backend/api | must | ✅ PASSES — no auth surface touched; DIDs still reach the service only through `get_provider`'s ownership check |
+| frontend-state-management | frontend | must | ✅ PASSES — no frontend change beyond the user-visible-error criterion, which uses the existing mutation hooks |
+| compliance-awareness | all | core philosophy | ✅ PASSES — handle/orphan logs carry the DID and the opaque ref, never contact numbers or labels; the policy object holds contact numbers in memory only |
+| separation-of-concerns | all | core philosophy | ✅ PASSES — this spec is the philosophy applied to the provider boundary |
+
+ℹ️ Note: the concurrency limit (§6) is a known gap, accepted under constraint 6
+and awaiting owner confirmation. No `❌ VIOLATION`, no `⚠️ WARNING`. Gate
+**passes**. Implementation still waits on the owner's answers to the
+Decisions above (P1–P2 can start before).
+
+## Handoff
+
+After the persona review and gate pass, and the owner has answered the
+decisions above, run `/glados:implement-feature` starting at **P1**
+(harness and v0 baseline). P1 and P2 are tests only and can start before the
+owner answers.
