@@ -1695,8 +1695,6 @@ Drafted for owner and legal review, per the kickoff decision:
 Architect and QA pass. PM required one wording change in `CONTRIBUTING.md`
 ("stays legal" → "is only sustainable", which is the spec's claim, not a
 legal conclusion) — done. No private business detail in the public files.
-`docs/marketing/` (untracked, holds consumer pricing and competitor names)
-is deliberately left out of every commit.
 
 ## Verification — 2026-11-30
 
@@ -1837,3 +1835,50 @@ workstream:
 - eslint: exit 0.
 - `tsc -b`: clean.
 - vitest: **44 files, 287 passed**.
+
+## PR #40 review fixes (2026-11-30)
+
+Fixes from an independent review of PR #40:
+
+- **Time-condition filter only under shared tenancy.**
+  `routing.owned_time_conditions` filters to HowdyBox-recorded ids only when
+  access is scoped. Under `DEDICATED` tenancy the whole provider account is
+  the household's, so a DID routed through a portal-made (or drifted) time
+  condition resolves to its sub-account again: the call log sends `account=`
+  on outgoing CDRs, and diagnostics keep TC routing. The standard
+  (`extension-architecture.md`), `scope.py` and the spec (WS6 text, marked
+  "amended 2026-11-30, PR review") were updated. Tests: dedicated-tenancy
+  resolution, call log and diagnostics through an unrecorded condition;
+  shared tenancy still filters.
+- **CallerID filter read-back never adopts a pre-existing filter.**
+  `set_caller_id_filter` snapshots the DID's filter ids before the create. On
+  an indeterminate outcome it adopts only a matching filter that is new since
+  the snapshot. If the only match existed before, the create is retried once,
+  and the provider's definite `used_filter` takes the existing
+  non-destructive reuse path, which is unchanged. Tests: late-applied create
+  adopted; pre-existing match not adopted (unconfirmed after two
+  indeterminate outcomes); indeterminate then `used_filter` reuses; failed
+  snapshot stays unconfirmed.
+- **Unique `phone.did`; race-safe adoption.** Migration `r8s9t0u1v2w3`
+  (after `q7r8…`) replaces the plain `ix_phone_did` with a unique index. If
+  any DID has more than one row, it aborts and names the row ids (never
+  numbers), with nothing changed. Downgrade restores the plain index. The
+  migration is additive and safe while the old release still serves.
+  `PhoneRepository` inserts run in a savepoint (`begin_nested`). A lost race
+  raises `DidAlreadyRecordedError(owner)`. The line listing keeps its own
+  row or skips another account's. The wizard completes a row its own
+  household recorded first, and now refuses to order a number another
+  household already holds a row for, before any money is spent. Tests:
+  stale-read adoption (same account → one row; other account → not
+  listed); savepoint keeps earlier work; wizard race; migration round trip
+  and duplicate abort (SQLite). Also checked by hand on PostgreSQL 16.
+- **Frontend: no line selected before the DID list loads.** `PhoneProvider`
+  exposes a DID only once `/account/dids` has loaded. The DID is validated
+  against that list and falls back to the first line, so a stored but
+  not-yet-adopted DID no longer 404s per-line queries on first load. Tests:
+  `PhoneContext.test.tsx` (4).
+- **CI builds the wheel.** The backend job runs `pip wheel . --no-deps` and
+  asserts the wheel contains `app/alembic/env.py` and
+  `app/alembic/versions/*.py`.
+- **Hygiene.** Removed the WS5 persona-review sentence that described an
+  untracked local folder.
