@@ -1,0 +1,445 @@
+# Trace Log — Open-Core Managed Service Foundation
+
+**Feature**: `openCoreManagedService`
+**Type**: feature (architecture foundation + licensing)
+**Created**: 2026-07-11
+**Status**: Spec — amended 2026-11-29 (provider tenancy)
+
+## Summary
+
+Establish the open-core split: this repo stays the complete, AGPL-3.0,
+self-hostable product and gains the extension seams a private
+`howdybox-cloud` package plugs into to deliver a paid, shared multi-tenant
+managed service (operated by the project owner). Five workstreams: WS1 tenancy
+hardening (account-scope the per-DID tables, hard-fail unowned DIDs), WS2 app
+factory + `HowdyBoxExtension` protocol, WS3 pluggable `ProvisioningStrategy`
+for the wizard's account-connection step, WS4 edition config endpoint +
+frontend seam, WS5 LICENSE/CLA/MISSION reconciliation. Reseller client,
+Stripe billing, and admin console are explicitly private-repo work — only
+their contracts are specified here.
+
+**Amended 2026-11-29**: now seven workstreams. WS3 revised; WS6 (provider
+scope — correctness when several accounts share one provider account) and
+WS7 (provider write reliability) added. See "Amendment — 2026-11-29" below.
+
+**Amended 2026-11-30**: now eight workstreams. WS8 (provider portability —
+the adapter boundary) added. See "Amendment — 2026-11-30" at the end.
+
+## Decisions (user-confirmed, 2026-07-11)
+
+- **Split model**: open-core plugin (OSS extension points + private Python
+  extension package). Rejected: private fork (merge drift), separate
+  control-plane service (two backends, awkward wizard integration).
+- **License**: AGPL-3.0, with CLA so the closed cloud package stays legal.
+- **Topology**: shared multi-tenant deployment (extends existing `Account`
+  tenancy), not instance-per-customer.
+
+## Active Personas
+
+- **Architect** — extension seam design, schema changes, contract stability.
+- **Product Manager** — OSS/paid boundary, scope guard, self-host promise.
+- **QA** — cross-tenant isolation, migration safety, behavior preservation.
+
+## Prior analysis (from conversation, 2026-07-11)
+
+- Codebase survey confirmed the tenancy spine (`Account`/`AccountMembership`,
+  per-account encrypted `provider_account` creds, per-request `VoipMsClient`)
+  already exists; the managed service *extends* rather than retrofits.
+- The wizard analysis found the load-bearing seam: only the
+  `account_connection` step is BYO-credentials-specific; DID purchase,
+  sub-account, ATA, and E911 steps only read `provider_account` and work
+  unmodified under reseller provisioning.
+- Known isolation gap: `parental_controls` / `allowed_contact` /
+  `phone_schedule` keyed on bare `did`, plus the account-client fallback in
+  `dependencies.py::get_voipms_client_for_phone` — WS1.
+- MISSION.md "no intermediary" positioning conflicts with the reseller model
+  — reconciled as a two-track privacy stance in WS5.
+
+## Session Log
+
+- 2026-07-11 — Spec session opened (no prior plan-feature run; planning was
+  done in conversation and is captured in `requirements.md`). Drafted
+  `spec.md`; ran persona review + standards gate (below).
+
+## Persona Review — Spec
+
+**Architect**: The five-workstream split is well-factored and each seam lands
+in the right layer: strategies in `app/services/`, the extension protocol as
+a thin `Protocol` over FastAPI's own composition surface, no new runtime
+dependencies (`importlib.metadata` is stdlib). Endorses: plain `account_id`
+column (not FK→phone) for consistency with `provider_account`/`phone` and
+backfill feasibility; 404-not-403 for unowned DIDs; explicit
+`ENABLED_EXTENSIONS` gating over install-time auto-load; per-extension
+Alembic version tables; the decision to keep `connect-account` as the BYO
+strategy's surface instead of a generic untyped payload endpoint. Concerns
+(non-blocking): (1) module-level registries (`PROVISIONING_REGISTRY`,
+`EDITION_FEATURES`) are global mutable state — require a reset fixture for
+test isolation and document that registration happens only at import/startup;
+(2) the WS1 phone-row backfill is the riskiest piece — `Phone`'s required
+columns must be verified at implementation time and the migration must abort
+rather than fabricate values it can't derive; (3) the "semver-stable"
+contract promise presumes tagged releases, which don't exist yet — cut a
+`v1.x` tag when WS2 merges so the promise is anchored. **Approves.**
+
+**Product Manager**: The why/who is crisp — self-hosters keep the full free
+product unchanged (explicit success criterion #6), managed customers get
+zero-VoIP.ms onboarding, and the closed-source surface is minimized to what
+is genuinely the paid service (provisioning, billing, admin). Scope guard is
+respected: billing/reseller internals correctly pushed to the private repo;
+this spec is pure foundation. Watch items: (1) keep the frontend `src/lib.ts`
+export surface to exactly what the cloud app consumes — an over-broad library
+entry becomes an accidental public API; (2) WS5's CLA adds contributor
+friction — accepted consequence of the chosen model, but the CONTRIBUTING.md
+should say plainly why it exists; (3) success metric for the whole effort is
+"cloud package can drive wizard-to-dial-tone without patching core" — worded
+in the contracts table, keep it as the acceptance bar. **Approves.**
+
+**QA**: Unhappy paths are specified where they matter most: cross-tenant DID
+access (404 both directions, DB untouched), migration abort on
+multi-account+orphan ambiguity, startup failure on unknown
+extension/strategy slugs, 409 on `connect-account` under a non-BYO strategy,
+unowned `provider_account_id` in `complete_account_connection`. The
+acceptance-critical tests are named in-spec: two-account isolation suite,
+migration round-trip including the phone-row backfill and the abort path,
+full-suite behavior preservation over the `create_app()` refactor, and the
+edition-driven `AccountStep` render switch. Additional requirements
+(accepted into the spec's test lists): the existing parental-controls suite
+must pass **unchanged** post-WS1 as the single-account oracle; the
+`ExternalProvisioningStep` polling behavior needs a Vitest timer test; the
+migration must be exercised against a seeded copy of a realistic self-host
+DB (legacy DID with no `phone` row) not just fresh fixtures. **Approves.**
+
+Synthesis: no blocks. Architect notes folded into `spec.md` (registry reset
+fixture, migration abort-over-guess, release tagging).
+
+## Standards Gate Report (pre-implementation)
+
+| Standard | Scope | Severity | Verdict |
+|---|---|---|---|
+| backend-layered-architecture | backend | must | ✅ PASSES — strategies live in services; extensions must write core tables through core services (rule captured in the new `extension-architecture.md` standard); no router→repo/client shortcuts introduced |
+| frontend-state-management | frontend | must | ✅ PASSES — `EditionContext` is one-context-per-concern; components consume `useEditionContext()`/custom hooks only; TanStack Query for the server state |
+| type-flow | api/backend/frontend | must | ✅ PASSES — `EditionResponse` is a typed Pydantic schema (StrEnum edition, `list[str]` features, no `Any`); strategy seam deliberately avoids generic untyped payloads; TS types generated |
+| auth-strategy | backend/frontend/api | must | ✅ PASSES — WS1 strengthens the "resource queries must filter to prevent IDOR" rule at account level. `GET /api/v1/meta/edition` is deliberately unauthenticated (deployment flavor only, no tenant data — same class as `/api/health`); noted, not a violation |
+| quality-gate | all | must | ✅ PASSES — full gate + migration round-trips required per workstream |
+| timezone-strategy | backend | must | ➖ N/A |
+| compliance-awareness | all | core philosophy | ✅ PASSES — WS1 closes an isolation gap (data minimization of exposure); 404 responses leak no cross-tenant existence; deferrals (per-tenant encryption keys → **P2** "must fix before paid users", managed-service DPA/ToS → P2) logged in `compliance-debt.md` per the register format |
+| separation-of-concerns | all | core philosophy | ✅ PASSES — the entire spec is a boundary-drawing exercise; core/extension responsibilities are explicit |
+
+No `❌ VIOLATION`. Gate **passes** → cleared for implementation.
+
+## Handoff (2026-07-11 — superseded by the amendment handoff below)
+
+Spec approved by all personas; standards gate green. Suggested next step:
+`/glados:implement-feature` starting with **WS1 (tenancy hardening)** — it is
+independently valuable and unblocks nothing else if it slips. WS5's LICENSE
+file should land before any public promotion of the repo.
+
+---
+
+# Amendment — 2026-11-29 (provider tenancy)
+
+## Why
+
+- Setting up a real reseller account showed the original topology assumption
+  was wrong: a household is a *client* inside one provider account with a
+  single API credential, not an account with credentials of its own. The
+  provider's own API examples, the absence of any client-side API surface,
+  and the fact that a client's sub-account is named after the reseller's
+  account all point the same way. Inference from consistent evidence, not a
+  statement from the provider.
+- A live spike on that account confirmed the single-account model end to end
+  at the API level: a line assigned to a client, a number ordered and
+  assigned in one call, and a caller-ID filter and time condition applied to
+  it with the same calls the core uses today.
+- A static audit of the core's provider calls (not executed) classified them:
+  9 reference-data methods safe as-is; 14 safe once WS1's ownership rule
+  holds; **7 call patterns that expose or over-read other households' data on
+  a shared account**; 3 writes needing client parameters.
+- The spike also hit five transient provider failures in one session,
+  including an empty body on a successful number order.
+
+## Decisions (user-confirmed, 2026-11-29)
+
+- Work to the single-provider-account understanding (provisional until the
+  provider confirms; spike supports it).
+- One provider client per household, as the unit of scoping and cost.
+- The self-hosted product stays multi-number.
+
+## Decisions made in drafting (for user confirmation)
+
+1. **Deployment credential is not copied into each household's row.** Rows
+   are `delegated`: they name a resolver and carry the household's scope; the
+   secret lives with the extension and rotates in one place.
+2. **Tenancy is per deployment**, declared by the active provisioning
+   strategy; mixed direct/delegated rows are unsupported.
+3. **The whole-account diagnostic snapshot is refused (409) under shared
+   tenancy**; an operator-level equivalent is extension work.
+4. **The wizard's balance precheck moves into the strategy**
+   (`authorize_purchase`), so a shared deployment's purchase policy is the
+   extension's, and self-host behavior is unchanged.
+5. **A number order is never retried automatically**; an unconfirmed order is
+   a 503 the user can re-submit.
+6. **The first contract-anchoring release tag moves from "after WS2" to
+   "after WS6".**
+
+## Session Log
+
+- 2026-11-29 — `/glados:spec-feature` resumed on this feature (no `plan.md`;
+  planning inputs were the reseller setup notes, spike results and call audit
+  from this session). Amended `spec.md` and `requirements.md`; ran persona
+  review + standards gate (below).
+
+## Files modified
+
+- [`spec.md`](spec.md) — intro (provider tenancy), WS1 (+ request-supplied
+  identifier rule), WS3 (revised), WS4 (+ `provider_tenancy`, tenancy-gated
+  UI), WS5 (+ two compliance-debt entries), WS6 (new), WS7 (new), contracts
+  table, rollout, amendment log.
+- [`requirements.md`](requirements.md) — current-state correction, gaps 6–7,
+  success criteria 7–8, non-goals.
+- `product-knowledge/PROJECT_STATUS.md` — hosted-service line and recent
+  changes.
+
+## Persona Review — Amendment
+
+**Architect**: The amendment fits the existing shape: tenancy-specific
+behavior lands in the provider-scoped repositories (which already own their
+client and translate provider vocabulary), services and routers stay
+provider-agnostic, and the client gains parameters without logic. No new
+dependency. No schema migration — the credential union rides the existing
+opaque blob, with un-tagged blobs read as `direct`. Found and folded in:
+(1) `authorize_purchase` as first drafted had no way to read a balance
+without the strategy reaching for a client — it now receives the
+`BalanceRepository` protocol, keeping strategies in the service layer;
+(2) `getResellerCDR` must pass through the existing UTC normalization, and
+whether it shares `getCDR`'s "UTC + Eastern DST" behavior is unverified — the
+spec now requires a controlled-call check before WS6 merges. Non-blocking
+concerns, recorded in the spec as known limits: the unscopable
+`getTimeConditions` read grows with the number of households; one credential
+means deployment-wide rate limits. API contract: `get_voipms_client*` are
+replaced by `get_voipms_access*` and every `VoipMs*Repository` constructor
+changes — internal, but wide; land it as one mechanical commit ahead of the
+behavior changes. **Approves.**
+
+**Product Manager**: The "why" is concrete and evidenced rather than
+speculative, and the self-host promise is protected by an explicit oracle
+(existing suite unmodified, no scoping parameter ever sent by default). Scope
+check: WS7 is not managed-service work — it is a reliability fix self-hosters
+benefit from, correctly separated and independently shippable. Success
+criteria 7 and 8 are testable as written. Watch items: (1) moving the release
+tag to after WS6 delays the private repo's first milestone — accepted, since
+a contract known to be incomplete is worse than a later one; (2) whether a
+household on a shared deployment should *see* a balance at all is a pricing
+question this spec rightly does not answer — it only makes the number shown
+the household's own; (3) the 409 on the snapshot removes a support tool for
+those households until the extension provides an operator equivalent.
+**Approves.**
+
+**QA**: Unhappy paths are specified where the risk is: unregistered resolver,
+scope the provider rejects, kind/tenancy mismatch, request-supplied
+sub-account owned by someone else, snapshot under shared tenancy (zero
+provider calls asserted), and every indeterminate-write branch including a
+failed read-back. Found and folded in — **a real isolation bug in the first
+draft of WS7**: confirming a lost `orderDID` by "is the number present?"
+would, on a shared account, let one household adopt a number belonging to
+another, because the lookup sees every household's numbers. The read-back now
+requires that no other account holds the DID and, when scoped, that it is
+assigned to the line this session created; a test covers the cross-household
+case. Remaining requirement accepted into the spec: the shared-tenancy
+isolation suite must drive **every** router against a fake provider holding
+both households' data, not a hand-picked subset — it is the acceptance bar
+for WS6. Open item at review time, since resolved (see post-review correction): whether
+voicemail listing can be filtered provider-side; the spec's fallback is
+fail-closed (own mailboxes only). **Approves.**
+
+Synthesis: no blocks. Three findings folded into `spec.md` during review
+(strategy/balance layering, CDR timezone verification, `orderDID` read-back
+ownership).
+
+## Standards Gate Report (pre-implementation, amendment)
+
+| Standard | Scope | Severity | Verdict |
+|---|---|---|---|
+| backend-layered-architecture | backend | must | ✅ PASSES — scoping decisions live in provider-scoped repositories; client additions are raw API coverage; strategies depend on a repository protocol, never a client; routers/services never read the scope |
+| frontend-state-management | frontend | must | ✅ PASSES — tenancy-gated UI reads `provider_tenancy` via `useEditionContext()`; no new store |
+| type-flow | api/backend/frontend | must | ✅ PASSES — credential kinds are a Pydantic discriminated union; `ProviderTenancy` is a `StrEnum`; `PurchaseRequest`, `VoipMsScope`, `DidFees` typed, money as strings; no `Any`; `EditionResponse.provider_tenancy` flows to generated TS |
+| auth-strategy | backend/frontend/api | must | ✅ PASSES — strengthens the IDOR rule: closes the unchecked `account` parameter and makes provider-identifier ownership an explicit `must` |
+| quality-gate | all | must | ✅ PASSES — full gate per workstream; existing suite is the dedicated-tenancy oracle |
+| timezone-strategy | backend | must | ✅ PASSES — scoped call history goes through the existing UTC normalization; provider behavior to be verified by a controlled call before merge (stated in WS6) |
+| compliance-awareness | all | core philosophy | ✅ PASSES — closes seven cross-household exposures; delegated rows store no secret; refusals leak no cross-tenant existence; two deferrals logged for `compliance-debt.md` (shared provider credential; unscoped time-condition read) |
+| separation-of-concerns | all | core philosophy | ✅ PASSES — tenancy is declared once (strategy), resolved once (access object), applied in one layer (repositories) |
+
+No `❌ VIOLATION`, no `⚠️ WARNING`. Gate **passes** → cleared for
+implementation.
+
+## Handoff
+
+Amendment approved by all personas; standards gate green. Suggested next
+step: `/glados:implement-feature`, starting with **WS1** (unchanged in scope
+apart from the request-supplied identifier rule, and now the isolation
+boundary rather than a hardening measure). **WS7** is independent and can run
+alongside it. WS6 needs WS1 and WS3 first.
+
+Before WS6 merges, `getResellerCDR` timestamp behavior must be checked
+against a real shared provider account, not assumed.
+
+**Post-review correction, 2026-11-29 (same session):** the voicemail question
+was checked against the WSDL, the portal API reference and read-only live
+calls. `getVoicemails client=` is honoured, but `createVoicemail` documents no
+client parameter, so API-created mailboxes cannot be given a client owner.
+WS6 now scopes the voicemail list by the account's own recorded mailboxes and
+no longer sends `client` on `createVoicemail`. The same check found that
+`getTimeConditions` and `getCallerIDFiltering` ignore an unknown `client`
+parameter and return the whole account; WS6 records that an unsupported
+filter fails open. Persona and gate verdicts are unaffected (the change
+narrows to the fail-closed fallback QA had already required).
+
+---
+
+# Amendment — 2026-11-30 (provider portability)
+
+## Why
+
+A provider evaluation (held in the private repo) found that the realistic
+alternatives to the current provider store no call rules: they ask the
+application what to do as each call arrives. The decision taken was to stay on
+VoIP.ms, which works today, and keep a later switch cheap.
+
+## Decisions (user-confirmed, 2026-11-30)
+
+1. Continue with VoIP.ms; it can be replaced later if need be.
+2. The core must have an adapter pattern that lets another provider implement
+   the same behaviors.
+
+## Trace — what the core has today
+
+- Contracts exist: `app/repositories/protocols.py` (ABCs), services take them
+  by injection, VoIP.ms implementations under `app/repositories/voipms/`.
+- Composition is hard-wired: five routers and `dependencies.py` construct
+  `VoipMs*Repository` directly.
+- `ParentalControlsProviderRepository` is filters / time conditions / routing
+  strings; `services/parental_controls.py` composes `tc:`/`account:`/`vm:`
+  strings, the weekday/weekend chain and the Eastern-time conversion.
+- `WizardProviderRepository` passes `**params` and VoIP.ms order parameters;
+  `services/wizard.py` imports concrete VoIP.ms classes.
+- Name leaks: `protocols.py` imports `VoipMsError`; two `voipms_*` columns;
+  two API fields; `VoipMs*` wire models in `app/models/`.
+
+## Decisions made in drafting (for user confirmation)
+
+1. **Two parts.** WS8a (registry, `get_provider`, leak clean-up, architecture
+   test) lands before WS3 and WS6 so their code is written inside the adapter.
+   WS8b (intent-level call policy and provisioning contracts, dual-adapter
+   test suite) lands after the release tag, because extensions do not consume
+   those contracts and it should not delay a deployment on the current
+   provider. It must merge before any second adapter is started.
+2. **Declarative call policy.** `CallPolicyRepository.apply(previous, desired,
+   refs)` replaces the incremental filter/time-condition methods. Parity is
+   held by characterization tests of the client-call sequence.
+3. **Columns renamed** `voipms_filtering_id` / `voipms_tc_id` → `provider_ref`,
+   folded into WS1's migration if WS1 has not merged.
+4. **Old API fields kept one release** (`has_voipms_credentials`,
+   `HealthResponse.voipms`) alongside the neutral ones.
+5. **No second provider, no webhook endpoint, no UI rewording** in this spec.
+   The proof of portability is an in-memory fake adapter in the test suite.
+6. **Registry keyed by string**, so an extension can register a provider
+   without a core enum change.
+
+## Files modified
+
+- `spec.md`: status and intro; WS4 (`provider_capabilities`); WS5 (one
+  compliance-debt entry); WS6 (resolver returns an opaque mapping; access
+  helpers adapter-private); WS8 (new); contracts table; standards note;
+  rollout; amendment log.
+- `requirements.md`: gap 8, success criterion 9.
+
+## Persona Review — WS8 (2026-11-30)
+
+Run as three independent reviews, each reading the spec and checking it
+against the code. All three: **approves with required changes**. The required
+changes are folded into `spec.md`; the "Decisions made in drafting" list above
+is superseded where it conflicts (see "Changed by review").
+
+**Architect**: WS8a's shape (adapter, registry, `get_provider`, architecture
+test) is sound and every G1–G4 code citation checks out at `ce8cf90`. Required
+and folded in: (1) no way to pick an adapter before a `provider_account` row
+exists (wizard connect, `/health`), and no adapter path for the wizard status
+label or WS3's stored-row verification → `Settings.provider`,
+`check_connection`, `describe_connection`, `ping`; (2) the snapshot handler
+had no route to a client through `BoundProvider`, and an import-level test
+cannot allow-list one handler → `account_snapshot()` + `SnapshotCaptureError`,
+no router on the allow-list; (3) 8b changes ABCs that 8a called semver-stable
+→ adapter ABCs marked provisional; (4) `apply(previous, desired, refs)` cannot
+reproduce today's calls: `sync_config`, same-value re-saves and
+`set_schedules` act when the policy is unchanged, the contact label is
+missing, and a separate voicemail step reorders enable. Also folded in:
+`build_parental_controls_summary` moves to core (it is DB-only), three leaks
+the draft missed, the `Provider`-typed signatures, `CredentialResolver` out of
+`app/services/`, client ownership, the rename in its own revision, and
+dropping `routers()` and the enforcement-mode capability as unused.
+
+**Product Manager**: 8a is proportionate; 8b is rightly later but overclaimed.
+Required and folded in: (1) the provisioning draft would have turned the
+parent's billing-plan and server choices into adapter settings, breaking the
+self-host promise → those stay request inputs; (2) parity must cover
+provisioning, which spends money; (3) success criterion 9 mixed 8a and 8b,
+could not be met at the tag, and said "enforces at call time" of a fake with
+no endpoint → split into 9a/9b and reworded, with webhook and UI wording named
+as remainders; (4) the split's risk was understated → Rollout item 7 now says
+the spec is incomplete at the tag; (5) deprecated fields had no removal point
+→ named. No private business detail found in the public spec. Cut as
+speculative on PM advice: `prepaid_balance`, `display_name`, capabilities on
+the edition endpoint, and `register_provider` as a promised contract.
+
+**QA**: 8a is implementable; 8b's three acceptance mechanisms were not.
+Required and folded in as constraints on 8b: (1) parity impossible with the
+contract as typed (label, number format, no reconcile mode, sub-account
+identity); (2) "persist refs then re-raise" contradicts today's
+rollback-on-failure, pinned by existing tests, and was undefined for deletes
+→ a per-operation failure table is required; (3) the dual-adapter suite is a
+restructure, not a parametrization: router suites mock the service classes
+and service suites carry about 200 VoIP.ms client assertions; (4) no
+concurrency rule for two requests on one line; (5) the rename edge case was
+mis-stated (atomic DDL does not cover old code on a new schema) → own
+revision plus a deploy note the plan must confirm. 8a test list extended:
+registry reset fixture, architecture-test self-test, zero-provider-call
+assertion on the snapshot 409, deprecated-field agreement.
+
+**Synthesis**: no persona blocks **WS8a** as revised. **WS8b is not cleared**:
+it is kept in the spec as a direction with ten constraints and must go
+through its own spec and review before implementation. The reviewers have not
+re-read the revised text.
+
+## Changed by review (supersedes drafting decisions above)
+
+- Decision 2 (declarative `apply(previous, desired, refs)`): withdrawn as a
+  design; direction only.
+- Decision 3 (rename folded into WS1's migration): now its own revision.
+- Decision 4 (old fields kept "one release"): kept through the first tag,
+  removed in the following minor release.
+- Decision 5: also no adapter `routers()` hook.
+- Decision 6 (extensions may register providers): possible, not promised.
+
+## Standards Gate Report (pre-implementation, WS8a)
+
+| Standard | Scope | Severity | Verdict |
+|---|---|---|---|
+| backend-layered-architecture | backend | must | ✅ PASSES — removes every provider import from routers, services and the contracts file and enforces it by test. The standard's "adding a provider" steps and credentials paragraph are updated in the same change (string slug, registry). The "thin-command" exception is untouched until 8b |
+| type-flow | api/backend/frontend | must | ✅ PASSES — `VerifiedConnection`, `ConnectionSummary`, `ProviderCapabilities` typed; raw credential input is `Mapping[str, str]`, not `Any`; two added response fields are mirrored in the hand-written TS types (CD-007 unchanged) |
+| auth-strategy | backend/frontend/api | must | ✅ PASSES — `get_provider` is the single point carrying the ownership check; `/health` and `ping()` disclose reachability only |
+| frontend-state-management | frontend | must | ✅ PASSES — field switch only, through existing hooks and context |
+| timezone-strategy | backend | must | ✅ PASSES — 8a moves no time handling. ℹ️ 8b must keep the per-line timezone conversion intact when it moves into the adapter |
+| quality-gate | all | must | ✅ PASSES — full gate; existing suite unchanged apart from the rename and wiring |
+| compliance-awareness | all | core philosophy | ✅ PASSES — no new data stored; `describe_connection` returns the same label shown today, no secret; resolver output stays out of the database |
+| separation-of-concerns | all | core philosophy | ✅ PASSES — this is the philosophy applied to composition |
+
+No `❌ VIOLATION`, no `⚠️ WARNING`. Gate **passes for WS8a**. WS8b is not
+gated: it has no implementable design yet.
+
+## Handoff
+
+`/glados:implement-feature` can start with **WS1** (WS7 alongside). **WS8a**
+is cleared and sits after WS2, before WS3 and WS6. **WS8b** needs
+`/glados:spec-feature` of its own after the release tag. The implementation
+plan for 8a must confirm how migrations are applied on deploy before choosing
+the single-step rename.
