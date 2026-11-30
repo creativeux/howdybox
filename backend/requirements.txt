@@ -1,7 +1,10 @@
 fastapi>=0.115.0,<1.0.0
 uvicorn[standard]>=0.32.0,<1.0.0
-# <0.0.45: 0.0.45+ rejects naive datetimes, which the timezone standard stores (naive UTC).
+# <0.0.45: 0.0.45+ rejects naive datetimes, which we store as naive UTC per
+# product-knowledge/standards/timezone-strategy.md.
 sqlmodel>=0.0.22,<0.0.45
+# Explicit so lifting the sqlmodel cap later cannot silently pull in 2.1.
+SQLAlchemy>=2.0.14,<2.1.0
 alembic>=1.14.0,<2.0.0
 psycopg2-binary>=2.9.0,<3.0.0
 pydantic>=2.0.0,<3.0.0
