@@ -443,3 +443,17 @@ is cleared and sits after WS2, before WS3 and WS6. **WS8b** needs
 `/glados:spec-feature` of its own after the release tag. The implementation
 plan for 8a must confirm how migrations are applied on deploy before choosing
 the single-step rename.
+
+## Implementation kickoff — 2026-11-30 (user-confirmed)
+
+- All twelve drafting decisions (2026-11-29 ×6, 2026-11-30 ×6, as amended by
+  review) confirmed as written.
+- Work stays on the local branch `feat/open-core-managed-service`; nothing is
+  pushed, no tag or release is cut.
+- No live provider calls during implementation; mocked tests only. Live
+  checks (`getResellerCDR` timezone, a real call) remain open for the owner.
+- WS5 legal and positioning text is drafted and marked for owner and legal
+  review; no specific CLA text is adopted.
+- Scope of this run: WS1 → WS7 → WS2 → WS8a → WS3 → WS6 → WS4 (+ WS5), up to
+  the point the release tag would be cut; then a refined WS8b spec.
+
