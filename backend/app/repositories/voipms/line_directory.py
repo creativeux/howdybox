@@ -6,12 +6,14 @@ converts those provider responses into HowdyBox selection options. Implements
 """
 
 from app.clients.voipms import VoipMsClient
-from app.models.parental_controls import DIDOption, VoicemailOption
+from app.models.diagnostics import VoipMsDIDsInfoResponse
+from app.models.parental_controls import DIDOption, ProviderLine, VoicemailOption
 from app.repositories.protocols import (
     LineDirectoryRepository,
     ProviderLookupError,
     classify_provider_error,
 )
+from app.repositories.voipms.routing import extract_sub_account_from_routing
 
 
 class VoipMsLineDirectoryRepository(LineDirectoryRepository):
@@ -23,15 +25,29 @@ class VoipMsLineDirectoryRepository(LineDirectoryRepository):
     async def close(self) -> None:
         await self._client.close()
 
-    async def list_dids(self) -> list[DIDOption]:
+    async def _dids_info(self) -> VoipMsDIDsInfoResponse:
         try:
-            resp = await self._client.get_dids_info()
+            return await self._client.get_dids_info()
         except Exception as exc:
             kind = classify_provider_error(exc)
             if kind is not None:
                 raise ProviderLookupError(kind) from exc
             raise
+
+    async def list_dids(self) -> list[DIDOption]:
+        resp = await self._dids_info()
         return [DIDOption(did=d.did, description=d.description) for d in resp.dids]
+
+    async def list_lines(self) -> list[ProviderLine]:
+        resp = await self._dids_info()
+        return [
+            ProviderLine(
+                did=d.did,
+                description=d.description,
+                sub_account=extract_sub_account_from_routing(d.routing or "") or "",
+            )
+            for d in resp.dids
+        ]
 
     async def list_voicemails(self) -> list[VoicemailOption]:
         try:

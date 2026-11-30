@@ -1,10 +1,14 @@
+import uuid
 from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.pool import StaticPool
+from sqlmodel import Session, SQLModel, create_engine
 
 from app.clients.voipms import VoipMsError
+from app.db import get_session
 from app.main import app
 
 client = TestClient(app)
@@ -12,7 +16,27 @@ client = TestClient(app)
 
 @pytest.fixture(autouse=True)
 def mock_client():
-    with patch("app.routers.parental_controls.get_voipms_client") as mock:
+    # WS1: the DID listing reconciles with phone ownership (adopts unclaimed
+    # lines), so it needs a real session and the provider-account id.
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    SQLModel.metadata.create_all(engine)
+
+    def _session():
+        with Session(engine) as s:
+            yield s
+
+    app.dependency_overrides[get_session] = _session
+    with (
+        patch("app.routers.parental_controls.get_voipms_client") as mock,
+        patch(
+            "app.routers.parental_controls.get_voipms_provider_account_id",
+            return_value=uuid.uuid4(),
+        ),
+    ):
         vc = AsyncMock()
         mock.return_value = vc
         yield vc
@@ -26,6 +50,7 @@ class TestListDIDs:
         did_obj = AsyncMock()
         did_obj.did = "5551234567"
         did_obj.description = "Home Phone"
+        did_obj.routing = "account:100000_home"
         resp_obj = AsyncMock()
         resp_obj.dids = [did_obj]
         mock_client.get_dids_info = AsyncMock(return_value=resp_obj)

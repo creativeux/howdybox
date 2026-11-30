@@ -3,6 +3,7 @@ from datetime import UTC, datetime, time
 
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
+from sqlmodel.sql.expression import SelectOfScalar
 
 from app.models.parental_controls import (
     AfterHoursAction,
@@ -16,13 +17,24 @@ from app.phone import phone_match_key
 
 
 class ParentalControlsRepository:
-    def __init__(self, session: Session):
+    """DB persistence for the per-DID parental-controls tables.
+
+    Scoped to one household: every query carries an ``account_id`` predicate
+    (including lookups by primary key) and every insert stamps it, so rows of
+    another account are invisible even when a ``did`` collides (WS1 tenancy).
+    """
+
+    def __init__(self, session: Session, account_id: uuid.UUID):
         self._session = session
+        self._account_id = account_id
 
     # --- Controls ---
 
     def get_controls(self, did: str) -> ParentalControls | None:
-        stmt = select(ParentalControls).where(ParentalControls.did == did)
+        stmt = select(ParentalControls).where(
+            ParentalControls.did == did,
+            ParentalControls.account_id == self._account_id,
+        )
         return self._session.exec(stmt).first()
 
     def create_controls(
@@ -32,6 +44,7 @@ class ParentalControlsRepository:
         voicemail_id: str,
     ) -> ParentalControls:
         controls = ParentalControls(
+            account_id=self._account_id,
             did=did,
             sub_account_id=sub_account_id,
             voicemail_id=voicemail_id,
@@ -57,7 +70,10 @@ class ParentalControlsRepository:
     def get_contacts(self, did: str) -> list[AllowedContact]:
         stmt = (
             select(AllowedContact)
-            .where(AllowedContact.did == did)
+            .where(
+                AllowedContact.did == did,
+                AllowedContact.account_id == self._account_id,
+            )
             .order_by(AllowedContact.created_at)
         )
         return list(self._session.exec(stmt).all())
@@ -84,6 +100,7 @@ class ParentalControlsRepository:
         emergency: bool = False,
     ) -> AllowedContact:
         contact = AllowedContact(
+            account_id=self._account_id,
             did=did,
             phone_number=phone_number,
             display_name=display_name,
@@ -102,7 +119,7 @@ class ParentalControlsRepository:
         contact_id: uuid.UUID,
         emergency: bool,
     ) -> AllowedContact:
-        stmt = select(AllowedContact).where(AllowedContact.id == contact_id)
+        stmt = self._contact_by_id(contact_id)
         contact = self._session.exec(stmt).one()
         contact.emergency = emergency
         self._session.add(contact)
@@ -114,18 +131,24 @@ class ParentalControlsRepository:
         contact_id: uuid.UUID,
         filtering_id: str,
     ) -> None:
-        stmt = select(AllowedContact).where(AllowedContact.id == contact_id)
+        stmt = self._contact_by_id(contact_id)
         contact = self._session.exec(stmt).one()
         contact.voipms_filtering_id = filtering_id
         self._session.add(contact)
         self._session.flush()
 
+    def _contact_by_id(self, contact_id: uuid.UUID) -> SelectOfScalar[AllowedContact]:
+        return select(AllowedContact).where(
+            AllowedContact.id == contact_id,
+            AllowedContact.account_id == self._account_id,
+        )
+
     def get_contact_by_id(self, contact_id: uuid.UUID) -> AllowedContact | None:
-        stmt = select(AllowedContact).where(AllowedContact.id == contact_id)
+        stmt = self._contact_by_id(contact_id)
         return self._session.exec(stmt).first()
 
     def remove_contact(self, contact_id: uuid.UUID) -> AllowedContact:
-        stmt = select(AllowedContact).where(AllowedContact.id == contact_id)
+        stmt = self._contact_by_id(contact_id)
         contact = self._session.exec(stmt).one()
         self._session.delete(contact)
         self._session.flush()
@@ -136,7 +159,10 @@ class ParentalControlsRepository:
     def get_schedules(self, did: str) -> list[PhoneSchedule]:
         stmt = (
             select(PhoneSchedule)
-            .where(PhoneSchedule.did == did)
+            .where(
+                PhoneSchedule.did == did,
+                PhoneSchedule.account_id == self._account_id,
+            )
             .order_by(PhoneSchedule.schedule_type)
         )
         return list(self._session.exec(stmt).all())
@@ -150,6 +176,7 @@ class ParentalControlsRepository:
     ) -> PhoneSchedule:
         stmt = select(PhoneSchedule).where(
             PhoneSchedule.did == did,
+            PhoneSchedule.account_id == self._account_id,
             PhoneSchedule.schedule_type == schedule_type,
         )
         existing = self._session.exec(stmt).first()
@@ -163,6 +190,7 @@ class ParentalControlsRepository:
             return existing
 
         schedule = PhoneSchedule(
+            account_id=self._account_id,
             did=did,
             schedule_type=schedule_type,
             active_start=active_start,
@@ -227,7 +255,10 @@ class ParentalControlsRepository:
         schedule_id: uuid.UUID,
         tc_id: str,
     ) -> None:
-        stmt = select(PhoneSchedule).where(PhoneSchedule.id == schedule_id)
+        stmt = select(PhoneSchedule).where(
+            PhoneSchedule.id == schedule_id,
+            PhoneSchedule.account_id == self._account_id,
+        )
         schedule = self._session.exec(stmt).one()
         schedule.voipms_tc_id = tc_id
         self._session.add(schedule)

@@ -20,7 +20,7 @@ from app.clients.voipms import VoipMsError
 from app.models.balance import AccountBalance
 from app.models.cdr import CallRecord
 from app.models.diagnostics import LineDiagnostics
-from app.models.parental_controls import DIDOption, VoicemailOption
+from app.models.parental_controls import DIDOption, ProviderLine, VoicemailOption
 from app.models.remediation import MaxExpiryOutcome
 from app.models.wizard import (
     AvailableNumber,
@@ -116,6 +116,15 @@ class LineDirectoryRepository(ABC):
         """Return all DIDs as selection options. Raises ``ProviderLookupError``
         on source failure."""
         ...
+
+    async def list_lines(self) -> list[ProviderLine]:
+        """Return all DIDs with the routed sub-account where derivable. Raises
+        ``ProviderLookupError`` on source failure. The default derives from
+        ``list_dids`` with no sub-account; providers override it."""
+        return [
+            ProviderLine(did=o.did, description=o.description)
+            for o in await self.list_dids()
+        ]
 
     @abstractmethod
     async def list_voicemails(self) -> list[VoicemailOption]:

@@ -10,6 +10,7 @@ from app.models.account import (
     AccountMembership,
     InvitationStatus,
 )
+from app.models.parental_controls import AllowedContact, ParentalControls, PhoneSchedule
 from app.models.provider import ProviderAccount
 from app.models.snapshot import DiagnosticSnapshot
 from app.models.user import User
@@ -164,7 +165,7 @@ class AccountRepository:
         from_account_id: uuid.UUID,
         to_account_id: uuid.UUID,
     ) -> None:
-        """Move provider creds, phones, and snapshots between accounts.
+        """Move provider creds, phones, per-DID controls and snapshots.
 
         ProviderAccount records move as-is (accounts can have multiple).
         Phones keep their provider_account_id FK so they stay linked to
@@ -183,6 +184,19 @@ class AccountRepository:
         for phone in phones:
             phone.account_id = to_account_id
             self._session.add(phone)
+
+        # Per-DID parental-controls rows follow their phones (WS1 tenancy);
+        # otherwise they'd be orphaned under the deleted source account.
+        per_did_rows: list[ParentalControls | AllowedContact | PhoneSchedule] = []
+        for model in (ParentalControls, AllowedContact, PhoneSchedule):
+            per_did_rows.extend(
+                self._session.exec(
+                    select(model).where(model.account_id == from_account_id)
+                ).all()
+            )
+        for row in per_did_rows:
+            row.account_id = to_account_id
+            self._session.add(row)
 
         snapshots = self._session.exec(
             select(DiagnosticSnapshot).where(

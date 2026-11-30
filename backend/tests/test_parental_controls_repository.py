@@ -12,6 +12,7 @@ from app.models.parental_controls import (
 from app.repositories.parental_controls import (
     ParentalControlsRepository,
 )
+from tests.conftest import TEST_ACCOUNT_ID
 
 
 @pytest.fixture
@@ -24,7 +25,7 @@ def session():
 
 @pytest.fixture
 def repo(session):
-    return ParentalControlsRepository(session)
+    return ParentalControlsRepository(session, TEST_ACCOUNT_ID)
 
 
 class TestControls:

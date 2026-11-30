@@ -59,12 +59,18 @@ class SnapshotService:
         if self._client is not None:
             await self._client.close()
 
-    def _build_pc_context(self, did: str | None) -> dict[str, Any] | None:
-        """Build parental controls context dict for anomaly checks."""
-        if not did:
+    def _build_pc_context(
+        self, did: str | None, account_id: uuid.UUID | None
+    ) -> dict[str, Any] | None:
+        """Build parental controls context dict for anomaly checks.
+
+        Scoped to ``account_id``; without one there is no tenant to read for,
+        so no context is built.
+        """
+        if not did or account_id is None:
             return None
         try:
-            pc_repo = ParentalControlsRepository(self._session)
+            pc_repo = ParentalControlsRepository(self._session, account_id)
             controls = pc_repo.get_controls(did)
             if controls is None or not controls.enabled:
                 return None
@@ -352,7 +358,7 @@ class SnapshotService:
             did = did or self._repo.extract_did(did_info, sub_account)
 
             # Build parental controls context for anomaly checks
-            pc_context = self._build_pc_context(did)
+            pc_context = self._build_pc_context(did, account_id)
             anomalies = self._repo.compute_anomalies(snapshot_data, pc_context)
 
             # Mark FAILED if all critical sections failed

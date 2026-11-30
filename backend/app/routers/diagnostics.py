@@ -16,6 +16,7 @@ from app.dependencies import (
     get_current_user_id,
     get_voipms_client,
     get_voipms_client_for_phone,
+    require_owned_sub_account,
 )
 from app.models.diagnostics import DiagnosticsResponse
 from app.models.remediation import RegistrationIntervalStatus, RemediationResult
@@ -49,13 +50,17 @@ async def get_diagnostics(
 ) -> DiagnosticsResponse:
     if account is not None and not account.strip():
         raise HTTPException(400, detail="Account parameter cannot be empty")
+    if account is not None:
+        require_owned_sub_account(session, account, account_id)
 
     client = (
         get_voipms_client_for_phone(session, did, account_id)
         if did
         else get_voipms_client(session, account_id)
     )
-    service = DiagnosticsService(VoipMsDiagnosticsRepository(client), session=session)
+    service = DiagnosticsService(
+        VoipMsDiagnosticsRepository(client), session=session, account_id=account_id
+    )
     # run_diagnostics degrades gracefully on partial provider failure (see the
     # repository's gather) and does not raise provider errors, so no provider
     # exception mapping is needed here.
@@ -78,6 +83,8 @@ async def capture_snapshot(
         raise HTTPException(400, detail="Account parameter cannot be empty")
     if did is not None and not did.strip():
         raise HTTPException(400, detail="DID parameter cannot be empty")
+    if account is not None:
+        require_owned_sub_account(session, account, account_id)
 
     client = (
         get_voipms_client_for_phone(session, did, account_id)
@@ -130,6 +137,8 @@ async def check_registration_interval(
 ) -> RegistrationIntervalStatus:
     if account is not None and not account.strip():
         raise HTTPException(400, detail="Account parameter cannot be empty")
+    if account is not None:
+        require_owned_sub_account(session, account, account_id)
 
     client = get_voipms_client(session, account_id)
     service = RemediationService(repo=VoipMsRemediationRepository(client))
@@ -169,6 +178,8 @@ async def fix_registration_interval(
 ) -> RemediationResult:
     if account is not None and not account.strip():
         raise HTTPException(400, detail="Account parameter cannot be empty")
+    if account is not None:
+        require_owned_sub_account(session, account, account_id)
 
     client = get_voipms_client(session, account_id)
     service = RemediationService(repo=VoipMsRemediationRepository(client))
@@ -212,7 +223,7 @@ async def sync_parental_controls(
     # (success=False) itself, so no provider-error mapping is needed here.
     service = RemediationService(
         pc_service=ParentalControlsService(
-            session, VoipMsParentalControlsRepository(client)
+            session, VoipMsParentalControlsRepository(client), account_id
         )
     )
     try:

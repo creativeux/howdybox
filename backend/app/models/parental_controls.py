@@ -30,7 +30,12 @@ class ParentalControls(SQLModel, table=True):
     __tablename__ = "parental_controls"
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    # Owning household. Indexed column, not an FK (mirrors ``phone`` and
+    # ``provider_account``); every query filters on it (WS1 tenancy).
+    account_id: uuid.UUID = Field(index=True)
     did: str = Field(unique=True, index=True)
+    # The VoIP.ms sub-account *name* (``account`` field, e.g. "100000_kid"),
+    # despite the column name.
     sub_account_id: str
     voicemail_id: str
     enabled: bool = Field(default=False)
@@ -57,6 +62,7 @@ class AllowedContact(SQLModel, table=True):
     )
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    account_id: uuid.UUID = Field(index=True)
     did: str = Field(index=True)
     phone_number: str
     display_name: str
@@ -76,6 +82,7 @@ class PhoneSchedule(SQLModel, table=True):
     )
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    account_id: uuid.UUID = Field(index=True)
     did: str = Field(index=True)
     schedule_type: ScheduleType
     active_start: time
@@ -132,6 +139,16 @@ class DIDOption(BaseModel):
 
     did: str
     description: str
+
+
+class ProviderLine(BaseModel):
+    """A DID listed by the account's own provider credentials (domain model,
+    not an API response). ``sub_account`` is the routed sub-account name when
+    the provider routing names one, else empty."""
+
+    did: str
+    description: str
+    sub_account: str = ""
 
 
 class VoicemailOption(BaseModel):

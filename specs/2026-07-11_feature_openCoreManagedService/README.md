@@ -457,3 +457,119 @@ the single-step rename.
 - Scope of this run: WS1 → WS7 → WS2 → WS8a → WS3 → WS6 → WS4 (+ WS5), up to
   the point the release tag would be cut; then a refined WS8b spec.
 
+
+## Implementation — WS1
+
+Tenancy hardening (spec "WS1", incl. "Request-supplied provider
+identifiers"). Uncommitted on `feat/open-core-managed-service`.
+
+**Added**
+- `backend/alembic/versions/o5p6q7r8s9t0_account_scope_per_did_tables.py`
+- `backend/tests/test_migration_tenancy.py` (6 tests)
+- `backend/tests/test_tenancy_isolation.py` (12 tests)
+- `product-knowledge/standards/extension-architecture.md` (WS1 rules only;
+  later workstreams extend it)
+
+**Modified**
+- Models: `models/parental_controls.py` (`account_id` on the three per-DID
+  tables), `models/wizard.py` (`PhoneNotOwnedError`; `Phone.billing_type`
+  nullable)
+- `repositories/parental_controls.py` (scoped by constructor `account_id`),
+  `repositories/phone.py` (`get_by_sub_account`)
+- `dependencies.py` (hard-fail, `require_owned_sub_account`), `main.py`
+  (404 handler)
+- Services: `parental_controls.py`, `contacts.py`, `diagnostics.py`,
+  `snapshot.py`; routers: `parental_controls.py`, `diagnostics.py`, `cdr.py`
+- `product-knowledge/standards/index.yml`, `tasks.md`
+
+**Tests**: 793 passed before → 811 passed after (+18); 818 after review fixes. ruff check/format
+clean. Frontend untouched. The migration was also run against a throwaway
+PostgreSQL 16 container (round trip, multi-account abort, empty-DB head).
+
+**Existing tests changed**
+- `test_parental_controls_repository.py`, `test_parental_controls_service.py`,
+  `test_contacts_service.py`: constructor call sites only (pass
+  `TEST_ACCOUNT_ID`); no assertion or test body changed — the single-account
+  oracle holds.
+- `test_diagnostics_router.py::test_200_with_account_param`,
+  `test_remediation_router.py::test_passes_account_param`: stub
+  `require_owned_sub_account` — these sent an unchecked sub-account through a
+  mock session, which WS1 now (intentionally) rejects.
+
+**Judgement calls / deviations**
+1. *Repository scoping via the constructor* (`ParentalControlsRepository(
+   session, account_id)`), not an `account_id` argument on every method. Same
+   SQL predicate on every query (by-id lookups included), no unscoped query can
+   be written, and existing test bodies stay unchanged. Services take
+   `account_id` likewise.
+2. *`phone.billing_type` made nullable.* It is NOT NULL with no default and
+   cannot be derived for legacy lines, so the spec's "never fabricate" and
+   "keep legacy self-host working" conflicted. NULL means "not recorded" and
+   marks backfilled rows for the downgrade. Nothing reads it after creation.
+3. *`parental_controls.sub_account_id` → `phone.sub_account_name`.* That
+   column holds the sub-account **name** (`100000_kid`), not the numeric id;
+   `phone.sub_account_id` stays `""`. Other backfilled columns take the
+   wizard's own model defaults (`status='provisioning'`, so the wizard's
+   "existing phones" count is unchanged; `e911_configured=False`).
+4. *Extra abort case:* a DID whose `phone` rows span two accounts aborts too
+   (`phone.did` is not unique).
+5. *Own-check extended to the registration-interval remediation endpoints*,
+   which also pass a request-supplied `account` to the provider (the spec's
+   "all present and future endpoints" rule). The frontend never sends
+   `account`, so self-host UI behaviour is unchanged.
+6. `DiagnosticsService` raises if given a session without `account_id`;
+   `SnapshotService` builds no PC context without `account_id`.
+
+### Review fixes (Architect/QA/PM persona review)
+
+1. **Invitation migration (blocking defect).**
+   `AccountRepository.migrate_account_resources` now moves `parental_controls`,
+   `allowed_contact` and `phone_schedule` rows with the phones. Without this a
+   sole member accepting an invitation left their controls under a deleted
+   account, and re-enabling hit the global `unique(did)`. Tests:
+   `test_account_repository.py::…::test_moves_per_did_parental_controls_rows`,
+   `test_account_service.py::…::test_accept_keeps_moved_line_controls_readable`.
+2. **Line adoption (self-host regression).** A DID that is in the household's
+   own provider account but has no `phone` row (e.g. bought directly on
+   voip.ms) used to show in the picker and then 404. Listing
+   (`GET /api/v1/account/dids`) now goes through `LineDirectoryService`. A
+   listed DID with no `phone` row in any account is adopted, using
+   `PhoneRepository.create_adopted`: NULL `billing_type`, `provider_account_id`
+   = the provider account whose credentials produced the listing,
+   `sub_account_name` from `account:` routing else empty, status
+   `provisioning`. A listed DID owned by another account is neither adopted
+   nor listed. The provider repository only lists: a new `list_lines()`
+   method returns the routed sub-account. **This relies on the listing being
+   the household's own; WS6 must keep that true under shared tenancy**
+   (scoped `getDIDsInfo client=`). A WS6 task records this. Tests: adopt on
+   list, other account's DID not adopted or listed, idempotent listing,
+   `list_lines` routing mapping.
+   - Adoption writes during a GET. Two concurrent first listings could each
+     create a row, because `phone.did` has no unique constraint. This is
+     accepted for now.
+3. Spec WS1 "Edge cases" records both behaviours.
+
+**Additional existing test changed**: `test_account_router.py`. The fixture
+now uses a real in-memory SQLite session and stubs
+`get_voipms_provider_account_id`, because listing now reconciles ownership in
+the DB. `TestListDIDs::test_200` sets `did_obj.routing`, which the repository
+now reads.
+
+**Non-blocking note**: DIDs present only in `allowed_contact` /
+`phone_schedule` (no `parental_controls` row) get `account_id` from the
+migration but no `phone` row. They are unreachable through the API anyway:
+the service raises NotConfigured without a controls row.
+
+**Tests after review fixes**: 811 → 818 passed.
+
+### Persona review — WS1 code (2026-11-30)
+
+Architect, QA, PM (one reviewer, three personas, read against the diff): all
+**approved with required changes**. Required and fixed before commit:
+(1) invitation acceptance moved `phone` rows but orphaned the per-DID
+controls under the deleted account (Architect, verified; regression tests
+added); (2) a DID in the household's own provider account with no `phone` row
+would show in the picker but 404 everywhere, with no wizard path to adopt it
+(PM) — such DIDs are now adopted on listing, and another account's DIDs are
+hidden; (3) both recorded in spec WS1 edge cases. Fixes checked by the
+orchestrator: gate green, 818 passed.

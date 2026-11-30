@@ -59,7 +59,9 @@ async def get_calls(
     # Contact names are scoped to a line (DID); without one there's nothing to
     # match against, so skip the lookup.
     contact_names = (
-        ContactDirectoryService(session).contact_name_map(did) if did else {}
+        ContactDirectoryService(session, account_id).contact_name_map(did)
+        if did
+        else {}
     )
     service = CDRService(VoipMsCdrRepository(client))
     try:

@@ -61,7 +61,10 @@ class Phone(SQLModel, table=True):
     sub_account_name: str = Field(default="")
     encrypted_sub_account_password: str = Field(default="")
     pop_server: str = Field(default="")
-    billing_type: BillingType = Field(sa_type=AutoString())
+    # NULL only on rows backfilled by the WS1 tenancy migration for legacy
+    # (pre-wizard) DIDs, whose billing type was never recorded. Every phone the
+    # wizard creates sets it.
+    billing_type: BillingType | None = Field(default=None, sa_type=AutoString())
     status: PhoneStatus = Field(default=PhoneStatus.PROVISIONING, sa_type=AutoString())
     e911_configured: bool = Field(default=False)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
@@ -295,6 +298,19 @@ class AccountNotConnectedError(Exception):
         super().__init__(
             "VoIP.ms account not connected. Complete the account connection step first."
         )
+
+
+class PhoneNotOwnedError(Exception):
+    """A provider identifier (DID or sub-account) is not owned by the account.
+
+    Mapped to a 404 by the app-level handler — never 403, which would confirm
+    the identifier exists in another tenant. The message deliberately omits the
+    identifier so it cannot leak through logs or responses.
+    """
+
+    def __init__(self, identifier: str = "") -> None:
+        super().__init__("Phone not found")
+        self.identifier = identifier
 
 
 class NoActiveSessionError(Exception):

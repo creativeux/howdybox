@@ -115,6 +115,17 @@ def get_voipms_client_for_phone(session, did, account_id) -> VoipMsClient:
   can no longer be read/written cross-tenant even if a `did` collides.
 - Empty DB / fresh install → migration is a no-op.
 - Contacts/schedules created after WS1 always carry `account_id`.
+- Accepting an invitation as a sole member moves the per-DID rows
+  (`parental_controls`, `allowed_contact`, `phone_schedule`) with the phones
+  in `migrate_account_resources`, so no row is orphaned under the deleted
+  account (added at implementation, 2026-11-30).
+- A DID listed by the account's own provider credentials
+  (`GET /api/v1/account/dids`) with no `phone` row in any account is
+  **adopted**: a `phone` row is created for the account (same shape as the
+  migration backfill). A listed DID owned by another account is neither
+  adopted nor listed. This relies on the listing being the household's own;
+  WS6 must keep that true under shared tenancy (added at implementation,
+  2026-11-30).
 
 ### Request-supplied provider identifiers (added 2026-11-29)
 

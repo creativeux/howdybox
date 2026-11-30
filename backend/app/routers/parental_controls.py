@@ -11,6 +11,7 @@ from app.dependencies import (
     get_current_account_id,
     get_voipms_client,
     get_voipms_client_for_phone,
+    get_voipms_provider_account_id,
 )
 from app.models.parental_controls import (
     SUPPORTED_TIMEZONES,
@@ -63,7 +64,9 @@ async def parental_controls_service(
         if did
         else get_voipms_client(session, account_id)
     )
-    service = ParentalControlsService(session, VoipMsParentalControlsRepository(client))
+    service = ParentalControlsService(
+        session, VoipMsParentalControlsRepository(client), account_id
+    )
     try:
         yield service
     except ProviderLookupError as exc:
@@ -91,9 +94,18 @@ async def line_directory_service(
     session: Session,
     account_id: uuid.UUID,
 ) -> AsyncGenerator[LineDirectoryService, None]:
-    """Yield a LineDirectoryService, mapping provider read failures to HTTP."""
+    """Yield a LineDirectoryService, mapping provider read failures to HTTP.
+
+    The listing uses the account's own provider credentials, so listed DIDs
+    with no ``phone`` row are adopted for this account (see the service).
+    """
     client = get_voipms_client(session, account_id)
-    service = LineDirectoryService(VoipMsLineDirectoryRepository(client))
+    service = LineDirectoryService(
+        VoipMsLineDirectoryRepository(client),
+        session=session,
+        account_id=account_id,
+        provider_account_id=get_voipms_provider_account_id(session, account_id),
+    )
     try:
         yield service
     except ProviderLookupError as exc:

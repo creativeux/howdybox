@@ -1,4 +1,5 @@
 import logging
+import uuid
 from datetime import UTC, datetime
 
 from sqlmodel import Session
@@ -20,10 +21,19 @@ class DiagnosticsService:
     provider data and on the DB parental-controls repository for context."""
 
     def __init__(
-        self, repo: DiagnosticsRepository, session: Session | None = None
+        self,
+        repo: DiagnosticsRepository,
+        session: Session | None = None,
+        account_id: uuid.UUID | None = None,
     ) -> None:
         self._repo = repo
-        self._pc_repo = ParentalControlsRepository(session) if session else None
+        self._pc_repo: ParentalControlsRepository | None = None
+        if session is not None:
+            # Parental-controls context is per-household; never read it unscoped.
+            if account_id is None:
+                msg = "account_id is required when a session is provided"
+                raise ValueError(msg)
+            self._pc_repo = ParentalControlsRepository(session, account_id)
 
     async def close(self) -> None:
         await self._repo.close()

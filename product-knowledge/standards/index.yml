@@ -17,3 +17,6 @@ standards:
   - file: timezone-strategy.md
     scope: [backend]
     severity: must
+  - file: extension-architecture.md
+    scope: [backend, api]
+    severity: must

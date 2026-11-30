@@ -1,7 +1,7 @@
 import uuid
 from datetime import UTC, datetime
 
-from sqlmodel import Session, select
+from sqlmodel import Session, col, or_, select
 
 from app.models.wizard import BillingType, Phone
 
@@ -25,6 +25,56 @@ class PhoneRepository:
     def get_by_did(self, did: str, account_id: uuid.UUID) -> Phone | None:
         stmt = select(Phone).where(Phone.did == did, Phone.account_id == account_id)
         return self._session.exec(stmt).first()
+
+    def get_by_sub_account(
+        self, sub_account: str, account_id: uuid.UUID
+    ) -> Phone | None:
+        """Owned phone whose provider sub-account name or id is ``sub_account``."""
+        if not sub_account:
+            return None
+        stmt = select(Phone).where(
+            Phone.account_id == account_id,
+            or_(
+                Phone.sub_account_name == sub_account,
+                Phone.sub_account_id == sub_account,
+            ),
+        )
+        return self._session.exec(stmt).first()
+
+    def owners_by_did(self, dids: list[str]) -> dict[str, set[uuid.UUID]]:
+        """Owning account ids per DID across **all** accounts.
+
+        Cross-tenant by design: used only to decide whether a DID listed by
+        an account's own provider credentials is unclaimed. Never returns rows.
+        """
+        if not dids:
+            return {}
+        stmt = select(Phone.did, Phone.account_id).where(col(Phone.did).in_(dids))
+        owners: dict[str, set[uuid.UUID]] = {}
+        for did, account_id in self._session.exec(stmt).all():
+            owners.setdefault(did, set()).add(account_id)
+        return owners
+
+    def create_adopted(
+        self,
+        account_id: uuid.UUID,
+        did: str,
+        provider_account_id: uuid.UUID | None,
+        sub_account_name: str = "",
+    ) -> Phone:
+        """Record a line found on the account's own provider account that no
+        wizard created. ``billing_type`` is unknown, so it stays NULL (the same
+        shape as the WS1 migration's legacy backfill)."""
+        phone = Phone(
+            account_id=account_id,
+            provider_account_id=provider_account_id,
+            did=did,
+            sub_account_name=sub_account_name,
+            billing_type=None,
+        )
+        self._session.add(phone)
+        self._session.flush()
+        return phone
 
     def create(
         self,

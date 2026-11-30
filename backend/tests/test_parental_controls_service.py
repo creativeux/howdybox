@@ -29,6 +29,7 @@ from app.services.parental_controls import (
     ParentalControlsService,
     _parse_time,
 )
+from tests.conftest import TEST_ACCOUNT_ID
 
 
 @pytest.fixture
@@ -47,7 +48,9 @@ def _make_service(
     # assert on the underlying VoIP.ms calls, which the thin commands pass
     # through unchanged. Provider failures surface as ProviderLookupError.
     client = AsyncMock(spec=VoipMsClient)
-    service = ParentalControlsService(session, VoipMsParentalControlsRepository(client))
+    service = ParentalControlsService(
+        session, VoipMsParentalControlsRepository(client), TEST_ACCOUNT_ID
+    )
     service._client = client  # type: ignore[attr-defined]  # test handle
     return service
 

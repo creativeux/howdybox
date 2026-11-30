@@ -157,9 +157,14 @@ def _tc_hours(start: time, end: time, tz_name: str) -> dict[str, str]:
 
 class ParentalControlsService:
     def __init__(
-        self, session: Session, provider: ParentalControlsProviderRepository
+        self,
+        session: Session,
+        provider: ParentalControlsProviderRepository,
+        account_id: uuid.UUID,
     ) -> None:
-        self._repo = ParentalControlsRepository(session)
+        # The DB repository is scoped to the caller's household, so every
+        # per-DID read and write below is tenant-isolated (WS1).
+        self._repo = ParentalControlsRepository(session, account_id)
         self._provider = provider
         self._session = session
 

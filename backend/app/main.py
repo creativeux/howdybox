@@ -10,7 +10,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from app.config import settings
 from app.middleware import CSRFHeaderMiddleware
-from app.models.wizard import AccountNotConnectedError
+from app.models.wizard import AccountNotConnectedError, PhoneNotOwnedError
 from app.rate_limit import limiter
 from app.routers import (
     account,
@@ -48,6 +48,15 @@ async def account_not_connected_handler(
         status_code=403,
         content={"detail": ("VoIP.ms account not connected. Complete setup first.")},
     )
+
+
+@app.exception_handler(PhoneNotOwnedError)
+async def phone_not_owned_handler(
+    request: object, exc: PhoneNotOwnedError
+) -> JSONResponse:
+    # 404, not 403: a 403 would confirm the identifier exists in another
+    # tenant. The identifier itself is never echoed.
+    return JSONResponse(status_code=404, content={"detail": "Phone not found"})
 
 
 app.add_middleware(

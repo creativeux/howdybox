@@ -86,3 +86,24 @@ async def test_close_delegates_to_client():
     repo, client = _repo()
     await repo.close()
     client.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_list_lines_derives_sub_account_from_routing():
+    repo, client = _repo()
+    client.get_dids_info = AsyncMock(
+        return_value=VoipMsDIDsInfoResponse(
+            status="success",
+            dids=[
+                VoipMsDIDInfo(
+                    did="7205551234", description="Kitchen", routing="account:1_kid"
+                ),
+                VoipMsDIDInfo(did="7205555678", description="Fax", routing="tc:9"),
+            ],
+        )
+    )
+    result = await repo.list_lines()
+    assert [(d.did, d.description, d.sub_account) for d in result] == [
+        ("7205551234", "Kitchen", "1_kid"),
+        ("7205555678", "Fax", ""),
+    ]
