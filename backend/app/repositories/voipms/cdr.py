@@ -14,7 +14,12 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from app.clients.voipms import VoipMsClient, VoipMsError
+from app.clients.voipms import (
+    VoipMsClient,
+    VoipMsError,
+    is_provider_connection_lost,
+    is_provider_timeout,
+)
 from app.duration import format_duration
 from app.models.cdr import (
     CallDirection,
@@ -115,8 +120,10 @@ def _classify_error(exc: BaseException) -> CallLookupError | None:
     Returns ``None`` for non-provider errors, which should propagate unchanged
     (and surface as a generic 500 at the router).
     """
-    if isinstance(exc, httpx.TimeoutException):
+    if is_provider_timeout(exc):
         return CallLookupError("timeout")
+    if is_provider_connection_lost(exc):
+        return CallLookupError("unreachable")
     if isinstance(exc, VoipMsError):
         return CallLookupError("upstream")
     if isinstance(exc, httpx.HTTPError):

@@ -9,12 +9,14 @@ translation. Commands raise ``ProviderLookupError`` on generic provider failure;
 """
 
 import logging
+import re
 from typing import NoReturn
 
-from app.clients.voipms import VoipMsClient, VoipMsError
+from app.clients.voipms import VoipMsClient, VoipMsError, VoipMsIndeterminateError
 from app.models.diagnostics import (
     VoipMsRegistrationStatusResponse,
     VoipMsServerInfo,
+    VoipMsSubAccount,
 )
 from app.models.voipms_wizard import (
     VoipMsAvailableDID,
@@ -24,11 +26,13 @@ from app.models.voipms_wizard import (
 from app.models.wizard import (
     AvailableNumber,
     DIDNotAvailableError,
+    DIDOrderResult,
     E911AddressType,
     E911NotActivatableError,
     InvalidCredentialsError,
     IpNotWhitelistedError,
     LocationOption,
+    ProvisionedDID,
     RateCenterOption,
     RegistrationStatusResponse,
     ServerOption,
@@ -36,11 +40,27 @@ from app.models.wizard import (
     SubAccountUsernameTakenError,
 )
 from app.repositories.protocols import (
+    NumberOrderUnconfirmedError,
     ProviderLookupError,
+    ProviderWriteUnconfirmedError,
     WizardProviderRepository,
     classify_provider_error,
 )
+from app.repositories.voipms.routing import extract_sub_account_from_routing
+from app.repositories.voipms.write_reliability import (
+    create_confirmed,
+    read_back_or_unconfirmed,
+    require_snapshot,
+    retry_once_if_indeterminate,
+    snapshot_ids,
+)
 from app.utils.phone import format_phone_number
+
+# getDIDsInfo statuses meaning "no such DID on this account" (a definite
+# absence, as opposed to a failed read).
+_DID_ABSENT_STATUSES = frozenset({"no_did", "invalid_did"})
+# getSubAccounts status meaning "no sub-accounts on this account".
+_SUB_ACCOUNT_ABSENT_STATUSES = frozenset({"no_account"})
 
 
 class VoipMsWizardProviderRepository(WizardProviderRepository):
@@ -156,7 +176,10 @@ class VoipMsWizardProviderRepository(WizardProviderRepository):
         dialtime: int,
         cnam: int,
         billing_type: int,
-    ) -> None:
+    ) -> DIDOrderResult:
+        # Never retried: a second orderDID spends money. An indeterminate
+        # answer (the live API has returned an empty body on an order that
+        # did buy the number) is resolved by reading provider state.
         try:
             await self._client.order_did(
                 did=did,
@@ -166,27 +189,110 @@ class VoipMsWizardProviderRepository(WizardProviderRepository):
                 cnam=cnam,
                 billing_type=billing_type,
             )
+        except VoipMsIndeterminateError as exc:
+            logger.warning(
+                "VoIP.ms orderDID outcome indeterminate (%s); reading back",
+                exc.reason,
+            )
+            found = await self.find_did(did)
+            if found is None:
+                raise NumberOrderUnconfirmedError() from exc
+            return DIDOrderResult(read_back=found)
         except VoipMsError as exc:
             if "not_available" in exc.status:
                 raise DIDNotAvailableError() from exc
             _translate(exc)
         except Exception as exc:
             _translate(exc)
+        return DIDOrderResult()
+
+    async def find_did(self, did: str) -> ProvisionedDID | None:
+        return await read_back_or_unconfirmed(
+            "orderDID", lambda: self._read_did(did), NumberOrderUnconfirmedError
+        )
+
+    async def _read_did(self, did: str) -> ProvisionedDID | None:
+        try:
+            resp = await self._client.get_dids_info(did=did)
+        except VoipMsError as exc:
+            if exc.status in _DID_ABSENT_STATUSES:
+                return None
+            raise
+        for info in resp.dids:
+            if _same_number(info.did, did):
+                return ProvisionedDID(
+                    did=did,
+                    routed_sub_account=extract_sub_account_from_routing(info.routing),
+                )
+        return None
 
     async def create_sub_account(self, **params: str) -> SubAccountCreateResult:
-        try:
+        username = params.get("username", "")
+        # A sub-account with this name may already exist (the create would
+        # then be rejected as used_username). Only a sub-account that is new
+        # since before the create can be ours: adopting a pre-existing one
+        # would let the wizard reset another live line's SIP password.
+        before = await snapshot_ids("createSubAccount", self._sub_account_ids)
+
+        async def create() -> SubAccountCreateResult:
             result = await self._client.create_sub_account(**params)
+            return SubAccountCreateResult(id=result.id, account=result.account)
+
+        try:
+            return await create_confirmed(
+                "createSubAccount",
+                create,
+                lambda: self._read_sub_account(username, require_snapshot(before)),
+            )
         except VoipMsError as exc:
             if "used_username" in exc.status:
                 raise SubAccountUsernameTakenError() from exc
             _translate(exc)
+        except ProviderWriteUnconfirmedError:
+            raise
         except Exception as exc:
             _translate(exc)
-        return SubAccountCreateResult(id=result.id, account=result.account)
+
+    async def _list_sub_accounts(self) -> list[VoipMsSubAccount]:
+        try:
+            resp = await self._client.get_sub_accounts()
+        except VoipMsError as exc:
+            if exc.status in _SUB_ACCOUNT_ABSENT_STATUSES:
+                return []
+            raise
+        return list(resp.accounts)
+
+    async def _sub_account_ids(self) -> set[str]:
+        return {a.id for a in await self._list_sub_accounts() if a.id}
+
+    async def _read_sub_account(
+        self, username: str, before: frozenset[str]
+    ) -> SubAccountCreateResult | None:
+        # The create takes the bare username; the provider names the
+        # sub-account "<main account>_<username>", which the repository does
+        # not know — so list and match on the suffix, among sub-accounts that
+        # did not exist before the create.
+        if not username:
+            return None
+        matches = [
+            a
+            for a in await self._list_sub_accounts()
+            if a.id
+            and a.id not in before
+            and (a.account == username or a.account.endswith(f"_{username}"))
+        ]
+        if len(matches) != 1:
+            # Absent — or ambiguous, which is never resolved by guessing.
+            if len(matches) > 1:
+                raise ProviderWriteUnconfirmedError()
+            return None
+        return SubAccountCreateResult(id=matches[0].id, account=matches[0].account)
 
     async def configure_sub_account(self, **params: str) -> None:
         try:
-            await self._client.set_sub_account(**params)
+            await retry_once_if_indeterminate(
+                "setSubAccount", lambda: self._client.set_sub_account(**params)
+            )
         except Exception as exc:
             _translate(exc)
 
@@ -204,7 +310,10 @@ class VoipMsWizardProviderRepository(WizardProviderRepository):
 
     async def delete_sub_account(self, sub_account_id: str) -> None:
         try:
-            await self._client.del_sub_account(id=sub_account_id)
+            await retry_once_if_indeterminate(
+                "delSubAccount",
+                lambda: self._client.del_sub_account(id=sub_account_id),
+            )
         except Exception as exc:
             _translate(exc)
 
@@ -261,6 +370,12 @@ class VoipMsWizardProviderRepository(WizardProviderRepository):
 
 
 logger = logging.getLogger(__name__)
+
+
+def _same_number(a: str, b: str) -> bool:
+    """Compare two DIDs ignoring formatting and a leading country code."""
+    da, db = re.sub(r"\D", "", a), re.sub(r"\D", "", b)
+    return da[-10:] == db[-10:] if len(da) >= 10 and len(db) >= 10 else da == db
 
 
 def _translate(exc: BaseException) -> NoReturn:

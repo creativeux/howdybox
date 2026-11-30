@@ -38,6 +38,35 @@ Pre-work (done): `5c12933` sqlmodel pinned `<0.0.45`; `e049b5c` spec committed.
 
 ## WS7 — Provider write reliability
 
+- [x] Transport: `VoipMsIndeterminateError` (reason: timeout, connection lost,
+      empty body, non-JSON body, HTTP 5xx) raised by `VoipMsClient._call`;
+      4xx and non-success JSON stay `VoipMsError`; pre-send connect/pool
+      failures unchanged
+- [x] Timeout classification keeps working for an indeterminate timeout
+      (`classify_provider_error`, CDR classifier, snapshot retry + friendly
+      error, snapshot SSE router)
+- [x] `ProviderWriteUnconfirmedError` (provider-agnostic, `protocols.py`) →
+      app-level 503 with a generic detail
+- [x] Shared VoIP.ms write helpers: confirm-by-read-back create (one retry
+      after an absent read-back) and retry-once for idempotent writes
+- [x] `orderDID`: never retried; indeterminate → `getDIDsInfo did=` read-back
+      → confirmed / `ProviderWriteUnconfirmedError`; read-back failure →
+      unconfirmed
+- [x] `createSubAccount`, `setCallerIDFiltering` (create),
+      `setTimeCondition` (create): read-back adoption, one retry, then error
+- [x] Idempotent writes retried once (`setDIDRouting`, `setSubAccount`,
+      deletes) in the wizard, parental-controls and remediation repositories
+- [x] Wizard: unconfirmed order records a pending marker (step stays put);
+      re-submission reads back before ordering; a read-back-confirmed number
+      is adopted only when no other HowdyBox account holds the DID
+      (otherwise `DIDNotAvailableError`), then persisted immediately
+- [x] Tests: transport classification; orderDID present/absent/resubmit;
+      create adoption for sub-account, filter, TC; cross-household DID
+- [x] Quality gate green; README trace `## Implementation — WS7`
+- [x] Review fixes: pre-create id snapshot (sub-account, time condition);
+      connection-lost keeps read-side "unreachable"; purchase-specific 503 and
+      `adopted_earlier_order`; tests; README "Review fixes"
+
 ## WS2 — App factory + extension protocol
 
 ## WS8a — Provider adapter composition
@@ -49,6 +78,14 @@ Pre-work (done): `5c12933` sqlmodel pinned `<0.0.45`; `e049b5c` spec committed.
 - [ ] Keep `GET /api/v1/account/dids` listing the household's **own** DIDs
       under shared tenancy (scoped `getDIDsInfo client=`): WS1's line adoption
       creates `phone` rows for every unclaimed DID the listing returns
+- [ ] WS7 read-back scope check: in `WizardService._assert_did_adoptable`
+      (the single hook), when scoped also require the read-back DID's
+      provider assignment (`ProvisionedDID.routed_sub_account`) to be the
+      sub-account this wizard session created; otherwise
+      `DIDNotAvailableError`. Scope the WS7 create read-backs too
+      (`getSubAccounts`/`getCallerIDFiltering`/`getTimeConditions` with the
+      client parameter) so a same-named object of another household is never
+      adopted
 
 ## WS4 — Edition config + frontend seam
 

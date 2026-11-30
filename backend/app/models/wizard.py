@@ -226,6 +226,10 @@ class PurchaseNumberResponse(BaseModel):
     monthly_cost: str
     billing_type: BillingType
     phone_id: str
+    # True when an earlier order in this wizard session, whose confirmation
+    # was lost, turned out to have bought its number: that number was recorded
+    # (and is the ``did`` above) instead of buying the one just requested.
+    adopted_earlier_order: bool = False
 
 
 class ServerOption(BaseModel):
@@ -361,6 +365,29 @@ class SubAccountCreateResult(BaseModel):
 
     id: str
     account: str
+
+
+class ProvisionedDID(BaseModel):
+    """A number found on the provider account by reading provider state.
+
+    ``routed_sub_account`` is the sub-account the number routes to directly
+    (``None`` when it routes elsewhere, e.g. a time condition) — the input the
+    shared-tenancy scope check needs.
+    """
+
+    did: str
+    routed_sub_account: str | None = None
+
+
+class DIDOrderResult(BaseModel):
+    """Outcome of a number order that did not fail.
+
+    ``read_back`` is ``None`` when the provider acknowledged the order; it is
+    set when the acknowledgement was lost and the purchase was confirmed by
+    reading provider state, so the service must check it may adopt the number.
+    """
+
+    read_back: ProvisionedDID | None = None
 
 
 class E911ProvisioningError(Exception):

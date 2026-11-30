@@ -15,13 +15,20 @@ import re
 from typing import NoReturn
 
 from app.clients.voipms import VoipMsClient, VoipMsError
-from app.models.diagnostics import VoipMsCallerIDFilter
+from app.models.diagnostics import VoipMsCallerIDFilter, VoipMsTimeCondition
 from app.models.parental_controls import VoicemailOption
 from app.repositories.protocols import (
     ParentalControlsProviderRepository,
     ProviderLookupError,
+    ProviderWriteUnconfirmedError,
     SubAccountConfig,
     classify_provider_error,
+)
+from app.repositories.voipms.write_reliability import (
+    create_confirmed,
+    require_snapshot,
+    retry_once_if_indeterminate,
+    snapshot_ids,
 )
 
 logger = logging.getLogger(__name__)
@@ -36,6 +43,36 @@ def _match_key(value: str) -> str:
     ``13035550199`` and ``3035550199`` compare equal)."""
     digits = re.sub(r"\D", "", value)
     return digits[-10:] if len(digits) >= 10 else digits
+
+
+# VoIP.ms truncates time-condition names to this many characters.
+_TC_NAME_MAX_LEN = 15
+
+
+def _same_value(a: str, b: str) -> bool:
+    """Compare provider field values, treating numerals numerically (the
+    provider may echo ``"08"`` back as ``"8"``)."""
+    a, b = a.strip(), b.strip()
+    if a.isdigit() and b.isdigit():
+        return int(a) == int(b)
+    return a == b
+
+
+def _tc_matches(tc: VoipMsTimeCondition, wanted: dict[str, str]) -> bool:
+    """Whether ``tc`` is the time condition a create with ``wanted`` makes.
+
+    Matched on name *and* every value sent, so a stale same-named condition
+    (e.g. left by another environment sharing the account) is never adopted
+    in place of one whose create did not apply.
+    """
+    name = wanted["name"]
+    if tc.name not in (name, name[:_TC_NAME_MAX_LEN]):
+        return False
+    return all(
+        _same_value(getattr(tc, field), value)
+        for field, value in wanted.items()
+        if field != "name"
+    )
 
 
 class VoipMsParentalControlsRepository(ParentalControlsProviderRepository):
@@ -89,7 +126,10 @@ class VoipMsParentalControlsRepository(ParentalControlsProviderRepository):
 
     async def apply_did_routing(self, did: str, routing: str) -> None:
         try:
-            await self._client.set_did_routing(did=did, routing=routing)
+            await retry_once_if_indeterminate(
+                "setDIDRouting",
+                lambda: self._client.set_did_routing(did=did, routing=routing),
+            )
         except Exception as exc:
             _translate(exc)
 
@@ -99,7 +139,9 @@ class VoipMsParentalControlsRepository(ParentalControlsProviderRepository):
         params = {k: str(v) for k, v in config.items() if k not in _EXCLUDED_SUB_FIELDS}
         params["lock_international"] = "1" if lock else "0"
         try:
-            await self._client.set_sub_account(**params)
+            await retry_once_if_indeterminate(
+                "setSubAccount", lambda: self._client.set_sub_account(**params)
+            )
         except Exception as exc:
             _translate(exc)
 
@@ -123,10 +165,18 @@ class VoipMsParentalControlsRepository(ParentalControlsProviderRepository):
     async def set_caller_id_filter(
         self, *, callerid: str, did: str, routing: str, note: str
     ) -> str:
-        try:
+        async def create() -> str:
             result = await self._client.set_caller_id_filtering(
                 callerid=callerid, did=did, routing=routing, note=note
             )
+            return result.filtering
+
+        async def read_back() -> str | None:
+            found = await self._find_filter(callerid, did)
+            return found.filtering if found is not None else None
+
+        try:
+            return await create_confirmed("setCallerIDFiltering", create, read_back)
         except VoipMsError as exc:
             # ``used_filter`` means VoIP.ms already has a CallerID filter for this
             # number on this DID — e.g. created in another environment that
@@ -151,9 +201,10 @@ class VoipMsParentalControlsRepository(ParentalControlsProviderRepository):
                         )
                     return existing.filtering
             _translate(exc)
+        except ProviderWriteUnconfirmedError:
+            raise
         except Exception as exc:
             _translate(exc)
-        return result.filtering
 
     async def _existing_filter(
         self, callerid: str, did: str
@@ -163,13 +214,20 @@ class VoipMsParentalControlsRepository(ParentalControlsProviderRepository):
         caller surfaces the original ``used_filter`` error rather than a new
         one."""
         try:
-            resp = await self._client.get_caller_id_filtering(did=did)
+            return await self._find_filter(callerid, did)
         except Exception:
             logger.warning(
                 "Could not list CallerID filters to reconcile used_filter",
                 exc_info=True,
             )
             return None
+
+    async def _find_filter(
+        self, callerid: str, did: str
+    ) -> VoipMsCallerIDFilter | None:
+        """The CallerID filter for ``callerid`` on ``did`` (``None`` if absent).
+        A lookup failure propagates."""
+        resp = await self._client.get_caller_id_filtering(did=did)
         for f in resp.filtering:
             if _match_key(f.callerid) == _match_key(callerid) and _match_key(
                 f.did
@@ -179,7 +237,10 @@ class VoipMsParentalControlsRepository(ParentalControlsProviderRepository):
 
     async def delete_caller_id_filter(self, filtering_id: str) -> None:
         try:
-            await self._client.del_caller_id_filtering(filtering_id)
+            await retry_once_if_indeterminate(
+                "delCallerIDFiltering",
+                lambda: self._client.del_caller_id_filtering(filtering_id),
+            )
         except Exception as exc:
             _translate(exc)
 
@@ -196,26 +257,57 @@ class VoipMsParentalControlsRepository(ParentalControlsProviderRepository):
         weekdaystart: str,
         weekdayend: str,
     ) -> str:
+        wanted = {
+            "name": name,
+            "routing_match": routing_match,
+            "routing_nomatch": routing_nomatch,
+            "starthour": starthour,
+            "startminute": startminute,
+            "endhour": endhour,
+            "endminute": endminute,
+            "weekdaystart": weekdaystart,
+            "weekdayend": weekdayend,
+        }
+
+        # An identical time condition may already exist (left by another
+        # environment sharing the account, which may delete it later): only
+        # one that is new since before the create can be ours.
+        before = await snapshot_ids("setTimeCondition", self._time_condition_ids)
+
+        async def create() -> str:
+            result = await self._client.set_time_condition(**wanted)
+            return result.timecondition
+
+        async def read_back() -> str | None:
+            existing = require_snapshot(before)
+            resp = await self._client.get_time_conditions()
+            matches = [
+                tc
+                for tc in resp.timeconditions
+                if tc.timecondition not in existing and _tc_matches(tc, wanted)
+            ]
+            if len(matches) > 1:
+                # Ambiguous: never adopt on a guess.
+                raise ProviderWriteUnconfirmedError()
+            return matches[0].timecondition if matches else None
+
         try:
-            result = await self._client.set_time_condition(
-                name=name,
-                routing_match=routing_match,
-                routing_nomatch=routing_nomatch,
-                starthour=starthour,
-                startminute=startminute,
-                endhour=endhour,
-                endminute=endminute,
-                weekdaystart=weekdaystart,
-                weekdayend=weekdayend,
-            )
+            return await create_confirmed("setTimeCondition", create, read_back)
+        except ProviderWriteUnconfirmedError:
+            raise
         except Exception as exc:
             _translate(exc)
-        return result.timecondition
+
+    async def _time_condition_ids(self) -> set[str]:
+        resp = await self._client.get_time_conditions()
+        return {tc.timecondition for tc in resp.timeconditions if tc.timecondition}
 
     async def delete_time_condition(self, tc_id: str) -> None:
         # The client already treats an already-deleted TC as success.
         try:
-            await self._client.del_time_condition(tc_id)
+            await retry_once_if_indeterminate(
+                "delTimeCondition", lambda: self._client.del_time_condition(tc_id)
+            )
         except Exception as exc:
             _translate(exc)
 

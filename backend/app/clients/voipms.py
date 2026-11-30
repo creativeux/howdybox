@@ -1,4 +1,5 @@
 import logging
+from enum import StrEnum
 from typing import Any
 
 import httpx
@@ -54,6 +55,51 @@ class VoipMsError(Exception):
         super().__init__(f"VoIP.ms API error: {status} {message}".strip())
 
 
+class IndeterminateReason(StrEnum):
+    """Why the outcome of a sent request is unknown."""
+
+    TIMEOUT = "timeout"
+    CONNECTION_LOST = "connection_lost"
+    EMPTY_BODY = "empty_body"
+    INVALID_BODY = "invalid_body"
+    SERVER_ERROR = "server_error"
+
+
+class VoipMsIndeterminateError(VoipMsError):
+    """The request was sent; whether it applied is unknown.
+
+    Raised for a timeout or connection loss after the request was sent, an
+    empty or non-JSON body, and HTTP 5xx. Subclasses ``VoipMsError`` so every
+    existing failure path still catches it; writes that create or buy
+    something resolve it by reading provider state (see the repositories).
+    """
+
+    def __init__(self, reason: IndeterminateReason, status: str, message: str):
+        self.reason = reason
+        super().__init__(status=status, message=message)
+
+
+def is_provider_connection_lost(exc: BaseException) -> bool:
+    """True for a request whose connection dropped after it was sent. Reads
+    keep reporting this as a network failure ("unreachable"), as they did
+    before the transport classified it as indeterminate."""
+    return (
+        isinstance(exc, VoipMsIndeterminateError)
+        and exc.reason == IndeterminateReason.CONNECTION_LOST
+    )
+
+
+def is_provider_timeout(exc: BaseException) -> bool:
+    """True for a provider request that timed out, whether raised raw by httpx
+    or classified by the transport as an indeterminate timeout."""
+    if isinstance(exc, httpx.TimeoutException):
+        return True
+    return (
+        isinstance(exc, VoipMsIndeterminateError)
+        and exc.reason == IndeterminateReason.TIMEOUT
+    )
+
+
 class VoipMsClient:
     def __init__(
         self,
@@ -71,7 +117,23 @@ class VoipMsClient:
             "method": method,
             **params,
         }
-        response = await self._http.get(BASE_URL, params=params_with_auth)
+        try:
+            response = await self._http.get(BASE_URL, params=params_with_auth)
+        except (httpx.ConnectTimeout, httpx.PoolTimeout):
+            # Never sent: a definite failure, unchanged (classified downstream).
+            raise
+        except (httpx.ReadTimeout, httpx.WriteTimeout):
+            raise VoipMsIndeterminateError(
+                IndeterminateReason.TIMEOUT,
+                status="timeout",
+                message="VoIP.ms request timed out",
+            ) from None
+        except (httpx.ReadError, httpx.WriteError, httpx.RemoteProtocolError):
+            raise VoipMsIndeterminateError(
+                IndeterminateReason.CONNECTION_LOST,
+                status="connection_lost",
+                message="Connection to VoIP.ms lost",
+            ) from None
         try:
             response.raise_for_status()
         except httpx.HTTPStatusError as exc:
@@ -79,11 +141,36 @@ class VoipMsClient:
             # api_username/api_password in the query string. Convert it to a
             # credential-free domain error at the source so nothing downstream
             # logs the URL. `from None` drops the chained httpx exception.
-            raise VoipMsError(
-                status="http_error",
-                message=f"VoIP.ms returned HTTP {exc.response.status_code}",
+            code = exc.response.status_code
+            message = f"VoIP.ms returned HTTP {code}"
+            if code >= 500:
+                # An edge 5xx can front a write that did apply.
+                raise VoipMsIndeterminateError(
+                    IndeterminateReason.SERVER_ERROR,
+                    status="http_error",
+                    message=message,
+                ) from None
+            raise VoipMsError(status="http_error", message=message) from None
+        if not response.content.strip():
+            raise VoipMsIndeterminateError(
+                IndeterminateReason.EMPTY_BODY,
+                status="invalid_response",
+                message="VoIP.ms returned an empty response",
+            )
+        try:
+            data = response.json()
+        except ValueError:
+            raise VoipMsIndeterminateError(
+                IndeterminateReason.INVALID_BODY,
+                status="invalid_response",
+                message="VoIP.ms returned a non-JSON response",
             ) from None
-        data = response.json()
+        if not isinstance(data, dict):
+            raise VoipMsIndeterminateError(
+                IndeterminateReason.INVALID_BODY,
+                status="invalid_response",
+                message="VoIP.ms returned an unexpected response",
+            )
         if data.get("status") != "success":
             # VoIP.ms may return error details in message, description, or both
             parts = [

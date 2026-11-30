@@ -217,6 +217,54 @@ class TestCaptureSnapshot:
         mock_service.close.assert_awaited_once()
 
     @patch("app.routers.diagnostics.SnapshotService")
+    def test_sse_indeterminate_timeout_reports_timeout(self, mock_cls, client):
+        from app.clients.voipms import IndeterminateReason, VoipMsIndeterminateError
+
+        async def failing_capture(
+            account=None,
+            did=None,
+            user_id=None,
+            account_id=None,
+        ):
+            raise VoipMsIndeterminateError(
+                IndeterminateReason.TIMEOUT, status="timeout", message=""
+            )
+            yield  # noqa: RUF028
+
+        mock_service = AsyncMock()
+        mock_service.capture = failing_capture
+        mock_cls.return_value = mock_service
+
+        body = client.get("/api/diagnostics/snapshot").text
+        assert "Phone service timed out" in body
+
+    @patch("app.routers.diagnostics.SnapshotService")
+    def test_sse_connection_lost_reports_unreachable(self, mock_cls, client):
+        # WS7: a dropped connection after send is indeterminate for writes,
+        # but the read-side message stays the network one.
+        from app.clients.voipms import IndeterminateReason, VoipMsIndeterminateError
+
+        async def failing_capture(
+            account=None,
+            did=None,
+            user_id=None,
+            account_id=None,
+        ):
+            raise VoipMsIndeterminateError(
+                IndeterminateReason.CONNECTION_LOST,
+                status="connection_lost",
+                message="",
+            )
+            yield  # noqa: RUF028
+
+        mock_service = AsyncMock()
+        mock_service.capture = failing_capture
+        mock_cls.return_value = mock_service
+
+        body = client.get("/api/diagnostics/snapshot").text
+        assert "Unable to reach phone service" in body
+
+    @patch("app.routers.diagnostics.SnapshotService")
     def test_sse_http_error(self, mock_cls, client):
         async def failing_capture(
             account=None,

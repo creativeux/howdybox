@@ -14,6 +14,7 @@ from app.repositories.protocols import (
     RemediationRepository,
     classify_provider_error,
 )
+from app.repositories.voipms.write_reliability import retry_once_if_indeterminate
 
 # Fields from getSubAccounts that are read-only or not accepted by
 # setSubAccount. Everything else is passed through unchanged.
@@ -58,7 +59,9 @@ class VoipMsRemediationRepository(RemediationRepository):
         params["max_expiry"] = target
 
         try:
-            await self._client.set_sub_account(**params)
+            await retry_once_if_indeterminate(
+                "setSubAccount", lambda: self._client.set_sub_account(**params)
+            )
             verify = await self._client.get_sub_accounts(
                 account=config.get("account", "")
             )

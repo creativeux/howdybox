@@ -228,6 +228,27 @@ async def test_capture_retries_read_on_timeout(db_session):
 
 
 @pytest.mark.asyncio
+async def test_capture_retries_read_on_indeterminate_timeout(db_session):
+    """WS7: the transport now reports a post-send timeout as an indeterminate
+    VoipMsError; reads are still retried on it exactly as on a raw timeout."""
+    from app.clients.voipms import IndeterminateReason, VoipMsIndeterminateError
+
+    mock_client = _mock_client()
+    mock_client.get_disas.side_effect = [
+        VoipMsIndeterminateError(
+            IndeterminateReason.TIMEOUT, status="timeout", message=""
+        ),
+        VoipMsDISAsResponse(status="no_disa"),
+    ]
+    service = SnapshotService(db_session, mock_client)
+
+    events = [event async for event in service.capture(account="test_sub")]
+
+    assert "disas" not in events[-1].collection_errors
+    assert mock_client.get_disas.call_count == 2
+
+
+@pytest.mark.asyncio
 async def test_capture_surfaces_error_after_retries_exhausted(db_session):
     """A read that always times out is retried to the limit, then flagged."""
     mock_client = _mock_client()

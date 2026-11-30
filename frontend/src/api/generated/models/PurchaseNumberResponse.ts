@@ -12,4 +12,5 @@ export interface PurchaseNumberResponse {
   monthly_cost: string;
   billing_type: BillingType;
   phone_id: string;
+  adopted_earlier_order?: boolean;
 }

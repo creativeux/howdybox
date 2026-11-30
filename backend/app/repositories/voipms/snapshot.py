@@ -15,6 +15,11 @@ from typing import Any
 
 import httpx
 
+from app.clients.voipms import (
+    IndeterminateReason,
+    VoipMsIndeterminateError,
+    is_provider_timeout,
+)
 from app.models.cdr import VoipMsCDRResponse
 from app.models.diagnostics import (
     VoipMsBalanceAdvancedResponse,
@@ -632,8 +637,15 @@ _PC_ANOMALY_CHECKS = [
 
 def _friendly_error(exc: BaseException) -> str:
     """Turn raw exceptions into user-friendly collection error messages."""
-    if isinstance(exc, httpx.TimeoutException):
+    if is_provider_timeout(exc):
         return "Request timed out while contacting phone service"
+    if isinstance(exc, VoipMsIndeterminateError):
+        # Never surface raw exception text for transport-level outcomes.
+        if exc.reason == IndeterminateReason.CONNECTION_LOST:
+            return "Network error while contacting phone service"
+        if exc.reason == IndeterminateReason.SERVER_ERROR:
+            return "Phone service returned a server error"
+        return "Phone service returned an unreadable response"
     if isinstance(exc, (httpx.ConnectError, OSError)):
         return "Could not connect to phone service"
     if isinstance(exc, httpx.HTTPStatusError):

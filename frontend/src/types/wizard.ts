@@ -77,6 +77,9 @@ export interface PurchaseNumberResponse {
   monthly_cost: string;
   billing_type: BillingType;
   phone_id: string;
+  /** True when an earlier unconfirmed order's number was recorded instead of
+   * the number just requested; `did` is the adopted number. */
+  adopted_earlier_order?: boolean;
 }
 
 export interface ServerOption {

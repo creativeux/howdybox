@@ -9,7 +9,11 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import Session
 
-from app.clients.voipms import VoipMsError
+from app.clients.voipms import (
+    VoipMsError,
+    is_provider_connection_lost,
+    is_provider_timeout,
+)
 from app.db import get_session
 from app.dependencies import (
     get_current_account_id,
@@ -104,21 +108,22 @@ async def capture_snapshot(
                     yield (f"event: complete\ndata: {event.model_dump_json()}\n\n")
         except asyncio.CancelledError:
             raise
-        except VoipMsError as exc:
-            logger.error("Snapshot capture failed: %s", exc, exc_info=True)
-            error_data = json.dumps({"detail": "Phone service returned an error"})
-            yield f"event: error\ndata: {error_data}\n\n"
-        except httpx.TimeoutException as exc:
-            logger.error("Snapshot capture timed out: %s", exc, exc_info=True)
-            error_data = json.dumps({"detail": "Phone service timed out"})
-            yield f"event: error\ndata: {error_data}\n\n"
-        except httpx.HTTPError as exc:
-            logger.error("Snapshot capture connection failure: %s", exc, exc_info=True)
-            error_data = json.dumps({"detail": "Unable to reach phone service"})
-            yield f"event: error\ndata: {error_data}\n\n"
         except Exception as exc:
-            logger.error("Snapshot capture failed: %s", exc, exc_info=True)
-            error_data = json.dumps({"detail": "Unable to complete diagnostic"})
+            if is_provider_timeout(exc):
+                logger.error("Snapshot capture timed out: %s", exc, exc_info=True)
+                detail = "Phone service timed out"
+            elif isinstance(exc, VoipMsError) and not is_provider_connection_lost(exc):
+                logger.error("Snapshot capture failed: %s", exc, exc_info=True)
+                detail = "Phone service returned an error"
+            elif isinstance(exc, httpx.HTTPError) or is_provider_connection_lost(exc):
+                logger.error(
+                    "Snapshot capture connection failure: %s", exc, exc_info=True
+                )
+                detail = "Unable to reach phone service"
+            else:
+                logger.error("Snapshot capture failed: %s", exc, exc_info=True)
+                detail = "Unable to complete diagnostic"
+            error_data = json.dumps({"detail": detail})
             yield f"event: error\ndata: {error_data}\n\n"
         finally:
             await service.close()

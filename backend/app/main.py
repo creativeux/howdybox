@@ -12,6 +12,10 @@ from app.config import settings
 from app.middleware import CSRFHeaderMiddleware
 from app.models.wizard import AccountNotConnectedError, PhoneNotOwnedError
 from app.rate_limit import limiter
+from app.repositories.protocols import (
+    NumberOrderUnconfirmedError,
+    ProviderWriteUnconfirmedError,
+)
 from app.routers import (
     account,
     auth,
@@ -57,6 +61,38 @@ async def phone_not_owned_handler(
     # 404, not 403: a 403 would confirm the identifier exists in another
     # tenant. The identifier itself is never echoed.
     return JSONResponse(status_code=404, content={"detail": "Phone not found"})
+
+
+@app.exception_handler(NumberOrderUnconfirmedError)
+async def number_order_unconfirmed_handler(
+    request: object, exc: NumberOrderUnconfirmedError
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=503,
+        content={
+            "detail": (
+                "We couldn't confirm your number purchase. Try again — we'll "
+                "check first and won't buy it twice."
+            )
+        },
+    )
+
+
+@app.exception_handler(ProviderWriteUnconfirmedError)
+async def provider_write_unconfirmed_handler(
+    request: object, exc: ProviderWriteUnconfirmedError
+) -> JSONResponse:
+    # The provider was sent the change but did not confirm it, and reading its
+    # state could not settle the outcome. Nothing was recorded; re-submitting
+    # is safe (a number order reads provider state again before ordering).
+    return JSONResponse(
+        status_code=503,
+        content={
+            "detail": (
+                "The phone service did not confirm the change. Please try again."
+            )
+        },
+    )
 
 
 app.add_middleware(

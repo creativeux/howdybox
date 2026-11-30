@@ -19,6 +19,7 @@ from app.models.wizard import (
     AvailableNumbersResponse,
     BillingType,
     ConfigureE911Request,
+    DIDNotAvailableError,
     E911AddressTypesResponse,
     E911ConfigResponse,
     E911NotActivatableError,
@@ -30,6 +31,7 @@ from app.models.wizard import (
     NoActiveSessionError,
     Phone,
     PhoneStatus,
+    ProvisionedDID,
     PurchaseNumberResponse,
     RateCentersResponse,
     RegistrationStatusResponse,
@@ -47,11 +49,15 @@ from app.models.wizard import (
     get_steps,
 )
 from app.repositories.phone import PhoneRepository
-from app.repositories.protocols import ProviderLookupError, WizardProviderRepository
+from app.repositories.protocols import (
+    ProviderLookupError,
+    ProviderWriteUnconfirmedError,
+    WizardProviderRepository,
+)
 from app.repositories.provider_account import ProviderAccountRepository
 from app.repositories.voipms.credentials import VoipMsCredentials
 from app.repositories.voipms.wizard import VoipMsWizardProviderRepository
-from app.repositories.wizard import WizardRepository
+from app.repositories.wizard import PENDING_DID_ORDER_KEY, WizardRepository
 from app.utils.phone import format_phone_number
 
 logger = logging.getLogger(__name__)
@@ -441,38 +447,91 @@ class WizardService:
                 "Sub-account must be created before purchasing a number."
             )
 
-        # Check balance
-        balance = await provider.get_balance()
-        try:
-            balance_dec = Decimal(balance)
-        except InvalidOperation as exc:
-            logger.warning("Could not parse balance %r", balance)
-            raise InsufficientBalanceError(balance, "1.00") from exc
-        if balance_dec < Decimal("1.00"):
-            raise InsufficientBalanceError(balance, "1.00")
+        # A previous order in this session was sent but never confirmed:
+        # resolve it by reading provider state before ever ordering again
+        # (a second order spends money).
+        read_back: ProvisionedDID | None = None
+        adopted_earlier_order = False
+        pending = (ws.step_data or {}).get(PENDING_DID_ORDER_KEY)
+        if isinstance(pending, dict) and pending.get("did"):
+            pending_did = str(pending["did"])
+            read_back = await provider.find_did(pending_did)
+            if read_back is not None:
+                if pending_did != did:
+                    # The earlier order did buy its number: record that one
+                    # rather than buy a second, and say so in the response.
+                    logger.warning(
+                        "Unconfirmed earlier order was bought; adopting it "
+                        "instead of the newly requested number"
+                    )
+                    adopted_earlier_order = True
+                did = pending_did
+            else:
+                self._wizard_repo.set_pending_did_order(ws.id, None)
 
-        # Order DID — route to sub-account (raises DIDNotAvailableError if taken)
-        bt_code = 1 if billing_type == BillingType.PER_MINUTE else 2
-        await provider.order_did(
-            did=did,
-            routing=f"account:{sub_account_name}",
-            pop=sub_data.get("server_pop", ""),
-            dialtime=60,
-            cnam=0,
-            billing_type=bt_code,
-        )
+        if read_back is None:
+            # Check balance
+            balance = await provider.get_balance()
+            try:
+                balance_dec = Decimal(balance)
+            except InvalidOperation as exc:
+                logger.warning("Could not parse balance %r", balance)
+                raise InsufficientBalanceError(balance, "1.00") from exc
+            if balance_dec < Decimal("1.00"):
+                raise InsufficientBalanceError(balance, "1.00")
+
+            # Order DID — route to sub-account (raises DIDNotAvailableError if
+            # taken). Never retried; an unconfirmed outcome is remembered so a
+            # re-submission reads back first.
+            bt_code = 1 if billing_type == BillingType.PER_MINUTE else 2
+            try:
+                order = await provider.order_did(
+                    did=did,
+                    routing=f"account:{sub_account_name}",
+                    pop=sub_data.get("server_pop", ""),
+                    dialtime=60,
+                    cnam=0,
+                    billing_type=bt_code,
+                )
+            except ProviderWriteUnconfirmedError:
+                self._wizard_repo.set_pending_did_order(ws.id, did)
+                self._session.commit()
+                raise
+            read_back = order.read_back
+
+        if read_back is not None:
+            # Confirmed by reading provider state, not by the order's answer:
+            # adopt only a number that is this household's.
+            try:
+                self._assert_did_adoptable(account_id, read_back, sub_account_name)
+            except DIDNotAvailableError:
+                self._wizard_repo.set_pending_did_order(ws.id, None)
+                self._session.commit()
+                raise
 
         # DID purchased — persist immediately so state is recoverable
         # even if subsequent operations fail
         pa = self._provider_account_repo.get(account_id, Provider.VOIPMS)
         monthly_cost = "0.85"  # default per-minute
-        phone = self._phone_repo.create(
-            account_id=account_id,
-            did=did,
-            billing_type=billing_type,
-            friendly_name=friendly_name,
-            provider_account_id=pa.id if pa else None,
-        )
+        phone = self._phone_repo.get_by_did(did, account_id)
+        if phone is None:
+            phone = self._phone_repo.create(
+                account_id=account_id,
+                did=did,
+                billing_type=billing_type,
+                friendly_name=friendly_name,
+                provider_account_id=pa.id if pa else None,
+            )
+        else:
+            # Already recorded for this household (e.g. adopted from the line
+            # listing while the order was unconfirmed): complete that row.
+            self._phone_repo.update(
+                phone.id,
+                billing_type=billing_type,
+                friendly_name=friendly_name or phone.friendly_name,
+                provider_account_id=pa.id if pa else phone.provider_account_id,
+            )
+        self._wizard_repo.set_pending_did_order(ws.id, None)
         self._phone_repo.update(
             phone.id,
             sub_account_id=sub_data.get("sub_account_id", ""),
@@ -483,15 +542,16 @@ class WizardService:
             pop_server=sub_data.get("pop_server", ""),
         )
         self._wizard_repo.update_phone_id(ws.id, phone.id)
+        purchase_data: dict[str, object] = {
+            "completed_at": datetime.now(UTC).isoformat(),
+            "did": did,
+            "monthly_cost": monthly_cost,
+            "billing_type": billing_type.value,
+        }
+        if adopted_earlier_order:
+            purchase_data["adopted_earlier_order"] = True
         self._wizard_repo.advance_step(
-            ws.id,
-            WizardStep.DID_PURCHASE,
-            step_data={
-                "completed_at": datetime.now(UTC).isoformat(),
-                "did": did,
-                "monthly_cost": monthly_cost,
-                "billing_type": billing_type.value,
-            },
+            ws.id, WizardStep.DID_PURCHASE, step_data=purchase_data
         )
         next_step = self._next_step(ws)
         ws = self._wizard_repo.set_current_step(ws.id, next_step)
@@ -533,7 +593,31 @@ class WizardService:
             monthly_cost=monthly_cost,
             billing_type=billing_type,
             phone_id=str(phone.id),
+            adopted_earlier_order=adopted_earlier_order,
         )
+
+    def _assert_did_adoptable(
+        self,
+        account_id: uuid.UUID,
+        read_back: ProvisionedDID,
+        session_sub_account: str,
+    ) -> None:
+        """Gate adopting a number confirmed only by reading provider state.
+
+        Presence alone is not proof of purchase: on a shared provider account
+        the read-back finds a number owned by *any* household. Adopt only when
+        no other HowdyBox account holds the DID; otherwise it is the existing
+        "taken" path, never adoption.
+        """
+        owners = self._phone_repo.owners_by_did([read_back.did]).get(
+            read_back.did, set()
+        )
+        if owners - {account_id}:
+            raise DIDNotAvailableError()
+        # WS6 (shared tenancy): when scoped, additionally require
+        # read_back.routed_sub_account == session_sub_account — the number's
+        # provider assignment must be the sub-account this wizard session
+        # created. Dedicated tenancy (the only mode today) has no such check.
 
     # --- Step 5: Sub-Account ---
 

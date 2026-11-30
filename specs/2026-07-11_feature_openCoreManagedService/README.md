@@ -573,3 +573,190 @@ would show in the picker but 404 everywhere, with no wizard path to adopt it
 (PM) — such DIDs are now adopted on listing, and another account's DIDs are
 hidden; (3) both recorded in spec WS1 edge cases. Fixes checked by the
 orchestrator: gate green, 818 passed.
+
+## Implementation — WS7
+
+Provider write reliability (spec "WS7"; requirements gap 7, success
+criterion 8). Uncommitted on `feat/open-core-managed-service`, on top of WS1
+(`2a1ba80`). No live provider calls; all tests fake the provider.
+
+**Added**
+- `backend/app/repositories/voipms/write_reliability.py` — the policy
+  helpers: `create_confirmed` (create → indeterminate → read back → adopt, or
+  one retry if absent, then `ProviderWriteUnconfirmedError`),
+  `retry_once_if_indeterminate` (idempotent writes), `read_back_or_unconfirmed`
+- `backend/tests/test_provider_write_reliability.py` (34 tests)
+
+**Modified**
+- `clients/voipms.py`: `VoipMsIndeterminateError(VoipMsError)` with an
+  `IndeterminateReason` (`StrEnum`) for post-send timeout, connection lost,
+  empty body, non-JSON body, HTTP 5xx; `is_provider_timeout()`. 4xx and
+  non-success JSON remain `VoipMsError`. Messages stay credential-free
+  (`from None`).
+- `repositories/protocols.py`: `ProviderWriteUnconfirmedError` (provider-
+  agnostic, not a `ProviderLookupError`); `WizardProviderRepository.order_did`
+  returns `DIDOrderResult`; new `find_did`. `classify_provider_error` treats an
+  indeterminate timeout as `"timeout"`.
+- `models/wizard.py`: `ProvisionedDID`, `DIDOrderResult`.
+- `repositories/voipms/wizard.py`: `orderDID` never retried; indeterminate →
+  `getDIDsInfo did=` read-back; `createSubAccount` read-back via
+  `getSubAccounts`; `setSubAccount`/`delSubAccount` retried once.
+- `repositories/voipms/parental_controls.py`: `setCallerIDFiltering` and
+  `setTimeCondition` creates confirmed by read-back; `setDIDRouting`,
+  `setSubAccount`, filter/TC deletes retried once.
+  `repositories/voipms/remediation.py`: `setSubAccount` retried once.
+- `repositories/wizard.py`: `set_pending_did_order` (`step_data` key
+  `pending_did_order`).
+- `services/wizard.py` (`purchase_number`, `_assert_did_adoptable`): see
+  below. `main.py`: app-level 503 handler.
+- Timeout classification kept for the new error: `repositories/voipms/cdr.py`,
+  `repositories/voipms/snapshot.py`, `services/snapshot.py` (read retry),
+  `routers/diagnostics.py` (snapshot SSE).
+- `tasks.md` (WS7 checklist; WS6 line for the scoped read-back check).
+
+**Tests**: 818 passed before → 854 after (+36: 34 in the new file, plus one
+each in `test_snapshot_service.py` and `test_snapshot_router.py` for the
+reclassified timeout). ruff check/format clean. Frontend untouched: the 503
+carries a `detail` string, which the number step already shows.
+
+**Existing tests changed**: none. Two existing files got one new test each;
+no existing test body or assertion was edited.
+
+**Judgement calls / deviations**
+1. *Pre-send failures unchanged.* `ConnectTimeout`/`PoolTimeout`/`ConnectError`
+   still propagate as raw httpx errors (the request never left), so their
+   existing classification ("timeout"/"unreachable") is unchanged. Only
+   post-send `ReadTimeout`/`WriteTimeout`, `ReadError`/`WriteError`/
+   `RemoteProtocolError` become indeterminate.
+2. *5xx keeps `status="http_error"`* (and the same message) so callers and
+   tests keyed on it are unaffected; the indeterminacy is the subclass +
+   `reason`.
+3. *Pending-order marker.* "Re-submission performs the read-back first"
+   needs to know an order was unconfirmed, so the session's `step_data`
+   records `pending_did_order` on `ProviderWriteUnconfirmedError` (committed
+   before re-raising). The next submission reads back the **pending** number
+   before the balance check and before ordering; if it is present it is
+   adopted even when the user now asked for a different number (a bought
+   number is always recorded; buying a second would spend money). If absent
+   the marker is cleared and the normal order runs.
+4. *Cross-household gate on every read-back confirmation* (late or
+   immediate): adopt only if no `phone` row for the DID exists under another
+   `account_id`; otherwise `DIDNotAvailableError` (existing 409 "taken" path)
+   and the marker is cleared. The WS6 scoped check (assignment = this
+   session's sub-account) is a single commented hook in
+   `WizardService._assert_did_adoptable`; tracked under WS6 in `tasks.md`.
+   `ProvisionedDID.routed_sub_account` already carries the input it needs.
+5. *Existing own row reused.* If this household already has a `phone` row for
+   the DID (e.g. WS1 line-listing adoption ran while the order was
+   unconfirmed) the purchase completes that row instead of duplicating it.
+6. *Read-back "absent" is only a definite answer*: success without the DID,
+   or `no_did`/`invalid_did` (`getDIDsInfo`), `no_account` (`getSubAccounts`),
+   `no_filter`/`no_timecondition` (already handled by the client). Any other
+   read failure is "unknown" → `ProviderWriteUnconfirmedError` → 503.
+7. *Sub-account read-back lists all sub-accounts and matches the
+   `<main>_<username>` suffix* rather than `getSubAccounts account=<username>`
+   as the spec table says: the create takes the bare username and the
+   repository does not know the main-account prefix, so a filtered call with
+   the bare name could miss a real create and cause a duplicate. Two matches
+   → unconfirmed (never guess). WS6 must scope this read-back.
+8. *Time-condition read-back matches name **and** every value sent*
+   (routing, hours/minutes compared numerically, weekdays), not name alone,
+   so a stale same-named condition (e.g. from another environment sharing the
+   account) is never adopted in place of a create that did not apply; more
+   than one match → unconfirmed. Names compare against the provider's
+   15-character truncation.
+9. *Indeterminate on an idempotent write's retry* propagates as before (a
+   `VoipMsError`, translated to the existing 502/504 paths), not as the 503.
+   Known limitation: if a delete's first attempt applied, the retry may get a
+   definite "not found" status (only `delTimeCondition` is already tolerant);
+   that surfaces as the existing upstream error. Not observed in the spike;
+   left for a follow-up if it appears.
+10. `createVoicemail` (a create not in the spec table) and `e911Provision`
+    are not retried or read back; their indeterminate outcomes surface
+    through the existing error paths. Cancel at the number step is unchanged;
+    a number bought by an unconfirmed order that is then cancelled is picked
+    up by WS1's line-listing adoption.
+
+### Review fixes (Architect / PM / QA)
+
+1. **No adoption of a pre-existing object (Architect).** `createSubAccount`
+   and `setTimeCondition` now list their ids *before* the create
+   (`write_reliability.snapshot_ids`) and adopt only a read-back match whose
+   id is new since then. Previously a lost `used_username` rejection could
+   adopt another live line's sub-account and the wizard's follow-up
+   `setSubAccount` would have reset its SIP password. If the pre-create
+   listing fails, the create still runs, but an indeterminate outcome is
+   never adopted (`ProviderWriteUnconfirmedError`, no retry). Time
+   conditions get the same rule: an identical condition left by another
+   environment sharing the account could be deleted by that environment
+   later. Cost: one extra listing call per sub-account/time-condition
+   create. **Filters are left as they were.** Adopting a pre-existing
+   filter for the same caller ID on the same DID is exactly what the
+   existing `used_filter` reconciliation already does when that rejection
+   arrives (non-destructive reuse, the filter is not modified). A filter is
+   keyed to a DID that this household owns (WS1), so another household
+   cannot hold one.
+2. **Tests (QA):** a same-named pre-existing sub-account is not adopted
+   (falls through to `used_username` → new name, `setSubAccount` never
+   called; alone → unconfirmed); a failed pre-create listing never adopts;
+   an identical pre-existing time condition is not adopted (the retry
+   creates a new one); a definite 4xx on each of the three creates triggers
+   no read-back.
+3. **Read-side classification restored (QA).** A dropped connection after
+   send (`IndeterminateReason.CONNECTION_LOST`) is still indeterminate for
+   writes. Reads classify it as before WS7: `"unreachable"`
+   (`classify_provider_error`, the CDR classifier), the snapshot SSE
+   message "Unable to reach phone service", and the snapshot collection
+   error "Network error while contacting phone service". Snapshot
+   `_friendly_error` never returns raw exception text for indeterminate
+   outcomes (5xx → "Phone service returned a server error", empty/non-JSON
+   body → "Phone service returned an unreadable response"). Plain
+   `VoipMsError` keeps its previous text.
+4. **Purchase-specific signalling (PM).**
+   - New `NumberOrderUnconfirmedError(ProviderWriteUnconfirmedError)`,
+     raised by `order_did` and `find_did`, maps to a 503 that says "We
+     couldn't confirm your number purchase. Try again — we'll check first
+     and won't buy it twice." Other unconfirmed writes keep the generic
+     503.
+   - `PurchaseNumberResponse.adopted_earlier_order` (default `false`) is
+     true when a re-submission recorded the earlier order's number instead
+     of the one just picked. `did`/`display_number` are then the adopted
+     number, and `step_data.did_purchase.adopted_earlier_order` records it.
+     The key is only added when true, so the normal path's step data is
+     unchanged.
+   - Frontend: the number step never shows the purchase result. It
+     invalidates the wizard status and moves on, and later steps read the
+     number from server state (`step_data.did_purchase.did`, the phone
+     row), which already holds the adopted number. So the only frontend
+     change is the type: `src/api/generated/models/PurchaseNumberResponse.ts`
+     (regenerated with orval from the current OpenAPI spec; the rest of the
+     generated client was already in sync) and `src/types/wizard.ts`. An
+     on-screen notice for adoption is a possible follow-up.
+5. **Documented, non-blocking.**
+   - `create_confirmed` retries once after an empty read-back. If the
+     provider's listing lags a create that did apply, the retry can create a
+     duplicate. For time conditions that is an unreferenced orphan (routing
+     uses the adopted/returned id). For sub-accounts the retry would most
+     likely be rejected as `used_username` → the service picks a new name,
+     leaving an orphan sub-account. Both need manual cleanup and were not
+     observed in the spike.
+   - A delete retried after an indeterminate first attempt that did apply
+     may get a definite "not found". Only `delTimeCondition` tolerates that
+     today; the others surface the existing upstream error.
+
+**Tests after review fixes**: backend 854 → 873 passed (+19; 18 in
+`test_provider_write_reliability.py`, now 52 tests, and one in
+`test_snapshot_router.py`). Frontend gate run: prettier, eslint and `tsc -b`
+clean; vitest 260 passed (40 files). No existing test changed.
+
+### Persona review — WS7 code (2026-11-30)
+
+Architect, QA, PM: all **approved with required changes**, fixed before
+commit: (1) an indeterminate sub-account create could adopt a pre-existing
+same-named sub-account and reset its SIP password — adoption now requires an
+id that is new since a pre-create listing (also for time conditions);
+(2) tests for that and for definite 4xx skipping read-back; (3) read-side
+connection-lost classification restored ("unreachable", no raw exception
+text); (4) purchase-specific 503 message and an `adopted_earlier_order` flag.
+Verified `orderDID` is never retried on any path (call-count tests). Gate
+green: backend 873 passed, frontend 260 passed.

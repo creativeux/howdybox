@@ -5,6 +5,9 @@ from sqlmodel import Session, select
 
 from app.models.wizard import WizardPath, WizardSession, WizardStep
 
+# step_data key holding a number order whose outcome was never confirmed.
+PENDING_DID_ORDER_KEY = "pending_did_order"
+
 
 class WizardRepository:
     def __init__(self, session: Session):
@@ -63,6 +66,22 @@ class WizardRepository:
         self._session.add(wizard_session)
         self._session.flush()
         return wizard_session
+
+    def set_pending_did_order(self, session_id: uuid.UUID, did: str | None) -> None:
+        """Record (or clear, with ``None``) a number order whose outcome is
+        unconfirmed, so the next purchase attempt reads provider state before
+        ordering again."""
+        stmt = select(WizardSession).where(WizardSession.id == session_id)
+        wizard_session = self._session.exec(stmt).one()
+        current_data = dict(wizard_session.step_data or {})
+        if did is None:
+            current_data.pop(PENDING_DID_ORDER_KEY, None)
+        else:
+            current_data[PENDING_DID_ORDER_KEY] = {"did": did}
+        wizard_session.step_data = current_data
+        wizard_session.updated_at = datetime.now(UTC)
+        self._session.add(wizard_session)
+        self._session.flush()
 
     def update_phone_id(self, session_id: uuid.UUID, phone_id: uuid.UUID) -> None:
         stmt = select(WizardSession).where(WizardSession.id == session_id)
