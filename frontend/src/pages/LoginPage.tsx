@@ -10,6 +10,8 @@ const ERROR_MESSAGES: Record<string, string> = {
   email_taken:
     "An account with this email already exists. Try signing in instead.",
   missing_code: "Authentication failed. Please try again.",
+  email_unverified:
+    "Your Google account's email address isn't verified. Verify it with Google, then try again.",
   registration_closed:
     "Sign-up is by invitation only. Ask a household member to invite the email address you sign in with, then try again.",
 };

@@ -362,3 +362,12 @@ a contract or wording changed.
 
 The resync commit and the `fulfill_pending_invitation` removal stay as
 disclosed above.
+
+## PR #46 review fixes (2026-11-30)
+
+An independent review of PR #46 (verdict: merge) found one should-fix and two nits, all fixed:
+
+- **Google sign-in requires a verified address.** The callback now refuses a Google sign-in unless `userinfo.email_verified` is literally `true`, redirecting to `/login?error=email_unverified` before `oauth_login` runs (no sign-in, auto-link or invitation fulfilment). Under `invitation_only` an invitation is the only way in, so an unverified copy of an invited address must not claim it. This predates the PR. CD-021 now records that Facebook's login reports no equivalent flag. Tests: `test_google_unverified_email_is_refused_before_sign_in` (false, missing, non-boolean); the Login page message.
+- **`_registration_allowed`** drops its unused `new_user_id` parameter; the docstring explains the before-insert / after-insert split.
+- **`decline_invitation`** compares normalized addresses, as `accept_invitation` does (`test_decline_matches_email_like_accept`).
+

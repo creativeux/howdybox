@@ -284,6 +284,7 @@ class TestOAuthCallback:
         mock_client.authorize_access_token = AsyncMock(
             return_value={
                 "userinfo": {
+                    "email_verified": True,
                     "email": "alice@example.com",
                     "name": "Alice",
                     "picture": "https://img/a.png",
@@ -334,6 +335,7 @@ class TestOAuthCallback:
         mock_client.authorize_access_token = AsyncMock(
             return_value={
                 "userinfo": {
+                    "email_verified": True,
                     "email": "taken@example.com",
                     "name": "Taken",
                     "sub": "g-789",
@@ -349,6 +351,29 @@ class TestOAuthCallback:
         resp = client.get("/auth/callback/google", follow_redirects=False)
         assert resp.status_code == 307
         assert "error=email_taken" in resp.headers["location"]
+
+    @pytest.mark.parametrize("verified", [False, None, "true"])
+    @patch("app.routers.auth.AuthService")
+    @patch("app.routers.auth.oauth")
+    def test_google_unverified_email_is_refused_before_sign_in(
+        self, mock_oauth, mock_auth_cls, verified
+    ):
+        # Only a Google-verified address proves control of the address; an
+        # unverified one must never reach oauth_login (sign-in, auto-link or
+        # invitation fulfilment). Anything but a literal True is refused.
+        userinfo = {"email": "invited@example.com", "name": "I", "sub": "g-9"}
+        if verified is not None:
+            userinfo["email_verified"] = verified
+        mock_client = AsyncMock()
+        mock_client.authorize_access_token = AsyncMock(
+            return_value={"userinfo": userinfo}
+        )
+        mock_oauth.create_client.return_value = mock_client
+
+        resp = client.get("/auth/callback/google", follow_redirects=False)
+        assert resp.status_code in (302, 307)
+        assert "error=email_unverified" in resp.headers["location"]
+        mock_auth_cls.return_value.oauth_login.assert_not_called()
 
     def test_callback_unsupported_provider(self):
         resp = client.get("/auth/callback/twitter", follow_redirects=False)
@@ -742,7 +767,12 @@ class TestInvitationOnlyEndToEnd:
         oauth_client = AsyncMock()
         oauth_client.authorize_access_token = AsyncMock(
             return_value={
-                "userinfo": {"email": "invited@example.com", "name": "I", "sub": "g"}
+                "userinfo": {
+                    "email": "invited@example.com",
+                    "email_verified": True,
+                    "name": "I",
+                    "sub": "g",
+                }
             }
         )
         with patch("app.routers.auth.oauth") as mock_oauth:

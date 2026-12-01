@@ -103,4 +103,14 @@ describe("LoginPage", () => {
     );
     expect(message.textContent).not.toMatch(/check your email/i);
   });
+
+  it("explains an email_unverified redirect", async () => {
+    stubConfig(config(true));
+    renderLogin("/login?error=email_unverified");
+    expect(
+      await screen.findByText(
+        "Your Google account's email address isn't verified. Verify it with Google, then try again.",
+      ),
+    ).toBeTruthy();
+  });
 });

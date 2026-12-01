@@ -279,7 +279,7 @@ class AccountService:
             raise InvitationNotFoundError()
 
         user = self._user_repo.get_by_id(user_id)
-        if not user or user.email != invitation.email:
+        if not user or normalize_email(user.email) != normalize_email(invitation.email):
             raise InvitationNotFoundError()
 
         self._repo.cancel_invitation(invitation)

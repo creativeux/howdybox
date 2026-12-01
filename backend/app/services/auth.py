@@ -70,15 +70,14 @@ class AuthService:
 
     # --- Registration policy ---
 
-    def _registration_allowed(
-        self, email: str, *, new_user_id: uuid.UUID | None = None
-    ) -> bool:
-        """True when the policy is OPEN, or no user other than ``new_user_id``
-        exists (bootstrap), or a pending invitation exists for the normalized
-        email."""
+    def _registration_allowed(self, email: str) -> bool:
+        """True when the policy is OPEN, or no user exists yet (bootstrap), or
+        a pending invitation exists for the normalized email. Runs before the
+        new user is inserted; the choke point in ``_link_user_to_account``
+        applies the after-insert form (``has_any_user(excluding=user_id)``)."""
         if settings.registration_policy == RegistrationPolicy.OPEN:
             return True
-        if not self.repo.has_any_user(excluding=new_user_id):
+        if not self.repo.has_any_user():
             return True
         invitation = self._account_repo.get_pending_invitation_by_email(
             normalize_email(email)

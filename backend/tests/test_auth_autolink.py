@@ -191,7 +191,14 @@ class TestOAuthCallbackRegistrationPolicy:
 
         oauth_client = AsyncMock()
         oauth_client.authorize_access_token = AsyncMock(
-            return_value={"userinfo": {"email": email, "name": "N", "sub": sub}}
+            return_value={
+                "userinfo": {
+                    "email_verified": True,
+                    "email": email,
+                    "name": "N",
+                    "sub": sub,
+                }
+            }
         )
         with patch("app.routers.auth.oauth") as mock_oauth:
             mock_oauth.create_client.return_value = oauth_client

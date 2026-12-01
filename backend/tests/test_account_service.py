@@ -342,6 +342,29 @@ class TestAcceptDeclineInvitation:
         assert membership is not None
         assert membership.account_id != account_with_owner.id
 
+    def test_decline_matches_email_like_accept(
+        self, svc, account_with_owner, owner, db_session
+    ):
+        # Decline compares normalized addresses, the same rule accept uses.
+        other = User(email="Other@Example.com", name="Other")
+        db_session.add(other)
+        db_session.flush()
+        svc.create_account_for_user(other.id, "Other House")
+        svc.invite_member(account_with_owner.id, owner.id, "other@example.com")
+        inv = AccountRepository(db_session).get_pending_invitation_by_email(
+            "other@example.com"
+        )
+        assert inv is not None
+
+        svc.decline_invitation(inv.id, other.id)
+
+        assert (
+            AccountRepository(db_session).get_pending_invitation_by_email(
+                "other@example.com"
+            )
+            is None
+        )
+
     def test_accept_wrong_user_raises(self, svc, account_with_owner, owner, db_session):
         other = User(email="other@example.com", name="Other")
         db_session.add(other)

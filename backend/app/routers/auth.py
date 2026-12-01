@@ -85,6 +85,13 @@ async def callback(
     try:
         if oauth_provider == OAuthProvider.GOOGLE:
             userinfo = token.get("userinfo", {})
+            # Only a Google-verified address proves the person controls it.
+            # Unverified addresses are refused outright: otherwise they could
+            # claim an invitation (or an auto-link) sent to someone else.
+            if userinfo.get("email") and userinfo.get("email_verified") is not True:
+                return RedirectResponse(
+                    f"{settings.frontend_url}/login?error=email_unverified"
+                )
             email = userinfo.get("email")
             name = userinfo.get("name", "")
             avatar_url = userinfo.get("picture", "")
