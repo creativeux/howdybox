@@ -29,8 +29,16 @@ class AccountRepository:
         self._session.flush()
         return account
 
-    def get_account(self, account_id: uuid.UUID) -> Account | None:
-        return self._session.get(Account, account_id)
+    def get_account(
+        self, account_id: uuid.UUID, *, for_update: bool = False
+    ) -> Account | None:
+        """The household, or ``None``. ``for_update=True`` locks its row
+        (``SELECT ... FOR UPDATE``) until the transaction ends, serialising
+        writers for the same household. SQLite ignores the lock."""
+        if not for_update:
+            return self._session.get(Account, account_id)
+        stmt = select(Account).where(Account.id == account_id).with_for_update()
+        return self._session.exec(stmt).first()
 
     def delete_account(self, account_id: uuid.UUID) -> None:
         """Delete an account. Only call when no members remain."""

@@ -9,12 +9,9 @@ from sqlmodel import Session, select
 
 from app.encryption import decrypt, encrypt
 from app.models.account import Account, HouseholdNotFoundError
-from app.models.provider import ProviderAccount
+from app.models.provider import ProviderAccount, ProviderConnectionConflictError
 from app.providers.base import ProviderAccessUnavailableError
-from app.services.provider_connection import (
-    ProviderConnectionConflictError,
-    ProviderConnectionService,
-)
+from app.services.provider_connection import ProviderConnectionService
 from tests.onboarding_db import fernet_key, fk_engine
 
 PAYLOAD = '{"kind":"delegated","resolver":"test","scope":{"client_id":"555"}}'
@@ -212,3 +209,52 @@ class TestPreconditions:
         caplog.set_level(logging.DEBUG)
         svc.store_external_connection(household.id, "voipms", PAYLOAD)
         _assert_no_payload(caplog.text)
+
+
+class TestHouseholdLock:
+    """Concurrent calls for one household serialise on its row lock. SQLite
+    ignores FOR UPDATE, so the race itself can only be shown on PostgreSQL;
+    here we pin that the lock is requested before the read, and that the
+    statement carries FOR UPDATE on PostgreSQL."""
+
+    def test_household_is_locked_before_connections_are_read(
+        self, session, svc, household
+    ):
+        from app.repositories.account import AccountRepository
+        from app.repositories.provider_account import ProviderAccountRepository
+
+        calls: list[str] = []
+        real_get = AccountRepository.get_account
+        real_list = ProviderAccountRepository.list_for_account
+
+        def get_account(self, account_id, *, for_update=False):
+            calls.append(f"get_account(for_update={for_update})")
+            return real_get(self, account_id, for_update=for_update)
+
+        def list_for_account(self, account_id, provider):
+            calls.append("list_for_account")
+            return real_list(self, account_id, provider)
+
+        with (
+            patch.object(AccountRepository, "get_account", get_account),
+            patch.object(
+                ProviderAccountRepository, "list_for_account", list_for_account
+            ),
+        ):
+            svc.store_external_connection(household.id, "voipms", PAYLOAD)
+        assert calls == ["get_account(for_update=True)", "list_for_account"]
+
+    def test_locking_query_is_select_for_update(self, session, household):
+        from sqlalchemy.dialects import postgresql
+
+        from app.repositories.account import AccountRepository
+
+        with patch.object(session, "exec", wraps=session.exec) as spy:
+            found = AccountRepository(session).get_account(
+                household.id, for_update=True
+            )
+        assert found is not None and found.id == household.id
+        stmt = spy.call_args.args[0]
+        sql = str(stmt.compile(dialect=postgresql.dialect()))
+        assert "FOR UPDATE" in sql
+        assert "FROM account" in sql

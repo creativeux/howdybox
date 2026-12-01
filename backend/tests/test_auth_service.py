@@ -711,3 +711,57 @@ class TestRegistrationBootstrap:
     def test_registration_open_reports_policy(self, fk_session):
         _create_user(fk_session, "someone@example.com")
         assert AuthService(fk_session).registration_open() is True
+
+
+class TestRegisterMemberPasswordAuthDisabled:
+    def test_raises_before_any_write(self, fk_session, household, monkeypatch):
+        from app.config import settings
+        from app.models.user import PasswordAuthDisabledError
+
+        monkeypatch.setattr(settings, "password_auth_enabled", False)
+        with pytest.raises(PasswordAuthDisabledError):
+            AuthService(fk_session).register_member(
+                household.id, MEMBER_EMAIL, "pass1234", ""
+            )
+        assert _count(fk_session, User) == 0
+        assert _count(fk_session, AccountMembership) == 0
+        assert _count(fk_session, RefreshToken) == 0
+
+    def test_checked_before_input_and_household(self, fk_session, monkeypatch):
+        from app.config import settings
+        from app.models.user import PasswordAuthDisabledError
+
+        monkeypatch.setattr(settings, "password_auth_enabled", False)
+        with pytest.raises(PasswordAuthDisabledError):
+            AuthService(fk_session).register_member(
+                uuid.uuid4(), "not-an-email", "x", ""
+            )
+
+
+@pytest.mark.parametrize(
+    "status", [InvitationStatus.FULFILLED, InvitationStatus.CANCELLED]
+)
+class TestNonPendingInvitationsDoNotOpenRegistration:
+    """Only PENDING invitations count. (There is no ``expired`` status:
+    invitations do not expire in core.)"""
+
+    def _seed(self, session, status) -> None:
+        _seed_household_with_invite(session, "new@example.com")
+        invitation = session.exec(select(AccountInvitation)).one()
+        invitation.status = status
+        session.add(invitation)
+        session.commit()
+
+    def test_password(self, invitation_only, fk_session, status):
+        self._seed(fk_session, status)
+        with pytest.raises(RegistrationClosedError):
+            AuthService(fk_session).register_with_refresh(
+                "new@example.com", "pass1234", ""
+            )
+
+    def test_oauth(self, invitation_only, fk_session, status):
+        self._seed(fk_session, status)
+        with pytest.raises(RegistrationClosedError):
+            _oauth(AuthService(fk_session), "new@example.com")
+        fk_session.rollback()
+        assert _count(fk_session, User) == 1

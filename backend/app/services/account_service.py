@@ -50,7 +50,10 @@ class AccountService:
 
         The one way core creates a household. ``name`` is stripped and must
         then be 1-100 characters, else ``ValueError``. Core never cleans up an
-        empty household: whoever created it owns its lifecycle.
+        empty household: whoever created it owns its lifecycle. An extension
+        then passes the new household's id (its own authorised context) to
+        ``register_member`` / ``store_external_connection`` — never an
+        ``account_id`` taken from request input.
         """
         name = name.strip()
         if not name or len(name) > HOUSEHOLD_NAME_MAX_LENGTH:

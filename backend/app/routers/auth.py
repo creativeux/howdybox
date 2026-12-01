@@ -162,7 +162,13 @@ def register(
             body.email, body.password, body.name
         )
     except RegistrationClosedError as exc:
-        raise HTTPException(403, detail="Registration is by invitation only") from exc
+        raise HTTPException(
+            403,
+            detail=(
+                "Sign-up is by invitation only. "
+                "Use the email address you were invited with."
+            ),
+        ) from exc
     except EmailAlreadyRegisteredError as exc:
         raise HTTPException(409, detail="Email already registered") from exc
 

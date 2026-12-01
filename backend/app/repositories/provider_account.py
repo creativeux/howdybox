@@ -69,7 +69,9 @@ class ProviderAccountRepository:
         self._session.flush()
         return pa
 
-    def list(self, account_id: uuid.UUID, provider: str) -> list[ProviderAccount]:
+    def list_for_account(
+        self, account_id: uuid.UUID, provider: str
+    ) -> list[ProviderAccount]:
         """Every row for ``(account_id, provider)``, oldest first.
 
         Use this, not ``get``, when more than one row would be an error: there

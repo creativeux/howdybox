@@ -19,26 +19,12 @@ from sqlmodel import Session
 
 from app.encryption import decrypt, encrypt
 from app.models.account import HouseholdNotFoundError
-from app.models.provider import ProviderAccount
+from app.models.provider import ProviderAccount, ProviderConnectionConflictError
 from app.providers.registry import get_adapter
 from app.repositories.account import AccountRepository
 from app.repositories.provider_account import ProviderAccountRepository
 
 logger = logging.getLogger(__name__)
-
-
-class ProviderConnectionConflictError(Exception):
-    """A different connection is already stored for (account_id, provider).
-
-    Carries the household id and provider slug only — never a payload."""
-
-    def __init__(self, account_id: uuid.UUID, provider: str) -> None:
-        self.account_id = account_id
-        self.provider = provider
-        super().__init__(
-            f"A different {provider!r} connection is already stored for "
-            f"household {account_id}"
-        )
 
 
 class ProviderConnectionService:
@@ -63,6 +49,9 @@ class ProviderConnectionService:
         nothing. Any other existing row(s) for the pair raise
         ProviderConnectionConflictError; nothing is overwritten.
 
+        Concurrency: the household row is locked (``SELECT ... FOR UPDATE``)
+        before the read, so concurrent calls for one household serialise.
+
         Take ``account_id`` from your own authorised context (the household
         you just created, or the authenticated member's household), never from
         request input.
@@ -73,10 +62,14 @@ class ProviderConnectionService:
         """
         get_adapter(provider)
 
-        if self._account_repo.get_account(account_id) is None:
+        # Lock the household row before reading its connections: concurrent
+        # calls for the same household serialise here, so two equal calls
+        # cannot both see "no row" and insert twice (no unique constraint on
+        # (account_id, provider)). Held until the caller's transaction ends.
+        if self._account_repo.get_account(account_id, for_update=True) is None:
             raise HouseholdNotFoundError(account_id)
 
-        existing = self._provider_account_repo.list(account_id, provider)
+        existing = self._provider_account_repo.list_for_account(account_id, provider)
         if not existing:
             row = self._provider_account_repo.create(
                 account_id,

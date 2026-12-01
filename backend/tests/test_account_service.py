@@ -537,3 +537,18 @@ class TestSharedTenancyAccept:
         assert counts[("provider_account", account_with_owner.id)] == 1
         db_session.refresh(wizard)
         assert wizard.is_active is False
+
+
+def test_shared_user_with_no_membership_accepts_as_today(
+    shared_tenancy, svc, account_with_owner, owner, db_session
+):
+    loner = User(email="loner@example.com", name="Loner")
+    db_session.add(loner)
+    db_session.commit()
+    svc.invite_member(account_with_owner.id, owner.id, "loner@example.com")
+    inv = svc.get_incoming_invitations(loner.id)[0].invitation
+    svc.accept_invitation(inv.id, loner.id)
+    membership = AccountRepository(db_session).get_membership_by_user(loner.id)
+    assert membership.account_id == account_with_owner.id
+    db_session.refresh(inv)
+    assert inv.status == InvitationStatus.FULFILLED

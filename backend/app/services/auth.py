@@ -15,6 +15,7 @@ from app.models.user import (
     InvalidCredentialsError,
     InvalidRefreshTokenError,
     OAuthProvider,
+    PasswordAuthDisabledError,
     RegisterRequest,
     RegistrationClosedError,
     RegistrationPolicy,
@@ -109,9 +110,10 @@ class AuthService:
             self._account_repo.create_membership(invitation.account_id, user_id)
             self._account_repo.fulfill_invitation(invitation)
         else:
+            # No invitation on this branch, so only bootstrap can allow it.
             if (
                 settings.registration_policy == RegistrationPolicy.INVITATION_ONLY
-                and not self._registration_allowed(email, new_user_id=user_id)
+                and self.repo.has_any_user(excluding=user_id)
             ):
                 raise RegistrationClosedError()
             self._account_service.create_account_for_user(
@@ -248,13 +250,21 @@ class AuthService:
         refresh token. Flushes; does NOT commit. Not subject to the registration
         policy. Returns (user, raw_refresh_token).
 
-        Raises, in order and before any write: pydantic ``ValidationError``
-        (a ``ValueError``) for an invalid email or a password
-        ``RegisterRequest`` refuses; ``HouseholdNotFoundError``;
-        ``EmailAlreadyRegisteredError``. Reads, fulfils and cancels no
-        invitation. Issue the session with ``app.auth_session
-        .session_response(user.id, raw_refresh_token)`` after committing.
+        Take ``account_id`` from your own authorised context (the household
+        you just created, or one your extension already authorised the
+        person for), never from request input.
+
+        Raises, in order and before any write: ``PasswordAuthDisabledError``
+        when ``PASSWORD_AUTH_ENABLED`` is false (a password user could never
+        sign in); pydantic ``ValidationError`` (a ``ValueError``) for an
+        invalid email or a password ``RegisterRequest`` refuses;
+        ``HouseholdNotFoundError``; ``EmailAlreadyRegisteredError``. Reads,
+        fulfils and cancels no invitation. Issue the session with
+        ``app.auth_session.session_response(user.id, raw_refresh_token)``
+        after committing.
         """
+        if not settings.password_auth_enabled:
+            raise PasswordAuthDisabledError()
         request = _MemberRegistration(email=email, password=password, name=name)
         if self._account_repo.get_account(account_id) is None:
             raise HouseholdNotFoundError(account_id)

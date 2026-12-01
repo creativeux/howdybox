@@ -168,7 +168,15 @@ class RegistrationClosedError(Exception):
     """Sign-up refused: the deployment registers by invitation only."""
 
     def __init__(self) -> None:
-        super().__init__("Registration is by invitation only")
+        super().__init__("Sign-up is by invitation only")
+
+
+class PasswordAuthDisabledError(Exception):
+    """A password user was requested while ``PASSWORD_AUTH_ENABLED`` is
+    false."""
+
+    def __init__(self) -> None:
+        super().__init__("Password authentication is disabled")
 
 
 class InvalidAuthCodeError(Exception):

@@ -605,14 +605,23 @@ class TestRegistrationPolicyRouter:
         _seed(real_db)
         resp = _register("stranger@example.com")
         assert resp.status_code == 403
-        assert resp.json() == {"detail": "Registration is by invitation only"}
+        assert resp.json() == {
+            "detail": (
+                "Sign-up is by invitation only. "
+                "Use the email address you were invited with."
+            )
+        }
         assert "set-cookie" not in resp.headers
         assert _user_count(real_db) == 1
 
     def test_registered_uninvited_gets_403_not_409(self, real_db, policy):
         policy("invitation_only")
         _seed(real_db, extra_user="taken@example.com")
-        assert _register("taken@example.com").status_code == 403
+        before = _user_count(real_db)
+        resp = _register("taken@example.com")
+        assert resp.status_code == 403
+        assert "set-cookie" not in resp.headers
+        assert _user_count(real_db) == before
 
     def test_registered_invited_gets_409(self, real_db, policy):
         policy("invitation_only")
@@ -677,3 +686,68 @@ class TestAuthConfigRegistrationOpen:
         data = client.get("/auth/config").json()
         assert data["password_auth_enabled"] is False
         assert data["registration_open"] is False
+
+
+class TestInvitationOnlyEndToEnd:
+    """Requirements criterion 2: a member invites from the API; the invited
+    address signs up (password or OAuth) under invitation_only and lands in
+    the inviting household."""
+
+    @pytest.fixture
+    def inviter(self, real_db, policy):
+        from app.models.account import Account, AccountMembership
+        from tests.conftest import TEST_ACCOUNT_ID
+        from tests.conftest import TEST_USER_ID as OWNER_ID
+
+        policy("invitation_only")
+        with Session(real_db) as s:
+            s.add(Account(id=TEST_ACCOUNT_ID, name="Inviters"))
+            s.add(User(id=OWNER_ID, email="owner@example.com", name="Owner"))
+            s.flush()
+            s.add(AccountMembership(account_id=TEST_ACCOUNT_ID, user_id=OWNER_ID))
+            s.commit()
+        return TEST_ACCOUNT_ID
+
+    def _invite(self, email: str) -> None:
+        resp = client.post(
+            "/api/account/invitations", json={"email": email}, headers=CSRF_HEADERS
+        )
+        assert resp.status_code in (200, 201), resp.text
+
+    def _account_of(self, engine, email: str):
+        from sqlmodel import select
+
+        from app.models.account import AccountMembership
+
+        with Session(engine) as s:
+            user = s.exec(select(User).where(User.email == email)).one()
+            return (
+                s.exec(
+                    select(AccountMembership).where(
+                        AccountMembership.user_id == user.id
+                    )
+                )
+                .one()
+                .account_id
+            )
+
+    def test_password(self, real_db, inviter):
+        assert _register("stranger@example.com").status_code == 403
+        self._invite("invited@example.com")
+        assert _register("invited@example.com").status_code == 200
+        assert self._account_of(real_db, "invited@example.com") == inviter
+
+    def test_oauth(self, real_db, inviter):
+        self._invite("invited@example.com")
+        oauth_client = AsyncMock()
+        oauth_client.authorize_access_token = AsyncMock(
+            return_value={
+                "userinfo": {"email": "invited@example.com", "name": "I", "sub": "g"}
+            }
+        )
+        with patch("app.routers.auth.oauth") as mock_oauth:
+            mock_oauth.create_client.return_value = oauth_client
+            resp = client.get("/auth/callback/google", follow_redirects=False)
+        assert resp.status_code == 307
+        assert "/auth/callback?code=" in resp.headers["location"]
+        assert self._account_of(real_db, "invited@example.com") == inviter

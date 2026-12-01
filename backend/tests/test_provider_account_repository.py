@@ -77,7 +77,7 @@ def test_update_credentials_raises_when_absent(session):
         _repo(session).update_credentials(ACCOUNT_ID, Provider.VOIPMS, "x")
 
 
-def test_list_returns_every_row_for_the_pair_oldest_first(session):
+def test_list_for_account_returns_every_row_for_the_pair_oldest_first(session):
     repo = _repo(session)
     other = uuid.UUID("00000000-0000-0000-0000-000000000002")
     first = repo.create(ACCOUNT_ID, "voipms", encrypted_credentials="a")
@@ -88,5 +88,8 @@ def test_list_returns_every_row_for_the_pair_oldest_first(session):
     session.flush()
     repo.create(ACCOUNT_ID, "otherprovider", encrypted_credentials="c")
     repo.create(other, "voipms", encrypted_credentials="d")
-    assert [r.id for r in repo.list(ACCOUNT_ID, "voipms")] == [first.id, second.id]
-    assert repo.list(other, "otherprovider") == []
+    assert [r.id for r in repo.list_for_account(ACCOUNT_ID, "voipms")] == [
+        first.id,
+        second.id,
+    ]
+    assert repo.list_for_account(other, "otherprovider") == []
