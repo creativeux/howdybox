@@ -398,9 +398,11 @@ None. This feature does not defer any compliance decisions.
                       ▼
             ┌─────────────────────┐
             │  railway up --ci     │──▶ PRODUCTION
-            │  backend + frontend  │    api.howdybox.com
-            └─────────────────────┘    app.howdybox.com
+            │  backend + frontend  │    api.example.com
+            └─────────────────────┘    app.example.com
 ```
+
+The domains above are placeholders; the project's own production frontend is `app.howdybox.diy`.
 
 ---
 

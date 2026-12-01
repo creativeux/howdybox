@@ -242,8 +242,9 @@ Performed in the Railway dashboard. Documented in `DEPLOY.md`.
 - Backend variables: same structure as staging, but with production `ENCRYPTION_KEY` and `ENVIRONMENT=production`
 - Frontend variables: same structure, referencing production backend
 - Custom domains:
-  - Backend: `api.howdybox.com` → CNAME
-  - Frontend: `app.howdybox.com` → CNAME
+  - Backend: `api.example.com` → CNAME
+  - Frontend: `app.example.com` → CNAME
+  - (Placeholders; the project's own production frontend is `app.howdybox.diy`.)
 
 ### 7f. Create Railway Project Token
 - In Railway dashboard → Project Settings → Tokens
