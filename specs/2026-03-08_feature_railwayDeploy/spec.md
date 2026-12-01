@@ -402,7 +402,7 @@ None. This feature does not defer any compliance decisions.
             └─────────────────────┘    app.example.com
 ```
 
-The domains above are placeholders; the project's own production frontend is `app.howdybox.diy`.
+The domains above are placeholders; the project's own production frontend is `oss.howdybox.diy`.
 
 ---
 

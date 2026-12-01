@@ -244,7 +244,7 @@ Performed in the Railway dashboard. Documented in `DEPLOY.md`.
 - Custom domains:
   - Backend: `api.example.com` → CNAME
   - Frontend: `app.example.com` → CNAME
-  - (Placeholders; the project's own production frontend is `app.howdybox.diy`.)
+  - (Placeholders; the project's own production frontend is `oss.howdybox.diy`.)
 
 ### 7f. Create Railway Project Token
 - In Railway dashboard → Project Settings → Tokens
