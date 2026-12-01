@@ -3,7 +3,9 @@
 **Feature**: `invitationOnboardingSeams`
 **Type**: feature (six generic, default-inert extension seams)
 **Created**: 2026-11-30
-**Status**: Spec drafted, then revised after persona review on 2026-11-30.
+**Status**: Implemented 2026-11-30 on `feat/invitation-onboarding-seams`
+(see "Implementation — 2026-11-30"); spec drafted, then revised after
+persona review on 2026-11-30.
 Standards gate 2026-11-30: PASS after revision (first run blocked on one
 violation, since fixed). References re-checked against `main` at 58f2baf
 after the PR #42 review.
@@ -62,6 +64,9 @@ email verification for invitations.
 - 2026-11-30 — Implementation started on `feat/invitation-onboarding-seams`
   from `main` at 9d5fab0. Checklist in [`tasks.md`](tasks.md); steps follow
   the rollout order (S5, S2 + S3, S6, S1, S4, cross-cutting).
+- 2026-11-30 — Implementation complete: all six seams, cross-cutting tests,
+  standards, parent-spec contracts table, `PROJECT_STATUS.md`. Files and
+  deviations below. Next: `/glados:verify-feature`.
 
 ## Decisions made in drafting (for review)
 
@@ -135,6 +140,73 @@ into `spec.md` and `requirements.md`.
 
 - Created: [`requirements.md`](requirements.md), [`spec.md`](spec.md), this
   `README.md`. Revised all three after persona review.
+
+## Implementation — 2026-11-30
+
+Branch `feat/invitation-onboarding-seams` from `main` at 9d5fab0. Every item
+in [`tasks.md`](tasks.md) is done; the quality gate was green on each commit.
+Spec references were re-checked against `main` before editing and matched,
+except the parent spec's contracts row, which is at line 1555 (not ~1553).
+
+**Empty-household audit (S2), re-run**: unchanged from the spec's table.
+`get_current_account_id` still resolves from the caller's membership;
+`AccountRepository.create_account` is now called only from
+`AccountService.create_household`, and `delete_account` only from
+`accept_invitation`.
+
+### Files
+
+- Backend, new: `app/auth_session.py` (S3), `app/services/provider_connection.py`
+  (S5).
+- Backend, modified: `app/config.py`, `app/models/{account,user}.py`,
+  `app/repositories/{provider_account,user}.py`,
+  `app/repositories/voipms/{credentials,scope}.py` (docstrings),
+  `app/routers/{account,auth}.py`, `app/services/{account_service,auth}.py`.
+- Backend tests, new: `tests/onboarding_db.py` (SQLite engine with
+  `foreign_keys=ON` and the pysqlite savepoint workaround; throwaway Fernet
+  key), `test_auth_session_snapshot.py`, `test_config.py`,
+  `test_extension_onboarding.py`, `test_provider_connection_service.py`.
+- Backend tests, modified: `conftest.py` (`shared_tenancy` fixture),
+  `test_account_service.py`, `test_auth_autolink.py`, `test_auth_router.py`,
+  `test_auth_service.py`, `test_household_router.py`,
+  `test_provider_account_repository.py`, `test_voipms_credentials.py`.
+- Frontend: `api/auth.ts`, `api/generated/models/AuthConfigResponse.ts`,
+  `pages/{Family,LoginPage,RegisterPage,SetupWizard}.tsx`,
+  `pages/wizard/AccountStep.tsx`; tests `hooks/useAuthConfig.test.ts`,
+  `pages/Family.test.tsx`, `pages/wizard/AccountStep.test.tsx`, new
+  `pages/{LoginPage,RegisterPage,SetupWizard}.test.tsx`.
+- Docs: `.env.example`, `product-knowledge/compliance-debt.md` (CD-021),
+  `product-knowledge/PROJECT_STATUS.md`, standards `auth-strategy.md`,
+  `extension-architecture.md`, `frontend-state-management.md`,
+  `type-flow.md`; parent spec line ~463 and contracts table.
+
+### Deviations from the spec
+
+1. **Router tests for `/api/account/*` live in `test_household_router.py`**,
+   where those routes are already tested; `test_account_router.py` covers
+   `/api/v1/account` (numbers, voicemail).
+2. **Set-Cookie snapshot** is its own file, `test_auth_session_snapshot.py`,
+   committed before the refactor and parametrised over `SECURE_COOKIES`.
+   Existing router tests that patched `app.routers.auth.create_access_token`
+   now patch `app.auth_session.create_access_token` (part of the
+   `session_response` refactor the spec allows).
+3. **Generated types had pre-existing drift** on `main` (PR #44 changed
+   `VoipMsDIDInfo` and the `VoipMsSubAccount` docstring without
+   regenerating). That resync is a separate commit, so the S1 commit's
+   codegen diff is only `registration_open`.
+4. **`register_member` validates with a `RegisterRequest` subclass** that
+   sets `hide_input_in_errors=True`: still a pydantic `ValidationError` (a
+   `ValueError`), but its text never echoes the submitted email or password.
+5. **`AuthService.registration_open()`** backs `GET /auth/config` (routers do
+   not call repositories); the route gained a session dependency. It
+   short-circuits under `open`, so the default path does no query.
+6. **Family page tests** wrap the page in `TestEditionProvider`, since the
+   invitation row now reads `useEditionContext()`.
+7. **CD-021** was written in the S1 commit. If the branch is split into one
+   PR per seam, move it to the first PR, as the spec asks.
+8. Existing test files that build plain `sqlite://` engines do not get the
+   savepoint workaround; only tests whose result depends on rollback
+   semantics use `tests/onboarding_db.py`. PostgreSQL needs nothing.
 
 ## Standards Gate Report (pre-implementation, 2026-11-30)
 

@@ -121,12 +121,12 @@ section (S5 → S2 + S3 → S6 → S1 → S4 → cross-cutting).
 
 ## 6. Cross-cutting
 
-- [ ] `tests/test_extension_onboarding.py`: commit spy for S2, S3, S5;
+- [x] `tests/test_extension_onboarding.py`: commit spy for S2, S3, S5;
   SQLite `foreign_keys=ON` + pysqlite savepoint workaround;
   `test_extension_onboarding_rollback`.
-- [ ] Codegen diff: only `registration_open` changes; no
+- [x] Codegen diff: only `registration_open` changes; no
   `interface AuthConfig` outside `api/generated/`.
-- [ ] Contracts table rows in the parent spec.
-- [ ] `PROJECT_STATUS.md` current focus + recent changes.
-- [ ] `README.md` "Implementation — 2026-11-30": files, deviations.
-- [ ] Full quality gate + public-repo grep.
+- [x] Contracts table rows in the parent spec.
+- [x] `PROJECT_STATUS.md` current focus + recent changes.
+- [x] `README.md` "Implementation — 2026-11-30": files, deviations.
+- [x] Full quality gate + public-repo grep.

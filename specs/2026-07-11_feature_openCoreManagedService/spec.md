@@ -1564,7 +1564,14 @@ code again within the same package.
 | `EDITION_FEATURES` registry + `GET /api/v1/meta/edition` | `app/extensions.py` / `routers/meta.py` | same |
 | `register_edition_feature(slug)` (the registry's write path) *(as built, 2026-11-30)* | `app/extensions.py` | same |
 | `core_script_location()` (core's Alembic directory, source or installed) *(as built, 2026-11-30)* | `app/migrations.py` | same |
-| Frontend library entry `src/lib.ts` | frontend | best-effort until v2.0. *(as built, 2026-11-30)* There is no slot yet for a managed app to replace the wizard's account step (evaluation, Issue 2) |
+| Frontend library entry `src/lib.ts` | frontend | best-effort until v2.0. *(as built, 2026-11-30)* The wizard's non-BYO account step is replaceable through `SetupWizardProps.externalProvisioningStep` (row below) |
+| `RegistrationPolicy` + `Settings.registration_policy` (env `REGISTRATION_POLICY`) + `AuthConfigResponse.registration_open` + bootstrap rule *(invitation onboarding seams S1, 2026-11-30)* | `app/models/user.py`, `app/config.py` | semver-stable |
+| `AccountService.create_household(name)` (flush only) *(S2)* | `app/services/account_service.py` | semver-stable |
+| `AuthService.register_member(account_id, email, password, name)` (flush only, savepoint insert) + `HouseholdNotFoundError` *(S3)* | `app/services/auth.py`, `app/models/account.py` | semver-stable |
+| `session_response(user_id, refresh_token)` *(S3)* | `app/auth_session.py` | semver-stable |
+| `ProviderConnectionService.store_external_connection(account_id, provider, credential_payload, *, provider_native_id="")` + `ProviderConnectionConflictError` *(S5)* | `app/services/provider_connection.py` | semver-stable; the extension write path for `provider_account` (replaces "`ProviderAccountRepository` write path" in the credentials row) |
+| `HouseholdTransferNotSupportedError` → 409 on invitation accept under `SHARED` tenancy (status and type; not the wording) *(S6)* | `app/models/account.py`, `app/routers/account.py` | semver-stable |
+| `SetupWizardProps` / `AccountStepProps` (`externalProvisioningStep`) *(S4)* | `frontend/src/pages/SetupWizard.tsx`, `pages/wizard/AccountStep.tsx`, via `src/lib.ts` | best-effort until v2.0, like the rest of `src/lib.ts` |
 
 A new standard doc `product-knowledge/standards/extension-architecture.md`
 (severity: must) captures the durable rules: extensions never alter core
