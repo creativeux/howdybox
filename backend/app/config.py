@@ -38,7 +38,7 @@ class Settings(BaseSettings):
 
     # Extensions (open-core seam): slugs resolved against the
     # ``howdybox.extensions`` entry-point group. Nothing installed loads unless
-    # listed here. Env ``ENABLED_EXTENSIONS``: comma-separated (``cloud``) or a
+    # listed here. Env ``ENABLED_EXTENSIONS``: comma-separated (``example``) or a
     # JSON list (``["cloud"]``). Default: none (self-host behaviour).
     enabled_extensions: Annotated[list[str], NoDecode] = []
 

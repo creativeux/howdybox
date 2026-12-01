@@ -34,12 +34,12 @@ This project wraps the [VoIP.ms](https://voip.ms) API to make that setup accessi
                           └─────────────────┘
 ```
 
-**Two deployment models:**
+**Deploying it:**
 
-- **Self-hosted (open source)**: Bring your own VoIP.ms account. Single `docker-compose up` deployment.
-- **Hosted service** (future): Bring your own device, we handle the VoIP. Managed accounts via VoIP.ms reseller API.
+- **Self-hosted**: bring your own VoIP.ms account and run `docker compose up`. This is the complete product.
+- **Railway**: the maintainer's own deployment runs on [Railway](https://railway.app) (staging + production). See [DEPLOY.md](DEPLOY.md) to do the same.
 
-The hosted app itself runs on [Railway](https://railway.app) (staging + production). See [DEPLOY.md](DEPLOY.md).
+The core also has optional extension hooks (see [Configuration](#configuration)). They do nothing unless enabled, and a single-family self-host never needs them.
 
 ## Tech Stack
 
@@ -85,6 +85,17 @@ migrations automatically, and serves the app at **`http://localhost:3000`**
 
 VoIP.ms credentials are **not** stored in `.env` — each user enters their own in
 the app, and they're encrypted at rest with `ENCRYPTION_KEY`.
+
+### Configuration
+
+Everything is set in `.env`; `.env.example` documents each setting. The ones most
+people touch:
+
+| Setting | Default | What it does |
+|---------|---------|--------------|
+| `PASSWORD_AUTH_ENABLED` | `true` | Email/password sign-in. Google and Facebook sign-in turn on when their OAuth keys are set. Google sign-in requires an email address Google has verified. |
+| `REGISTRATION_POLICY` | `open` | `invitation_only` lets only invited email addresses sign up. The first account can always be created, so create yours right after deploying. Invitations are not emailed. |
+| `ENABLED_EXTENSIONS` | *(empty)* | Extensions to load from the `howdybox.extensions` entry-point group. Leave empty for a normal self-host. |
 
 ## Local development (manual)
 
@@ -170,15 +181,18 @@ Make sure IntelliJ recognizes `backend/.venv/bin/python` as the project interpre
 howdybox/
 ├── backend/                 # FastAPI + Python
 │   ├── app/
-│   │   ├── main.py          # FastAPI app, CORS, router registration
+│   │   ├── main.py          # create_app(): CORS, routers, extensions
+│   │   ├── extensions.py    # Extension loading (howdybox.extensions entry points)
 │   │   ├── config.py        # Pydantic BaseSettings (.env)
 │   │   ├── db.py            # SQLModel engine + session
 │   │   ├── models/          # Pydantic models (response schemas, domain models)
 │   │   ├── clients/         # External API clients (raw HTTP, response-shaped models)
-│   │   ├── repositories/    # Translate external → domain models
+│   │   ├── providers/       # Provider adapter registry (one access point per provider)
+│   │   ├── repositories/    # Provider-scoped translators (voipms/) → domain models
 │   │   ├── services/        # Business logic (only layer routers call)
 │   │   └── routers/         # FastAPI route handlers (auth, account, balance,
-│   │                        #   cdr, diagnostics, parental_controls, wizard, health)
+│   │                        #   cdr, diagnostics, parental_controls, wizard,
+│   │                        #   meta, health)
 │   ├── tests/
 │   ├── alembic/             # Database migrations
 │   ├── pyproject.toml
@@ -202,6 +216,7 @@ howdybox/
 ├── product-knowledge/       # Mission, tech stack, roadmap, standards, status
 ├── specs/                   # Dated feature/bugfix/analysis specifications
 ├── docs/                    # VoIP.ms API and hardware reference
+├── scripts/                 # Operational helpers (e.g. voipms_api_stats.py)
 ├── docker-compose.yml
 ├── DEPLOY.md
 ├── .env.example
@@ -213,10 +228,10 @@ howdybox/
 All external integrations follow a three-layer pattern:
 
 - **Client** (`app/clients/`) — raw API communication, returns response-shaped Pydantic models
-- **Repository** (`app/repositories/`) — translates external responses into domain models
-- **Service** (`app/services/`) — business logic, the only layer routers call
+- **Repository** (`app/repositories/`) — provider-scoped: owns its client and translates provider responses into domain models and errors
+- **Service** (`app/services/`) — provider-agnostic business logic, the only layer routers call
 
-Routers never call repositories or clients directly.
+Routers never call repositories or clients directly, and provider shapes never leak past the repository.
 
 ### Frontend architecture: TanStack Query + Custom Hooks
 
@@ -235,7 +250,7 @@ cd frontend
 pnpm run generate-api    # requires backend running at :8000
 ```
 
-Never hand-write TypeScript API types.
+Never hand-write TypeScript API types. (A few older ones remain in `src/types/`; they're being migrated.)
 
 ### Useful commands
 
@@ -253,14 +268,15 @@ Never hand-write TypeScript API types.
 
 ### Pre-commit hooks
 
-Husky + lint-staged runs on every commit:
-- **`.ts`/`.tsx` files**: prettier + eslint
-- **`.py` files**: ruff check + ruff format
+Husky runs on every commit:
+- **lint-staged** — `.ts`/`.tsx`: prettier + eslint; `.py`: ruff format + ruff check
+- **typecheck** — `tsc -b`
+- **tests** — the full backend and frontend suites
 
 ### CI
 
 GitHub Actions runs on push/PR to `main`:
-- Backend: ruff check, ruff format, pytest
+- Backend: ruff check, ruff format, a wheel build that checks the migrations ship inside it, pytest
 - Frontend: eslint, prettier, tsc, vitest
 
 ## Deployment
@@ -286,7 +302,7 @@ Total hardware cost: **~$50-90**. No proprietary devices, no vendor lock-in.
 
 ## Project Status
 
-**Active development.** Auth, parental controls (contacts, timezone-aware schedules, emergency override), call log, balance, VoIP diagnostics, family sharing, and the guided setup wizard are implemented, and the app is deployed to staging and production on Railway. Spam/robocall protection and parts of the wizard are still in progress. The product is pre-1.0 and evolving.
+**Active development; v1.0 complete.** The guided setup wizard, parental controls (contacts, timezone-aware schedules, emergency override), call log, balance, VoIP diagnostics, family sharing and sign-in are all implemented and in daily use. Spam and robocall protection, voicemail management and multiple phones per household are next.
 
 See [product-knowledge/ROADMAP.md](product-knowledge/ROADMAP.md) for the release plan and [product-knowledge/PROJECT_STATUS.md](product-knowledge/PROJECT_STATUS.md) for current state.
 
@@ -296,6 +312,7 @@ See [product-knowledge/ROADMAP.md](product-knowledge/ROADMAP.md) for the release
 - [product-knowledge/TECH_STACK.md](product-knowledge/TECH_STACK.md) — Architecture and technology choices
 - [product-knowledge/ROADMAP.md](product-knowledge/ROADMAP.md) — Release milestones and feature backlog
 - [DEPLOY.md](DEPLOY.md) — Railway deployment guide
+- [CONTRIBUTING.md](CONTRIBUTING.md) — how to contribute; [SECURITY.md](SECURITY.md) — reporting vulnerabilities
 - [docs/voipms/](docs/voipms/) — VoIP.ms API reference
 
 ## License
