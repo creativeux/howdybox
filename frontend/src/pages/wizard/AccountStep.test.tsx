@@ -9,7 +9,7 @@ import type {
   AccountConnectionResponse,
   WizardStatus,
 } from "../../types/wizard";
-import { AccountStep } from "./AccountStep";
+import { AccountStep, type AccountStepProps } from "./AccountStep";
 
 const baseStatus: WizardStatus = {
   session_id: "abc-123",
@@ -53,6 +53,7 @@ vi.mock("../../hooks/useWizardAccount", () => ({
 function renderAccountStep(
   edition: Partial<EditionResponse> = {},
   isLoading = false,
+  props: AccountStepProps = {},
 ) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -61,7 +62,7 @@ function renderAccountStep(
     <QueryClientProvider client={queryClient}>
       <TestEditionProvider edition={edition} isLoading={isLoading}>
         <MemoryRouter>
-          <AccountStep />
+          <AccountStep {...props} />
         </MemoryRouter>
       </TestEditionProvider>
     </QueryClientProvider>,
@@ -304,5 +305,72 @@ describe("AccountStep", () => {
         screen.queryByText("Setting up your phone service"),
       ).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("AccountStep — externalProvisioningStep slot (S4)", () => {
+  const managed: Partial<EditionResponse> = {
+    edition: "managed",
+    provisioning_strategy: "external_test",
+    provider_tenancy: "shared",
+  };
+
+  function CustomStep() {
+    return <p>Custom connection step</p>;
+  }
+
+  beforeEach(() => {
+    wizardMock = {
+      status: { ...baseStatus },
+      markStepComplete: vi.fn().mockResolvedValue(baseStatus),
+    };
+    accountMock = {
+      serverIp: undefined,
+      connectAccount: vi.fn(),
+      isConnecting: false,
+      connectionResult: undefined,
+      connectionError: null,
+      resetConnection: vi.fn(),
+    };
+    mockStepPolling.mockReset();
+    mockStepPolling.mockReturnValue({
+      status: undefined,
+      hasAdvanced: false,
+      error: null,
+    });
+  });
+
+  it("renders the supplied component instead of ExternalProvisioningStep", () => {
+    renderAccountStep(managed, false, { externalProvisioningStep: CustomStep });
+    expect(screen.getByText("Custom connection step")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Setting up your phone service"),
+    ).not.toBeInTheDocument();
+    expect(mockStepPolling).not.toHaveBeenCalled();
+  });
+
+  it("still renders ExternalProvisioningStep when nothing is supplied", () => {
+    renderAccountStep(managed);
+    expect(
+      screen.getByText("Setting up your phone service"),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the BYO form even when a component is supplied", () => {
+    renderAccountStep({ provisioning_strategy: "byo_credentials" }, false, {
+      externalProvisioningStep: CustomStep,
+    });
+    expect(screen.getByLabelText("API Password")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Custom connection step"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps the loading placeholder even when a component is supplied", () => {
+    renderAccountStep(managed, true, { externalProvisioningStep: CustomStep });
+    expect(screen.getByLabelText("Loading")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Custom connection step"),
+    ).not.toBeInTheDocument();
   });
 });

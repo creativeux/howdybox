@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useState, type ComponentType } from "react";
 import { useNavigate } from "react-router-dom";
 import { ApiError } from "../api/client";
 import { useWizard } from "../hooks/useWizard";
@@ -18,7 +18,15 @@ import { TestCallStep } from "./wizard/TestCallStep";
 import { WelcomeStep } from "./wizard/WelcomeStep";
 import { WizardLayout } from "./wizard/WizardLayout";
 
-export function SetupWizard() {
+export interface SetupWizardProps {
+  /** Passed through to AccountStep: rendered instead of
+   *  ExternalProvisioningStep when the strategy is not byo_credentials. */
+  externalProvisioningStep?: ComponentType;
+}
+
+export function SetupWizard({
+  externalProvisioningStep,
+}: SetupWizardProps = {}) {
   const navigate = useNavigate();
   const {
     status,
@@ -183,7 +191,9 @@ export function SetupWizard() {
       canCancel={canCancel}
     >
       {status.current_step === "welcome" && <WelcomeStep status={status} />}
-      {status.current_step === "account_connection" && <AccountStep />}
+      {status.current_step === "account_connection" && (
+        <AccountStep externalProvisioningStep={externalProvisioningStep} />
+      )}
       {status.current_step === "hardware_guide" && <HardwareStep />}
       {status.current_step === "did_purchase" && <NumberStep />}
       {status.current_step === "sub_account" && <SubAccountStep />}

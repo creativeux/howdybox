@@ -111,7 +111,7 @@ section (S5 → S2 + S3 → S6 → S1 → S4 → cross-cutting).
 
 ## 5. S4 — wizard slot
 
-- [ ] `AccountStepProps` / `SetupWizardProps` with
+- [x] `AccountStepProps` / `SetupWizardProps` with
   `externalProvisioningStep?: ComponentType`; only the non-BYO branch is
   replaced.
 - Tests: `AccountStep.test.tsx` (default unchanged; supplied component

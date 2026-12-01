@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ComponentType } from "react";
 import { BYO_CREDENTIALS_STRATEGY } from "../../contexts/edition-context-value";
 import { useEditionContext } from "../../hooks/useEditionContext";
 import { useWizard } from "../../hooks/useWizard";
@@ -27,12 +27,22 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
+export interface AccountStepProps {
+  /** Rendered instead of ExternalProvisioningStep when the strategy is not
+   *  byo_credentials. Default: ExternalProvisioningStep. */
+  externalProvisioningStep?: ComponentType;
+}
+
 /**
  * The wizard's account-connection step, rendered per the deployment's
  * provisioning strategy: the credentials form for `byo_credentials`, the
- * neutral external-provisioning step for any other strategy.
+ * neutral external-provisioning step (or the consuming app's
+ * `externalProvisioningStep`) for any other strategy. The BYO form and the
+ * loading placeholder are never replaced.
  */
-export function AccountStep() {
+export function AccountStep({
+  externalProvisioningStep: ExternalStep = ExternalProvisioningStep,
+}: AccountStepProps = {}) {
   const { edition, isLoading } = useEditionContext();
 
   if (isLoading) {
@@ -44,7 +54,7 @@ export function AccountStep() {
     );
   }
   if (edition.provisioning_strategy !== BYO_CREDENTIALS_STRATEGY) {
-    return <ExternalProvisioningStep />;
+    return <ExternalStep />;
   }
   return <ByoCredentialsStep />;
 }

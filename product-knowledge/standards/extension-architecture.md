@@ -1,7 +1,7 @@
 ---
 scope: [backend, api, frontend]
 severity: must
-keywords: [tenancy, ownership, provisioning strategy, register_strategy, PROVISIONING_STRATEGY, ProviderTenancy, complete_account_connection, provider adapter, get_provider, register_provider, PROVIDER, account_id, provider identifier, did, sub-account, filter, time condition, mailbox, 404, extension, multi-tenant, create_app, entry point, ENABLED_EXTENSIONS, alembic, migration, packaging, edition, EDITION, register_edition_feature, feature flag, EditionProvider, useEditionContext, lib.ts, store_external_connection, create_household, register_member, session_response, HouseholdTransferNotSupportedError, registration_policy, invitation_only]
+keywords: [tenancy, ownership, provisioning strategy, register_strategy, PROVISIONING_STRATEGY, ProviderTenancy, complete_account_connection, provider adapter, get_provider, register_provider, PROVIDER, account_id, provider identifier, did, sub-account, filter, time condition, mailbox, 404, extension, multi-tenant, create_app, entry point, ENABLED_EXTENSIONS, alembic, migration, packaging, edition, EDITION, register_edition_feature, feature flag, EditionProvider, useEditionContext, lib.ts, store_external_connection, create_household, register_member, session_response, HouseholdTransferNotSupportedError, registration_policy, invitation_only, externalProvisioningStep]
 ---
 # Extension Architecture
 
@@ -299,7 +299,10 @@ time-condition id, a mailbox, or any future equivalent.
   slug — and stays hidden until the edition is known.
 - The wizard's account step renders the BYO form for `byo_credentials` and
   `ExternalProvisioningStep` (polls status until the step advances) for any
-  other strategy. A managed app replaces that step in its own shell.
+  other strategy. A consuming app replaces only the non-BYO branch, by
+  passing `externalProvisioningStep` to `SetupWizard` (forwarded to
+  `AccountStep`). The BYO form and the loading placeholder are never
+  replaced. Do not copy `SetupWizard` or `AccountStep`.
 - A managed frontend consumes `howdybox-frontend` as **source** through
   `src/lib.ts` (`package.json` `exports`), compiles it with its own Vite, and
   adds the package path to Tailwind's `@source`. No runtime plugin loading
@@ -404,6 +407,8 @@ PhoneRepository(session).create(...)  # use the core service instead
   shared-tenancy accept check);
   `backend/app/services/auth.py` (`register_member`);
   `backend/app/auth_session.py` (`session_response`)
+- `frontend/src/pages/wizard/AccountStep.tsx` — the
+  `externalProvisioningStep` slot (`SetupWizardProps` / `AccountStepProps`)
 - `backend/app/services/provider_connection.py` —
   `store_external_connection` (the extension write path for
   `provider_account`); `backend/tests/test_provider_connection_service.py`
