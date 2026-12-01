@@ -55,8 +55,8 @@ export function RegisterPage() {
 
         {registrationClosed && (
           <div className="mb-4 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800">
-            Registration is by invitation only. Sign up with the email address a
-            household member invited.
+            Sign-up is by invitation only. Use the email address a household
+            member invited.
           </div>
         )}
 

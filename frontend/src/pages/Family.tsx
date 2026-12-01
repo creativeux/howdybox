@@ -311,7 +311,8 @@ export function Family() {
             <div className="rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9] p-5">
               <p className="mb-3 text-sm text-[#8c7e6e]">
                 They'll get access to your household when they create an account
-                with this email.
+                with this email. HowdyBox doesn't send an email, so let them
+                know yourself.
               </p>
               <InviteForm />
             </div>

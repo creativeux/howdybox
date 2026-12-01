@@ -11,7 +11,7 @@ const ERROR_MESSAGES: Record<string, string> = {
     "An account with this email already exists. Try signing in instead.",
   missing_code: "Authentication failed. Please try again.",
   registration_closed:
-    "Sign-up is by invitation only. Ask a household member to invite your email address, then sign in again.",
+    "Sign-up is by invitation only. Ask a household member to invite the email address you sign in with, then try again.",
 };
 
 export function LoginPage() {

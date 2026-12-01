@@ -2,31 +2,42 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError } from "../api/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { registerWithPassword } from "../api/auth";
 import type { AuthConfigResponse } from "../api/generated/models";
 import { RegisterPage } from "./RegisterPage";
 
-const register = vi.fn();
-
+// The page's register() goes through the real request function, so a 403
+// travels the real apiFetch error path.
 vi.mock("../hooks/useAuth", () => ({
-  useAuth: () => ({ register }),
+  useAuth: () => ({ register: registerWithPassword }),
 }));
 
-function stubConfig(registration_open: boolean) {
+const DETAIL =
+  "Sign-up is by invitation only. Use the email address you were invited with.";
+
+function stubFetch(registration_open: boolean) {
   const config: AuthConfigResponse = {
     password_auth_enabled: true,
     oauth_providers: [],
     registration_open,
   };
-  vi.stubGlobal(
-    "fetch",
-    vi.fn().mockResolvedValue({
+  const fetchMock = vi.fn().mockImplementation((url: string) => {
+    if (String(url).includes("/auth/register")) {
+      return Promise.resolve({
+        ok: false,
+        status: 403,
+        json: () => Promise.resolve({ detail: DETAIL }),
+      });
+    }
+    return Promise.resolve({
       ok: true,
       status: 200,
       json: () => Promise.resolve(config),
-    }),
-  );
+    });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
 }
 
 function renderRegister() {
@@ -42,29 +53,26 @@ function renderRegister() {
   );
 }
 
-const NOTICE = /Registration is by invitation only\. Sign up with the email/;
+const NOTICE =
+  "Sign-up is by invitation only. Use the email address a household member invited.";
 
 describe("RegisterPage", () => {
-  beforeEach(() => {
-    register.mockReset();
-  });
-
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
   it("shows no notice and the form when registration is open", async () => {
-    stubConfig(true);
+    const fetchMock = stubFetch(true);
     renderRegister();
     expect(
       await screen.findByRole("button", { name: "Create account" }),
     ).toBeInTheDocument();
-    await new Promise((r) => setTimeout(r, 0));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(screen.queryByText(NOTICE)).toBeNull();
   });
 
   it("shows the notice and keeps the form when registration is closed", async () => {
-    stubConfig(false);
+    stubFetch(false);
     renderRegister();
     expect(await screen.findByText(NOTICE)).toBeInTheDocument();
     expect(screen.getByPlaceholderText("Email")).toBeInTheDocument();
@@ -76,10 +84,7 @@ describe("RegisterPage", () => {
 
   it("shows a 403 response's detail", async () => {
     const user = userEvent.setup();
-    stubConfig(false);
-    register.mockRejectedValue(
-      new ApiError(403, "Registration is by invitation only"),
-    );
+    const fetchMock = stubFetch(false);
     renderRegister();
     await user.type(screen.getByPlaceholderText("Email"), "new@example.com");
     await user.type(screen.getByPlaceholderText("Password"), "pass1234");
@@ -88,8 +93,10 @@ describe("RegisterPage", () => {
       "pass1234",
     );
     await user.click(screen.getByRole("button", { name: "Create account" }));
-    expect(
-      await screen.findByText("Registration is by invitation only"),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(DETAIL)).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining("/auth/register"),
+      expect.objectContaining({ method: "POST" }),
+    );
   });
 });

@@ -426,3 +426,19 @@ describe("Family — shared tenancy (S6)", () => {
     expect(refreshUser).not.toHaveBeenCalled();
   });
 });
+
+describe("Family — invite help text", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("says HowdyBox sends no email", () => {
+    stubFetch({});
+    renderFamily();
+    expect(
+      screen.getByText(
+        /HowdyBox doesn't send an email, so let them know yourself\./,
+      ),
+    ).toBeInTheDocument();
+  });
+});

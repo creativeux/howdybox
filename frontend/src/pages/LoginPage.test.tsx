@@ -30,10 +30,13 @@ function stubConfig(config: AuthConfigResponse | "error" | "hang") {
   );
 }
 
+let lastQueryClient: QueryClient;
+
 function renderLogin(path = "/login") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  lastQueryClient = queryClient;
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[path]}>
@@ -81,12 +84,13 @@ describe("LoginPage", () => {
   it("renders as open when /auth/config fails", async () => {
     stubConfig("error");
     renderLogin();
-    // Let the failed query settle, then check the page is unchanged.
-    await waitFor(() => expect(fetch).toHaveBeenCalled());
-    await new Promise((r) => setTimeout(r, 10));
-    expect(
-      await screen.findByRole("link", { name: "Sign up" }),
-    ).toBeInTheDocument();
+    // Wait until the config query has actually failed, then check the page.
+    await waitFor(() =>
+      expect(lastQueryClient.getQueryState(["authConfig"])?.status).toBe(
+        "error",
+      ),
+    );
+    expect(screen.getByRole("link", { name: "Sign up" })).toBeInTheDocument();
     expect(screen.queryByText("Invited? Create your account")).toBeNull();
   });
 
@@ -94,8 +98,8 @@ describe("LoginPage", () => {
     stubConfig(config(false));
     renderLogin("/login?error=registration_closed");
     const message = await screen.findByText(/Sign-up is by invitation only/);
-    expect(message.textContent).toContain(
-      "Ask a household member to invite your email address, then sign in again.",
+    expect(message.textContent).toBe(
+      "Sign-up is by invitation only. Ask a household member to invite the email address you sign in with, then try again.",
     );
     expect(message.textContent).not.toMatch(/check your email/i);
   });

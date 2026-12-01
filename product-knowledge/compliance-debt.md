@@ -176,8 +176,8 @@ Tracks architectural decisions that defer compliance requirements. Each entry mu
 ## CD-021: Invitation acceptance does not verify ownership of the email address
 - **Status**: Open
 - **Phase**: Invitation onboarding seams (`specs/2026-11-30_feature_invitationOnboardingSeams/`, S1); logged 2026-11-30
-- **What**: Under `REGISTRATION_POLICY=invitation_only`, an invitation is the only gate into a household, and whoever registers or signs in with the invited address joins it. Core never proves the person controls that address. The household holds call metadata and contacts about minors.
+- **What**: Whoever registers or signs in with an address that has a pending invitation joins that household, under either registration policy; under `invitation_only` the invitation is also the only way in. Core never proves the person controls the address: Google sign-in proves it only for Google-verified addresses, and the password path does not. The household holds call metadata and contacts about minors.
 - **Why**: Core sends no email; email verification is a separate, deferred spec.
 - **Affects**: COPPA (verifiable parental consent, access to children's data), SOC 2 (access control), NIST (IA family)
 - **Remediation**: The email-verification spec (deferred by the invitation onboarding seams spec): a single-use, time-limited token sent to the invited address and required before the membership is created.
-- **Priority**: P1 — must be fixed before any deployment that onboards households it does not personally know, and before any public launch of `invitation_only`
+- **Priority**: P1 before any `invitation_only` deployment that onboards households the operator does not know; P2 for a single-family self-host
