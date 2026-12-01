@@ -10,6 +10,7 @@ from slowapi.errors import RateLimitExceeded
 from starlette.middleware.sessions import SessionMiddleware
 
 from app import __version__
+from app.clients.log_redaction import install_http_log_redaction
 from app.config import settings
 from app.extensions import (
     HowdyBoxExtension,
@@ -54,9 +55,10 @@ logging.basicConfig(
     ),
     format="%(levelname)s %(name)s: %(message)s",
 )
-# Suppress httpx/httpcore loggers — they log full URLs including credentials
-logging.getLogger("httpx").setLevel(logging.WARNING)
-logging.getLogger("httpcore").setLevel(logging.WARNING)
+# httpx/httpcore log full request URLs, which carry provider credentials:
+# quieten them and redact query strings (also installed by the VoIP.ms
+# transport itself, for processes that never import this module).
+install_http_log_redaction()
 
 
 async def account_not_connected_handler(

@@ -31,6 +31,12 @@ from typing import Any
 
 import httpx
 
+from app.clients.log_redaction import install_http_log_redaction
+
+# The request URL carries api_password: never let httpx/httpcore log it, in
+# any process that uses this transport (not only one that imported app.main).
+install_http_log_redaction()
+
 logger = logging.getLogger(__name__)
 
 # One INFO line per API call, for measuring VoIP.ms reliability over time:
