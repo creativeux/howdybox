@@ -17,4 +17,5 @@ export interface VoipMsDIDInfo {
   failover_unreachable?: string;
   failover_noanswer?: string;
   dialtime?: string;
+  reseller_account?: string;
 }

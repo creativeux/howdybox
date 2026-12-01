@@ -8,6 +8,7 @@ from app.db import get_session
 from app.dependencies import get_current_account_id, get_current_user_id
 from app.extensions import reset_edition_features
 from app.main import app
+from app.models.provisioning import ProviderTenancy
 from app.providers.credentials import reset_credential_resolvers
 from app.providers.registry import reset_registry
 from app.rate_limit import limiter
@@ -83,3 +84,29 @@ def _edition_features():
     reset_edition_features()
     yield
     reset_edition_features()
+
+
+class SharedTenancyTestStrategy:
+    """A registered ``SHARED`` provisioning strategy for tests (S6)."""
+
+    slug = "test_shared"
+    display_name = "Shared (test)"
+    provider_tenancy = ProviderTenancy.SHARED
+
+    async def authorize_purchase(self, account_id, purchase, balance) -> None:  # type: ignore[no-untyped-def]
+        return None
+
+
+@pytest.fixture
+def shared_tenancy(monkeypatch):
+    """Make ``SHARED`` the deployment's tenancy: register a test strategy and
+    point ``settings.provisioning_strategy`` at it; removed on teardown."""
+    from app.config import settings
+    from app.services.provisioning import PROVISIONING_REGISTRY, register_strategy
+
+    register_strategy(SharedTenancyTestStrategy())
+    monkeypatch.setattr(
+        settings, "provisioning_strategy", SharedTenancyTestStrategy.slug
+    )
+    yield
+    PROVISIONING_REGISTRY.pop(SharedTenancyTestStrategy.slug, None)

@@ -172,3 +172,12 @@ Tracks architectural decisions that defer compliance requirements. Each entry mu
 - **Affects**: COPPA (data minimization, retention limits for data about children), SOC 2 (data lifecycle)
 - **Remediation**: Set a retention period for snapshots (or drop call records from stored snapshots) and enforce it with a scheduled cleanup; include snapshots in the CD-005 export and deletion design.
 - **Priority**: P1 before a managed launch; P2 for self-host
+
+## CD-021: Invitation acceptance does not verify ownership of the email address
+- **Status**: Open
+- **Phase**: Invitation onboarding seams (`specs/2026-11-30_feature_invitationOnboardingSeams/`, S1); logged 2026-11-30
+- **What**: Whoever registers or signs in with an address that has a pending invitation joins that household, under either registration policy; under `invitation_only` the invitation is also the only way in. Core never proves the person controls the address itself. Google sign-in is refused unless Google reports the address as verified (`email_verified`), so it proves control for Google; Facebook's login reports no equivalent flag, and the password path proves nothing. The household holds call metadata and contacts about minors.
+- **Why**: Core sends no email; email verification is a separate, deferred spec.
+- **Affects**: COPPA (verifiable parental consent, access to children's data), SOC 2 (access control), NIST (IA family)
+- **Remediation**: The email-verification spec (deferred by the invitation onboarding seams spec): a single-use, time-limited token sent to the invited address and required before the membership is created.
+- **Priority**: P1 before any `invitation_only` deployment that onboards households the operator does not know; P2 for a single-family self-host

@@ -1,4 +1,5 @@
 import uuid
+from datetime import timedelta
 
 import pytest
 from sqlmodel import Session, SQLModel, create_engine
@@ -74,3 +75,21 @@ def test_update_credentials(session):
 def test_update_credentials_raises_when_absent(session):
     with pytest.raises(ValueError, match="No"):
         _repo(session).update_credentials(ACCOUNT_ID, Provider.VOIPMS, "x")
+
+
+def test_list_for_account_returns_every_row_for_the_pair_oldest_first(session):
+    repo = _repo(session)
+    other = uuid.UUID("00000000-0000-0000-0000-000000000002")
+    first = repo.create(ACCOUNT_ID, "voipms", encrypted_credentials="a")
+    second = repo.create(ACCOUNT_ID, "voipms", encrypted_credentials="b")
+    # Same-microsecond defaults would tie; make the order explicit.
+    second.created_at = first.created_at + timedelta(seconds=1)
+    session.add(second)
+    session.flush()
+    repo.create(ACCOUNT_ID, "otherprovider", encrypted_credentials="c")
+    repo.create(other, "voipms", encrypted_credentials="d")
+    assert [r.id for r in repo.list_for_account(ACCOUNT_ID, "voipms")] == [
+        first.id,
+        second.id,
+    ]
+    assert repo.list_for_account(other, "otherprovider") == []

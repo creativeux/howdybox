@@ -7,6 +7,7 @@ from app.db import get_session
 from app.dependencies import get_current_account_id, get_current_user_id
 from app.models.account import (
     AlreadyMemberError,
+    HouseholdTransferNotSupportedError,
     IncomingInvitationItem,
     InvitationAlreadyPendingError,
     InvitationListItem,
@@ -156,6 +157,16 @@ def accept_invitation(
         raise HTTPException(
             status.HTTP_404_NOT_FOUND,
             detail="Invitation not found",
+        ) from exc
+    except HouseholdTransferNotSupportedError as exc:
+        # The contract is the status code and the error type, not the wording.
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            detail=(
+                "You're the only member of your current household, so you "
+                "can't leave it to join another. Invite someone else to your "
+                "household first, or decline this invitation."
+            ),
         ) from exc
 
 

@@ -43,6 +43,7 @@ Component → Custom Hook → TanStack Query (server state)
 - No Redux, no Zustand, no other state management libraries
 - No prop drilling past 2 levels — extract a context or restructure
 - All data-fetching behavior defined in `src/hooks/` — one single place
+- Auth configuration (`password_auth_enabled`, `oauth_providers`, `registration_open`) is read only through `useAuthConfig()`; while it loads or if it fails, pages render as the open default
 - Server state and client state never mixed in the same hook
 
 ### Documented Exceptions

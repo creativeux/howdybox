@@ -2,7 +2,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { EditionResponse } from "../api/generated/models";
 import type { AuthContextValue } from "../contexts/auth-context-value";
+import { TestEditionProvider } from "../test/edition";
 import { Family } from "./Family";
 
 const refreshUser = vi.fn().mockResolvedValue(undefined);
@@ -100,7 +102,10 @@ function jsonOk(data: unknown) {
   });
 }
 
-function renderFamily() {
+function renderFamily(
+  edition: Partial<EditionResponse> = {},
+  isLoading = false,
+) {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false },
@@ -109,7 +114,9 @@ function renderFamily() {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <Family />
+      <TestEditionProvider edition={edition} isLoading={isLoading}>
+        <Family />
+      </TestEditionProvider>
     </QueryClientProvider>,
   );
 }
@@ -351,5 +358,87 @@ describe("Family", () => {
     const membersHeading = screen.getByText("Members");
     const section = membersHeading.closest("section") as HTMLElement;
     expect(within(section).getByText("2")).toBeInTheDocument();
+  });
+});
+
+describe("Family — shared tenancy (S6)", () => {
+  const incomingWithPhones = [
+    {
+      id: "in-1",
+      account_name: "Smith Household",
+      invited_by: { id: "user-9", name: "Sam" },
+      created_at: "2026-03-01T00:00:00Z",
+      your_phone_count: 2,
+      your_account_name: "Alice Household",
+    },
+  ];
+  const moveLine = /will move from/;
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("shows the move line under dedicated tenancy", async () => {
+    stubFetch({ members, incoming: incomingWithPhones });
+    renderFamily({ provider_tenancy: "dedicated" });
+    await screen.findByText("Join Smith Household");
+    expect(screen.getByText(moveLine)).toBeInTheDocument();
+  });
+
+  it("shows the move line while the edition is loading", async () => {
+    stubFetch({ members, incoming: incomingWithPhones });
+    renderFamily({}, true);
+    await screen.findByText("Join Smith Household");
+    expect(screen.getByText(moveLine)).toBeInTheDocument();
+  });
+
+  it("hides the move line under shared tenancy", async () => {
+    stubFetch({ members, incoming: incomingWithPhones });
+    renderFamily({ provider_tenancy: "shared" });
+    await screen.findByText("Join Smith Household");
+    expect(screen.queryByText(moveLine)).not.toBeInTheDocument();
+  });
+
+  it("shows the 409 detail when the accept is refused", async () => {
+    const user = userEvent.setup();
+    const detail =
+      "You're the only member of your current household, so you can't leave it to join another.";
+    const base = stubFetch({ members, incoming: incomingWithPhones });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+        if (String(url).includes("/accept")) {
+          return Promise.resolve({
+            ok: false,
+            status: 409,
+            json: () => Promise.resolve({ detail }),
+          });
+        }
+        return base(url, init);
+      }),
+    );
+    renderFamily({ provider_tenancy: "shared" });
+    await screen.findByText("Join Smith Household");
+
+    await user.click(screen.getByRole("button", { name: "Accept" }));
+
+    expect(await screen.findByText(detail)).toBeInTheDocument();
+    expect(refreshUser).not.toHaveBeenCalled();
+  });
+});
+
+describe("Family — invite help text", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("says HowdyBox sends no email", () => {
+    stubFetch({});
+    renderFamily();
+    expect(
+      screen.getByText(
+        /HowdyBox doesn't send an email, so let them know yourself\./,
+      ),
+    ).toBeInTheDocument();
   });
 });

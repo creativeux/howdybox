@@ -8,6 +8,7 @@ from app.models.account import (
     AccountInvitation,
     AccountMembership,
     AlreadyMemberError,
+    HouseholdTransferNotSupportedError,
     IncomingInvitationDetail,
     InvitationAlreadyPendingError,
     InvitationNotFoundError,
@@ -18,16 +19,21 @@ from app.models.account import (
     SelfRemoveError,
     TooManyInvitationsError,
 )
+from app.models.provisioning import ProviderTenancy
 from app.models.user import User
 from app.repositories.account import AccountRepository
 from app.repositories.phone import PhoneRepository
 from app.repositories.user import UserRepository
 from app.repositories.wizard import WizardRepository
+from app.services.provisioning import active_strategy
 from app.utils.email import normalize_email
 
 logger = logging.getLogger(__name__)
 
 MAX_PENDING_INVITATIONS = 10
+
+# Household names are stripped, then must be 1..HOUSEHOLD_NAME_MAX_LENGTH chars.
+HOUSEHOLD_NAME_MAX_LENGTH = 100
 
 
 class AccountService:
@@ -38,9 +44,27 @@ class AccountService:
         self._phone_repo = PhoneRepository(session)
         self._wizard_repo = WizardRepository(session)
 
+    def create_household(self, name: str) -> Account:
+        """Create a household with no members. Flushes; does NOT commit — the
+        caller owns the transaction.
+
+        The one way core creates a household. ``name`` is stripped and must
+        then be 1-100 characters, else ``ValueError``. Core never cleans up an
+        empty household: whoever created it owns its lifecycle. An extension
+        then passes the new household's id (its own authorised context) to
+        ``register_member`` / ``store_external_connection`` — never an
+        ``account_id`` taken from request input.
+        """
+        name = name.strip()
+        if not name or len(name) > HOUSEHOLD_NAME_MAX_LENGTH:
+            msg = f"Household name must be 1-{HOUSEHOLD_NAME_MAX_LENGTH} characters"
+            raise ValueError(msg)
+        return self._repo.create_account(name)
+
     def create_account_for_user(self, user_id: uuid.UUID, name: str) -> Account:
-        """Create a new account and add the user as first member."""
-        account = self._repo.create_account(name)
+        """Create a new household and add the user as its first member.
+        Flushes; does NOT commit."""
+        account = self.create_household(name)
         self._repo.create_membership(account.id, user_id)
         return account
 
@@ -84,20 +108,6 @@ class AccountService:
         invitation = self._repo.create_invitation(account_id, invited_by, email)
         self._session.commit()
         return invitation
-
-    def fulfill_pending_invitation(self, user_id: uuid.UUID, email: str) -> bool:
-        """Check for pending invitation and fulfill it.
-
-        Called during registration. Returns True if invitation
-        was found and fulfilled.
-        Does NOT commit — caller owns the transaction.
-        """
-        invitation = self._repo.get_pending_invitation_by_email(email)
-        if not invitation:
-            return False
-        self._repo.create_membership(invitation.account_id, user_id)
-        self._repo.fulfill_invitation(invitation)
-        return True
 
     def get_members(
         self, account_id: uuid.UUID
@@ -208,6 +218,10 @@ class AccountService:
         Moves the user to the inviting account. Resources are only
         migrated if the user is the sole member of their current
         account (to avoid stealing shared household resources).
+
+        Under ``SHARED`` provider tenancy a household is never merged into
+        another: a sole member gets ``HouseholdTransferNotSupportedError``
+        and nothing is moved, deleted, fulfilled or cancelled.
         """
         invitation = self._repo.get_invitation(invitation_id)
         if not invitation or invitation.status != InvitationStatus.PENDING:
@@ -222,6 +236,11 @@ class AccountService:
 
         if old_account_id:
             old_member_count = self._repo.count_members(old_account_id)
+            if (
+                old_member_count <= 1
+                and active_strategy().provider_tenancy is ProviderTenancy.SHARED
+            ):
+                raise HouseholdTransferNotSupportedError()
 
             # Only migrate resources if user is the sole member
             if old_member_count <= 1:
@@ -260,7 +279,7 @@ class AccountService:
             raise InvitationNotFoundError()
 
         user = self._user_repo.get_by_id(user_id)
-        if not user or user.email != invitation.email:
+        if not user or normalize_email(user.email) != normalize_email(invitation.email):
             raise InvitationNotFoundError()
 
         self._repo.cancel_invitation(invitation)

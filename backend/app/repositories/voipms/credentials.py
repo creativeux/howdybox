@@ -77,7 +77,15 @@ def load_stored_credentials(
 
 
 def delegated_credentials_payload(resolver: str, scope: VoipMsScope) -> str:
-    """The plaintext JSON for a ``delegated`` row (encrypt before storing)."""
+    """The plaintext JSON for a ``delegated`` row (encrypt before storing).
+
+    Deterministic (a pydantic ``model_dump_json``: fixed field order, compact,
+    no timestamps), so equal inputs give byte-identical output. An extension
+    stores the result with
+    ``ProviderConnectionService.store_external_connection``, which compares
+    payloads byte for byte. Call it in the extension's own provider
+    repository, never in a service (services do not import provider types).
+    """
     return VoipMsDelegatedCredentials(
         kind="delegated", resolver=resolver, scope=scope
     ).model_dump_json()

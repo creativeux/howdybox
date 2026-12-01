@@ -27,6 +27,13 @@ class UserRepository:
         stmt = select(User).where(User.email == normalize_email(email))
         return self._session.exec(stmt).first()
 
+    def has_any_user(self, excluding: uuid.UUID | None = None) -> bool:
+        """Whether any user exists other than ``excluding``."""
+        stmt = select(User.id)
+        if excluding is not None:
+            stmt = stmt.where(User.id != excluding)
+        return self._session.exec(stmt.limit(1)).first() is not None
+
     def create(self, email: str, name: str, avatar_url: str) -> User:
         user = User(email=normalize_email(email), name=name, avatar_url=avatar_url)
         self._session.add(user)

@@ -147,3 +147,94 @@ class TestOAuthAutoLink:
             select(AccountMembership).where(AccountMembership.user_id == user.id)
         ).all()
         assert len(memberships) == 1
+
+
+# --- S1: the OAuth callback under invitation_only ---
+
+
+class TestOAuthCallbackRegistrationPolicy:
+    @pytest.fixture
+    def engine(self, monkeypatch):
+        from app.config import settings
+        from app.db import get_session
+        from app.main import app
+        from app.models.user import RegistrationPolicy
+        from tests.onboarding_db import fk_engine
+
+        monkeypatch.setattr(
+            settings, "registration_policy", RegistrationPolicy.INVITATION_ONLY
+        )
+        engine = fk_engine()
+
+        def _session():
+            with Session(engine) as s:
+                yield s
+
+        app.dependency_overrides[get_session] = _session
+        with Session(engine) as s:
+            owner = User(email="owner@example.com", name="Owner")
+            s.add(owner)
+            s.flush()
+            AccountRepository(s).create_membership(
+                AccountRepository(s).create_account("Owners").id, owner.id
+            )
+            s.commit()
+        yield engine
+        app.dependency_overrides.pop(get_session, None)
+
+    def _callback(self, email: str, sub: str):
+        from unittest.mock import AsyncMock, patch
+
+        from fastapi.testclient import TestClient
+
+        from app.main import app
+
+        oauth_client = AsyncMock()
+        oauth_client.authorize_access_token = AsyncMock(
+            return_value={
+                "userinfo": {
+                    "email_verified": True,
+                    "email": email,
+                    "name": "N",
+                    "sub": sub,
+                }
+            }
+        )
+        with patch("app.routers.auth.oauth") as mock_oauth:
+            mock_oauth.create_client.return_value = oauth_client
+            return TestClient(app).get("/auth/callback/google", follow_redirects=False)
+
+    def _counts(self, engine) -> tuple[int, int, int]:
+        from app.models.user import AuthCode, OAuthAccount
+
+        with Session(engine) as s:
+            return (
+                len(s.exec(select(User)).all()),
+                len(s.exec(select(OAuthAccount)).all()),
+                len(s.exec(select(AuthCode)).all()),
+            )
+
+    def test_new_uninvited_user_redirected_and_nothing_stored(self, engine):
+        resp = self._callback("stranger@example.com", "g-1")
+        assert resp.status_code == 307
+        assert resp.headers["location"].endswith("/login?error=registration_closed")
+        assert self._counts(engine) == (1, 0, 0)
+
+    def test_existing_oauth_user_unaffected(self, engine, monkeypatch):
+        from app.config import settings
+        from app.models.user import RegistrationPolicy
+
+        monkeypatch.setattr(settings, "registration_policy", RegistrationPolicy.OPEN)
+        assert "code=" in self._callback("oauth@example.com", "g-2").headers["location"]
+        monkeypatch.setattr(
+            settings, "registration_policy", RegistrationPolicy.INVITATION_ONLY
+        )
+        resp = self._callback("oauth@example.com", "g-2")
+        assert "/auth/callback?code=" in resp.headers["location"]
+
+    def test_password_registered_address_still_email_taken(self, engine):
+        with Session(engine) as s:
+            s.add(User(email="pw@example.com", name="P", password_hash="hash"))
+            s.commit()
+        resp = self._callback("pw@example.com", "g-3")
+        assert resp.headers["location"].endswith("/login?error=email_taken")

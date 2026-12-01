@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useAuth } from "../hooks/useAuth";
+import { useEditionContext } from "../hooks/useEditionContext";
 import {
   useAcceptInvitation,
   useCancelInvitation,
@@ -120,6 +121,13 @@ function IncomingInvitationRow({
   accepting: boolean;
   declining: boolean;
 }) {
+  const { edition } = useEditionContext();
+  // Under shared tenancy a sole member's household never moves (the accept
+  // is refused with a 409), so the "will move" line would be wrong. Decided
+  // on the served tenancy, not `isDedicatedTenancy`, which is also false
+  // while the edition loads: self-hosters always see the line.
+  const phonesMove =
+    invitation.your_phone_count > 0 && edition.provider_tenancy !== "shared";
   return (
     <div className="flex items-center gap-3 rounded-xl border-[1.5px] border-[#c27d0e]/30 bg-[#fdfcf9] px-4 py-3">
       <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#c27d0e]/10 text-[#c27d0e]">
@@ -144,7 +152,7 @@ function IncomingInvitationRow({
         <p className="text-xs text-[#b0a494]">
           Invited by {invitation.invited_by.name}
         </p>
-        {invitation.your_phone_count > 0 && (
+        {phonesMove && (
           <p className="mt-1 text-xs text-[#8c7e6e]">
             Your {invitation.your_phone_count} phone
             {invitation.your_phone_count > 1 ? "s" : ""} will move from{" "}
@@ -303,7 +311,8 @@ export function Family() {
             <div className="rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9] p-5">
               <p className="mb-3 text-sm text-[#8c7e6e]">
                 They'll get access to your household when they create an account
-                with this email.
+                with this email. HowdyBox doesn't send an email, so let them
+                know yourself.
               </p>
               <InviteForm />
             </div>

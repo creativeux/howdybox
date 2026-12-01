@@ -7,6 +7,9 @@
 
 /**
  * Single sub-account from getSubAccounts.
+
+VoIP.ms returns some of these as numbers (``max_expiry`` came back as
+``3600`` in 2026-11), so every field is coerced to ``str``.
  */
 export interface VoipMsSubAccount {
   id?: string;

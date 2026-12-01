@@ -42,3 +42,18 @@ class ProviderAccount(SQLModel, table=True):
     encrypted_credentials: str
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class ProviderConnectionConflictError(Exception):
+    """A different connection is already stored for (account_id, provider).
+
+    Raised by ``ProviderConnectionService.store_external_connection``.
+    Carries the household id and provider slug only — never a payload."""
+
+    def __init__(self, account_id: uuid.UUID, provider: str) -> None:
+        self.account_id = account_id
+        self.provider = provider
+        super().__init__(
+            f"A different {provider!r} connection is already stored for "
+            f"household {account_id}"
+        )

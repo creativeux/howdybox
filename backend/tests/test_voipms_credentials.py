@@ -41,3 +41,25 @@ def test_blob_is_encrypted_not_plaintext():
     # The password must not be readable without decryption.
     assert "s3cr3t!" not in blob
     assert "me@example.com" not in blob
+
+
+def test_delegated_payload_is_byte_identical_across_calls_and_equal_scopes():
+    """S5 compares stored payloads byte for byte, so the builder must be
+    deterministic: same inputs → same bytes, whatever instance."""
+    from app.repositories.voipms.credentials import delegated_credentials_payload
+    from app.repositories.voipms.scope import DidFees, VoipMsScope
+
+    def scope() -> VoipMsScope:
+        return VoipMsScope(
+            client_id="555",
+            package_id="1",
+            did_fees=DidFees(monthly="1.00", setup="0.00", minute="0.01"),
+        )
+
+    first = delegated_credentials_payload("test", scope())
+    assert delegated_credentials_payload("test", scope()) == first
+    assert delegated_credentials_payload("test", scope()) == first
+    s = scope()
+    assert delegated_credentials_payload("test", s) == (
+        delegated_credentials_payload("test", s)
+    )

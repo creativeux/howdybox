@@ -3,7 +3,7 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
-from sqlmodel import Session, SQLModel, create_engine
+from sqlmodel import Session, SQLModel, create_engine, select
 
 from app.db import get_session
 from app.dependencies import get_current_account_id, get_current_user_id
@@ -64,6 +64,19 @@ class TestListMembers:
         data = resp.json()
         assert len(data) == 1
         assert data[0]["email"] == "owner@example.com"
+
+    def test_never_lists_an_empty_household_created_elsewhere(
+        self, client, seeded_session
+    ):
+        """S2: a household with no members is unreachable through another
+        user's membership-scoped routes."""
+        from app.services.account_service import AccountService
+
+        AccountService(seeded_session).create_household("Someone Else's House")
+        seeded_session.commit()
+        resp = client.get("/api/account/members")
+        assert resp.status_code == 200
+        assert [m["email"] for m in resp.json()] == ["owner@example.com"]
 
 
 class TestRemoveMember:
@@ -182,5 +195,52 @@ class TestCancelInvitation:
         resp = client.delete(
             f"/api/account/invitations/{inv_id}",
             headers=CSRF,
+        )
+        assert resp.status_code == 204
+
+
+class TestAcceptInvitationSharedTenancy:
+    """S6: under SHARED tenancy a sole member's accept is a 409."""
+
+    def _invite(self, session, email: str) -> uuid.UUID:
+        from app.models.account import AccountInvitation
+
+        inviting = Account(name="Inviting House")
+        inviter = User(email="inviter@example.com", name="Inviter")
+        session.add_all([inviting, inviter])
+        session.flush()
+        session.add(AccountMembership(account_id=inviting.id, user_id=inviter.id))
+        invitation = AccountInvitation(
+            account_id=inviting.id, invited_by_user_id=inviter.id, email=email
+        )
+        session.add(invitation)
+        session.commit()
+        return invitation.id
+
+    def test_sole_member_gets_409_with_a_next_step(
+        self, shared_tenancy, client, seeded_session
+    ):
+        invitation_id = self._invite(seeded_session, "owner@example.com")
+        resp = client.post(
+            f"/api/account/invitations/{invitation_id}/accept", headers=CSRF
+        )
+        assert resp.status_code == 409
+        assert "decline" in resp.json()["detail"]
+        membership = seeded_session.exec(
+            select(AccountMembership).where(AccountMembership.user_id == TEST_USER_ID)
+        ).one()
+        assert membership.account_id == TEST_ACCOUNT_ID
+
+    def test_wrong_email_is_404(self, shared_tenancy, client, seeded_session):
+        invitation_id = self._invite(seeded_session, "someone@example.com")
+        resp = client.post(
+            f"/api/account/invitations/{invitation_id}/accept", headers=CSRF
+        )
+        assert resp.status_code == 404
+
+    def test_dedicated_sole_member_is_accepted(self, client, seeded_session):
+        invitation_id = self._invite(seeded_session, "owner@example.com")
+        resp = client.post(
+            f"/api/account/invitations/{invitation_id}/accept", headers=CSRF
         )
         assert resp.status_code == 204

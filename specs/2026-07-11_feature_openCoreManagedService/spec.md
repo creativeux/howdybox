@@ -460,8 +460,10 @@ async def complete_account_connection(
   change**. When the active strategy is not `byo_credentials`, they return
   **409** `{"detail": "This deployment does not use manual credentials"}`.
 - An extension provisions the household at the provider by its own means,
-  writes the `provider_account` row through core's `ProviderAccountRepository`
-  (with `delegated` credentials and a provider scope — WS6), then calls
+  stores the `provider_account` row with
+  `ProviderConnectionService.store_external_connection`
+  (`specs/2026-11-30_feature_invitationOnboardingSeams/`, S5; with
+  `delegated` credentials and a provider scope — WS6), then calls
   `complete_account_connection(...)` from its own endpoint.
 - Downstream wizard steps are **not** tenancy-neutral. Line creation, number
   ordering and every account-wide read behave differently under `SHARED`
@@ -1552,7 +1554,7 @@ code again within the same package.
 | `WizardService.complete_account_connection` | `app/services/wizard.py` | same |
 | `open_wizard_service(session)` (async context manager: the public way to obtain a `WizardService` outside core's router; no HTTP mapping, closes provider access) | `app/dependencies.py` | same (added by WS3 review) |
 | `PurchaseRequest.monthly_cost` / `setup_cost` | `app/models/provisioning.py` | **provisional** — remain `None` after WS6: per-number fees live in the household's `VoipMsScope.did_fees`, which the strategy wrote and services never see; strategies must not base money decisions on these fields |
-| `ProviderAccountRepository` write path + `VoipMsDirectCredentials` / `VoipMsDelegatedCredentials` | existing + WS6 | same |
+| `VoipMsDirectCredentials` / `VoipMsDelegatedCredentials` + `delegated_credentials_payload` | existing + WS6 (`app/repositories/voipms/credentials.py`) | same; the `provider_account` write path is `store_external_connection` (row below, invitation onboarding seams S5) |
 | `VoipMsScope` / `DidFees` | `app/repositories/voipms/scope.py` | same |
 | `CredentialResolver` + `register_credential_resolver` | `app/providers/credentials.py` | same |
 | `VoipMsTransport` | `app/clients/voipms_transport.py` | same |
@@ -1562,7 +1564,14 @@ code again within the same package.
 | `EDITION_FEATURES` registry + `GET /api/v1/meta/edition` | `app/extensions.py` / `routers/meta.py` | same |
 | `register_edition_feature(slug)` (the registry's write path) *(as built, 2026-11-30)* | `app/extensions.py` | same |
 | `core_script_location()` (core's Alembic directory, source or installed) *(as built, 2026-11-30)* | `app/migrations.py` | same |
-| Frontend library entry `src/lib.ts` | frontend | best-effort until v2.0. *(as built, 2026-11-30)* There is no slot yet for a managed app to replace the wizard's account step (evaluation, Issue 2) |
+| Frontend library entry `src/lib.ts` | frontend | best-effort until v2.0. *(as built, 2026-11-30)* The wizard's non-BYO account step is replaceable through `SetupWizardProps.externalProvisioningStep` (row below) |
+| `RegistrationPolicy` + `Settings.registration_policy` (env `REGISTRATION_POLICY`) + `AuthConfigResponse.registration_open` + bootstrap rule *(invitation onboarding seams S1, 2026-11-30)* | `app/models/user.py`, `app/config.py` | semver-stable |
+| `AccountService.create_household(name)` (flush only) *(S2)* | `app/services/account_service.py` | semver-stable |
+| `AuthService.register_member(account_id, email, password, name)` (flush only, savepoint insert) + `HouseholdNotFoundError` + `PasswordAuthDisabledError` *(S3)* | `app/services/auth.py`, `app/models/account.py`, `app/models/user.py` | semver-stable |
+| `session_response(user_id, refresh_token)` *(S3)* | `app/auth_session.py` | semver-stable |
+| `ProviderConnectionService.store_external_connection(account_id, provider, credential_payload, *, provider_native_id="")` + `ProviderConnectionConflictError` *(S5)* | `app/services/provider_connection.py`, `app/models/provider.py` | semver-stable; the extension write path for `provider_account` (replaces "`ProviderAccountRepository` write path" in the credentials row) |
+| `HouseholdTransferNotSupportedError` → 409 on invitation accept under `SHARED` tenancy (status and type; not the wording) *(S6)* | `app/models/account.py`, `app/routers/account.py` | semver-stable |
+| `SetupWizardProps` / `AccountStepProps` (`externalProvisioningStep`) *(S4)* | `frontend/src/pages/SetupWizard.tsx`, `pages/wizard/AccountStep.tsx`, via `src/lib.ts` | best-effort until v2.0, like the rest of `src/lib.ts` |
 
 A new standard doc `product-knowledge/standards/extension-architecture.md`
 (severity: must) captures the durable rules: extensions never alter core

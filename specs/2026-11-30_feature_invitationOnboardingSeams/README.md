@@ -3,7 +3,9 @@
 **Feature**: `invitationOnboardingSeams`
 **Type**: feature (six generic, default-inert extension seams)
 **Created**: 2026-11-30
-**Status**: Spec drafted, then revised after persona review on 2026-11-30.
+**Status**: Implemented 2026-11-30 on `feat/invitation-onboarding-seams`
+(see "Implementation — 2026-11-30"); spec drafted, then revised after
+persona review on 2026-11-30.
 Standards gate 2026-11-30: PASS after revision (first run blocked on one
 violation, since fixed). References re-checked against `main` at 58f2baf
 after the PR #42 review.
@@ -59,6 +61,12 @@ email verification for invitations.
   Advisories also taken: `list(account_id, provider)` for S5's row check,
   registry import named as deliberate, auth-strategy File Map. No
   application code, tests or standards were changed.
+- 2026-11-30 — Implementation started on `feat/invitation-onboarding-seams`
+  from `main` at 9d5fab0. Checklist in [`tasks.md`](tasks.md); steps follow
+  the rollout order (S5, S2 + S3, S6, S1, S4, cross-cutting).
+- 2026-11-30 — Implementation complete: all six seams, cross-cutting tests,
+  standards, parent-spec contracts table, `PROJECT_STATUS.md`. Files and
+  deviations below. Next: `/glados:verify-feature`.
 
 ## Decisions made in drafting (for review)
 
@@ -132,6 +140,73 @@ into `spec.md` and `requirements.md`.
 
 - Created: [`requirements.md`](requirements.md), [`spec.md`](spec.md), this
   `README.md`. Revised all three after persona review.
+
+## Implementation — 2026-11-30
+
+Branch `feat/invitation-onboarding-seams` from `main` at 9d5fab0. Every item
+in [`tasks.md`](tasks.md) is done; the quality gate was green on each commit.
+Spec references were re-checked against `main` before editing and matched,
+except the parent spec's contracts row, which is at line 1555 (not ~1553).
+
+**Empty-household audit (S2), re-run**: unchanged from the spec's table.
+`get_current_account_id` still resolves from the caller's membership;
+`AccountRepository.create_account` is now called only from
+`AccountService.create_household`, and `delete_account` only from
+`accept_invitation`.
+
+### Files
+
+- Backend, new: `app/auth_session.py` (S3), `app/services/provider_connection.py`
+  (S5).
+- Backend, modified: `app/config.py`, `app/models/{account,user}.py`,
+  `app/repositories/{provider_account,user}.py`,
+  `app/repositories/voipms/{credentials,scope}.py` (docstrings),
+  `app/routers/{account,auth}.py`, `app/services/{account_service,auth}.py`.
+- Backend tests, new: `tests/onboarding_db.py` (SQLite engine with
+  `foreign_keys=ON` and the pysqlite savepoint workaround; throwaway Fernet
+  key), `test_auth_session_snapshot.py`, `test_config.py`,
+  `test_extension_onboarding.py`, `test_provider_connection_service.py`.
+- Backend tests, modified: `conftest.py` (`shared_tenancy` fixture),
+  `test_account_service.py`, `test_auth_autolink.py`, `test_auth_router.py`,
+  `test_auth_service.py`, `test_household_router.py`,
+  `test_provider_account_repository.py`, `test_voipms_credentials.py`.
+- Frontend: `api/auth.ts`, `api/generated/models/AuthConfigResponse.ts`,
+  `pages/{Family,LoginPage,RegisterPage,SetupWizard}.tsx`,
+  `pages/wizard/AccountStep.tsx`; tests `hooks/useAuthConfig.test.ts`,
+  `pages/Family.test.tsx`, `pages/wizard/AccountStep.test.tsx`, new
+  `pages/{LoginPage,RegisterPage,SetupWizard}.test.tsx`.
+- Docs: `.env.example`, `product-knowledge/compliance-debt.md` (CD-021),
+  `product-knowledge/PROJECT_STATUS.md`, standards `auth-strategy.md`,
+  `extension-architecture.md`, `frontend-state-management.md`,
+  `type-flow.md`; parent spec line ~463 and contracts table.
+
+### Deviations from the spec
+
+1. **Router tests for `/api/account/*` live in `test_household_router.py`**,
+   where those routes are already tested; `test_account_router.py` covers
+   `/api/v1/account` (numbers, voicemail).
+2. **Set-Cookie snapshot** is its own file, `test_auth_session_snapshot.py`,
+   committed before the refactor and parametrised over `SECURE_COOKIES`.
+   Existing router tests that patched `app.routers.auth.create_access_token`
+   now patch `app.auth_session.create_access_token` (part of the
+   `session_response` refactor the spec allows).
+3. **Generated types had pre-existing drift** on `main` (PR #44 changed
+   `VoipMsDIDInfo` and the `VoipMsSubAccount` docstring without
+   regenerating). That resync is a separate commit, so the S1 commit's
+   codegen diff is only `registration_open`.
+4. **`register_member` validates with a `RegisterRequest` subclass** that
+   sets `hide_input_in_errors=True`: still a pydantic `ValidationError` (a
+   `ValueError`), but its text never echoes the submitted email or password.
+5. **`AuthService.registration_open()`** backs `GET /auth/config` (routers do
+   not call repositories); the route gained a session dependency. It
+   short-circuits under `open`, so the default path does no query.
+6. **Family page tests** wrap the page in `TestEditionProvider`, since the
+   invitation row now reads `useEditionContext()`.
+7. **CD-021** was written in the S1 commit. If the branch is split into one
+   PR per seam, move it to the first PR, as the spec asks.
+8. Existing test files that build plain `sqlite://` engines do not get the
+   savepoint workaround; only tests whose result depends on rollback
+   semantics use `tests/onboarding_db.py`. PostgreSQL needs nothing.
 
 ## Standards Gate Report (pre-implementation, 2026-11-30)
 
@@ -244,3 +319,88 @@ The advisories are taken too. Nothing else remains.
   vocabulary, personal identifiers, phone numbers and long numeric ids. Nothing private was found. "Hosted edition on the
   roadmap (v2.0)" and `DidFees` are already public in the parent spec and
   standards.
+
+## Persona review — 2026-11-30
+
+Architect, QA and PM reviewed the implementation branch. All three: approve
+with changes, no blockers. Every change was applied as new commits on the
+same branch; the spec, requirements, tasks and standards were updated where
+a contract or wording changed.
+
+**Architect**
+
+| Finding | Resolution |
+|---|---|
+| S5: two concurrent equal calls could both insert (no unique constraint) | `store_external_connection` locks the household row (`AccountRepository.get_account(..., for_update=True)` → `SELECT ... FOR UPDATE`) before reading; the standard no longer asks callers to serialise. SQLite ignores the lock, so tests pin the call order and that the statement compiles to `FOR UPDATE` on PostgreSQL |
+| The authorised-`account_id` rule was stated only for S5 | Now in the `create_household` and `register_member` docstrings and the standard's flush-only bullet |
+| `register_member` with password auth off creates a user who can never sign in | `PasswordAuthDisabledError` (`app/models/user.py`), raised first, before any write; tested |
+| Choke point repeated the invitation lookup | Now `INVITATION_ONLY and has_any_user(excluding=user_id)` |
+| Error type lived in the service module | `ProviderConnectionConflictError` moved to `app/models/provider.py` (no re-export: nothing imports it from the service); contracts tables updated |
+| `ProviderAccountRepository.list` shadows a builtin name | Renamed `list_for_account` |
+
+**QA**
+
+| Finding | Resolution |
+|---|---|
+| Non-PENDING invitations | Parametrised over `fulfilled` and `cancelled`, password and OAuth. Core has no `expired` status, so there is nothing to test for it |
+| No end-to-end test of criterion 2 | Router tests: a member invites through the API, then the invited address signs up by password and by OAuth callback under `invitation_only` and lands in the inviter's household |
+| 403-not-409 test was thin | Also asserts no `Set-Cookie` and an unchanged user count |
+| Login "config fails" test used a fixed sleep | Waits for the query's `error` state |
+| Register 403 test mocked the error object | Goes through the real request function with a stubbed 403 `{detail}` body |
+| Criterion 17 vs the resync commit | Amended to name the separate resync of PR #44 drift |
+| S6 edge case "no membership" untested | Added under `SHARED` |
+| Spec named `test_account_router.py` | Spec and tasks now name `test_household_router.py` |
+
+**PM**
+
+| Finding | Resolution |
+|---|---|
+| CD-021 too narrow | Covers both policies; notes Google-verified addresses vs the password path; P1 for `invitation_only` deployments onboarding unknown households, P2 for a single-family self-host |
+| `.env.example` | Three-line comment: invited addresses only, create your account right after deploying, not emailed or verified (CD-021) |
+| Invitees may never hear about an invite | Family invite help: "HowdyBox doesn't send an email, so let them know yourself." |
+| Copy consistency | "Sign-up" throughout: 403 detail "Sign-up is by invitation only. Use the email address you were invited with."; register banner and login `registration_closed` message reworded |
+
+The resync commit and the `fulfill_pending_invitation` removal stay as
+disclosed above.
+
+## PR #46 review fixes (2026-11-30)
+
+An independent review of PR #46 (verdict: merge) found one should-fix and two nits, all fixed:
+
+- **Google sign-in requires a verified address.** The callback now refuses a Google sign-in unless `userinfo.email_verified` is literally `true`, redirecting to `/login?error=email_unverified` before `oauth_login` runs (no sign-in, auto-link or invitation fulfilment). Under `invitation_only` an invitation is the only way in, so an unverified copy of an invited address must not claim it. This predates the PR. CD-021 now records that Facebook's login reports no equivalent flag. Tests: `test_google_unverified_email_is_refused_before_sign_in` (false, missing, non-boolean); the Login page message.
+- **`_registration_allowed`** drops its unused `new_user_id` parameter; the docstring explains the before-insert / after-insert split.
+- **`decline_invitation`** compares normalized addresses, as `accept_invitation` does (`test_decline_matches_email_like_accept`).
+
+
+## Verification (2026-11-30)
+
+Evaluation brief: [`evaluation-brief.md`](evaluation-brief.md). A fresh evaluator wrote [`evaluation.md`](evaluation.md).
+
+**Verdict: PASS.** All 17 success criteria were met and nothing was blocking. Quality gate: ruff check and format clean, pytest 1247 passed, Prettier and ESLint clean, typecheck clean, Vitest 312 passed. The brief wrongly called `onboarding_db.py` "Postgres fixtures": it is SQLite with foreign keys on.
+
+| # | Finding | Severity | Resolution |
+|---|---|---|---|
+| 1 | Google `email_verified` refusal changes default behaviour but was not in the spec or the auth standard | warning | Added to S1 Behaviour in `spec.md` and to `auth-strategy.md`; goes in the next release notes |
+| 2 | The `email_verified` check lives in the router, not `AuthService` | note | Kept. It is a property of Google's userinfo payload, checked before any service call, alongside the existing provider-specific extraction in the router |
+| 3 | S5's `FOR UPDATE` lock is never exercised on PostgreSQL (tests use SQLite) | warning | Already stated as a limit in spec S5. Follow-up: a Postgres-backed concurrency test, or the unique constraint the spec defers |
+| 4 | CD-021 priority is split P1/P2, while the spec says P1 | note | Kept. The split is the PM review's resolution (P1 wherever unknown households onboard) |
+| 5 | `.env.example` put an inline comment after `REGISTRATION_POLICY=open` | note | Fixed. The explanation moved above the commented-out line |
+| 6 | "Invited? Create your account" shows when password auth is off | note | Already the case for "Sign up" before this branch. Left as a follow-up |
+| 7 | `HouseholdNotFoundError(account_id: object = None)` is loosely typed | note | Left as a follow-up |
+| 8 | `decline_invitation` normalisation was not requested | note | Intentional review fix (see above) |
+
+### Retrospection
+
+Retrospection on the spec and standards brought two changes. The S1 Google rule was added to `spec.md` and to `auth-strategy.md`. Every other divergence was already recorded in the sections above.
+
+### Test sync
+
+**References.** No stale imports were found. The evaluator found every test imports only modules that exist.
+
+**Test doubles.** The S5 tests use the real `ProviderAccountRepository` on SQLite, not a fake. The only gap is the lock, which is finding 3.
+
+**Coverage.**
+- Every new public method has tests: `create_household`, `register_member`, `session_response`, `store_external_connection`, `list_for_account`, `has_any_user` and the S6 409.
+- Siblings: the `register_member` tests mirror the `register` tests (duplicate email, password disabled, policy refusal), and the S5 tests mirror the provider-account repository tests.
+
+**Gate after these edits.** The changes since the evaluator's run are docs and `.env.example` only. ruff and Prettier were re-run.

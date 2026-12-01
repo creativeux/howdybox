@@ -7,6 +7,7 @@ import { useAuthConfig } from "./useAuthConfig";
 const mockConfig = {
   password_auth_enabled: true,
   oauth_providers: ["google"],
+  registration_open: false,
 };
 
 describe("useAuthConfig", () => {
@@ -46,6 +47,8 @@ describe("useAuthConfig", () => {
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     expect(result.current.data).toEqual(mockConfig);
+    // Typed by the generated AuthConfigResponse (no hand-written mirror).
+    expect(result.current.data?.registration_open).toBe(false);
     const [url] = (fetch as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(String(url)).toContain("/auth/config");
   });

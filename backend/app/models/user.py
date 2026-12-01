@@ -20,6 +20,17 @@ class OAuthProvider(StrEnum):
     FACEBOOK = "facebook"
 
 
+class RegistrationPolicy(StrEnum):
+    """Who may sign up (env ``REGISTRATION_POLICY``).
+
+    ``invitation_only``: only an address with a pending invitation, except
+    that the first user of an empty install can always register (bootstrap).
+    """
+
+    OPEN = "open"
+    INVITATION_ONLY = "invitation_only"
+
+
 # --- Database Models ---
 
 
@@ -145,9 +156,27 @@ class RegisterRequest(BaseModel):
 class AuthConfigResponse(BaseModel):
     password_auth_enabled: bool
     oauth_providers: list[str]
+    # True when the policy is open, or no user exists yet (bootstrap).
+    # Reported independently of password_auth_enabled.
+    registration_open: bool
 
 
 # --- Exceptions ---
+
+
+class RegistrationClosedError(Exception):
+    """Sign-up refused: the deployment registers by invitation only."""
+
+    def __init__(self) -> None:
+        super().__init__("Sign-up is by invitation only")
+
+
+class PasswordAuthDisabledError(Exception):
+    """A password user was requested while ``PASSWORD_AUTH_ENABLED`` is
+    false."""
+
+    def __init__(self) -> None:
+        super().__init__("Password authentication is disabled")
 
 
 class InvalidAuthCodeError(Exception):
