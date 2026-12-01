@@ -59,6 +59,9 @@ email verification for invitations.
   Advisories also taken: `list(account_id, provider)` for S5's row check,
   registry import named as deliberate, auth-strategy File Map. No
   application code, tests or standards were changed.
+- 2026-11-30 — Implementation started on `feat/invitation-onboarding-seams`
+  from `main` at 9d5fab0. Checklist in [`tasks.md`](tasks.md); steps follow
+  the rollout order (S5, S2 + S3, S6, S1, S4, cross-cutting).
 
 ## Decisions made in drafting (for review)
 
