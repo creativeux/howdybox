@@ -11,7 +11,7 @@ To modify: Edit directly.
 Split architecture with a Python backend and React frontend, designed to support two deployment models:
 
 - **Open Source (Self-Hosted)**: BYOD + BYO VoIP account. Single `docker-compose` deployment.
-- **Hosted Service**: BYOD + managed VoIP. We act as the VoIP.ms reseller, parents never touch VoIP.ms directly.
+- **Hosted**: BYOD + managed VoIP. An extension provisions the provider account (see `standards/extension-architecture.md`).
 
 ```
 ┌─────────────────┐       ┌─────────────────┐       ┌─────────────┐
@@ -93,19 +93,9 @@ Note: Auth.js is designed for Next.js but can be used with any framework via its
 - **Lucia Auth** — lightweight, framework-agnostic
 - **FastAPI auth** — handle OAuth server-side with `authlib` or `python-social-auth`, issue JWTs to the SPA
 
-The hosted service uses OAuth (Google, etc.) for frictionless signup. Self-hosted mode may use simpler local auth.
+OAuth (Google, etc.) and local email/password auth are both supported.
 
 ## Infrastructure
-
-### Hosted Service
-
-| Component | Choice |
-|-----------|--------|
-| Frontend hosting | Vercel, Cloudflare Pages, or Netlify |
-| Backend hosting | Railway, Fly.io, or Render |
-| Database | Neon, Supabase, or Railway Postgres |
-| Billing | Stripe |
-| Monitoring | Sentry (errors), basic health checks |
 
 ### Self-Hosted (OSS)
 
@@ -133,4 +123,3 @@ Goal: `git clone` → `docker-compose up` → working app.
 
 - **AI/ML**: Python backend enables direct integration with LangChain, OpenAI SDK, Anthropic SDK for features like call log summaries, natural language parental rules, voicemail transcription
 - **Mobile app**: If needed, React Native could share components with the React SPA
-- **Hardware kit e-commerce**: Stripe already in place for billing, could extend to one-time purchases

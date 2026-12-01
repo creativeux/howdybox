@@ -934,7 +934,7 @@ Checks if the ATA is registered with VoIP.ms.
 {
   "registered": true,
   "server": "denver.voip.ms",
-  "register_ip": "98.51.100.42"
+  "register_ip": "198.51.100.42"
 }
 ```
 
@@ -1600,7 +1600,7 @@ These are designed for but not implemented:
 - `Phone.status` supports `ERROR` state — ready for health monitoring
 - `WizardSession.step_data` is flexible JSON — can store additional per-step context without schema changes
 - `VoipmsAccount.voipms_account_id` — discovered from sub-account names, used for future features needing the account ID
-- Hosted mode (v2.0) — reseller API integration, account provisioning, funding
+- Hosted mode (v2.0) — out of scope for this spec
 - Number porting — `getPortability` API exists, deferred
 - Non-Grandstream ATA guides — `step_data` could store device type for guide branching
 - Multiple phone setup in single wizard run

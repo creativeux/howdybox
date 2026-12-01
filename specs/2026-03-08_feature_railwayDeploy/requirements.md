@@ -32,7 +32,7 @@ All services live in a single Railway project. Railway's environment feature pro
 
 - Monitoring/alerting beyond Railway's built-in (Sentry integration is future work)
 - CDN configuration
-- SQLite self-hosted alternative (this is specifically for the hosted service)
+- SQLite self-hosted alternative (this spec covers a Railway deployment only)
 - Blue/green or canary deployment strategies
 
 ## Constraints

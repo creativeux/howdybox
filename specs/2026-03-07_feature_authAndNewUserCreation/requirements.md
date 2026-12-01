@@ -50,5 +50,5 @@ Add OAuth-based authentication (Google, Facebook) so that HowdyBox has real user
 - RBAC / roles (parent, child, admin) — future work.
 - Apple OAuth — add later.
 - Email/password or magic link auth.
-- Multi-tenant hosted service auth (Stripe, org management).
+- Multi-tenant hosted service auth (org management).
 - Account deletion / data export (GDPR/COPPA — tracked in compliance debt).

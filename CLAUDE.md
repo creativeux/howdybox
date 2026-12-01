@@ -4,114 +4,97 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-HowdyBox is a management application that turns vintage rotary/analog phones into parent-controlled home phones for kids via the VoIP.ms API. Currently in **planning phase** — architecture and roadmap are defined, implementation has not started.
+HowdyBox turns vintage rotary and analog phones into parent-controlled home phones for kids, using the VoIP.ms API. It is a working, deployed product (v1.0 MVP complete; see `product-knowledge/PROJECT_STATUS.md`), licensed AGPL-3.0 and self-hostable with a BYO VoIP.ms account.
+
+The core also exposes default-inert **extension hooks** (an app factory, an entry-point extension protocol, provisioning strategies, provider tenancy, a registration policy). A single-family self-host never needs them; keep them generic and keep their defaults inert.
 
 ## Architecture
 
-Split architecture: Python backend + React frontend.
-
 ```
 React SPA (Vite) → FastAPI (Python 3.12+) → PostgreSQL (SQLModel + Alembic)
-                                           → VoIP.ms API Client
+                                           → provider adapters (VoIP.ms today)
 ```
 
-**Type flow is one-directional**: Pydantic models → FastAPI → OpenAPI spec → orval codegen → TypeScript types + React Query hooks. Python is the source of truth for all API types. No hand-written TypeScript API types.
+- **Type flow is one-directional**: Pydantic models → FastAPI → OpenAPI → orval → TypeScript types and request functions in `frontend/src/api/generated/`. Python is the source of truth. A few older hand-written types remain in `frontend/src/types/` (CD-007); don't add more.
+- **App factory**: `backend/app/main.py::create_app(extensions=...)`. Extensions load from the `howdybox.extensions` entry-point group only when named in `ENABLED_EXTENSIONS` (`backend/app/extensions.py`).
+- **Frontend library entry**: `frontend/src/lib.ts` exports the family UI for reuse.
 
-**Two deployment models**:
-- Self-hosted: `docker-compose up` with BYO VoIP.ms account
-- Hosted service (future): managed VoIP via reseller API
-
-## Planned Tech Stack
+## Tech Stack
 
 | Layer | Tool |
 |-------|------|
-| Backend | FastAPI, Pydantic v2, Python 3.12+ |
-| Frontend | React, Vite, Tailwind CSS, TanStack Query |
-| Database | PostgreSQL, SQLModel, Alembic |
-| Auth | Auth.js (OAuth) — may switch to Lucia Auth or FastAPI authlib |
-| Python deps | uv or poetry |
-| Frontend deps | pnpm |
-| Python lint/format | Ruff |
-| TS lint/format | ESLint + Prettier |
-| Python tests | pytest |
-| Frontend tests | Vitest |
-| TS codegen | orval (from OpenAPI spec) |
-| CI | GitHub Actions |
+| Backend | FastAPI, Pydantic v2, Python 3.12+, pip + `backend/.venv` |
+| Frontend | React, Vite, Tailwind CSS, TanStack Query, pnpm |
+| Database | PostgreSQL, SQLModel, Alembic (code-first migrations) |
+| Auth | FastAPI authlib: JWT in httpOnly cookies; email/password, Google, Facebook |
+| Lint/format | Ruff (88 cols); ESLint + Prettier |
+| Tests | pytest; Vitest |
+| Codegen | orval (`cd frontend && pnpm run generate-api`) |
+| CI | GitHub Actions (`.github/workflows/ci.yml`); production deploys on a GitHub release |
 
-## Build & Development Commands
+## Commands
 
-> **Note**: No code has been written yet. These are the planned commands based on TECH_STACK.md:
+Run from the repo root. These match the pre-commit hook (husky + lint-staged) and CI; all must pass before work is complete.
 
-- `npm run generate-api` — regenerate TypeScript types/hooks from OpenAPI spec
-- `docker-compose up` — run the full stack locally
+- `backend/.venv/bin/ruff check backend/`
+- `backend/.venv/bin/ruff format --check backend/`
+- `backend/.venv/bin/pytest backend/tests/ -q`
+- `frontend/node_modules/.bin/prettier --check --config frontend/.prettierrc "frontend/src/**/*.{ts,tsx}"`
+- `frontend/node_modules/.bin/eslint --config frontend/eslint.config.js frontend/src/`
+- `cd frontend && pnpm run typecheck`
+- `cd frontend && pnpm test`
+
+Local setup is in `README.md`; `docker-compose up` runs the full stack. Deployment is in `DEPLOY.md`.
 
 ## Type Conventions
 
 - **Money values**: strings or integer cents, never floats
 - **No `Any`**: all Pydantic models use explicit types, no `Dict[str, Any]`
 - **API responses**: always Pydantic response schemas, never raw ORM models
-- **Enums**: Python `Enum` with string values (maps to TS union types)
-- **Dates**: ISO 8601 strings in JSON
+- **Enums**: `StrEnum` (maps to TS union types)
+- **Dates**: ISO 8601 strings in JSON; store UTC
 
 ## Architectural Standards (Enforced)
 
-These are mandatory (`must` severity). See `product-knowledge/standards/` for full details.
+These are mandatory (`must` severity). See `product-knowledge/standards/` (index: `index.yml`) for full details.
 
 ### Backend: Service → Repository → Client
-All external integrations follow this three-layer pattern:
-- **Client** (`app/clients/`) — raw API communication, returns response-shaped Pydantic models
-- **Repository** (`app/repositories/`) — translates external responses into domain models
-- **Service** (`app/services/`) — business logic, the only layer routers call
+- **Client** (`app/clients/`) — raw API communication, response-shaped models
+- **Repository** (`app/repositories/`, provider code under `repositories/voipms/`) — provider-scoped translators that own their client and raise domain errors
+- **Service** (`app/services/`) — provider-agnostic business logic, the only layer routers call
 
-Routers never call repositories or clients directly. External API shapes never leak past the repository.
+Routers never call repositories or clients directly. Provider shapes never leak past the repository.
 
 ### Frontend: TanStack Query + React Context + Custom Hooks
-- **TanStack Query** — all server/API state
-- **React Context** — client state only (auth, theme), one context per concern
-- **Custom hooks** (`src/hooks/`) — the only abstraction components consume
-- **orval generates types + request functions only** (no hooks) into `src/api/generated/`
-- **`src/api/client.ts`** — hand-written base HTTP config (base URL, interceptors)
-- Custom hooks write their own `useQuery`/`useMutation` using generated request functions
+- **TanStack Query** — all server state; **React Context** — client state only, one context per concern
+- **Custom hooks** (`src/hooks/`) — the only abstraction components consume; they call generated request functions via `apiFetch`
+- No Redux, no Zustand. Components never import `useQuery`, `useContext`, or from `src/api/` directly.
 
-No Redux, no Zustand. Components never import `useQuery`, `useContext`, or from `src/api/` directly.
-
-### Type Flow: Python → TypeScript
-Python is the single source of truth. No hand-written TypeScript API types. Regenerate with `pnpm run generate-api`.
+Also enforced: `auth-strategy.md`, `timezone-strategy.md`, `extension-architecture.md`, `type-flow.md`, `quality-gate.md`.
 
 ## Compliance Awareness
 
-This project processes sensitive data about children's communications. Future compliance with SOC 2, NIST, FERPA, and COPPA is anticipated. See `product-knowledge/philosophies/compliance-awareness.md`.
+This project processes sensitive data about children's communications. See `product-knowledge/philosophies/compliance-awareness.md`.
 
 **Always**:
-- Credentials via environment variables, never in code or logs
-- Generic error responses, never PII in stack traces or API errors
+- Credentials via environment variables or encrypted at rest, never in code or logs
+- Generic error responses, never PII in stack traces, logs or API errors
 - Minimize data collection — don't store what you don't need
 
-**Deferred compliance decisions** are tracked in `product-knowledge/compliance-debt.md` with priorities and remediation plans. When making a decision that defers compliance, add an entry there.
+**Deferred compliance decisions** are tracked in `product-knowledge/compliance-debt.md`. When a decision defers compliance, add an entry there.
 
-## Key Design Decisions
+## What belongs in this repository
 
-- ORM defines the schema (code-first). Migrations generated from model changes via Alembic.
-- No SSR — this is a dashboard behind a login. Marketing site would be separate.
-- FastAPI chosen over Node.js backend to enable future AI/ML integration without bridging languages.
-- SQLite may be offered as a lightweight alternative for self-hosted single-user deployments.
+This repository is public. Keep it to the open-source product: code, generic hook designs, standards and specs. Business material for any hosted offering (pricing, billing, go-to-market, operator flows, competitor analysis) does not belong here, and nor do real phone numbers, account ids or personal email addresses.
 
 ## Repository Structure
 
-- `docs/voipms/` — VoIP.ms API reference
-- `docs/hardware/` — rotary phone VoIP research notes
-- `specs/` — feature specifications (dated directories)
-- `product-knowledge/` — project standards, philosophies, compliance debt, and status
-- `product-knowledge/MISSION.md` — product mission and positioning
-- `product-knowledge/TECH_STACK.md` — full architecture and technology rationale
-- `product-knowledge/ROADMAP.md` — release milestones (MVP → v2.0)
+- `backend/`, `frontend/` — the application
+- `docs/voipms/` — VoIP.ms API reference; `docs/hardware/` — rotary phone and ATA notes
+- `scripts/` — operational helpers (e.g. `voipms_api_stats.py`)
+- `specs/` — feature specifications (dated directories; each has a trace `README.md`)
+- `product-knowledge/` — mission, tech stack, roadmap, status, standards, philosophies, personas, compliance debt
 
 ## GLaDOS Integration
 
-This project uses GLaDOS custom commands. They live in `.claude/commands/glados/` but are **externally managed** (installed and updated by GLaDOS) and are intentionally **not source-controlled in this repo** (`.gitignore`d). They are used by the repo but maintained outside its version history. Key commands:
-- `/glados:plan-product`, `/glados:spec-feature`, `/glados:plan-feature` — planning workflows
-- `/glados:implement-feature`, `/glados:implement-fix` — implementation workflows
-- `/glados:review-codebase`, `/glados:retrospect` — review workflows
-- `/glados:recombobulate` — consolidate observations into standards
-
-GLaDOS maintains `product-knowledge/PROJECT_STATUS.md` as a living document of current project state.
+This project uses GLaDOS workflows (`/glados:spec-feature`, `/glados:implement-feature`, `/glados:verify-feature`, `/glados:recombobulate`, …). They are installed externally and not source-controlled here. GLaDOS maintains `product-knowledge/PROJECT_STATUS.md` as the living summary of current state.

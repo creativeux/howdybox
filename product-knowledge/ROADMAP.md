@@ -1,6 +1,6 @@
 <!--
 GLaDOS-MANAGED DOCUMENT
-Last Updated: 2026-06-28
+Last Updated: 2026-11-30
 To modify: Edit directly.
 -->
 
@@ -14,7 +14,7 @@ The minimum viable product delivers a complete guided experience from zero to a 
 - [x] Hardware preparation guide — what to buy (ATA, analog phone), where to source it, phone modification instructions (e.g., rotary phone wiring for ATA compatibility)
 - [x] Account connection (flow forks by deployment mode):
   - **Self-hosted**: User enters VoIP.ms API credentials, guided through IP whitelisting in VoIP.ms portal
-  - **Hosted/managed**: Account provisioned automatically (reseller API)
+  - **Extension-provisioned**: an installed extension supplies the connection (wizard `externalProvisioningStep` slot)
 - [x] DID (phone number) purchase — area code selection, number preview
 - [x] Sub-account creation for the phone
 - [x] Grandstream HT801 ATA configuration guide (step-by-step with screenshots)
@@ -77,17 +77,14 @@ Features that expand the product beyond basic phone management.
 - [x] Shared family dashboard (both parents can manage) — effectively delivered by the Invite-a-Family-Member feature (account-scoped tenancy, equal-access parents); see `specs/2026-03-09_feature_inviteFamilyMember/`
 - [ ] Export call history (CSV)
 
-## v2.0 — "Hosted Service"
+## v2.0 — "Extensible Core"
 
-Transition from open-source-only to a managed service option.
+Hooks that let a deployment add capabilities without forking. All of them do nothing unless enabled, so a single-family self-host is unchanged. A managed offering may build on these hooks; its roadmap is not part of this repository.
 
-- [ ] Multi-tenant architecture (VoIP.ms reseller integration)
 - [x] User registration and OAuth login — email/password registration + Google & Facebook OAuth shipped (FastAPI authlib, JWT in httpOnly cookies). **Apple OAuth still pending.**
-- [ ] Stripe billing integration
-- [ ] Automated DID provisioning (no manual VoIP.ms account needed)
-- [ ] Managed sub-account lifecycle
-- [ ] Self-service onboarding flow
-  - Core seams verified 2026-11-30 (`specs/2026-11-30_feature_invitationOnboardingSeams/`, PR #46): invitation-only registration, empty-household creation, member registration with a session, wizard provisioning slot, externally provisioned provider connections, shared-tenancy household guard. The onboarding flow itself lives in the private cloud package.
+- [x] Invitation onboarding hooks — `REGISTRATION_POLICY=invitation_only`, empty-household creation, member registration with a session, wizard provisioning slot, externally provisioned provider connections, shared-tenancy household guard (`specs/2026-11-30_feature_invitationOnboardingSeams/`, PR #46)
+- [x] Extension architecture — app factory + extension protocol, provisioning strategies, edition config, tenancy hardening, provider scope, provider write reliability, provider adapter registry (WS1–WS7, WS8a; `specs/2026-07-11_feature_openCoreManagedService/`, PR #40, v1.3.0)
+- [ ] Provider intent contracts (WS8b) — intent-level call-policy and provisioning contracts (`specs/2026-11-30_feature_providerIntentContracts/`; specced, owner decisions pending)
 
 ## Future Horizons
 

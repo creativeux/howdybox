@@ -6,7 +6,7 @@
 ## Session Log
 - Started product planning session
 - **Roadmap definition**: Discussed MVP features — setup wizard, contact whitelist, spam protection, call log dashboard, time-of-day restrictions, balance visibility. Defined future horizons (v1.1, v1.5, v2.0). Created `ROADMAP.md`.
-- **Architecture decision**: Two deployment models identified — open source (BYOD + BYO VoIP account, single Docker Compose) and hosted service (BYOD + managed VoIP, we act as VoIP.ms reseller).
+- **Architecture decision**: Two deployment models identified — open source (BYOD + BYO VoIP account, single Docker Compose) and hosted service (BYOD + managed VoIP, provisioned by a private extension).
 - **Tech stack definition**: FastAPI + React/Vite + PostgreSQL + SQLModel. Type sharing via Pydantic → OpenAPI → orval → TypeScript. Auth.js for OAuth. Created `TECH_STACK.md`.
 - **Key decisions**:
   - Python backend over Node.js (future AI/ML integration)

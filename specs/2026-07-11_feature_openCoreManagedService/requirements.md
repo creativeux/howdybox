@@ -4,23 +4,22 @@
 
 Split HowdyBox into an **open-source core** (this repo, AGPL-3.0, complete
 self-hostable product) and a **closed-source extension package**
-(`howdybox-cloud`, private repo) that layers a paid, shared multi-tenant
-managed service on top — the operator runs the provider accounts and customers never
-touch VoIP.ms directly.
+that layers a shared multi-tenant managed service on top, in which
+households never touch VoIP.ms directly.
 
-This spec covers **only the OSS-repo work**: the extension seams the private
+This spec covers **only the OSS-repo work**: the extension seams the extension
 package will plug into, the tenancy hardening required before strangers share
-a deployment, and the licensing/positioning changes. The private repo's
-internals (reseller client, Stripe billing, admin console) are out of scope
-here; only their *contracts* with core are specified.
+a deployment, and the licensing/positioning changes. The extension's
+internals are out of scope here; only their *contracts* with core are
+specified.
 
 Decisions already made with the user (2026-07-11):
 
 - **Split model**: open-core plugin — OSS repo gains extension points; the
-  private repo is a Python package that imports core and registers extensions.
+  extension is a Python package that imports core and registers extensions.
   No fork, no separate control-plane service.
 - **License**: AGPL-3.0 for this repo. The project owner retains copyright (contributions
-  gated by CLA/DCO) so the closed cloud package remains legal.
+  gated by CLA/DCO) so a closed extension package remains legal.
 - **Topology**: one shared multi-tenant deployment for the managed service,
   building on the existing `Account` tenancy — not instance-per-customer.
 
@@ -129,17 +128,16 @@ Decisions already made with the user (2026-07-11):
 
 ## Non-Goals
 
-- No reseller client, no Stripe/billing/plans/quotas, no admin console, no
-  signup/onboarding flow — private-repo work.
+- No reseller client, billing, operator tooling or onboarding flow —
+  extension work.
 - No per-tenant encryption keys (logged as compliance debt).
 - No provider client lifecycle (creating, funding, closing a household's
   client), no purchase policy, no operator diagnostics for a shared provider
-  account — private-repo work; only their contracts are specified.
+  account — extension work; only their contracts are specified.
 - No caching or rate-limit handling for a shared provider credential.
 - No relaxation of "one user → one account" and no account switcher.
 - No second VoIP provider, no inbound call-webhook endpoint, and no
   provider-neutral UI wording.
-- No marketing site, no pricing.
 
 ## Open Questions (resolved in `spec.md`)
 

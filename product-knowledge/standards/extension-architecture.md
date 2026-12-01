@@ -104,7 +104,7 @@ time-condition id, a mailbox, or any future equivalent.
 ### Database contract for extensions (WS2)
 
 - Extension tables live in the same database and are named with the
-  extension slug as a prefix (`cloud_subscription`). An extension never
+  extension slug as a prefix (`example_widget`). An extension never
   creates, alters or drops a core table, column, index or constraint. Core
   schema changes happen only in this repository's Alembic history.
 - Each extension has its **own Alembic environment** with its own version
@@ -320,7 +320,7 @@ time-condition id, a mailbox, or any future equivalent.
 - `backend/` is an installable distribution, `howdybox-backend` (hatchling;
   wheel package `app`). Core's Alembic scripts are shipped inside it as
   `app/alembic/`. The version is single-sourced from `app/__init__.py`.
-- The private repo depends on core with
+- An extension package depends on core with
   `howdybox-backend @ git+https://…@vX.Y.Z#subdirectory=backend`, pinned to a
   release tag.
 - `[project].dependencies` in `backend/pyproject.toml` must match
@@ -350,32 +350,32 @@ await provider.remediation().get_max_expiry(request_account)
 
 ```toml
 # Extension package pyproject.toml: advertise, then enable explicitly with
-# ENABLED_EXTENSIONS=cloud
+# ENABLED_EXTENSIONS=example
 [project.entry-points."howdybox.extensions"]
-cloud = "howdybox_cloud.extension:CloudExtension"
+example = "example_extension.extension:ExampleExtension"
 ```
 
 ```python
-class CloudExtension:
-    name = "cloud"
+class ExampleExtension:
+    name = "example"
 
     def register(self, app: FastAPI) -> None:
-        app.include_router(billing_router)  # router may carry a lifespan
-        app.add_exception_handler(QuotaExceededError, quota_handler)
-        register_strategy(ManagedResellerStrategy())  # PROVISIONING_STRATEGY
+        app.include_router(example_router)  # router may carry a lifespan
+        app.add_exception_handler(ExamplePolicyError, example_handler)
+        register_strategy(ExampleStrategy())  # PROVISIONING_STRATEGY
 
 
-class ManagedResellerStrategy:
-    slug = "managed_reseller"
-    display_name = "Managed"
+class ExampleStrategy:
+    slug = "example_shared"
+    display_name = "Example"
     provider_tenancy = ProviderTenancy.SHARED
 
     async def authorize_purchase(
         self, account_id: UUID, purchase: PurchaseRequest,
         balance: BalanceRepository,
     ) -> None:
-        if not await quota_allows(account_id, purchase):  # its own policy
-            raise PurchaseNotAuthorizedError("number quota reached")
+        if not await policy_allows(account_id, purchase):  # its own policy
+            raise PurchaseNotAuthorizedError("purchase not allowed")
 
 
 # Its own endpoint. account_id comes from its own authorised context; the

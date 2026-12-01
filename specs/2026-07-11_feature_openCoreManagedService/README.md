@@ -8,15 +8,14 @@
 ## Summary
 
 Establish the open-core split: this repo stays the complete, AGPL-3.0,
-self-hostable product and gains the extension seams a private
-`howdybox-cloud` package plugs into to deliver a paid, shared multi-tenant
-managed service (operated by the project owner). Five workstreams: WS1 tenancy
-hardening (account-scope the per-DID tables, hard-fail unowned DIDs), WS2 app
-factory + `HowdyBoxExtension` protocol, WS3 pluggable `ProvisioningStrategy`
-for the wizard's account-connection step, WS4 edition config endpoint +
-frontend seam, WS5 LICENSE/CLA/MISSION reconciliation. Reseller client,
-Stripe billing, and admin console are explicitly private-repo work — only
-their contracts are specified here.
+self-hostable product and gains the extension seams a private extension
+package plugs into to deliver a shared multi-tenant managed service.
+Five workstreams: WS1 tenancy hardening (account-scope the per-DID
+tables, hard-fail unowned DIDs), WS2 app factory + `HowdyBoxExtension`
+protocol, WS3 pluggable `ProvisioningStrategy` for the wizard's
+account-connection step, WS4 edition config endpoint + frontend seam, WS5 LICENSE/CLA/MISSION reconciliation. Reseller client,
+billing and operator tooling are explicitly extension work — only their
+contracts are specified here.
 
 **Amended 2026-11-29**: now seven workstreams. WS3 revised; WS6 (provider
 scope — correctness when several accounts share one provider account) and
@@ -37,7 +36,7 @@ the adapter boundary) added. See "Amendment — 2026-11-30" at the end.
 ## Active Personas
 
 - **Architect** — extension seam design, schema changes, contract stability.
-- **Product Manager** — OSS/paid boundary, scope guard, self-host promise.
+- **Product Manager** — OSS/extension boundary, scope guard, self-host promise.
 - **QA** — cross-tenant isolation, migration safety, behavior preservation.
 
 ## Prior analysis (from conversation, 2026-07-11)
@@ -84,8 +83,8 @@ contract promise presumes tagged releases, which don't exist yet — cut a
 **Product Manager**: The why/who is crisp — self-hosters keep the full free
 product unchanged (explicit success criterion #6), managed customers get
 zero-VoIP.ms onboarding, and the closed-source surface is minimized to what
-is genuinely the paid service (provisioning, billing, admin). Scope guard is
-respected: billing/reseller internals correctly pushed to the private repo;
+is genuinely the managed service (provisioning and operator tooling). Scope
+guard is respected: reseller internals correctly pushed to the extension;
 this spec is pure foundation. Watch items: (1) keep the frontend `src/lib.ts`
 export surface to exactly what the cloud app consumes — an over-broad library
 entry becomes an accidental public API; (2) WS5's CLA adds contributor
@@ -140,29 +139,29 @@ file should land before any public promotion of the repo.
 
 ## Why
 
-- Setting up a real reseller account showed the original topology assumption
-  was wrong: a household is a *client* inside one provider account with a
-  single API credential, not an account with credentials of its own. The
-  provider's own API examples, the absence of any client-side API surface,
-  and the fact that a client's sub-account is named after the reseller's
-  account all point the same way. Inference from consistent evidence, not a
-  statement from the provider.
-- A live spike on that account confirmed the single-account model end to end
-  at the API level: a line assigned to a client, a number ordered and
-  assigned in one call, and a caller-ID filter and time condition applied to
-  it with the same calls the core uses today.
+- The provider's reseller API showed the original topology assumption was
+  wrong: a household is a *client* inside one provider account with a single
+  API credential, not an account with credentials of its own. The provider's
+  own API examples, the absence of any client-side API surface, and the fact
+  that a client's sub-account is named after the reseller's account all point
+  the same way. Inference from consistent evidence, not a statement from the
+  provider.
+- A live API check confirmed the single-account model end to end: a line
+  assigned to a client, a number ordered and assigned in one call, and a
+  caller-ID filter and time condition applied to it with the same calls the
+  core uses today.
 - A static audit of the core's provider calls (not executed) classified them:
   9 reference-data methods safe as-is; 14 safe once WS1's ownership rule
   holds; **7 call patterns that expose or over-read other households' data on
   a shared account**; 3 writes needing client parameters.
-- The spike also hit five transient provider failures in one session,
+- The live check also hit five transient provider failures in one session,
   including an empty body on a successful number order.
 
 ## Decisions (user-confirmed, 2026-11-29)
 
 - Work to the single-provider-account understanding (provisional until the
-  provider confirms; spike supports it).
-- One provider client per household, as the unit of scoping and cost.
+  provider confirms; the live check supports it).
+- One provider client per household, as the unit of scoping.
 - The self-hosted product stays multi-number.
 
 ## Decisions made in drafting (for user confirmation)
@@ -185,7 +184,7 @@ file should land before any public promotion of the repo.
 ## Session Log
 
 - 2026-11-29 — `/glados:spec-feature` resumed on this feature (no `plan.md`;
-  planning inputs were the reseller setup notes, spike results and call audit
+  planning inputs were the provider API notes, live-check results and call audit
   from this session). Amended `spec.md` and `requirements.md`; ran persona
   review + standards gate (below).
 
@@ -227,10 +226,10 @@ speculative, and the self-host promise is protected by an explicit oracle
 check: WS7 is not managed-service work — it is a reliability fix self-hosters
 benefit from, correctly separated and independently shippable. Success
 criteria 7 and 8 are testable as written. Watch items: (1) moving the release
-tag to after WS6 delays the private repo's first milestone — accepted, since
+tag to after WS6 delays the first extension milestone — accepted, since
 a contract known to be incomplete is worse than a later one; (2) whether a
-household on a shared deployment should *see* a balance at all is a pricing
-question this spec rightly does not answer — it only makes the number shown
+household on a shared deployment should *see* a balance at all is an
+extension question this spec rightly does not answer — it only makes the number shown
 the household's own; (3) the 409 on the snapshot removes a support tool for
 those households until the extension provides an operator equivalent.
 **Approves.**
@@ -300,10 +299,10 @@ narrows to the fail-closed fallback QA had already required).
 
 ## Why
 
-A provider evaluation (held in the private repo) found that the realistic
-alternatives to the current provider store no call rules: they ask the
-application what to do as each call arrives. The decision taken was to stay on
-VoIP.ms, which works today, and keep a later switch cheap.
+A provider evaluation found that the realistic alternatives to the current
+provider store no call rules: they ask the application what to do as each
+call arrives. The decision taken was to stay on VoIP.ms, which works today,
+and keep a later switch cheap.
 
 ## Decisions (user-confirmed, 2026-11-30)
 
@@ -1684,11 +1683,8 @@ Drafted for owner and legal review, per the kickoff decision:
 - `.env.example`: no real values found; comments updated and the new
   settings (EDITION, ENABLED_EXTENSIONS, PROVIDER, PROVISIONING_STRATEGY)
   added.
-- Repo-hygiene audit: nothing safe to rewrite automatically. For the owner:
-  the home line's DID and sub-account name appear in older specs, a
-  migration and tests; two other possibly real numbers in docstrings/tests;
-  Railway service IDs in the deploy workflow; removing any of them leaves
-  them in git history.
+- Repo-hygiene audit: nothing safe to rewrite automatically. The private
+  identifiers it found are tracked separately for the owner.
 
 ### Persona review — WS5 (2026-11-30)
 
@@ -1726,7 +1722,7 @@ works from a clean install. Live probes show cross-tenant 404 parity.
 9. *Note:* an installed package looks for `.env` under the venv. **Later
    work**.
 10. *Note:* managed users see copy that names VoIP.ms. **Accepted non-goal**;
-    on the cloud launch checklist.
+    tracked by the extension.
 11. *Note:* pre-existing (not from this branch): the register page shows a raw
     Pydantic error. **Later work**.
 

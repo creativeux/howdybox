@@ -44,7 +44,7 @@ class HowdyBoxExtension(Protocol):
     """An installable extension of the HowdyBox core app."""
 
     name: str
-    """Unique slug, e.g. ``"cloud"``."""
+    """Unique slug, e.g. ``"example"``."""
 
     def register(self, app: FastAPI) -> None:
         """Attach the extension to the fully configured core app."""
