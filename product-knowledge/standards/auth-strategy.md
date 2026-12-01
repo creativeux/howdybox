@@ -46,12 +46,12 @@ A **new** OAuth user reaches the registration-policy choke point (below). Refuse
 
 Gated by `password_auth_enabled` setting (403 if disabled).
 
-`POST /auth/register` checks, in order: `password_auth_enabled` (403) → registration policy (403 `{"detail": "Registration is by invitation only"}`, counted by the 5/minute limit) → existing email (409).
+`POST /auth/register` checks, in order: `password_auth_enabled` (403) → registration policy (403 `{"detail": "Sign-up is by invitation only. Use the email address you were invited with."}`, counted by the 5/minute limit) → existing email (409).
 
 ### Registration policy
 - `REGISTRATION_POLICY` (`Settings.registration_policy`): `open` (default) or `invitation_only`. Any other value fails start-up.
 - Under `invitation_only` a new user may sign up only with a pending invitation for the normalized email — except **bootstrap**: when no user exists other than the one being created, anyone may (`UserRepository.has_any_user(excluding=new_user_id)`; the new row is already flushed at the choke point).
-- Two checks, one rule (`AuthService._registration_allowed`): an early check in `_register` before any write, and a choke point in `_link_user_to_account`'s new-household branch — the only place core creates a household for a new user — raising `RegistrationClosedError`.
+- Two checks, one rule: an early check in `_register` before any write (`AuthService._registration_allowed`), and a choke point in `_link_user_to_account`'s new-household branch — the only place core creates a household for a new user — raising `RegistrationClosedError` when `has_any_user(excluding=user_id)` (that branch has no invitation, so only bootstrap allows it). Only `PENDING` invitations count.
 - `GET /auth/config` reports `registration_open` (policy `open`, or no user yet), independently of `password_auth_enabled`.
 - `AuthService.register_member` (extension seam) is not subject to the policy.
 
@@ -90,7 +90,7 @@ All email comparisons use `email.strip().lower()` applied at the repository laye
 - `IntegrityError` on user creation must raise `EmailAlreadyRegisteredError`, not propagate as 500
 - Password users are created only by `AuthService._create_password_user` (shared by `_register` and `register_member`): the insert runs in `session.begin_nested()`, so a lost duplicate-email race rolls back only its savepoint. It logs no email address — the user id at most, and never the `IntegrityError` text
 - `app.auth_session.session_response(user_id, refresh_token)` is the one way to build a session response (body + both cookies). Core's `/auth/register`, `/auth/login`, `/auth/token` and `/auth/refresh` use it; an extension never sets auth cookies itself
-- `AuthService.register_member(account_id, email, password, name)` creates a password user straight into an existing household for an extension, flushing only (the extension commits)
+- `AuthService.register_member(account_id, email, password, name)` creates a password user straight into an existing household for an extension, flushing only (the extension commits). It raises `PasswordAuthDisabledError` first when `PASSWORD_AUTH_ENABLED` is false
 
 ## File Map
 

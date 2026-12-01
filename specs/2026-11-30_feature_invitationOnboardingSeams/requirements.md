@@ -106,7 +106,8 @@ Each criterion is testable; the spec names the test file for each.
    `registration_open` is true until then.
 4. **Closed password sign-up.** Under `invitation_only`, `POST
    /auth/register` for an uninvited email returns **403** `{"detail":
-   "Registration is by invitation only"}` and writes nothing, whether or not
+   "Sign-up is by invitation only. Use the email address you were invited
+   with."}` and writes nothing, whether or not
    the email is registered. An invited, already-registered email gets 409.
    The 403 counts toward the 5/minute limit.
 5. **One choke point.** Reaching household creation for a new user under
@@ -128,7 +129,8 @@ Each criterion is testable; the spec names the test file for each.
    sign-up both go through it.
 8. **Register into a household.** `AuthService.register_member(account_id,
    email, password, name)` flushes a user, one membership and a refresh token,
-   and does not commit. Errors, in this order and before any write: invalid
+   and does not commit. Errors, in this order and before any write:
+   password auth disabled → `PasswordAuthDisabledError`; invalid
    input → pydantic `ValidationError` (a `ValueError`); unknown household →
    `HouseholdNotFoundError`; existing email → `EmailAlreadyRegisteredError`.
    A duplicate-email race rolls back only its savepoint, so the caller's
@@ -176,7 +178,9 @@ Each criterion is testable; the spec names the test file for each.
     reference list.
 17. **Quality gate.** Ruff check and format, pytest, Prettier, ESLint,
     typecheck and Vitest pass, and regenerated API types differ only by
-    `registration_open`.
+    `registration_open`, plus a resync of pre-existing drift from PR #44
+    (`VoipMsDIDInfo.reseller_account`, a `VoipMsSubAccount` docstring) in
+    its own commit.
 
 ## Non-goals (each needs its own later spec)
 

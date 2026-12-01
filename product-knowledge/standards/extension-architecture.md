@@ -126,9 +126,12 @@ time-condition id, a mailbox, or any future equivalent.
   only and never commit: `AccountService.create_household`,
   `AuthService.register_member` and
   `ProviderConnectionService.store_external_connection`. The extension
-  commits once, after its own rows. `register_member` is not subject to the
-  registration policy: the extension has already decided the person may
-  join. Issue the session with `app.auth_session.session_response`; never
+  commits once, after its own rows. Every `account_id` passed to them comes
+  from the extension's own authorised context (the household it just
+  created, or the authenticated member's household), never from request
+  input. `register_member` is not subject to the registration policy (the
+  extension has already decided the person may join) but raises
+  `PasswordAuthDisabledError` when `PASSWORD_AUTH_ENABLED` is false. Issue the session with `app.auth_session.session_response`; never
   set auth cookies yourself.
 - A `provider_account` row is stored with
   `ProviderConnectionService(session).store_external_connection(account_id,
@@ -139,11 +142,14 @@ time-condition id, a mailbox, or any future equivalent.
   commits. It is idempotent on an equal row (same payload byte for byte and
   same native id → the same id, nothing written); any other row already
   stored for the pair, including two rows, raises
-  `ProviderConnectionConflictError` and nothing is overwritten (unlike the
+  `ProviderConnectionConflictError` (`app/models/provider.py`) and nothing
+  is overwritten (unlike the
   BYO wizard step, which updates a parent's own row). Unknown provider →
   `ProviderAccessUnavailableError`; unknown household →
   `HouseholdNotFoundError`. There is no unique constraint on
-  `(account_id, provider)`: serialise writes for the same household.
+  `(account_id, provider)`; the call locks the household row
+  (`SELECT ... FOR UPDATE`) before reading, which is what makes concurrent
+  calls for one household safe.
 - Every rule above about provider identifier ownership applies to extension
   code too.
 

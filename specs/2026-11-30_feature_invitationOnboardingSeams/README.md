@@ -319,3 +319,46 @@ The advisories are taken too. Nothing else remains.
   vocabulary, personal identifiers, phone numbers and long numeric ids. Nothing private was found. "Hosted edition on the
   roadmap (v2.0)" and `DidFees` are already public in the parent spec and
   standards.
+
+## Persona review — 2026-11-30
+
+Architect, QA and PM reviewed the implementation branch. All three: approve
+with changes, no blockers. Every change was applied as new commits on the
+same branch; the spec, requirements, tasks and standards were updated where
+a contract or wording changed.
+
+**Architect**
+
+| Finding | Resolution |
+|---|---|
+| S5: two concurrent equal calls could both insert (no unique constraint) | `store_external_connection` locks the household row (`AccountRepository.get_account(..., for_update=True)` → `SELECT ... FOR UPDATE`) before reading; the standard no longer asks callers to serialise. SQLite ignores the lock, so tests pin the call order and that the statement compiles to `FOR UPDATE` on PostgreSQL |
+| The authorised-`account_id` rule was stated only for S5 | Now in the `create_household` and `register_member` docstrings and the standard's flush-only bullet |
+| `register_member` with password auth off creates a user who can never sign in | `PasswordAuthDisabledError` (`app/models/user.py`), raised first, before any write; tested |
+| Choke point repeated the invitation lookup | Now `INVITATION_ONLY and has_any_user(excluding=user_id)` |
+| Error type lived in the service module | `ProviderConnectionConflictError` moved to `app/models/provider.py` (no re-export: nothing imports it from the service); contracts tables updated |
+| `ProviderAccountRepository.list` shadows a builtin name | Renamed `list_for_account` |
+
+**QA**
+
+| Finding | Resolution |
+|---|---|
+| Non-PENDING invitations | Parametrised over `fulfilled` and `cancelled`, password and OAuth. Core has no `expired` status, so there is nothing to test for it |
+| No end-to-end test of criterion 2 | Router tests: a member invites through the API, then the invited address signs up by password and by OAuth callback under `invitation_only` and lands in the inviter's household |
+| 403-not-409 test was thin | Also asserts no `Set-Cookie` and an unchanged user count |
+| Login "config fails" test used a fixed sleep | Waits for the query's `error` state |
+| Register 403 test mocked the error object | Goes through the real request function with a stubbed 403 `{detail}` body |
+| Criterion 17 vs the resync commit | Amended to name the separate resync of PR #44 drift |
+| S6 edge case "no membership" untested | Added under `SHARED` |
+| Spec named `test_account_router.py` | Spec and tasks now name `test_household_router.py` |
+
+**PM**
+
+| Finding | Resolution |
+|---|---|
+| CD-021 too narrow | Covers both policies; notes Google-verified addresses vs the password path; P1 for `invitation_only` deployments onboarding unknown households, P2 for a single-family self-host |
+| `.env.example` | Three-line comment: invited addresses only, create your account right after deploying, not emailed or verified (CD-021) |
+| Invitees may never hear about an invite | Family invite help: "HowdyBox doesn't send an email, so let them know yourself." |
+| Copy consistency | "Sign-up" throughout: 403 detail "Sign-up is by invitation only. Use the email address you were invited with."; register banner and login `registration_closed` message reworded |
+
+The resync commit and the `fulfill_pending_invitation` removal stay as
+disclosed above.

@@ -12,7 +12,7 @@ section (S5 → S2 + S3 → S6 → S1 → S4 → cross-cutting).
 
 ## 1. S5 — `store_external_connection` + standard fixes
 
-- [x] `ProviderAccountRepository.list(account_id, provider)` (ordered, never
+- [x] `ProviderAccountRepository.list_for_account(account_id, provider)` (ordered, never
   the unordered `get`).
 - [x] `app/services/provider_connection.py`: `ProviderConnectionService
   .store_external_connection(account_id, provider, credential_payload, *,
@@ -55,7 +55,7 @@ section (S5 → S2 + S3 → S6 → S1 → S4 → cross-cutting).
 - [x] Re-run the empty-household audit (spec S2 table); record the result.
 - Tests: `tests/test_account_service.py` (no membership; no commit;
   blank / whitespace / 101-char names; `create_account_for_user` unchanged;
-  long local part still registers); `tests/test_account_router.py` (another
+  long local part still registers); `tests/test_household_router.py` (another
   user never sees the empty household); `tests/test_auth_service.py`
   (`register_member` flushes user + membership + token without commit;
   unknown household with and without an existing email; existing email; weak
@@ -78,7 +78,7 @@ section (S5 → S2 + S3 → S6 → S1 → S4 → cross-cutting).
   rows and a provider row → error, all row counts unchanged, invitation still
   `PENDING`, wizard sessions untouched; shared × not sole → accepted; shared
   × wrong email → `InvitationNotFoundError`; dedicated × sole → migrated and
-  deleted); `tests/test_account_router.py` (409 under shared; 404 for a wrong
+  deleted); `tests/test_household_router.py` (409 under shared; 404 for a wrong
   email under shared); `frontend/src/pages/Family.test.tsx` (move line hidden
   only for shared; shown for dedicated and while loading; 409 detail shown).
 
@@ -130,3 +130,18 @@ section (S5 → S2 + S3 → S6 → S1 → S4 → cross-cutting).
 - [x] `PROJECT_STATUS.md` current focus + recent changes.
 - [x] `README.md` "Implementation — 2026-11-30": files, deviations.
 - [x] Full quality gate + public-repo grep.
+
+## 7. Persona review fixes (2026-11-30)
+
+- [x] Architect: household row lock in `store_external_connection`;
+  authorised-`account_id` rule in every seam's docstring and the standard;
+  `PasswordAuthDisabledError` in `register_member`; simpler choke point;
+  `ProviderConnectionConflictError` in `app/models/provider.py`;
+  `list` → `list_for_account`.
+- [x] QA: non-PENDING invitations (password, OAuth); end-to-end invite →
+  sign-up router tests (password, OAuth); 403 leaves no cookie or row;
+  login failure test waits for the error state; register 403 through the
+  real request path; criterion 17 amended; S6 no-membership test; router
+  test file references fixed.
+- [x] PM: CD-021 wording and priority; `.env.example`; Family "no email"
+  note; login and register copy; "Sign-up" in the 403 detail.

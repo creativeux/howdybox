@@ -100,13 +100,15 @@ def _registration_allowed(
   2. *Choke point* in the `else` branch of `_link_user_to_account`
      (`services/auth.py:58`), the only place core creates a household for a
      new user: if the policy is `INVITATION_ONLY` and
-     `_registration_allowed(email, new_user_id=user_id)` is false, raise
-     `RegistrationClosedError`. Any present or future
+     `has_any_user(excluding=user_id)` is true, raise
+     `RegistrationClosedError` (this branch has no invitation, so only
+     bootstrap can allow it; persona review 2026-11-30). Any present or future
      sign-up path that reaches it is covered. The user row flushed just
      before is never committed: the composite methods commit only after it,
      and the request session is closed without a commit.
 - **`POST /auth/register`.** Order: `password_auth_enabled` (403, unchanged)
-  → policy (403 `{"detail": "Registration is by invitation only"}`) →
+  → policy (403 `{"detail": "Sign-up is by invitation only. Use the email
+  address you were invited with."}`) →
   existing email (409, unchanged). The 403 counts toward the existing
   5/minute limit (the limiter runs before the handler). With a pending
   invitation, registration continues as today: `_link_user_to_account` joins
@@ -140,16 +142,24 @@ def _registration_allowed(
   - `LoginPage`: when `registration_open` is false, replace "Don't have an
     account? Sign up" with "Invited? Create your account" (same `/register`
     link). Add `registration_closed: "Sign-up is by invitation only. Ask a
-    household member to invite your email address, then sign in again."` to
+    household member to invite the email address you sign in with, then try
+    again."` to
     `ERROR_MESSAGES`. While the config is loading, or if it fails to load,
     render as open (today's page).
   - `RegisterPage`: when `registration_open` is false, show above the form:
-    "Registration is by invitation only. Sign up with the email address a
-    household member invited." The form stays, because invited people sign up
+    "Sign-up is by invitation only. Use the email address a household member
+    invited." The form stays, because invited people sign up
     here. A 403 shows the API's `detail`.
-- **`.env.example`** gains, in the deployment block:
-  `# REGISTRATION_POLICY=open   # or invitation_only; the first user can
-  always register`.
+- **`.env.example`** gains, in the deployment block (wording from the
+  persona review):
+
+  ```
+  # REGISTRATION_POLICY=open   # or invitation_only: only invited email addresses can sign up.
+  #   The first account can always be created, so create yours right after deploying.
+  #   Invitations are not emailed, and email ownership is not verified (CD-021).
+  ```
+- **Family page** invite help text adds: "HowdyBox doesn't send an email, so
+  let them know yourself."
 
 ### Edge cases (documented, pinned by tests)
 
@@ -270,7 +280,7 @@ The implementation PR re-runs this audit and records the result.
 `tests/test_account_service.py`: no membership created; commit-spy (below)
 shows no commit; blank, whitespace-only and 101-character names raise
 `ValueError`; `create_account_for_user` still creates household + member;
-a very long email local part still registers. `tests/test_account_router.py`:
+a very long email local part still registers. `tests/test_household_router.py`:
 another user's `GET /api/account/members` never lists it.
 
 ### Standards touched
@@ -297,7 +307,8 @@ def register_member(
 ) -> tuple[User, str]:
     """Create a password user as a member of an existing household, plus a
     refresh token. Flushes; does NOT commit. Not subject to the registration
-    policy. Returns (user, raw_refresh_token)."""
+    policy. Returns (user, raw_refresh_token). account_id comes from the
+    caller's own authorised context, never from request input."""
 
 def _create_password_user(self, email: str, password: str, name: str) -> User:
     """Shared by _register and register_member: normalize the email, reject an
@@ -318,6 +329,9 @@ def session_response(user_id: uuid.UUID, refresh_token: str) -> JSONResponse:
 
 Check order, each before any write, pinned by tests:
 
+0. Password auth: `PASSWORD_AUTH_ENABLED=false` → `PasswordAuthDisabledError`
+   (`app/models/user.py`; a password user could never sign in). Added by the
+   persona review.
 1. Input: build a `RegisterRequest(email=..., password=..., name=...)`. An
    invalid email, a password under 8 or over 72 characters, or one with
    fewer than three distinct characters raises pydantic `ValidationError`
@@ -448,9 +462,11 @@ core tables go through core services, but no service offers this write.
 ### Interface
 
 ```python
-# app/services/provider_connection.py  (new)
+# app/models/provider.py
 class ProviderConnectionConflictError(Exception):
     """A different connection is already stored for (account_id, provider)."""
+
+# app/services/provider_connection.py  (new)
 
 class ProviderConnectionService:
     def __init__(self, session: Session) -> None: ...
@@ -480,11 +496,14 @@ Checks, in order, before any write:
    .get_adapter`), else `ProviderAccessUnavailableError`. This is the first
    service to import the provider registry; that is deliberate (the registry
    is provider-neutral and the architecture test allows it).
-2. The household exists, else `HouseholdNotFoundError` (S3's error).
+2. The household exists, else `HouseholdNotFoundError` (S3's error). The
+   household row is read with `SELECT ... FOR UPDATE`
+   (`AccountRepository.get_account(..., for_update=True)`), so concurrent
+   calls for one household serialise until the caller's transaction ends.
    `provider_account.account_id` is not a foreign key, so nothing else would
    stop a row for a household that does not exist.
 3. Existing rows for the pair, read with a new
-   `ProviderAccountRepository.list(account_id, provider)` (never the
+   `ProviderAccountRepository.list_for_account(account_id, provider)` (never the
    unordered `get`): none → create; exactly one, equal → return its
    id; otherwise (different payload or native id, undecryptable, or more than
    one row) → conflict.
@@ -502,9 +521,11 @@ Checks, in order, before any write:
 ### Limits and differences, stated plainly
 
 - **No unique constraint** on `provider_account (account_id, provider)`. The
-  no-duplicate guarantee holds for one writer at a time; the caller
-  serialises writes for the same household. Adding the constraint needs a
-  data check on existing deployments and is left to a later spec.
+  household row lock (step 2) is what makes concurrent calls safe on
+  PostgreSQL: the second caller waits, then sees the first row (equal →
+  same id; different → conflict). SQLite ignores the lock. Adding the
+  constraint needs a data check on existing deployments and is left to a
+  later spec.
 - **How two rows can already exist.** Under `DEDICATED` tenancy, a sole
   member accepting an invitation moves their provider rows into the inviting
   household (`repositories/account.py:170-179`), which may already have one
@@ -553,9 +574,10 @@ Edits for the other seams, in the same standard:
   only and never commit: `AccountService.create_household`,
   `AuthService.register_member` and
   `ProviderConnectionService.store_external_connection`. The extension
-  commits once, after its own rows. `register_member` is not subject to the
-  registration policy: the extension has already decided the person may
-  join. Issue the session with `app.auth_session.session_response`; never
+  commits once, after its own rows. Every `account_id` passed to them comes
+  from the extension's own authorised context, never from request input.
+  `register_member` is not subject to the registration policy: the
+  extension has already decided the person may join. Issue the session with `app.auth_session.session_response`; never
   set auth cookies yourself."
 - **S4, frontend section, lines 266-268.** Replace "A managed app replaces
   that step in its own shell." with: "A consuming app replaces only the
@@ -680,7 +702,7 @@ from `PROVISIONING_REGISTRY` on teardown.
   `PENDING`; wizard sessions untouched. Shared × not sole member → accepted,
   nothing moved. Shared × wrong email → `InvitationNotFoundError`, not the
   new error. Dedicated × sole member → migrated and deleted as today.
-- `tests/test_account_router.py`: 409 under shared; 404 for a wrong email
+- `tests/test_household_router.py`: 409 under shared; 404 for a wrong email
   under shared.
 - `frontend/src/pages/Family.test.tsx`: move line hidden only for
   `provider_tenancy: "shared"`; shown for dedicated and while loading; a 409
@@ -786,8 +808,8 @@ there, unless marked otherwise.
 |---|---|---|
 | `RegistrationPolicy` + `Settings.registration_policy` (env `REGISTRATION_POLICY`) + `AuthConfigResponse.registration_open` + bootstrap rule | `app/models/user.py`, `app/config.py` | semver-stable |
 | `AccountService.create_household(name)` (flush only) | `app/services/account_service.py` | semver-stable |
-| `AuthService.register_member(account_id, email, password, name)` (flush only, savepoint insert) + `HouseholdNotFoundError` | `app/services/auth.py`, `app/models/account.py` | semver-stable |
+| `AuthService.register_member(account_id, email, password, name)` (flush only, savepoint insert) + `HouseholdNotFoundError` + `PasswordAuthDisabledError` | `app/services/auth.py`, `app/models/account.py`, `app/models/user.py` | semver-stable |
 | `session_response(user_id, refresh_token)` | `app/auth_session.py` | semver-stable |
-| `ProviderConnectionService.store_external_connection(account_id, provider, credential_payload, *, provider_native_id="")` + `ProviderConnectionConflictError` | `app/services/provider_connection.py` | semver-stable; the extension write path for `provider_account` (replaces "`ProviderAccountRepository` write path" in the existing row) |
+| `ProviderConnectionService.store_external_connection(account_id, provider, credential_payload, *, provider_native_id="")` + `ProviderConnectionConflictError` | `app/services/provider_connection.py`, `app/models/provider.py` | semver-stable; the extension write path for `provider_account` (replaces "`ProviderAccountRepository` write path" in the existing row) |
 | `HouseholdTransferNotSupportedError` → 409 on invitation accept under `SHARED` tenancy (status and type; not the wording) | `app/models/account.py`, `app/routers/account.py` | semver-stable |
 | `SetupWizardProps` / `AccountStepProps` (`externalProvisioningStep`) | `frontend/src/pages/SetupWizard.tsx`, `pages/wizard/AccountStep.tsx`, via `src/lib.ts` | best-effort until v2.0, like the rest of `src/lib.ts`; replaces the "no slot yet" note on the `src/lib.ts` row |
