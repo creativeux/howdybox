@@ -8,6 +8,7 @@ from app.models.account import (
     AccountInvitation,
     AccountMembership,
     AlreadyMemberError,
+    HouseholdTransferNotSupportedError,
     IncomingInvitationDetail,
     InvitationAlreadyPendingError,
     InvitationNotFoundError,
@@ -18,11 +19,13 @@ from app.models.account import (
     SelfRemoveError,
     TooManyInvitationsError,
 )
+from app.models.provisioning import ProviderTenancy
 from app.models.user import User
 from app.repositories.account import AccountRepository
 from app.repositories.phone import PhoneRepository
 from app.repositories.user import UserRepository
 from app.repositories.wizard import WizardRepository
+from app.services.provisioning import active_strategy
 from app.utils.email import normalize_email
 
 logger = logging.getLogger(__name__)
@@ -212,6 +215,10 @@ class AccountService:
         Moves the user to the inviting account. Resources are only
         migrated if the user is the sole member of their current
         account (to avoid stealing shared household resources).
+
+        Under ``SHARED`` provider tenancy a household is never merged into
+        another: a sole member gets ``HouseholdTransferNotSupportedError``
+        and nothing is moved, deleted, fulfilled or cancelled.
         """
         invitation = self._repo.get_invitation(invitation_id)
         if not invitation or invitation.status != InvitationStatus.PENDING:
@@ -226,6 +233,11 @@ class AccountService:
 
         if old_account_id:
             old_member_count = self._repo.count_members(old_account_id)
+            if (
+                old_member_count <= 1
+                and active_strategy().provider_tenancy is ProviderTenancy.SHARED
+            ):
+                raise HouseholdTransferNotSupportedError()
 
             # Only migrate resources if user is the sole member
             if old_member_count <= 1:

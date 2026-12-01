@@ -158,3 +158,14 @@ class HouseholdNotFoundError(Exception):
     def __init__(self, account_id: object = None) -> None:
         self.account_id = account_id
         super().__init__("Household not found")
+
+
+class HouseholdTransferNotSupportedError(Exception):
+    """Under shared tenancy a sole member cannot leave their household by
+    accepting an invitation."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "The sole member of a household cannot leave it to join another "
+            "under shared provider tenancy"
+        )

@@ -1,7 +1,7 @@
 ---
 scope: [backend, api, frontend]
 severity: must
-keywords: [tenancy, ownership, provisioning strategy, register_strategy, PROVISIONING_STRATEGY, ProviderTenancy, complete_account_connection, provider adapter, get_provider, register_provider, PROVIDER, account_id, provider identifier, did, sub-account, filter, time condition, mailbox, 404, extension, multi-tenant, create_app, entry point, ENABLED_EXTENSIONS, alembic, migration, packaging, edition, EDITION, register_edition_feature, feature flag, EditionProvider, useEditionContext, lib.ts, store_external_connection, create_household, register_member, session_response]
+keywords: [tenancy, ownership, provisioning strategy, register_strategy, PROVISIONING_STRATEGY, ProviderTenancy, complete_account_connection, provider adapter, get_provider, register_provider, PROVIDER, account_id, provider identifier, did, sub-account, filter, time condition, mailbox, 404, extension, multi-tenant, create_app, entry point, ENABLED_EXTENSIONS, alembic, migration, packaging, edition, EDITION, register_edition_feature, feature flag, EditionProvider, useEditionContext, lib.ts, store_external_connection, create_household, register_member, session_response, HouseholdTransferNotSupportedError]
 ---
 # Extension Architecture
 
@@ -247,6 +247,11 @@ time-condition id, a mailbox, or any future equivalent.
   credential the provider rejects, or a scope the provider rejects is
   `ProviderAccessUnavailableError` (→ 503, generic detail) — never a fallback
   to another credential, never an unscoped read, never a 401.
+- Under `SHARED` tenancy a household is never merged into another: a sole
+  member accepting an invitation gets `HouseholdTransferNotSupportedError`
+  (409) and nothing moves or is deleted. Extension rows keyed to a household
+  can rely on it outliving that path. (A member who is not the sole member
+  is accepted as today; `DEDICATED` behaviour is unchanged.)
 - **Invariant**: scoped access **iff** the deployment's tenancy is `SHARED`.
   A `direct` row on a `SHARED` deployment, or a `delegated` row on a
   `DEDICATED` one, is a 503. Mixed deployments are unsupported. Adapters
@@ -395,7 +400,8 @@ PhoneRepository(session).create(...)  # use the core service instead
 - `backend/app/repositories/parental_controls.py` — account-scoped repository
 - `backend/tests/test_tenancy_isolation.py` — cross-tenant 404 with no
   provider client built
-- `backend/app/services/account_service.py` (`create_household`);
+- `backend/app/services/account_service.py` (`create_household`; the
+  shared-tenancy accept check);
   `backend/app/services/auth.py` (`register_member`);
   `backend/app/auth_session.py` (`session_response`)
 - `backend/app/services/provider_connection.py` —

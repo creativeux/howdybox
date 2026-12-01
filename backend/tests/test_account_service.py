@@ -9,6 +9,7 @@ from app.models.account import (
     Account,
     AccountMembership,
     AlreadyMemberError,
+    HouseholdTransferNotSupportedError,
     InvitationAlreadyPendingError,
     InvitationNotFoundError,
     InvitationStatus,
@@ -353,3 +354,186 @@ class TestAcceptDeclineInvitation:
         # Owner tries to accept an invitation meant for "other"
         with pytest.raises(InvitationNotFoundError):
             svc.accept_invitation(inv.id, owner.id)
+
+
+# --- S6: shared tenancy keeps households whole ---
+
+
+def _row_counts(session, account_ids) -> dict[tuple[str, uuid.UUID], int]:
+    """Rows per household in every table accept_invitation may touch."""
+    from sqlmodel import func
+
+    from app.models.parental_controls import (
+        AllowedContact,
+        ParentalControls,
+        PhoneSchedule,
+    )
+    from app.models.provider import ProviderAccount
+    from app.models.wizard import Phone
+
+    counts: dict[tuple[str, uuid.UUID], int] = {}
+    for account_id in account_ids:
+        counts[("account", account_id)] = session.exec(
+            select(func.count()).where(Account.id == account_id)
+        ).one()
+        for model in (
+            AccountMembership,
+            Phone,
+            ParentalControls,
+            AllowedContact,
+            PhoneSchedule,
+            ProviderAccount,
+        ):
+            counts[(model.__tablename__, account_id)] = session.exec(
+                select(func.count()).where(model.account_id == account_id)
+            ).one()
+    return counts
+
+
+@pytest.fixture
+def sole_member_with_resources(svc, account_with_owner, owner, db_session):
+    """``other`` is the sole member of a household with a phone, every per-DID
+    row, a provider row and an active wizard session, and holds an invitation
+    from ``account_with_owner``."""
+    from datetime import time
+
+    from app.models.parental_controls import ScheduleType
+    from app.models.provider import ProviderAccount
+    from app.models.wizard import BillingType, WizardPath
+    from app.repositories.parental_controls import ParentalControlsRepository
+    from app.repositories.phone import PhoneRepository
+    from app.repositories.wizard import WizardRepository
+
+    other = User(email="other@example.com", name="Other")
+    db_session.add(other)
+    db_session.flush()
+    old = svc.create_account_for_user(other.id, "Other House")
+    PhoneRepository(db_session).create(old.id, "5555550100", BillingType.PER_MINUTE)
+    pc = ParentalControlsRepository(db_session, old.id)
+    pc.create_controls("5555550100", "100000_kid", "101")
+    pc.add_contact("5555550100", "5555550199", "Grandma")
+    pc.upsert_schedule("5555550100", ScheduleType.WEEKDAY, time(8), time(20))
+    db_session.add(
+        ProviderAccount(
+            account_id=old.id, provider="voipms", encrypted_credentials="opaque"
+        )
+    )
+    wizard = WizardRepository(db_session).create_session(
+        other.id, old.id, WizardPath.FULL
+    )
+    db_session.commit()
+    svc.invite_member(account_with_owner.id, owner.id, "other@example.com")
+    inv = svc.get_incoming_invitations(other.id)[0].invitation
+    return other, old, inv, wizard
+
+
+class TestSharedTenancyAccept:
+    def test_sole_member_refused_and_nothing_changes(
+        self,
+        shared_tenancy,
+        svc,
+        account_with_owner,
+        db_session,
+        sole_member_with_resources,
+    ):
+        other, old, inv, wizard = sole_member_with_resources
+        ids = [old.id, account_with_owner.id]
+        before = _row_counts(db_session, ids)
+        assert before[("phone", old.id)] == 1
+        assert before[("phone_schedule", old.id)] == 1
+        assert before[("allowed_contact", old.id)] == 1
+        assert before[("parental_controls", old.id)] == 1
+        assert before[("provider_account", old.id)] == 1
+
+        with pytest.raises(HouseholdTransferNotSupportedError):
+            svc.accept_invitation(inv.id, other.id)
+        db_session.rollback()
+
+        assert _row_counts(db_session, ids) == before
+        db_session.refresh(inv)
+        assert inv.status == InvitationStatus.PENDING
+        db_session.refresh(wizard)
+        assert wizard.is_active is True
+        assert AccountRepository(db_session).get_membership_by_user(
+            other.id
+        ).account_id == (old.id)
+
+    def test_refused_before_any_write(
+        self, shared_tenancy, svc, db_session, sole_member_with_resources
+    ):
+        other, _old, inv, _wizard = sole_member_with_resources
+        from app.repositories.wizard import WizardRepository
+
+        writers = {
+            name: patch.object(AccountRepository, name)
+            for name in (
+                "migrate_account_resources",
+                "remove_membership",
+                "delete_account",
+                "create_membership",
+                "fulfill_invitation",
+                "cancel_invitation",
+            )
+        }
+        writers["deactivate_user_sessions"] = patch.object(
+            WizardRepository, "deactivate_user_sessions"
+        )
+        mocks = {name: p.start() for name, p in writers.items()}
+        try:
+            with pytest.raises(HouseholdTransferNotSupportedError):
+                svc.accept_invitation(inv.id, other.id)
+        finally:
+            for p in writers.values():
+                p.stop()
+        for name, mock in mocks.items():
+            assert not mock.called, name
+
+    def test_not_sole_member_accepted_and_nothing_moved(
+        self, shared_tenancy, svc, account_with_owner, owner, db_session
+    ):
+        other = User(email="other@example.com", name="Other")
+        partner = User(email="partner@example.com", name="Partner")
+        db_session.add_all([other, partner])
+        db_session.flush()
+        old = svc.create_account_for_user(other.id, "Other House")
+        AccountRepository(db_session).create_membership(old.id, partner.id)
+        from app.models.wizard import BillingType
+        from app.repositories.phone import PhoneRepository
+
+        PhoneRepository(db_session).create(old.id, "5555550100", BillingType.PER_MINUTE)
+        db_session.commit()
+        svc.invite_member(account_with_owner.id, owner.id, "other@example.com")
+        inv = svc.get_incoming_invitations(other.id)[0].invitation
+
+        svc.accept_invitation(inv.id, other.id)
+
+        repo = AccountRepository(db_session)
+        assert repo.get_membership_by_user(other.id).account_id == (
+            account_with_owner.id
+        )
+        assert repo.get_account(old.id) is not None
+        assert PhoneRepository(db_session).get_by_did("5555550100", old.id)
+
+    def test_wrong_email_is_still_not_found(
+        self, shared_tenancy, svc, db_session, sole_member_with_resources
+    ):
+        _other, _old, inv, _wizard = sole_member_with_resources
+        stranger = User(email="stranger@example.com", name="Stranger")
+        db_session.add(stranger)
+        db_session.flush()
+        svc.create_account_for_user(stranger.id, "Stranger House")
+        with pytest.raises(InvitationNotFoundError):
+            svc.accept_invitation(inv.id, stranger.id)
+
+    def test_dedicated_sole_member_still_migrated_and_deleted(
+        self, svc, account_with_owner, db_session, sole_member_with_resources
+    ):
+        other, old, inv, wizard = sole_member_with_resources
+        svc.accept_invitation(inv.id, other.id)
+        counts = _row_counts(db_session, [old.id, account_with_owner.id])
+        assert counts[("account", old.id)] == 0
+        assert counts[("phone", old.id)] == 0
+        assert counts[("phone", account_with_owner.id)] == 1
+        assert counts[("provider_account", account_with_owner.id)] == 1
+        db_session.refresh(wizard)
+        assert wizard.is_active is False

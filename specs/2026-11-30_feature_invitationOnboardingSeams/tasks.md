@@ -67,11 +67,11 @@ section (S5 → S2 + S3 → S6 → S1 → S4 → cross-cutting).
 
 ## 3. S6 — shared tenancy keeps households whole
 
-- [ ] `HouseholdTransferNotSupportedError` in `app/models/account.py`.
-- [ ] `accept_invitation`: after invitation + email checks, before any
+- [x] `HouseholdTransferNotSupportedError` in `app/models/account.py`.
+- [x] `accept_invitation`: after invitation + email checks, before any
   write, raise under `SHARED` tenancy for a sole member.
-- [ ] `POST /api/account/invitations/{id}/accept` → 409 with a next step.
-- [ ] Family page hides the "phones will move" line only when
+- [x] `POST /api/account/invitations/{id}/accept` → 409 with a next step.
+- [x] Family page hides the "phones will move" line only when
   `edition.provider_tenancy === "shared"`.
 - Tests: registered `SHARED` strategy fixture with teardown;
   `tests/test_account_service.py` (shared × sole member with phones, per-DID
