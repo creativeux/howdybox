@@ -3,16 +3,19 @@ import logging
 import uuid
 from datetime import UTC, datetime
 
+from pydantic import ConfigDict
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
 from app.config import settings
+from app.models.account import HouseholdNotFoundError
 from app.models.user import (
     EmailAlreadyRegisteredError,
     InvalidAuthCodeError,
     InvalidCredentialsError,
     InvalidRefreshTokenError,
     OAuthProvider,
+    RegisterRequest,
     User,
     UserNotFoundError,
     UserResponse,
@@ -21,9 +24,28 @@ from app.password import hash_password, verify_password
 from app.repositories.account import AccountRepository
 from app.repositories.provider_account import ProviderAccountRepository
 from app.repositories.user import UserRepository
+from app.services.account_service import HOUSEHOLD_NAME_MAX_LENGTH, AccountService
 from app.utils.email import normalize_email
 
 logger = logging.getLogger(__name__)
+
+_HOUSEHOLD_SUFFIX = "'s Household"
+
+
+class _MemberRegistration(RegisterRequest):
+    """``register_member``'s input check: ``RegisterRequest``'s rules, but a
+    ``ValidationError`` never echoes the submitted email or password."""
+
+    model_config = ConfigDict(hide_input_in_errors=True)
+
+
+def _default_household_name(email: str) -> str:
+    """``"<local part>'s Household"``, the local part truncated so the name
+    fits ``HOUSEHOLD_NAME_MAX_LENGTH``: a valid email never fails."""
+    local = email.split("@")[0]
+    return local[: HOUSEHOLD_NAME_MAX_LENGTH - len(_HOUSEHOLD_SUFFIX)] + (
+        _HOUSEHOLD_SUFFIX
+    )
 
 
 class AuthService:
@@ -41,6 +63,7 @@ class AuthService:
             session
         )
         self._account_repo = account_repo or AccountRepository(session)
+        self._account_service = AccountService(session)
 
     # --- Internal helpers (no commit) ---
 
@@ -56,10 +79,9 @@ class AuthService:
             self._account_repo.create_membership(invitation.account_id, user_id)
             self._account_repo.fulfill_invitation(invitation)
         else:
-            account = self._account_repo.create_account(
-                f"{email.split('@')[0]}'s Household"
+            self._account_service.create_account_for_user(
+                user_id, _default_household_name(email)
             )
-            self._account_repo.create_membership(account.id, user_id)
 
     def _authenticate(
         self,
@@ -103,29 +125,36 @@ class AuthService:
             raise EmailAlreadyRegisteredError() from exc
         return user
 
-    def _register(self, email: str, password: str, name: str) -> User:
-        """Register a new user with email/password."""
+    def _create_password_user(self, email: str, password: str, name: str) -> User:
+        """Shared by _register and register_member: normalize the email, reject an
+        existing one, hash, insert inside session.begin_nested(), and map an
+        IntegrityError to EmailAlreadyRegisteredError.
+
+        Only the savepoint rolls back on a lost race, so the caller's earlier
+        writes in the same session survive. Logs no email address (and not the
+        IntegrityError text, which can echo it). Does NOT commit.
+        """
         email = normalize_email(email)
-        logger.info("Registration attempt for %r", email)
         existing = self.repo.get_by_email(email)
         if existing:
             logger.warning(
-                "Registration blocked: email %r already exists (id=%s)",
-                email,
+                "Registration blocked: email already registered (user id=%s)",
                 existing.id,
             )
             raise EmailAlreadyRegisteredError()
         pw_hash = hash_password(password)
         try:
-            user = self.repo.create_with_password(email, name, pw_hash)
+            with self._session.begin_nested():
+                user = self.repo.create_with_password(email, name, pw_hash)
         except IntegrityError as exc:
-            logger.warning(
-                "Registration IntegrityError for %r: %s",
-                email,
-                exc,
-            )
+            logger.warning("Registration blocked: email registered concurrently")
             raise EmailAlreadyRegisteredError() from exc
-        self._link_user_to_account(user.id, email)
+        return user
+
+    def _register(self, email: str, password: str, name: str) -> User:
+        """Register a new user with email/password."""
+        user = self._create_password_user(email, password, name)
+        self._link_user_to_account(user.id, user.email)
         return user
 
     def _authenticate_password(self, email: str, password: str) -> User:
@@ -164,6 +193,32 @@ class AuthService:
     def _create_refresh_token(self, user_id: uuid.UUID) -> str:
         """Create a refresh token. Returns the raw token."""
         return self.repo.create_refresh_token(user_id)
+
+    # --- Extension seams (flush only; the caller owns the transaction) ---
+
+    def register_member(
+        self, account_id: uuid.UUID, email: str, password: str, name: str
+    ) -> tuple[User, str]:
+        """Create a password user as a member of an existing household, plus a
+        refresh token. Flushes; does NOT commit. Not subject to the registration
+        policy. Returns (user, raw_refresh_token).
+
+        Raises, in order and before any write: pydantic ``ValidationError``
+        (a ``ValueError``) for an invalid email or a password
+        ``RegisterRequest`` refuses; ``HouseholdNotFoundError``;
+        ``EmailAlreadyRegisteredError``. Reads, fulfils and cancels no
+        invitation. Issue the session with ``app.auth_session
+        .session_response(user.id, raw_refresh_token)`` after committing.
+        """
+        request = _MemberRegistration(email=email, password=password, name=name)
+        if self._account_repo.get_account(account_id) is None:
+            raise HouseholdNotFoundError(account_id)
+        user = self._create_password_user(
+            str(request.email), request.password, request.name
+        )
+        self._account_repo.create_membership(account_id, user.id)
+        raw_refresh = self._create_refresh_token(user.id)
+        return user, raw_refresh
 
     # --- Composite methods (own the commit) ---
 

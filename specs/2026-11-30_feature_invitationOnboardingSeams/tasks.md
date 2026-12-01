@@ -6,26 +6,26 @@ section (S5 → S2 + S3 → S6 → S1 → S4 → cross-cutting).
 
 ## 0. Setup
 
-- [ ] `tasks.md` (this file); "implementation started" logged in `README.md`.
-- [ ] Re-verify every file:line reference in the spec against `main` before
+- [x] `tasks.md` (this file); "implementation started" logged in `README.md`.
+- [x] Re-verify every file:line reference in the spec against `main` before
   editing; record any drift in `README.md`.
 
 ## 1. S5 — `store_external_connection` + standard fixes
 
-- [ ] `ProviderAccountRepository.list(account_id, provider)` (ordered, never
+- [x] `ProviderAccountRepository.list(account_id, provider)` (ordered, never
   the unordered `get`).
-- [ ] `app/services/provider_connection.py`: `ProviderConnectionService
+- [x] `app/services/provider_connection.py`: `ProviderConnectionService
   .store_external_connection(account_id, provider, credential_payload, *,
   provider_native_id="")` and `ProviderConnectionConflictError`. Checks in
   order: registered adapter → household exists → existing rows (none →
   create; one equal → return its id; anything else → conflict). Flush only.
-- [ ] `HouseholdNotFoundError` in `app/models/account.py` (shared with S3).
-- [ ] `delegated_credentials_payload` docstring states it is deterministic.
-- [ ] `extension-architecture.md`: lines 70, 119-121 (+ flush-only bullet),
+- [x] `HouseholdNotFoundError` in `app/models/account.py` (shared with S3).
+- [x] `delegated_credentials_payload` docstring states it is deterministic.
+- [x] `extension-architecture.md`: lines 70, 119-121 (+ flush-only bullet),
   173-177, 207-212, worked example, 266-268 (S4 slot), shared-tenancy bullet
   (S6), reference list, keywords.
-- [ ] Parent spec line ~463 and contracts row ~1555.
-- [ ] `app/repositories/voipms/scope.py` module docstring.
+- [x] Parent spec line ~463 and contracts row ~1555.
+- [x] `app/repositories/voipms/scope.py` module docstring.
 - Tests: `tests/test_provider_connection_service.py` (creates + flushes, no
   commit; equal repeat → same id, no new row; different payload → conflict,
   row unchanged; different native id → conflict; two rows → conflict;
@@ -37,22 +37,22 @@ section (S5 → S2 + S3 → S6 → S1 → S4 → cross-cutting).
 
 ## 2. S2 + S3 — `create_household`, `register_member`, `session_response`
 
-- [ ] Set-Cookie snapshot test for `/auth/login`, `/auth/register`,
+- [x] Set-Cookie snapshot test for `/auth/login`, `/auth/register`,
   `/auth/token`, `/auth/refresh`, recorded **before** the refactor.
-- [ ] `AccountService.create_household(name)` (strip, 1–100 chars else
+- [x] `AccountService.create_household(name)` (strip, 1–100 chars else
   `ValueError`, flush only); `create_account_for_user` rebuilt on it.
-- [ ] `_link_user_to_account` creates households through
+- [x] `_link_user_to_account` creates households through
   `AccountService.create_account_for_user`; default name truncated to fit.
-- [ ] Remove `AccountService.fulfill_pending_invitation` and its two tests
+- [x] Remove `AccountService.fulfill_pending_invitation` and its two tests
   (re-grep `app/` first).
-- [ ] `AuthService._create_password_user` shared by `_register` and
+- [x] `AuthService._create_password_user` shared by `_register` and
   `register_member`; savepoint insert; no email in logs.
-- [ ] `AuthService.register_member(account_id, email, password, name)`:
+- [x] `AuthService.register_member(account_id, email, password, name)`:
   `RegisterRequest` validation → `HouseholdNotFoundError` →
   `EmailAlreadyRegisteredError` → membership + refresh token; flush only.
-- [ ] `app/auth_session.py`: `session_response(user_id, refresh_token)`;
+- [x] `app/auth_session.py`: `session_response(user_id, refresh_token)`;
   auth router uses it for all four routes; `_token_response` removed.
-- [ ] Re-run the empty-household audit (spec S2 table); record the result.
+- [x] Re-run the empty-household audit (spec S2 table); record the result.
 - Tests: `tests/test_account_service.py` (no membership; no commit;
   blank / whitespace / 101-char names; `create_account_for_user` unchanged;
   long local part still registers); `tests/test_account_router.py` (another

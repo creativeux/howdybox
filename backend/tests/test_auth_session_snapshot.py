@@ -48,7 +48,10 @@ def _session():
 
 
 def _normalised(resp) -> list[str]:
-    cookies = resp.headers.get_list("set-cookie")
+    # httpx (TestClient) spells it get_list; Starlette's response, getlist.
+    headers = resp.headers
+    getter = getattr(headers, "get_list", None) or headers.getlist
+    cookies = getter("set-cookie")
     token = re.match(r"access_token=([^;]+);", cookies[0])
     assert token is not None
     assert decode_access_token(token.group(1))["sub"] == str(USER_ID)
@@ -90,5 +93,18 @@ def test_session_routes_match_snapshot(path, body, secure, monkeypatch):
         resp = client.post(path, json=body, headers=CSRF_HEADERS)
     assert resp.status_code == 200
     assert resp.content == EXPECTED_BODY
+    assert resp.headers["content-type"] == "application/json"
+    assert _normalised(resp) == EXPECTED_SET_COOKIE[secure]
+
+
+@pytest.mark.parametrize("secure", [True, False])
+def test_session_response_matches_snapshot(secure, monkeypatch):
+    """The public helper an extension calls returns exactly what core does."""
+    from app.auth_session import session_response
+
+    monkeypatch.setattr(settings, "secure_cookies", secure)
+    resp = session_response(USER_ID, REFRESH)
+    assert resp.status_code == 200
+    assert resp.body == EXPECTED_BODY
     assert resp.headers["content-type"] == "application/json"
     assert _normalised(resp) == EXPECTED_SET_COOKIE[secure]

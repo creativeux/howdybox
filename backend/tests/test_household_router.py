@@ -65,6 +65,19 @@ class TestListMembers:
         assert len(data) == 1
         assert data[0]["email"] == "owner@example.com"
 
+    def test_never_lists_an_empty_household_created_elsewhere(
+        self, client, seeded_session
+    ):
+        """S2: a household with no members is unreachable through another
+        user's membership-scoped routes."""
+        from app.services.account_service import AccountService
+
+        AccountService(seeded_session).create_household("Someone Else's House")
+        seeded_session.commit()
+        resp = client.get("/api/account/members")
+        assert resp.status_code == 200
+        assert [m["email"] for m in resp.json()] == ["owner@example.com"]
+
 
 class TestRemoveMember:
     def test_remove_nonexistent_404(self, client):

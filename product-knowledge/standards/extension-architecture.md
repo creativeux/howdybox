@@ -1,7 +1,7 @@
 ---
 scope: [backend, api, frontend]
 severity: must
-keywords: [tenancy, ownership, provisioning strategy, register_strategy, PROVISIONING_STRATEGY, ProviderTenancy, complete_account_connection, provider adapter, get_provider, register_provider, PROVIDER, account_id, provider identifier, did, sub-account, filter, time condition, mailbox, 404, extension, multi-tenant, create_app, entry point, ENABLED_EXTENSIONS, alembic, migration, packaging, edition, EDITION, register_edition_feature, feature flag, EditionProvider, useEditionContext, lib.ts, store_external_connection]
+keywords: [tenancy, ownership, provisioning strategy, register_strategy, PROVISIONING_STRATEGY, ProviderTenancy, complete_account_connection, provider adapter, get_provider, register_provider, PROVIDER, account_id, provider identifier, did, sub-account, filter, time condition, mailbox, 404, extension, multi-tenant, create_app, entry point, ENABLED_EXTENSIONS, alembic, migration, packaging, edition, EDITION, register_edition_feature, feature flag, EditionProvider, useEditionContext, lib.ts, store_external_connection, create_household, register_member, session_response]
 ---
 # Extension Architecture
 
@@ -122,6 +122,14 @@ time-condition id, a mailbox, or any future equivalent.
   tables go through core **services**. An extension never imports a core
   repository to write a core table. The layering standard
   (`backend-layered-architecture.md`) applies across the package boundary.
+- Core services that an extension calls inside its own transaction flush
+  only and never commit: `AccountService.create_household`,
+  `AuthService.register_member` and
+  `ProviderConnectionService.store_external_connection`. The extension
+  commits once, after its own rows. `register_member` is not subject to the
+  registration policy: the extension has already decided the person may
+  join. Issue the session with `app.auth_session.session_response`; never
+  set auth cookies yourself.
 - A `provider_account` row is stored with
   `ProviderConnectionService(session).store_external_connection(account_id,
   provider, credential_payload, *, provider_native_id="")`
@@ -387,6 +395,9 @@ PhoneRepository(session).create(...)  # use the core service instead
 - `backend/app/repositories/parental_controls.py` — account-scoped repository
 - `backend/tests/test_tenancy_isolation.py` — cross-tenant 404 with no
   provider client built
+- `backend/app/services/account_service.py` (`create_household`);
+  `backend/app/services/auth.py` (`register_member`);
+  `backend/app/auth_session.py` (`session_response`)
 - `backend/app/services/provider_connection.py` —
   `store_external_connection` (the extension write path for
   `provider_account`); `backend/tests/test_provider_connection_service.py`

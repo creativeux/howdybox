@@ -75,7 +75,7 @@ class TestLogin:
 
 
 class TestTokenExchange:
-    @patch("app.routers.auth.create_access_token")
+    @patch("app.auth_session.create_access_token")
     @patch("app.routers.auth.AuthService")
     def test_200_valid_code(self, mock_cls, mock_create_token):
         mock_service = MagicMock()
@@ -194,7 +194,7 @@ class TestAuthConfig:
 
 
 class TestRegister:
-    @patch("app.routers.auth.create_access_token")
+    @patch("app.auth_session.create_access_token")
     @patch("app.routers.auth.AuthService")
     def test_201_register(self, mock_cls, mock_create_token):
         mock_service = MagicMock()
@@ -235,7 +235,7 @@ class TestRegister:
 
 
 class TestLoginPassword:
-    @patch("app.routers.auth.create_access_token")
+    @patch("app.auth_session.create_access_token")
     @patch("app.routers.auth.AuthService")
     def test_200_valid_credentials(self, mock_cls, mock_create_token):
         mock_service = MagicMock()
@@ -408,7 +408,7 @@ class TestRateLimiting:
     # Counter isolation is handled globally by the autouse _reset_rate_limiter
     # fixture in conftest.py.
 
-    @patch("app.routers.auth.create_access_token")
+    @patch("app.auth_session.create_access_token")
     @patch("app.routers.auth.AuthService")
     def test_register_rate_limited_after_limit(self, mock_cls, mock_create_token):
         """/auth/register is capped at 5/minute; the 6th call returns 429."""
@@ -473,7 +473,7 @@ class TestValidation:
 
 
 class TestRefreshToken:
-    @patch("app.routers.auth.create_access_token")
+    @patch("app.auth_session.create_access_token")
     @patch("app.routers.auth.AuthService")
     def test_200_valid_refresh(self, mock_cls, mock_create_token):
         mock_service = MagicMock()

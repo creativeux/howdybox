@@ -1,10 +1,13 @@
 import uuid
+from unittest.mock import patch
 
 import pytest
 from sqlalchemy.pool import StaticPool
-from sqlmodel import Session, SQLModel, create_engine
+from sqlmodel import Session, SQLModel, create_engine, select
 
 from app.models.account import (
+    Account,
+    AccountMembership,
     AlreadyMemberError,
     InvitationAlreadyPendingError,
     InvitationNotFoundError,
@@ -59,6 +62,36 @@ class TestCreateAccountForUser:
         members = svc.get_members(acct.id)
         assert len(members) == 1
         assert members[0][1].id == owner.id
+
+
+class TestCreateHousehold:
+    def test_creates_household_with_no_membership(self, svc, db_session):
+        account = svc.create_household("Empty House")
+        assert account.name == "Empty House"
+        assert db_session.get(Account, account.id) is not None
+        assert svc.get_members(account.id) == []
+        assert db_session.exec(select(AccountMembership)).all() == []
+
+    def test_flushes_without_commit(self, svc, db_session):
+        with patch.object(db_session, "commit", wraps=db_session.commit) as spy:
+            svc.create_household("Empty House")
+        spy.assert_not_called()
+
+    def test_strips_name(self, svc):
+        assert svc.create_household("  Padded House  ").name == "Padded House"
+
+    @pytest.mark.parametrize("name", ["", "   ", "x" * 101, " " + "x" * 101])
+    def test_invalid_name_raises_and_writes_nothing(self, svc, db_session, name):
+        with pytest.raises(ValueError):
+            svc.create_household(name)
+        assert db_session.exec(select(Account)).all() == []
+
+    def test_hundred_character_name_is_allowed(self, svc):
+        assert len(svc.create_household("x" * 100).name) == 100
+
+    def test_create_account_for_user_uses_the_same_rules(self, svc, owner):
+        with pytest.raises(ValueError):
+            svc.create_account_for_user(owner.id, "   ")
 
 
 class TestInviteMember:
@@ -148,21 +181,6 @@ class TestInviteMember:
                 owner.id,
                 "onemore@example.com",
             )
-
-
-class TestFulfillPendingInvitation:
-    def test_fulfills_invitation(self, svc, account_with_owner, owner, db_session):
-        svc.invite_member(account_with_owner.id, owner.id, "new@example.com")
-        new_user = User(email="new@example.com", name="New")
-        db_session.add(new_user)
-        db_session.flush()
-        result = svc.fulfill_pending_invitation(new_user.id, "new@example.com")
-        assert result is True
-        members = svc.get_members(account_with_owner.id)
-        assert len(members) == 2
-
-    def test_no_invitation_returns_false(self, svc):
-        assert svc.fulfill_pending_invitation(uuid.uuid4(), "x@x.com") is False
 
 
 class TestCancelInvitation:

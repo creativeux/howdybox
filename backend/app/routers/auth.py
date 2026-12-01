@@ -10,21 +10,16 @@ from sqlmodel import Session
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
+from app.auth_session import session_response
 from app.config import settings
 from app.cookie import (
     REFRESH_COOKIE_NAME,
     clear_auth_cookie,
     clear_refresh_cookie,
-    set_auth_cookie,
-    set_refresh_cookie,
 )
 from app.db import get_session
 from app.dependencies import get_current_user_id
-from app.jwt import (
-    ACCESS_TOKEN_EXPIRE_MINUTES,
-    create_access_token,
-    decode_access_token,
-)
+from app.jwt import decode_access_token
 from app.models.user import (
     AuthConfigResponse,
     EmailAlreadyRegisteredError,
@@ -60,16 +55,6 @@ def _get_oauth_client(provider: OAuthProvider):  # type: ignore[no-untyped-def]
     if client is None:
         raise HTTPException(503, detail="Authentication provider not configured")
     return client
-
-
-def _token_response(token: str, refresh_token: str | None = None) -> JSONResponse:
-    """Build a JSON response with tokens set as httpOnly cookies."""
-    body = TokenResponse(expires_in=ACCESS_TOKEN_EXPIRE_MINUTES * 60)
-    response = JSONResponse(content=body.model_dump())
-    set_auth_cookie(response, token)
-    if refresh_token:
-        set_refresh_cookie(response, refresh_token)
-    return response
 
 
 @router.get("/login/{provider}")
@@ -172,8 +157,7 @@ def register(
     except EmailAlreadyRegisteredError as exc:
         raise HTTPException(409, detail="Email already registered") from exc
 
-    access_token = create_access_token(user.id)
-    return _token_response(access_token, refresh_raw)
+    return session_response(user.id, refresh_raw)
 
 
 @router.post("/login", response_model=TokenResponse)
@@ -191,8 +175,7 @@ def login_password(
     except InvalidCredentialsError as exc:
         raise HTTPException(401, detail="Invalid email or password") from exc
 
-    access_token = create_access_token(user.id)
-    return _token_response(access_token, refresh_raw)
+    return session_response(user.id, refresh_raw)
 
 
 @router.post("/token", response_model=TokenResponse)
@@ -210,8 +193,7 @@ def exchange_token(
             400, detail="Invalid or expired authorization code"
         ) from exc
 
-    access_token = create_access_token(user.id)
-    return _token_response(access_token, refresh_raw)
+    return session_response(user.id, refresh_raw)
 
 
 @router.post("/refresh", response_model=TokenResponse)
@@ -229,8 +211,7 @@ def refresh_token(
     except InvalidRefreshTokenError as exc:
         raise HTTPException(401, detail="Invalid or expired refresh token") from exc
 
-    access_token = create_access_token(user.id)
-    return _token_response(access_token, new_raw)
+    return session_response(user.id, new_raw)
 
 
 @router.get("/me", response_model=UserResponse)

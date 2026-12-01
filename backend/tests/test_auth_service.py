@@ -1,11 +1,20 @@
 import hashlib
+import logging
 import uuid
 from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 
 import pytest
-from sqlmodel import Session, create_engine
+from pydantic import ValidationError
+from sqlmodel import Session, create_engine, select
 
-from app.models.account import Account, AccountMembership
+from app.models.account import (
+    Account,
+    AccountInvitation,
+    AccountMembership,
+    HouseholdNotFoundError,
+    InvitationStatus,
+)
 from app.models.provider import ProviderAccount  # noqa: F401 — registers table
 from app.models.user import (
     AuthCode,
@@ -14,12 +23,15 @@ from app.models.user import (
     InvalidCredentialsError,
     InvalidRefreshTokenError,
     OAuthProvider,
+    RefreshToken,
     SQLModel,
     User,
     UserNotFoundError,
 )
 from app.repositories.user import UserRepository
+from app.services.account_service import AccountService
 from app.services.auth import AuthService
+from tests.onboarding_db import fk_engine
 
 
 @pytest.fixture
@@ -327,3 +339,181 @@ class TestRevokeUserRefreshTokens:
 
         count = auth_service.revoke_user_refresh_tokens(user.id)
         assert count == 2
+
+
+# --- S2 via sign-up: the default household name always fits ---
+
+
+class TestDefaultHouseholdName:
+    def test_very_long_local_part_still_registers(self, auth_service, session):
+        local = "a" * 64
+        user = auth_service._register(f"{local}@example.com", "pass1234", "")
+        session.flush()
+        membership = session.exec(
+            select(AccountMembership).where(AccountMembership.user_id == user.id)
+        ).one()
+        account = session.get(Account, membership.account_id)
+        assert account.name == f"{local}'s Household"
+
+    def test_name_is_truncated_to_one_hundred_characters(self):
+        from app.services.auth import _default_household_name
+
+        name = _default_household_name("b" * 150 + "@example.com")
+        assert len(name) == 100
+        assert name.endswith("'s Household")
+
+
+# --- S3: register_member ---
+
+MEMBER_EMAIL = "member@example.com"
+
+
+@pytest.fixture
+def fk_session():
+    with Session(fk_engine()) as s:
+        yield s
+
+
+@pytest.fixture
+def household(fk_session) -> Account:
+    account = AccountService(fk_session).create_household("Seam House")
+    fk_session.flush()
+    return account
+
+
+def _count(session: Session, model) -> int:
+    return len(session.exec(select(model)).all())
+
+
+class TestRegisterMember:
+    def test_flushes_user_membership_and_token_without_commit(
+        self, fk_session, household
+    ):
+        svc = AuthService(fk_session)
+        with patch.object(fk_session, "commit", wraps=fk_session.commit) as spy:
+            user, raw = svc.register_member(
+                household.id, "Member@Example.com", "pass1234", "Member"
+            )
+        spy.assert_not_called()
+        assert user.email == MEMBER_EMAIL
+        assert user.password_hash and user.password_hash != "pass1234"
+        membership = fk_session.exec(
+            select(AccountMembership).where(AccountMembership.user_id == user.id)
+        ).one()
+        assert membership.account_id == household.id
+        token_hash = hashlib.sha256(raw.encode()).hexdigest()
+        rt = fk_session.exec(
+            select(RefreshToken).where(RefreshToken.token_hash == token_hash)
+        ).one()
+        assert rt.user_id == user.id
+        # Only the given household exists: no other was created.
+        assert _count(fk_session, Account) == 1
+
+    def test_unknown_household_raises(self, fk_session):
+        with pytest.raises(HouseholdNotFoundError):
+            AuthService(fk_session).register_member(
+                uuid.uuid4(), MEMBER_EMAIL, "pass1234", ""
+            )
+        assert _count(fk_session, User) == 0
+
+    def test_unknown_household_checked_before_existing_email(self, fk_session):
+        _create_user(fk_session, MEMBER_EMAIL)
+        with pytest.raises(HouseholdNotFoundError):
+            AuthService(fk_session).register_member(
+                uuid.uuid4(), MEMBER_EMAIL, "pass1234", ""
+            )
+
+    def test_existing_email_raises(self, fk_session, household):
+        _create_user(fk_session, MEMBER_EMAIL)
+        with pytest.raises(EmailAlreadyRegisteredError):
+            AuthService(fk_session).register_member(
+                household.id, MEMBER_EMAIL, "pass1234", ""
+            )
+        assert _count(fk_session, AccountMembership) == 0
+
+    @pytest.mark.parametrize(
+        ("email", "password"),
+        [
+            (MEMBER_EMAIL, "aaaaaaaa"),  # fewer than three distinct characters
+            (MEMBER_EMAIL, "short1"),  # under 8
+            (MEMBER_EMAIL, "ab1" * 24 + "x"),  # 73 characters
+            ("not-an-email", "pass1234"),
+        ],
+    )
+    def test_invalid_input_raises_validation_error_before_any_check(
+        self, fk_session, email, password
+    ):
+        # Unknown household too: input is checked first.
+        with pytest.raises(ValidationError) as info:
+            AuthService(fk_session).register_member(uuid.uuid4(), email, password, "")
+        assert isinstance(info.value, ValueError)
+        assert password not in str(info.value)
+        assert _count(fk_session, User) == 0
+
+    def test_lost_race_rolls_back_only_its_savepoint(self, fk_session):
+        """A concurrent sign-up wins between the email check and the insert:
+        the unique index fires, only the savepoint rolls back, and the
+        caller's household created earlier in the session survives."""
+        household = AccountService(fk_session).create_household("Earlier Write")
+        _create_user(fk_session, MEMBER_EMAIL)
+        with (
+            patch.object(UserRepository, "get_by_email", return_value=None),
+            pytest.raises(EmailAlreadyRegisteredError),
+        ):
+            AuthService(fk_session).register_member(
+                household.id, MEMBER_EMAIL, "pass1234", ""
+            )
+        assert fk_session.get(Account, household.id) is not None
+        assert _count(fk_session, User) == 1
+        assert _count(fk_session, AccountMembership) == 0
+
+    def test_invitation_rows_untouched(self, fk_session, household):
+        other = AccountService(fk_session).create_household("Inviting House")
+        inviter = _create_user(fk_session, "inviter@example.com")
+        invitation = AccountInvitation(
+            account_id=other.id, invited_by_user_id=inviter.id, email=MEMBER_EMAIL
+        )
+        fk_session.add(invitation)
+        fk_session.flush()
+        AuthService(fk_session).register_member(
+            household.id, MEMBER_EMAIL, "pass1234", ""
+        )
+        fk_session.refresh(invitation)
+        assert invitation.status == InvitationStatus.PENDING
+        assert invitation.fulfilled_at is None
+        assert invitation.cancelled_at is None
+
+
+class TestNoEmailInLogs:
+    """Neither password path logs an email address (S3)."""
+
+    def _register_member(self, session, household, email):
+        AuthService(session).register_member(household.id, email, "pass1234", "")
+
+    def _register(self, session, _household, email):
+        AuthService(session)._register(email, "pass1234", "")
+
+    @pytest.mark.parametrize("path", ["_register_member", "_register"])
+    def test_success(self, fk_session, household, caplog, path):
+        caplog.set_level(logging.DEBUG)
+        getattr(self, path)(fk_session, household, MEMBER_EMAIL)
+        assert "member@" not in caplog.text
+
+    @pytest.mark.parametrize("path", ["_register_member", "_register"])
+    def test_existing_email(self, fk_session, household, caplog, path):
+        _create_user(fk_session, MEMBER_EMAIL)
+        caplog.set_level(logging.DEBUG)
+        with pytest.raises(EmailAlreadyRegisteredError):
+            getattr(self, path)(fk_session, household, MEMBER_EMAIL)
+        assert "member@" not in caplog.text
+
+    @pytest.mark.parametrize("path", ["_register_member", "_register"])
+    def test_race(self, fk_session, household, caplog, path):
+        _create_user(fk_session, MEMBER_EMAIL)
+        caplog.set_level(logging.DEBUG)
+        with (
+            patch.object(UserRepository, "get_by_email", return_value=None),
+            pytest.raises(EmailAlreadyRegisteredError),
+        ):
+            getattr(self, path)(fk_session, household, MEMBER_EMAIL)
+        assert "member@" not in caplog.text

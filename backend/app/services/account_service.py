@@ -29,6 +29,9 @@ logger = logging.getLogger(__name__)
 
 MAX_PENDING_INVITATIONS = 10
 
+# Household names are stripped, then must be 1..HOUSEHOLD_NAME_MAX_LENGTH chars.
+HOUSEHOLD_NAME_MAX_LENGTH = 100
+
 
 class AccountService:
     def __init__(self, session: Session):
@@ -38,9 +41,24 @@ class AccountService:
         self._phone_repo = PhoneRepository(session)
         self._wizard_repo = WizardRepository(session)
 
+    def create_household(self, name: str) -> Account:
+        """Create a household with no members. Flushes; does NOT commit — the
+        caller owns the transaction.
+
+        The one way core creates a household. ``name`` is stripped and must
+        then be 1-100 characters, else ``ValueError``. Core never cleans up an
+        empty household: whoever created it owns its lifecycle.
+        """
+        name = name.strip()
+        if not name or len(name) > HOUSEHOLD_NAME_MAX_LENGTH:
+            msg = f"Household name must be 1-{HOUSEHOLD_NAME_MAX_LENGTH} characters"
+            raise ValueError(msg)
+        return self._repo.create_account(name)
+
     def create_account_for_user(self, user_id: uuid.UUID, name: str) -> Account:
-        """Create a new account and add the user as first member."""
-        account = self._repo.create_account(name)
+        """Create a new household and add the user as its first member.
+        Flushes; does NOT commit."""
+        account = self.create_household(name)
         self._repo.create_membership(account.id, user_id)
         return account
 
@@ -84,20 +102,6 @@ class AccountService:
         invitation = self._repo.create_invitation(account_id, invited_by, email)
         self._session.commit()
         return invitation
-
-    def fulfill_pending_invitation(self, user_id: uuid.UUID, email: str) -> bool:
-        """Check for pending invitation and fulfill it.
-
-        Called during registration. Returns True if invitation
-        was found and fulfilled.
-        Does NOT commit — caller owns the transaction.
-        """
-        invitation = self._repo.get_pending_invitation_by_email(email)
-        if not invitation:
-            return False
-        self._repo.create_membership(invitation.account_id, user_id)
-        self._repo.fulfill_invitation(invitation)
-        return True
 
     def get_members(
         self, account_id: uuid.UUID

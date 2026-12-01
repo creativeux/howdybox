@@ -1,7 +1,7 @@
 ---
 scope: [backend, frontend, api]
 severity: must
-keywords: [auth, jwt, oauth, cookie, refresh, token, login, session, password, rate-limit]
+keywords: [auth, jwt, oauth, cookie, refresh, token, login, session, password, rate-limit, session_response, register_member]
 ---
 # Authentication Strategy
 
@@ -77,6 +77,9 @@ All email comparisons use `email.strip().lower()` applied at the repository laye
 - Resource queries must filter by `user_id` to prevent IDOR (e.g., snapshots, credentials)
 - OAuth exception handling must be specific (`OAuthError`, `httpx.HTTPError`) — never bare `except Exception`
 - `IntegrityError` on user creation must raise `EmailAlreadyRegisteredError`, not propagate as 500
+- Password users are created only by `AuthService._create_password_user` (shared by `_register` and `register_member`): the insert runs in `session.begin_nested()`, so a lost duplicate-email race rolls back only its savepoint. It logs no email address — the user id at most, and never the `IntegrityError` text
+- `app.auth_session.session_response(user_id, refresh_token)` is the one way to build a session response (body + both cookies). Core's `/auth/register`, `/auth/login`, `/auth/token` and `/auth/refresh` use it; an extension never sets auth cookies itself
+- `AuthService.register_member(account_id, email, password, name)` creates a password user straight into an existing household for an extension, flushing only (the extension commits)
 
 ## File Map
 
@@ -84,6 +87,7 @@ All email comparisons use `email.strip().lower()` applied at the repository laye
 |------|----------------|
 | `app/jwt.py` | Access token create/decode |
 | `app/cookie.py` | Cookie set/clear helpers |
+| `app/auth_session.py` | `session_response` — the session body + cookies every session-issuing route returns |
 | `app/dependencies.py` | `get_current_user_id` dependency |
 | `app/oauth.py` | authlib OAuth client setup |
 | `app/rate_limit.py` | slowapi limiter instance |
