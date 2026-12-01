@@ -1,7 +1,7 @@
 ---
 scope: [backend, api, frontend]
 severity: must
-keywords: [tenancy, ownership, provisioning strategy, register_strategy, PROVISIONING_STRATEGY, ProviderTenancy, complete_account_connection, provider adapter, get_provider, register_provider, PROVIDER, account_id, provider identifier, did, sub-account, filter, time condition, mailbox, 404, extension, multi-tenant, create_app, entry point, ENABLED_EXTENSIONS, alembic, migration, packaging, edition, EDITION, register_edition_feature, feature flag, EditionProvider, useEditionContext, lib.ts]
+keywords: [tenancy, ownership, provisioning strategy, register_strategy, PROVISIONING_STRATEGY, ProviderTenancy, complete_account_connection, provider adapter, get_provider, register_provider, PROVIDER, account_id, provider identifier, did, sub-account, filter, time condition, mailbox, 404, extension, multi-tenant, create_app, entry point, ENABLED_EXTENSIONS, alembic, migration, packaging, edition, EDITION, register_edition_feature, feature flag, EditionProvider, useEditionContext, lib.ts, store_external_connection]
 ---
 # Extension Architecture
 
@@ -66,8 +66,10 @@ time-condition id, a mailbox, or any future equivalent.
 
 ### Account-scoped per-DID data (WS1)
 
-- Every table keyed by a provider identifier carries an indexed `account_id`
-  (a plain column, not an FK — matching `phone` and `provider_account`).
+- Every table keyed by a provider identifier carries an indexed `account_id`.
+  Core's per-DID tables carry `account_id` as a plain column, not an FK —
+  matching `phone` and `provider_account`. (Extension tables may still hold
+  foreign keys into core tables; see the database contract below.)
 - Every read and write of such a table filters on `account_id`, including
   lookups by primary key; inserts stamp it. `ParentalControlsRepository` is
   constructed with the caller's `account_id` so no unscoped query exists.
@@ -120,6 +122,20 @@ time-condition id, a mailbox, or any future equivalent.
   tables go through core **services**. An extension never imports a core
   repository to write a core table. The layering standard
   (`backend-layered-architecture.md`) applies across the package boundary.
+- A `provider_account` row is stored with
+  `ProviderConnectionService(session).store_external_connection(account_id,
+  provider, credential_payload, *, provider_native_id="")`
+  (`app/services/provider_connection.py`). Take `account_id` from your own
+  authorised context (the household you just created, or the authenticated
+  member's household), never from request input. The call flushes and never
+  commits. It is idempotent on an equal row (same payload byte for byte and
+  same native id → the same id, nothing written); any other row already
+  stored for the pair, including two rows, raises
+  `ProviderConnectionConflictError` and nothing is overwritten (unlike the
+  BYO wizard step, which updates a parent's own row). Unknown provider →
+  `ProviderAccessUnavailableError`; unknown household →
+  `HouseholdNotFoundError`. There is no unique constraint on
+  `(account_id, provider)`: serialise writes for the same household.
 - Every rule above about provider identifier ownership applies to extension
   code too.
 
@@ -172,9 +188,11 @@ time-condition id, a mailbox, or any future equivalent.
   the reason is logged only).
 - The `connect-account` endpoints are the `byo_credentials` strategy's
   surface and answer **409** under any other strategy. A non-BYO strategy
-  owns its endpoints: it provisions the household by its own means, writes
-  the `provider_account` row through core's `ProviderAccountRepository`, then
-  calls `WizardService.complete_account_connection(user_id, account_id,
+  owns its endpoints: it provisions the household by its own means, stores
+  the `provider_account` row with
+  `ProviderConnectionService.store_external_connection(...)` using an
+  `account_id` from its own authorised context, commits, then calls
+  `WizardService.complete_account_connection(user_id, account_id,
   provider_account_id)`. That call own-checks the row
   (`ProviderAccountNotOwnedError` → 404, id never echoed, no provider call),
   checks working provider access through the adapter's `check_connection`
@@ -206,11 +224,14 @@ time-condition id, a mailbox, or any future equivalent.
   objects; HowdyBox (WS1 + WS6) is the isolation boundary, not the provider.
 - A shared deployment's `provider_account` rows are **delegated**: the
   encrypted blob holds no secret, only a credential-resolver slug and the
-  household's scope (VoIP.ms: `VoipMsScope(client_id, package_id, did_fees)`;
-  write it with `delegated_credentials_payload(resolver, scope)` from
-  `app/repositories/voipms/credentials.py`, encrypt, and store it through
-  `ProviderAccountRepository`). A blob with no `kind` is `direct` (every
-  self-host row); no migration exists or is needed.
+  household's scope (VoIP.ms: `VoipMsScope(client_id, package_id, did_fees)`).
+  Build the payload with `delegated_credentials_payload(resolver, scope)`
+  (`app/repositories/voipms/credentials.py`; deterministic, so an equal
+  repeat is recognised) **inside the extension's own provider repository**
+  — never in a service, since services do not import provider types — and
+  store it with `store_external_connection` (it encrypts). A blob with no
+  `kind` is `direct` (every self-host row); no migration exists or is
+  needed.
 - Register the resolver from `register(app)` with
   `register_credential_resolver(...)` (`app/providers/credentials.py`). Its
   `resolve()` returns an opaque mapping the adapter validates; never log it.
@@ -335,11 +356,18 @@ class ManagedResellerStrategy:
             raise PurchaseNotAuthorizedError("number quota reached")
 
 
-# Its own endpoint, after writing the provider_account row:
+# Its own endpoint. account_id comes from its own authorised context; the
+# payload was built in its own provider repository.
+provider_account_id = ProviderConnectionService(
+    session
+).store_external_connection(
+    account_id, "voipms", payload, provider_native_id=client_id
+)
+session.commit()
 async with open_wizard_service(session) as service:  # app.dependencies
     try:
         status = await service.complete_account_connection(
-            user_id, account_id, provider_account.id
+            user_id, account_id, provider_account_id
         )
     except NoActiveSessionError as exc:
         raise HTTPException(404, detail="No active setup wizard") from exc
@@ -359,6 +387,9 @@ PhoneRepository(session).create(...)  # use the core service instead
 - `backend/app/repositories/parental_controls.py` — account-scoped repository
 - `backend/tests/test_tenancy_isolation.py` — cross-tenant 404 with no
   provider client built
+- `backend/app/services/provider_connection.py` —
+  `store_external_connection` (the extension write path for
+  `provider_account`); `backend/tests/test_provider_connection_service.py`
 
 ### Pitfalls for extension authors (WS2 review)
 

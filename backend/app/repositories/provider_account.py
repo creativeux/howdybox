@@ -68,3 +68,19 @@ class ProviderAccountRepository:
         self._session.add(pa)
         self._session.flush()
         return pa
+
+    def list(self, account_id: uuid.UUID, provider: str) -> list[ProviderAccount]:
+        """Every row for ``(account_id, provider)``, oldest first.
+
+        Use this, not ``get``, when more than one row would be an error: there
+        is no unique constraint on the pair, and ``get`` returns an unordered
+        ``.first()``."""
+        stmt = (
+            select(ProviderAccount)
+            .where(
+                ProviderAccount.account_id == account_id,
+                ProviderAccount.provider == provider,
+            )
+            .order_by(ProviderAccount.created_at, ProviderAccount.id)
+        )
+        return list(self._session.exec(stmt).all())

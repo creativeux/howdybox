@@ -460,8 +460,10 @@ async def complete_account_connection(
   change**. When the active strategy is not `byo_credentials`, they return
   **409** `{"detail": "This deployment does not use manual credentials"}`.
 - An extension provisions the household at the provider by its own means,
-  writes the `provider_account` row through core's `ProviderAccountRepository`
-  (with `delegated` credentials and a provider scope — WS6), then calls
+  stores the `provider_account` row with
+  `ProviderConnectionService.store_external_connection`
+  (`specs/2026-11-30_feature_invitationOnboardingSeams/`, S5; with
+  `delegated` credentials and a provider scope — WS6), then calls
   `complete_account_connection(...)` from its own endpoint.
 - Downstream wizard steps are **not** tenancy-neutral. Line creation, number
   ordering and every account-wide read behave differently under `SHARED`
@@ -1552,7 +1554,7 @@ code again within the same package.
 | `WizardService.complete_account_connection` | `app/services/wizard.py` | same |
 | `open_wizard_service(session)` (async context manager: the public way to obtain a `WizardService` outside core's router; no HTTP mapping, closes provider access) | `app/dependencies.py` | same (added by WS3 review) |
 | `PurchaseRequest.monthly_cost` / `setup_cost` | `app/models/provisioning.py` | **provisional** — remain `None` after WS6: per-number fees live in the household's `VoipMsScope.did_fees`, which the strategy wrote and services never see; strategies must not base money decisions on these fields |
-| `ProviderAccountRepository` write path + `VoipMsDirectCredentials` / `VoipMsDelegatedCredentials` | existing + WS6 | same |
+| `VoipMsDirectCredentials` / `VoipMsDelegatedCredentials` + `delegated_credentials_payload` | existing + WS6 (`app/repositories/voipms/credentials.py`) | same; the `provider_account` write path is `store_external_connection` (row below, invitation onboarding seams S5) |
 | `VoipMsScope` / `DidFees` | `app/repositories/voipms/scope.py` | same |
 | `CredentialResolver` + `register_credential_resolver` | `app/providers/credentials.py` | same |
 | `VoipMsTransport` | `app/clients/voipms_transport.py` | same |

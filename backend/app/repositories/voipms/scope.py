@@ -1,4 +1,4 @@
-"""VoIP.ms provider scope and access (WS6) — adapter-private.
+"""VoIP.ms provider scope and access (WS6).
 
 Under ``SHARED`` provider tenancy one VoIP.ms credential reaches every
 household's objects. A household's slice of that account is its reseller
@@ -7,8 +7,11 @@ household's objects. A household's slice of that account is its reseller
 = the whole provider account is this household's, i.e. ``DEDICATED``), and the
 household's own provider references recorded in HowdyBox.
 
-Nothing outside ``app/repositories/voipms/`` sees these types: services and
-routers hold a ``BoundProvider`` and the repository ABCs it hands out.
+``VoipMsScope`` and ``DidFees`` are stable extension contracts: an extension
+builds them in its own provider repository to write a delegated row (see
+``delegated_credentials_payload``). ``VoipMsAccess`` stays adapter-private. No
+core service or router sees any of them: services and routers hold a
+``BoundProvider`` and the repository ABCs it hands out.
 """
 
 from collections.abc import Callable
