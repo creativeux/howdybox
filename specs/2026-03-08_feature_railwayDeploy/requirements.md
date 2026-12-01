@@ -23,7 +23,7 @@ All services live in a single Railway project. Railway's environment feature pro
 3. **Database**: Railway-managed PostgreSQL per environment, no public port, accessed internally by the backend
 4. **Staging CI/CD**: auto-deploy on push to `main`, with "wait for CI" enabled (GitHub Actions must pass first)
 5. **Production CI/CD**: manual GitHub Actions workflow (`workflow_dispatch`) that deploys a specified git tag. No auto-deploy on push.
-6. **Custom domains**: staging gets Railway-provided `*.up.railway.app` URLs; production gets custom domains (`api.howdybox.com`, `app.howdybox.com` — or whatever is configured)
+6. **Custom domains**: staging gets Railway-provided `*.up.railway.app` URLs; production gets custom domains (e.g. `api.example.com`, `app.example.com` — or whatever is configured; the project's own production frontend is `oss.howdybox.diy`)
 7. **Secrets**: all sensitive values managed via Railway environment variables (per-environment), never in code
 8. **Health checks**: both backend and frontend have Railway health checks; failed deploys roll back automatically
 9. **Watch paths**: monorepo-aware — backend only rebuilds on `backend/**` changes, frontend only on `frontend/**` changes

@@ -111,7 +111,7 @@ Railway creates a `production` environment by default. Create a `staging` enviro
 ### 8. Custom Domains (Production)
 
 1. In Railway production environment, go to each service → Settings → Domains
-2. Add your custom domain (e.g., `api.howdybox.com` for backend, `app.howdybox.com` for frontend)
+2. Add your custom domain (e.g., `api.example.com` for backend, `app.example.com` for frontend)
 3. Railway auto-provisions TLS via Let's Encrypt
 
 ## Environment Variables Reference
