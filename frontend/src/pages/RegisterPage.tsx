@@ -1,9 +1,12 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
+import { useAuthConfig } from "../hooks/useAuthConfig";
 
 export function RegisterPage() {
   const { register } = useAuth();
+  const { data: config } = useAuthConfig();
+  const registrationClosed = config?.registration_open === false;
 
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
@@ -49,6 +52,13 @@ export function RegisterPage() {
           <img src="/howdybox.png" alt="HowdyBox" className="h-12 w-12" />
           <h1 className="text-xl font-bold text-gray-900">Create an account</h1>
         </div>
+
+        {registrationClosed && (
+          <div className="mb-4 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            Registration is by invitation only. Sign up with the email address a
+            household member invited.
+          </div>
+        )}
 
         {formError && (
           <div className="mb-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">

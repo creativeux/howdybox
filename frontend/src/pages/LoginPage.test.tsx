@@ -1,0 +1,102 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AuthConfigResponse } from "../api/generated/models";
+import { LoginPage } from "./LoginPage";
+
+vi.mock("../hooks/useAuth", () => ({
+  useAuth: () => ({ login: vi.fn(), loginWithPassword: vi.fn() }),
+}));
+
+function stubConfig(config: AuthConfigResponse | "error" | "hang") {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockImplementation(() => {
+      if (config === "hang") return new Promise(() => {});
+      if (config === "error") {
+        return Promise.resolve({
+          ok: false,
+          status: 500,
+          json: () => Promise.resolve({ detail: "boom" }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(config),
+      });
+    }),
+  );
+}
+
+function renderLogin(path = "/login") {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={[path]}>
+        <LoginPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+const config = (registration_open: boolean): AuthConfigResponse => ({
+  password_auth_enabled: true,
+  oauth_providers: [],
+  registration_open,
+});
+
+describe("LoginPage", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("offers sign-up when registration is open", async () => {
+    stubConfig(config(true));
+    renderLogin();
+    const link = await screen.findByRole("link", { name: "Sign up" });
+    expect(link).toHaveAttribute("href", "/register");
+    expect(screen.queryByText("Invited? Create your account")).toBeNull();
+  });
+
+  it("offers the invited prompt when registration is closed", async () => {
+    stubConfig(config(false));
+    renderLogin();
+    const link = await screen.findByRole("link", {
+      name: "Invited? Create your account",
+    });
+    expect(link).toHaveAttribute("href", "/register");
+    expect(screen.queryByRole("link", { name: "Sign up" })).toBeNull();
+  });
+
+  it("renders as open while the config is loading", () => {
+    stubConfig("hang");
+    renderLogin();
+    expect(screen.getByRole("link", { name: "Sign up" })).toBeInTheDocument();
+  });
+
+  it("renders as open when /auth/config fails", async () => {
+    stubConfig("error");
+    renderLogin();
+    // Let the failed query settle, then check the page is unchanged.
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 10));
+    expect(
+      await screen.findByRole("link", { name: "Sign up" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Invited? Create your account")).toBeNull();
+  });
+
+  it("explains a registration_closed redirect without mentioning email delivery", async () => {
+    stubConfig(config(false));
+    renderLogin("/login?error=registration_closed");
+    const message = await screen.findByText(/Sign-up is by invitation only/);
+    expect(message.textContent).toContain(
+      "Ask a household member to invite your email address, then sign in again.",
+    );
+    expect(message.textContent).not.toMatch(/check your email/i);
+  });
+});

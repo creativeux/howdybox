@@ -24,3 +24,4 @@ Pydantic Model → FastAPI → OpenAPI spec → orval codegen → TypeScript typ
 - Enums use Python `Enum` with string values (maps to TypeScript union types)
 - Dates serialized as ISO 8601 strings in JSON
 - Regenerate types via `pnpm run generate-api` after any backend model change
+- A hand-written request function returns the generated type (a type-only import from `src/api/generated/models`), never its own interface. Example: `fetchAuthConfig` (`src/api/auth.ts`) returns `AuthConfigResponse`; the hand-written `AuthConfig` mirror was deleted when `registration_open` was added (invitation onboarding seams, S1)

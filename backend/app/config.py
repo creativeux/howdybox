@@ -6,6 +6,7 @@ from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode
 
 from app.models.edition import Edition
+from app.models.user import RegistrationPolicy
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -30,6 +31,10 @@ class Settings(BaseSettings):
     ]
     password_auth_enabled: bool = True
     secure_cookies: bool = True
+    # Who may sign up (env ``REGISTRATION_POLICY``): "open" (default) or
+    # "invitation_only" (only invited addresses; the first user of an empty
+    # install can always register). Any other value fails start-up.
+    registration_policy: RegistrationPolicy = RegistrationPolicy.OPEN
 
     # Extensions (open-core seam): slugs resolved against the
     # ``howdybox.extensions`` entry-point group. Nothing installed loads unless

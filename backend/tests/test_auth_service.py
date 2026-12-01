@@ -22,8 +22,11 @@ from app.models.user import (
     InvalidAuthCodeError,
     InvalidCredentialsError,
     InvalidRefreshTokenError,
+    OAuthAccount,
     OAuthProvider,
     RefreshToken,
+    RegistrationClosedError,
+    RegistrationPolicy,
     SQLModel,
     User,
     UserNotFoundError,
@@ -517,3 +520,194 @@ class TestNoEmailInLogs:
         ):
             getattr(self, path)(fk_session, household, MEMBER_EMAIL)
         assert "member@" not in caplog.text
+
+
+# --- S1: registration policy ---
+
+
+@pytest.fixture
+def invitation_only(monkeypatch):
+    from app.config import settings
+    from app.models.user import RegistrationPolicy
+
+    monkeypatch.setattr(
+        settings, "registration_policy", RegistrationPolicy.INVITATION_ONLY
+    )
+
+
+def _seed_household_with_invite(session, invited: str | None) -> Account:
+    """An existing user + household (so bootstrap no longer applies), and
+    optionally a pending invitation for ``invited``."""
+    owner = _create_user(session, "owner@example.com")
+    account = AccountService(session).create_account_for_user(owner.id, "Owners")
+    if invited:
+        session.add(
+            AccountInvitation(
+                account_id=account.id, invited_by_user_id=owner.id, email=invited
+            )
+        )
+    session.commit()
+    return account
+
+
+def _membership(session, user_id) -> AccountMembership:
+    return session.exec(
+        select(AccountMembership).where(AccountMembership.user_id == user_id)
+    ).one()
+
+
+def _oauth(svc: AuthService, email: str, sub: str = "g-1"):
+    return svc.oauth_login(OAuthProvider.GOOGLE, sub, email, "N", "")
+
+
+class TestRegistrationPolicyMatrix:
+    @pytest.mark.parametrize("policy", ["open", "invitation_only"])
+    def test_password_register_with_invitation_joins_household(
+        self, fk_session, monkeypatch, policy
+    ):
+        from app.config import settings
+
+        monkeypatch.setattr(settings, "registration_policy", RegistrationPolicy(policy))
+        account = _seed_household_with_invite(fk_session, "new@example.com")
+        user, _ = AuthService(fk_session).register_with_refresh(
+            "New@Example.com", "pass1234", ""
+        )
+        assert _membership(fk_session, user.id).account_id == account.id
+
+    def test_password_register_without_invitation_open(self, fk_session):
+        account = _seed_household_with_invite(fk_session, None)
+        user, _ = AuthService(fk_session).register_with_refresh(
+            "new@example.com", "pass1234", ""
+        )
+        assert _membership(fk_session, user.id).account_id != account.id
+
+    def test_password_register_without_invitation_refused(
+        self, invitation_only, fk_session
+    ):
+        _seed_household_with_invite(fk_session, "someone-else@example.com")
+        with pytest.raises(RegistrationClosedError):
+            AuthService(fk_session).register_with_refresh(
+                "new@example.com", "pass1234", ""
+            )
+        fk_session.rollback()
+        assert _count(fk_session, User) == 1
+
+    def test_policy_checked_before_existing_email(self, invitation_only, fk_session):
+        _seed_household_with_invite(fk_session, None)
+        with pytest.raises(RegistrationClosedError):
+            AuthService(fk_session).register_with_refresh(
+                "owner@example.com", "pass1234", ""
+            )
+
+    def test_invited_and_registered_gets_email_conflict(
+        self, invitation_only, fk_session
+    ):
+        _seed_household_with_invite(fk_session, "owner2@example.com")
+        _create_user(fk_session, "owner2@example.com")
+        fk_session.commit()
+        with pytest.raises(EmailAlreadyRegisteredError):
+            AuthService(fk_session).register_with_refresh(
+                "owner2@example.com", "pass1234", ""
+            )
+
+    @pytest.mark.parametrize("policy", ["open", "invitation_only"])
+    def test_oauth_new_email_with_invitation_joins(
+        self, fk_session, monkeypatch, policy
+    ):
+        from app.config import settings
+
+        monkeypatch.setattr(settings, "registration_policy", RegistrationPolicy(policy))
+        account = _seed_household_with_invite(fk_session, "new@example.com")
+        user, _ = _oauth(AuthService(fk_session), "new@example.com")
+        assert _membership(fk_session, user.id).account_id == account.id
+
+    def test_oauth_new_email_without_invitation_open(self, fk_session):
+        account = _seed_household_with_invite(fk_session, None)
+        user, _ = _oauth(AuthService(fk_session), "new@example.com")
+        assert _membership(fk_session, user.id).account_id != account.id
+
+    def test_oauth_new_email_without_invitation_refused_nothing_committed(
+        self, invitation_only, fk_session
+    ):
+        _seed_household_with_invite(fk_session, None)
+        with pytest.raises(RegistrationClosedError):
+            _oauth(AuthService(fk_session), "new@example.com")
+        fk_session.rollback()
+        assert _count(fk_session, User) == 1
+        assert _count(fk_session, OAuthAccount) == 0
+        assert _count(fk_session, AuthCode) == 0
+        assert _count(fk_session, Account) == 1
+
+    def test_oauth_known_user_unaffected(self, fk_session, monkeypatch):
+        from app.config import settings
+        from app.models.user import RegistrationPolicy
+
+        _seed_household_with_invite(fk_session, None)
+        first, _ = _oauth(AuthService(fk_session), "oauth@example.com", "g-9")
+        monkeypatch.setattr(
+            settings, "registration_policy", RegistrationPolicy.INVITATION_ONLY
+        )
+        again, _ = _oauth(AuthService(fk_session), "oauth@example.com", "g-9")
+        assert again.id == first.id
+
+    def test_password_login_unaffected(self, invitation_only, fk_session):
+        svc = AuthService(fk_session)
+        user, _ = svc.register_with_refresh("first@example.com", "pass1234", "")
+        logged_in, _ = svc.login_with_refresh("first@example.com", "pass1234")
+        assert logged_in.id == user.id
+
+    def test_register_member_not_subject_to_policy(self, invitation_only, fk_session):
+        account = _seed_household_with_invite(fk_session, None)
+        user, _ = AuthService(fk_session).register_member(
+            account.id, "member@example.com", "pass1234", ""
+        )
+        assert _membership(fk_session, user.id).account_id == account.id
+
+
+class TestRegistrationBootstrap:
+    def test_first_password_signup_succeeds_second_refused(
+        self, invitation_only, fk_session
+    ):
+        svc = AuthService(fk_session)
+        first, _ = svc.register_with_refresh("first@example.com", "pass1234", "")
+        assert _membership(fk_session, first.id) is not None
+        assert svc.registration_open() is False
+        with pytest.raises(RegistrationClosedError):
+            svc.register_with_refresh("second@example.com", "pass1234", "")
+
+    def test_first_oauth_signup_succeeds_second_refused(
+        self, invitation_only, fk_session
+    ):
+        svc = AuthService(fk_session)
+        assert svc.registration_open() is True
+        first, _ = _oauth(svc, "first@example.com", "g-1")
+        assert _membership(fk_session, first.id) is not None
+        with pytest.raises(RegistrationClosedError):
+            _oauth(svc, "second@example.com", "g-2")
+
+    def test_has_any_user_ignores_the_excluded_id(self, fk_session):
+        repo = UserRepository(fk_session)
+        assert repo.has_any_user() is False
+        user = _create_user(fk_session, "only@example.com")
+        assert repo.has_any_user() is True
+        assert repo.has_any_user(excluding=user.id) is False
+        assert repo.has_any_user(excluding=uuid.uuid4()) is True
+
+    def test_choke_point_raises_when_reached_directly(
+        self, invitation_only, fk_session
+    ):
+        """Early check bypassed: the household-creation branch refuses."""
+        _seed_household_with_invite(fk_session, None)
+        user = _create_user(fk_session, "sneaky@example.com")
+        with pytest.raises(RegistrationClosedError):
+            AuthService(fk_session)._link_user_to_account(user.id, user.email)
+        assert _count(fk_session, Account) == 1
+
+    def test_choke_point_allows_bootstrap(self, invitation_only, fk_session):
+        user = _create_user(fk_session, "first@example.com")
+        AuthService(fk_session)._link_user_to_account(user.id, user.email)
+        assert _membership(fk_session, user.id) is not None
+
+    def test_registration_open_reports_policy(self, fk_session):
+        _create_user(fk_session, "someone@example.com")
+        assert AuthService(fk_session).registration_open() is True

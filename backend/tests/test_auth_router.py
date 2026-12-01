@@ -530,3 +530,150 @@ class TestLogoutRevocation:
         resp = fresh_client.post("/auth/logout", headers=CSRF_HEADERS)
         assert resp.status_code == 204
         mock_service.revoke_user_refresh_tokens.assert_called_once_with(TEST_USER_ID)
+
+
+# --- S1: registration policy, against a real database ---
+
+
+@pytest.fixture
+def real_db():
+    """Each request gets its own session that is closed without a commit
+    unless the route commits — as in production."""
+    from tests.onboarding_db import fk_engine
+
+    engine = fk_engine()
+
+    def _session():
+        with Session(engine) as s:
+            yield s
+
+    app.dependency_overrides[get_session] = _session
+    yield engine
+    app.dependency_overrides.pop(get_session, None)
+
+
+@pytest.fixture
+def policy(monkeypatch):
+    from app.config import settings
+
+    def _set(value: str) -> None:
+        from app.models.user import RegistrationPolicy
+
+        monkeypatch.setattr(settings, "registration_policy", RegistrationPolicy(value))
+
+    return _set
+
+
+def _seed(engine, *, invite: str | None = None, extra_user: str | None = None):
+    from app.models.account import AccountInvitation
+    from app.services.account_service import AccountService
+
+    with Session(engine) as s:
+        owner = User(email="owner@example.com", name="Owner")
+        s.add(owner)
+        s.flush()
+        account = AccountService(s).create_account_for_user(owner.id, "Owners")
+        if invite:
+            s.add(
+                AccountInvitation(
+                    account_id=account.id, invited_by_user_id=owner.id, email=invite
+                )
+            )
+        if extra_user:
+            s.add(User(email=extra_user, name="X", password_hash="x"))
+        s.commit()
+
+
+def _user_count(engine) -> int:
+    from sqlmodel import select
+
+    with Session(engine) as s:
+        return len(s.exec(select(User)).all())
+
+
+def _register(email: str):
+    return client.post(
+        "/auth/register",
+        json={"email": email, "password": "pass1234"},
+        headers=CSRF_HEADERS,
+    )
+
+
+class TestRegistrationPolicyRouter:
+    def test_uninvited_403_and_no_rows(self, real_db, policy):
+        policy("invitation_only")
+        _seed(real_db)
+        resp = _register("stranger@example.com")
+        assert resp.status_code == 403
+        assert resp.json() == {"detail": "Registration is by invitation only"}
+        assert "set-cookie" not in resp.headers
+        assert _user_count(real_db) == 1
+
+    def test_registered_uninvited_gets_403_not_409(self, real_db, policy):
+        policy("invitation_only")
+        _seed(real_db, extra_user="taken@example.com")
+        assert _register("taken@example.com").status_code == 403
+
+    def test_registered_invited_gets_409(self, real_db, policy):
+        policy("invitation_only")
+        _seed(real_db, invite="taken@example.com", extra_user="taken@example.com")
+        assert _register("taken@example.com").status_code == 409
+
+    def test_invited_registers(self, real_db, policy):
+        policy("invitation_only")
+        _seed(real_db, invite="new@example.com")
+        assert _register("new@example.com").status_code == 200
+        assert _user_count(real_db) == 2
+
+    def test_409_unchanged_under_open(self, real_db):
+        _seed(real_db, extra_user="taken@example.com")
+        assert _register("taken@example.com").status_code == 409
+
+    def test_bootstrap_first_signup_allowed(self, real_db, policy):
+        policy("invitation_only")
+        assert _register("first@example.com").status_code == 200
+        assert _register("second@example.com").status_code == 403
+
+    def test_403_counts_toward_the_rate_limit(self, real_db, policy):
+        policy("invitation_only")
+        _seed(real_db)
+        for i in range(5):
+            assert _register(f"s{i}@example.com").status_code == 403
+        assert _register("s5@example.com").status_code == 429
+
+
+class TestAuthConfigRegistrationOpen:
+    def test_default_policy_is_open(self, monkeypatch):
+        from app.config import Settings
+        from app.models.user import RegistrationPolicy
+
+        monkeypatch.delenv("REGISTRATION_POLICY", raising=False)
+        assert (
+            Settings(testing=True, _env_file=None).registration_policy
+            == RegistrationPolicy.OPEN
+        )
+
+    def test_open(self, real_db):
+        _seed(real_db)
+        assert client.get("/auth/config").json()["registration_open"] is True
+
+    def test_invitation_only_with_users(self, real_db, policy):
+        policy("invitation_only")
+        _seed(real_db)
+        assert client.get("/auth/config").json()["registration_open"] is False
+
+    def test_invitation_only_bootstrap(self, real_db, policy):
+        policy("invitation_only")
+        assert client.get("/auth/config").json()["registration_open"] is True
+
+    def test_reported_independently_of_password_auth(
+        self, real_db, policy, monkeypatch
+    ):
+        from app.config import settings
+
+        policy("invitation_only")
+        monkeypatch.setattr(settings, "password_auth_enabled", False)
+        _seed(real_db)
+        data = client.get("/auth/config").json()
+        assert data["password_auth_enabled"] is False
+        assert data["registration_open"] is False

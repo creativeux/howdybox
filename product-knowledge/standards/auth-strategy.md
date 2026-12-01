@@ -38,11 +38,22 @@ The path restriction on the refresh cookie (`/auth`) ensures it is only sent wit
 
 OAuth auto-linking only applies to OAuth-created accounts. If a user registered with email/password, a new OAuth login with the same email is rejected (account takeover prevention).
 
+A **new** OAuth user reaches the registration-policy choke point (below). Refused → redirect to `{frontend_url}/login?error=registration_closed`; no `user`, `oauth_account` or `auth_code` row is committed. Known OAuth users and the `email_taken` refusal are unaffected (they run before the choke point).
+
 ### Email/Password
 1. `POST /auth/register` — creates user, returns access + refresh cookies
 2. `POST /auth/login` — validates credentials, returns access + refresh cookies
 
 Gated by `password_auth_enabled` setting (403 if disabled).
+
+`POST /auth/register` checks, in order: `password_auth_enabled` (403) → registration policy (403 `{"detail": "Registration is by invitation only"}`, counted by the 5/minute limit) → existing email (409).
+
+### Registration policy
+- `REGISTRATION_POLICY` (`Settings.registration_policy`): `open` (default) or `invitation_only`. Any other value fails start-up.
+- Under `invitation_only` a new user may sign up only with a pending invitation for the normalized email — except **bootstrap**: when no user exists other than the one being created, anyone may (`UserRepository.has_any_user(excluding=new_user_id)`; the new row is already flushed at the choke point).
+- Two checks, one rule (`AuthService._registration_allowed`): an early check in `_register` before any write, and a choke point in `_link_user_to_account`'s new-household branch — the only place core creates a household for a new user — raising `RegistrationClosedError`.
+- `GET /auth/config` reports `registration_open` (policy `open`, or no user yet), independently of `password_auth_enabled`.
+- `AuthService.register_member` (extension seam) is not subject to the policy.
 
 ### Token Refresh
 - `POST /auth/refresh` — reads refresh cookie, rotates token pair, returns new cookies

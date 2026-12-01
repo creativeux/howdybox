@@ -1,7 +1,7 @@
 ---
 scope: [backend, api, frontend]
 severity: must
-keywords: [tenancy, ownership, provisioning strategy, register_strategy, PROVISIONING_STRATEGY, ProviderTenancy, complete_account_connection, provider adapter, get_provider, register_provider, PROVIDER, account_id, provider identifier, did, sub-account, filter, time condition, mailbox, 404, extension, multi-tenant, create_app, entry point, ENABLED_EXTENSIONS, alembic, migration, packaging, edition, EDITION, register_edition_feature, feature flag, EditionProvider, useEditionContext, lib.ts, store_external_connection, create_household, register_member, session_response, HouseholdTransferNotSupportedError]
+keywords: [tenancy, ownership, provisioning strategy, register_strategy, PROVISIONING_STRATEGY, ProviderTenancy, complete_account_connection, provider adapter, get_provider, register_provider, PROVIDER, account_id, provider identifier, did, sub-account, filter, time condition, mailbox, 404, extension, multi-tenant, create_app, entry point, ENABLED_EXTENSIONS, alembic, migration, packaging, edition, EDITION, register_edition_feature, feature flag, EditionProvider, useEditionContext, lib.ts, store_external_connection, create_household, register_member, session_response, HouseholdTransferNotSupportedError, registration_policy, invitation_only]
 ---
 # Extension Architecture
 

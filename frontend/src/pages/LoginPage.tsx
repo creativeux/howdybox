@@ -10,6 +10,8 @@ const ERROR_MESSAGES: Record<string, string> = {
   email_taken:
     "An account with this email already exists. Try signing in instead.",
   missing_code: "Authentication failed. Please try again.",
+  registration_closed:
+    "Sign-up is by invitation only. Ask a household member to invite your email address, then sign in again.",
 };
 
 export function LoginPage() {
@@ -36,6 +38,9 @@ export function LoginPage() {
       setSubmitting(false);
     }
   }
+
+  // While the config loads, or if it fails, render as open (today's page).
+  const registrationOpen = config?.registration_open ?? true;
 
   const displayError =
     formError ||
@@ -139,10 +144,24 @@ export function LoginPage() {
         )}
 
         <p className="mt-4 text-center text-sm text-gray-500">
-          Don&apos;t have an account?{" "}
-          <Link to="/register" className="font-medium text-gray-900 underline">
-            Sign up
-          </Link>
+          {registrationOpen ? (
+            <>
+              Don&apos;t have an account?{" "}
+              <Link
+                to="/register"
+                className="font-medium text-gray-900 underline"
+              >
+                Sign up
+              </Link>
+            </>
+          ) : (
+            <Link
+              to="/register"
+              className="font-medium text-gray-900 underline"
+            >
+              Invited? Create your account
+            </Link>
+          )}
         </p>
       </div>
     </div>

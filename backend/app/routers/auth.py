@@ -29,6 +29,7 @@ from app.models.user import (
     LoginRequest,
     OAuthProvider,
     RegisterRequest,
+    RegistrationClosedError,
     TokenExchangeRequest,
     TokenResponse,
     UserNotFoundError,
@@ -116,11 +117,16 @@ async def callback(
         )
     except EmailAlreadyRegisteredError:
         return RedirectResponse(f"{settings.frontend_url}/login?error=email_taken")
+    except RegistrationClosedError:
+        # Nothing was committed: oauth_login commits only after the choke point.
+        return RedirectResponse(
+            f"{settings.frontend_url}/login?error=registration_closed"
+        )
 
     return RedirectResponse(f"{settings.frontend_url}/auth/callback?code={code}")
 
 
-def auth_config() -> AuthConfigResponse:
+def auth_config(session: Session = Depends(get_session)) -> AuthConfigResponse:
     providers: list[str] = []
     if settings.google_client_id:
         providers.append("google")
@@ -129,6 +135,7 @@ def auth_config() -> AuthConfigResponse:
     return AuthConfigResponse(
         password_auth_enabled=settings.password_auth_enabled,
         oauth_providers=providers,
+        registration_open=AuthService(session).registration_open(),
     )
 
 
@@ -154,6 +161,8 @@ def register(
         user, refresh_raw = auth_service.register_with_refresh(
             body.email, body.password, body.name
         )
+    except RegistrationClosedError as exc:
+        raise HTTPException(403, detail="Registration is by invitation only") from exc
     except EmailAlreadyRegisteredError as exc:
         raise HTTPException(409, detail="Email already registered") from exc
 

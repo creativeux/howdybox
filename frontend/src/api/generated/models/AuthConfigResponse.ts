@@ -8,4 +8,5 @@
 export interface AuthConfigResponse {
   password_auth_enabled: boolean;
   oauth_providers: string[];
+  registration_open: boolean;
 }

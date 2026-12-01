@@ -84,20 +84,20 @@ section (S5 → S2 + S3 → S6 → S1 → S4 → cross-cutting).
 
 ## 4. S1 — registration policy
 
-- [ ] `RegistrationPolicy`, `RegistrationClosedError`,
+- [x] `RegistrationPolicy`, `RegistrationClosedError`,
   `AuthConfigResponse.registration_open` (`app/models/user.py`);
   `Settings.registration_policy` (`app/config.py`).
-- [ ] `UserRepository.has_any_user(excluding=None)`.
-- [ ] `AuthService._registration_allowed(email, *, new_user_id=None)`; early
+- [x] `UserRepository.has_any_user(excluding=None)`.
+- [x] `AuthService._registration_allowed(email, *, new_user_id=None)`; early
   check in `_register`; choke point in `_link_user_to_account`.
-- [ ] Router: `/auth/register` 403; OAuth callback redirect
+- [x] Router: `/auth/register` 403; OAuth callback redirect
   `error=registration_closed`; `/auth/config` `registration_open`.
-- [ ] Regenerate frontend API types; `fetchAuthConfig` returns the generated
+- [x] Regenerate frontend API types; `fetchAuthConfig` returns the generated
   `AuthConfigResponse`; hand-written `AuthConfig` deleted.
-- [ ] `LoginPage` / `RegisterPage` copy and states.
-- [ ] `.env.example` line.
-- [ ] `compliance-debt.md` CD-021 (P1, COPPA).
-- [ ] `auth-strategy.md`, `type-flow.md`, `frontend-state-management.md`.
+- [x] `LoginPage` / `RegisterPage` copy and states.
+- [x] `.env.example` line.
+- [x] `compliance-debt.md` CD-021 (P1, COPPA).
+- [x] `auth-strategy.md`, `type-flow.md`, `frontend-state-management.md`.
 - Tests: `tests/test_auth_service.py` (policy matrix; password and OAuth
   bootstrap; `has_any_user(excluding=...)`; choke point called directly;
   nothing committed on refusal); `tests/test_auth_router.py` (403 body and

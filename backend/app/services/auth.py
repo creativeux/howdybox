@@ -16,6 +16,8 @@ from app.models.user import (
     InvalidRefreshTokenError,
     OAuthProvider,
     RegisterRequest,
+    RegistrationClosedError,
+    RegistrationPolicy,
     User,
     UserNotFoundError,
     UserResponse,
@@ -65,13 +67,41 @@ class AuthService:
         self._account_repo = account_repo or AccountRepository(session)
         self._account_service = AccountService(session)
 
+    # --- Registration policy ---
+
+    def _registration_allowed(
+        self, email: str, *, new_user_id: uuid.UUID | None = None
+    ) -> bool:
+        """True when the policy is OPEN, or no user other than ``new_user_id``
+        exists (bootstrap), or a pending invitation exists for the normalized
+        email."""
+        if settings.registration_policy == RegistrationPolicy.OPEN:
+            return True
+        if not self.repo.has_any_user(excluding=new_user_id):
+            return True
+        invitation = self._account_repo.get_pending_invitation_by_email(
+            normalize_email(email)
+        )
+        return invitation is not None
+
+    def registration_open(self) -> bool:
+        """What ``GET /auth/config`` reports: anyone may sign up (policy OPEN,
+        or no user exists yet)."""
+        if settings.registration_policy == RegistrationPolicy.OPEN:
+            return True
+        return not self.repo.has_any_user()
+
     # --- Internal helpers (no commit) ---
 
     def _link_user_to_account(self, user_id: uuid.UUID, email: str) -> None:
         """Link a newly created user to an account.
 
         If a pending invitation exists, fulfill it.
-        Otherwise, create a solo household account.
+        Otherwise, create a solo household account — the only place core
+        creates a household for a new user, so it is the registration
+        policy's choke point: under ``INVITATION_ONLY`` (not bootstrap) it
+        raises ``RegistrationClosedError``. The user row flushed just before
+        is never committed (the composite methods commit only after this).
         Does NOT commit — caller owns the transaction.
         """
         invitation = self._account_repo.get_pending_invitation_by_email(email)
@@ -79,6 +109,11 @@ class AuthService:
             self._account_repo.create_membership(invitation.account_id, user_id)
             self._account_repo.fulfill_invitation(invitation)
         else:
+            if (
+                settings.registration_policy == RegistrationPolicy.INVITATION_ONLY
+                and not self._registration_allowed(email, new_user_id=user_id)
+            ):
+                raise RegistrationClosedError()
             self._account_service.create_account_for_user(
                 user_id, _default_household_name(email)
             )
@@ -152,7 +187,17 @@ class AuthService:
         return user
 
     def _register(self, email: str, password: str, name: str) -> User:
-        """Register a new user with email/password."""
+        """Register a new user with email/password.
+
+        Under ``INVITATION_ONLY`` the policy is checked first, before the
+        existing-email check and any write, so an uninvited caller gets the
+        same refusal whether or not the address is registered.
+        """
+        if (
+            settings.registration_policy == RegistrationPolicy.INVITATION_ONLY
+            and not self._registration_allowed(email)
+        ):
+            raise RegistrationClosedError()
         user = self._create_password_user(email, password, name)
         self._link_user_to_account(user.id, user.email)
         return user
