@@ -431,7 +431,7 @@ Response (200):
     "id": "uuid",
     "email": "spouse@example.com",
     "status": "pending",
-    "invited_by": { "id": "uuid", "name": "Aaron" },
+    "invited_by": { "id": "uuid", "name": "Alex" },
     "created_at": "2026-03-09T..."
   }
 ]
@@ -460,7 +460,7 @@ Response (200):
   {
     "id": "uuid",
     "email": "parent@example.com",
-    "name": "Aaron",
+    "name": "Alex",
     "avatar_url": "",
     "joined_at": "2026-03-09T..."
   }

@@ -15,7 +15,7 @@ Parents comfortable with basic home networking (plugging in a device, opening a 
 - Funding it (minimum $15 deposit, done through VoIP.ms portal — no API for self-funding)
 - Setting up their API password and IP whitelisting
 
-From there, HowdyBox automates everything else: sub-account creation, DID purchase, routing, E911. The hosted/managed version (v2.0) will use VoIP.ms reseller API to handle account provisioning and funding on the user's behalf.
+From there, HowdyBox automates everything else: sub-account creation, DID purchase, routing, E911. A hosted edition is out of scope for this spec.
 
 ## Success Criteria
 

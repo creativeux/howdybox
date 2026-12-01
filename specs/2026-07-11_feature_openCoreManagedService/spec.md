@@ -291,7 +291,7 @@ chained, so no path or secret is echoed. Public helpers:
 ### Database contract for extensions
 
 - Extension tables live in the same PostgreSQL database, prefixed by the
-  extension slug (e.g. `cloud_subscription`), managed by the extension's
+  extension slug (e.g. `example_widget`), managed by the extension's
   **own Alembic environment** with its own version table
   (`alembic_version_<slug>`). Core's `alembic upgrade head` never sees them.
 - Extensions may FK **into** core tables (`account.id`, `phone.id`,
@@ -301,11 +301,11 @@ chained, so no path or secret is echoed. Public helpers:
   models read-only and go through core services/repositories for writes to
   core tables (layering standard applies across the package boundary).
 
-### Packaging (how the private repo consumes core)
+### Packaging (how an extension package consumes core)
 
 `backend/pyproject.toml` is currently app-shaped: no `[build-system]`, no
 declared dependencies, no package selection. WS2 makes it an installable
-distribution so `howdybox-cloud` can depend on it directly from the public
+distribution so an extension package can depend on it directly from the public
 repo at a pinned release tag:
 
 ```toml
@@ -322,8 +322,8 @@ packages = ["app"]               # include alembic/ as package data
 
 Consumption: `howdybox-backend @ git+https://…/howdybox.git@vX.Y.Z
 #subdirectory=backend`. Alembic migration scripts ship inside the package so
-the cloud deploy can run core's `upgrade head` before its own. The private
-repo imports core services/repositories/models — never copies them; a needed
+an extension's deploy can run core's `upgrade head` before its own. The
+extension package imports core services/repositories/models — never copies them; a needed
 core change is upstreamed as a generic seam, never patched privately.
 
 *(as built, 2026-11-30)* `backend/alembic/` stays where it is, so
@@ -364,7 +364,7 @@ class ProviderTenancy(StrEnum):
     SHARED = "shared"         # one provider account for the deployment
 
 class ProvisioningStrategy(Protocol):
-    slug: str                         # "byo_credentials" | "managed_reseller" | ...
+    slug: str                         # "byo_credentials" | "<extension slug>" | ...
     display_name: str
     provider_tenancy: ProviderTenancy
 
@@ -585,10 +585,10 @@ class EditionResponse(BaseModel):
   not git/workspace/file installs; amended at WS4 implementation review
   2026-11-30; no built-library/rollup step — the
   consuming app compiles the sources with its own identical Vite toolchain
-  and adds the package path to Tailwind's `@source` scan). The private repo
+  and adds the package path to Tailwind's `@source` scan). A consuming app
   is a separate small Vite app depending on the OSS frontend as a git package
   pinned to the same release tag as the backend; it owns only its shell
-  (router, signup, `ManagedProvisioningStep`, billing/admin pages) and
+  (router, its own account-step replacement and extension pages) and
   imports everything else. No runtime plugin loading, no build flags inside
   the OSS app — OSS `pnpm build` output stays byte-identical for
   self-hosters. Cloud-only API types come from running orval against the
@@ -1543,7 +1543,7 @@ code again within the same package.
 
 ---
 
-## Explicit contracts consumed by `howdybox-cloud` (summary)
+## Explicit contracts consumed by extensions (summary)
 
 | Contract | Defined in | Stability promise |
 |---|---|---|
@@ -1589,13 +1589,12 @@ adapter registered in `app/providers/registry.py`, keyed by a string slug
 (the "add a `Provider` enum value" step is replaced). The "thin-command
 variant" paragraph stays until WS8b removes the exception it describes.
 
-## Out of scope (private repo)
+## Out of scope (extension work)
 
 Provider client lifecycle (creating, funding and closing a household's client
 at the provider), the credential resolver implementation, purchase policy,
-operator-level diagnostics for a shared provider account, number inventory,
-Stripe billing/plans/quotas, dunning, admin/ops console, managed signup and
-onboarding UX, per-tenant rate limiting, marketing site.
+operator-level diagnostics for a shared provider account, billing, operator
+tooling, onboarding, and per-tenant rate limiting.
 
 ## Rollout / sequencing
 
@@ -1620,8 +1619,8 @@ onboarding UX, per-tenant rate limiting, marketing site.
 
 ## Amendment log
 
-- **2026-11-29** — Provider-tenancy amendment. Trigger: setting up a real
-  reseller account showed that a household is a *client* inside one provider
+- **2026-11-29** — Provider-tenancy amendment. Trigger: the provider's API
+  documentation and a live check showed that a household is a *client* inside one provider
   account with a single API credential, not an account with credentials of
   its own; and a static audit of the core's provider calls found seven call
   patterns that would expose or over-read other households' data on a shared

@@ -30,7 +30,7 @@
 
 | Decision | Rationale |
 |----------|-----------|
-| Self-hosted only (MVP) | Hosted mode requires reseller API, deferred to v2.0 per ROADMAP |
+| Self-hosted only (MVP) | Hosted mode is out of scope, deferred to v2.0 per ROADMAP |
 | Full API automation | Core value prop — "what takes days becomes 30 minutes" |
 | E911 mandatory (skippable with warning) | Safety-critical for a child's phone. $75 penalty without it. |
 | Inline hardware guide | Target audience needs hand-holding. External links = drop-off. |

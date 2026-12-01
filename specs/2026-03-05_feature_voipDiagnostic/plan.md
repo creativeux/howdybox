@@ -320,16 +320,16 @@ The phone status card on the dashboard (which shows registration status, DID, et
 │ │ │ Status:     ✓ Registered                       │  │  │
 │ │ │ Server:     Denver 1 (208.100.60.32)           │  │  │
 │ │ │ Transport:  TCP                                │  │  │
-│ │ │ Client IP:  76.154.8.5:54294                   │  │  │
+│ │ │ Client IP:  203.0.113.10:54294                 │  │  │
 │ │ │ User Agent: Grandstream HT801V2 1.0.1.16       │  │  │
 │ │ │ Next Reg:   2026-03-05 10:21:05                │  │  │
 │ │ │ ▶ Raw JSON                                     │  │  │
 │ │ └───────────────────────────────────────────────┘  │  │
 │ │                                                     │  │
 │ │ ┌── Account Health ─────────────────────────────┐  │  │
-│ │ │ Balance:    $11.67                             │  │  │
-│ │ │ Spent Today: $0.00 · 1 call · 6s              │  │  │
-│ │ │ Spent Total: $0.22 · 29 calls · 22m22s        │  │  │
+│ │ │ Balance:    $10.00                             │  │  │
+│ │ │ Spent Today: $0.01 · 1 call · 5s              │  │  │
+│ │ │ Spent Total: $0.30 · 20 calls · 15m00s        │  │  │
 │ │ │ ▶ Raw JSON                                     │  │  │
 │ │ └───────────────────────────────────────────────┘  │  │
 │ │                                                     │  │
