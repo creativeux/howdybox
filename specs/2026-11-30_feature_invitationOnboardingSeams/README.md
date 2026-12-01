@@ -371,3 +371,36 @@ An independent review of PR #46 (verdict: merge) found one should-fix and two ni
 - **`_registration_allowed`** drops its unused `new_user_id` parameter; the docstring explains the before-insert / after-insert split.
 - **`decline_invitation`** compares normalized addresses, as `accept_invitation` does (`test_decline_matches_email_like_accept`).
 
+
+## Verification (2026-11-30)
+
+Evaluation brief: [`evaluation-brief.md`](evaluation-brief.md). A fresh evaluator wrote [`evaluation.md`](evaluation.md).
+
+**Verdict: PASS.** All 17 success criteria were met and nothing was blocking. Quality gate: ruff check and format clean, pytest 1247 passed, Prettier and ESLint clean, typecheck clean, Vitest 312 passed. The brief wrongly called `onboarding_db.py` "Postgres fixtures": it is SQLite with foreign keys on.
+
+| # | Finding | Severity | Resolution |
+|---|---|---|---|
+| 1 | Google `email_verified` refusal changes default behaviour but was not in the spec or the auth standard | warning | Added to S1 Behaviour in `spec.md` and to `auth-strategy.md`; goes in the next release notes |
+| 2 | The `email_verified` check lives in the router, not `AuthService` | note | Kept. It is a property of Google's userinfo payload, checked before any service call, alongside the existing provider-specific extraction in the router |
+| 3 | S5's `FOR UPDATE` lock is never exercised on PostgreSQL (tests use SQLite) | warning | Already stated as a limit in spec S5. Follow-up: a Postgres-backed concurrency test, or the unique constraint the spec defers |
+| 4 | CD-021 priority is split P1/P2, while the spec says P1 | note | Kept. The split is the PM review's resolution (P1 wherever unknown households onboard) |
+| 5 | `.env.example` put an inline comment after `REGISTRATION_POLICY=open` | note | Fixed. The explanation moved above the commented-out line |
+| 6 | "Invited? Create your account" shows when password auth is off | note | Already the case for "Sign up" before this branch. Left as a follow-up |
+| 7 | `HouseholdNotFoundError(account_id: object = None)` is loosely typed | note | Left as a follow-up |
+| 8 | `decline_invitation` normalisation was not requested | note | Intentional review fix (see above) |
+
+### Retrospection
+
+Retrospection on the spec and standards brought two changes. The S1 Google rule was added to `spec.md` and to `auth-strategy.md`. Every other divergence was already recorded in the sections above.
+
+### Test sync
+
+**References.** No stale imports were found. The evaluator found every test imports only modules that exist.
+
+**Test doubles.** The S5 tests use the real `ProviderAccountRepository` on SQLite, not a fake. The only gap is the lock, which is finding 3.
+
+**Coverage.**
+- Every new public method has tests: `create_household`, `register_member`, `session_response`, `store_external_connection`, `list_for_account`, `has_any_user` and the S6 409.
+- Siblings: the `register_member` tests mirror the `register` tests (duplicate email, password disabled, policy refusal), and the S5 tests mirror the provider-account repository tests.
+
+**Gate after these edits.** The changes since the evaluator's run are docs and `.env.example` only. ruff and Prettier were re-run.

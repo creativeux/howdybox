@@ -161,6 +161,15 @@ def _registration_allowed(
 - **Family page** invite help text adds: "HowdyBox doesn't send an email, so
   let them know yourself."
 
+- **Google requires a verified address (added after review of PR #46).**
+  The Google callback is refused unless `userinfo.email_verified` is literally
+  `true`, redirecting to `/login?error=email_unverified` before `oauth_login`
+  runs. Under `invitation_only` an invitation is the only way in, so an
+  unverified copy of an invited address must not claim it. This applies under
+  every policy and to already-linked Google users too: it is the one
+  deliberate change to default behaviour, recorded in CD-021 and
+  `auth-strategy.md`. Facebook reports no equivalent flag.
+
 ### Edge cases (documented, pinned by tests)
 
 - **Invited and already registered → 409; uninvited → 403.** Under

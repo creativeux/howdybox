@@ -36,6 +36,8 @@ The path restriction on the refresh cookie (`/auth`) ensures it is only sent wit
 4. Redirect to `{frontend_url}/auth/callback?code={code}`
 5. Frontend exchanges code → `POST /auth/token` → access + refresh cookies set
 
+A Google callback is refused unless `userinfo.email_verified` is literally `true` → redirect to `{frontend_url}/login?error=email_unverified` before `oauth_login` runs (no sign-in, auto-link or invitation fulfilment, for new **and** already-linked users). Under `invitation_only` an invited address is the only way in, so it must be one the person proves they control. Facebook's login reports no equivalent flag (CD-021).
+
 OAuth auto-linking only applies to OAuth-created accounts. If a user registered with email/password, a new OAuth login with the same email is rejected (account takeover prevention).
 
 A **new** OAuth user reaches the registration-policy choke point (below). Refused → redirect to `{frontend_url}/login?error=registration_closed`; no `user`, `oauth_account` or `auth_code` row is committed. Known OAuth users and the `email_taken` refusal are unaffected (they run before the choke point).

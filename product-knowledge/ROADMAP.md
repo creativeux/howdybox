@@ -87,6 +87,7 @@ Transition from open-source-only to a managed service option.
 - [ ] Automated DID provisioning (no manual VoIP.ms account needed)
 - [ ] Managed sub-account lifecycle
 - [ ] Self-service onboarding flow
+  - Core seams verified 2026-11-30 (`specs/2026-11-30_feature_invitationOnboardingSeams/`, PR #46): invitation-only registration, empty-household creation, member registration with a session, wizard provisioning slot, externally provisioned provider connections, shared-tenancy household guard. The onboarding flow itself lives in the private cloud package.
 
 ## Future Horizons
 
