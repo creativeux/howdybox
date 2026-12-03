@@ -73,7 +73,11 @@ from app.utils.phone import format_phone_number
 # absence, as opposed to a failed read).
 _DID_ABSENT_STATUSES = frozenset({"no_did", "invalid_did"})
 # getSubAccounts status meaning "no sub-accounts on this account".
-_SUB_ACCOUNT_ABSENT_STATUSES = frozenset({"no_account"})
+# getSubAccounts answers an empty listing with an error status: ``no_account``
+# for an account with none, ``no_subaccount`` for a reseller client with none
+# (seen live 2026-12-03). Both mean "nothing here yet", not a failed listing;
+# a failed listing would stop an indeterminate create from being adopted.
+_SUB_ACCOUNT_ABSENT_STATUSES = frozenset({"no_account", "no_subaccount"})
 
 
 class VoipMsWizardProviderRepository(WizardProviderRepository):

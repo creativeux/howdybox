@@ -64,7 +64,7 @@ from app.repositories.voipms.models.wizard import (
 from app.repositories.voipms.parental_controls import (
     VoipMsParentalControlsRepository,
 )
-from app.repositories.voipms.scope import VoipMsAccess
+from app.repositories.voipms.scope import VoipMsAccess, VoipMsScope
 from app.repositories.voipms.wizard import VoipMsWizardProviderRepository
 from app.repositories.wizard import PENDING_DID_ORDER_KEY
 from app.services.wizard import WizardService
@@ -629,7 +629,8 @@ class TestSubAccountCreate:
         assert client.get_sub_accounts.await_count == 1  # pre-create snapshot only
 
     @pytest.mark.asyncio
-    async def test_absent_retries_once_then_succeeds(self):
+    @pytest.mark.parametrize("empty", ["no_account", "no_subaccount"])
+    async def test_absent_retries_once_then_succeeds(self, empty):
         client = AsyncMock()
         client.create_sub_account = AsyncMock(
             side_effect=[
@@ -639,15 +640,37 @@ class TestSubAccountCreate:
                 ),
             ]
         )
-        client.get_sub_accounts = AsyncMock(
-            side_effect=VoipMsError(status="no_account")
-        )
+        client.get_sub_accounts = AsyncMock(side_effect=VoipMsError(status=empty))
         repo = VoipMsWizardProviderRepository(VoipMsAccess(client))
 
         result = await repo.create_sub_account(username="kitchen", password="x")
 
         assert result.id == "42"
         assert client.create_sub_account.await_count == 2
+
+    @pytest.mark.asyncio
+    async def test_first_line_of_a_reseller_client_is_adopted_after_timeout(self):
+        """A reseller client with no sub-accounts yet lists as
+        ``no_subaccount``. That is an empty snapshot, so a create that times
+        out but did happen is found on read-back and adopted (not re-created
+        under another name)."""
+        client = AsyncMock()
+        client.create_sub_account = AsyncMock(side_effect=_indeterminate())
+        client.get_sub_accounts = AsyncMock(
+            side_effect=[
+                VoipMsError(status="no_subaccount"),
+                _subs(("42", "100000_kitchen")),
+            ]
+        )
+        scope = VoipMsScope(client_id="555")
+        repo = VoipMsWizardProviderRepository(VoipMsAccess(client, scope=scope))
+
+        result = await repo.create_sub_account(username="kitchen", password="x")
+
+        assert (result.id, result.account) == ("42", "100000_kitchen")
+        client.create_sub_account.assert_awaited_once()
+        for call in client.get_sub_accounts.await_args_list:
+            assert call.kwargs == {"account": "555"}
 
     @pytest.mark.asyncio
     async def test_absent_twice_is_unconfirmed(self):

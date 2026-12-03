@@ -250,13 +250,16 @@ class FakeVoipMs:
     ) -> VoipMsSubAccountsResponse:
         self._record("getSubAccounts", account=account)
         subs = self.world.sub_accounts
+        empty = "no_account"
         if account:
             if account in self.world.known_clients:
                 subs = [s for s in subs if s.client == account]
+                # The live answer for a reseller client with none (2026-12-03).
+                empty = "no_subaccount"
             else:
                 subs = [s for s in subs if s.account == account]
         if not subs:
-            raise VoipMsError("no_account")
+            raise VoipMsError(empty)
         return VoipMsSubAccountsResponse(
             status="success",
             accounts=[
