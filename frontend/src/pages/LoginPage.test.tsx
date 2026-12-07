@@ -113,4 +113,16 @@ describe("LoginPage", () => {
       ),
     ).toBeTruthy();
   });
+
+  it("names its fields so password managers can fill them", async () => {
+    stubConfig(config(true));
+    renderLogin();
+
+    const email = await screen.findByLabelText("Email");
+    const password = screen.getByLabelText("Password");
+    expect(email).toHaveAttribute("name", "email");
+    expect(email).toHaveAttribute("autocomplete", "username");
+    expect(password).toHaveAttribute("name", "password");
+    expect(password).toHaveAttribute("autocomplete", "current-password");
+  });
 });
