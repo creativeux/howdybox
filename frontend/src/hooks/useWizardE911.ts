@@ -6,6 +6,7 @@ import type {
   WizardStatus,
 } from "../types/wizard";
 import type { E911AddressInput } from "../components/E911AddressForm";
+import { e911FailureMessage } from "./usePhoneSettings";
 import { WIZARD_STATUS_KEY } from "./useWizard";
 
 export function useWizardE911() {
@@ -42,10 +43,16 @@ export function useWizardE911() {
   return {
     addressTypes: addressTypesQuery.data?.address_types ?? [],
     isLoadingAddressTypes: addressTypesQuery.isLoading,
+    addressTypesFailed: addressTypesQuery.isError,
+    retryAddressTypes: () => void addressTypesQuery.refetch(),
     configureE911: configureMutation.mutateAsync,
     isConfiguring: configureMutation.isPending,
     configResult: configureMutation.data,
     configError: configureMutation.error,
+    /** What to tell the person about a failed save. */
+    configErrorMessage: configureMutation.isError
+      ? e911FailureMessage(configureMutation.error)
+      : "",
     resetConfig: configureMutation.reset,
     skipE911: skipMutation.mutateAsync,
     isSkipping: skipMutation.isPending,

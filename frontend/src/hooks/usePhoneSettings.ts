@@ -6,6 +6,21 @@ import type {
   E911StatusResponse,
 } from "../api/generated/models";
 import type { E911AddressInput } from "../components/E911AddressForm";
+import { e911ValidationSentence } from "../utils/e911Address";
+
+/**
+ * Words for a failed 911 save. A request that broke a field rule gets one
+ * plain sentence naming the fields, never the server's raw list.
+ */
+export function e911FailureMessage(error: unknown): string {
+  if (error instanceof ApiError && error.status === 422) {
+    const sentence = e911ValidationSentence(error.detail);
+    if (sentence) return sentence;
+  }
+  return error instanceof Error && error.message
+    ? error.message
+    : "Check the address and try again.";
+}
 
 /** Give a phone a name of the household's own. Blank clears it. */
 export function useRenamePhone(did: string) {
@@ -82,14 +97,16 @@ export function useE911AddressTypes(enabled: boolean) {
 
 /**
  * Whether a failed save is known not to have changed anything. The server
- * says so with a 4xx (the address was refused) or a 502 (it was not saved).
- * Anything else (its "could not confirm" answer, or no answer at all) leaves
- * the outcome unknown.
+ * says so with a 4xx (the address was refused) or its own 502 (it was not
+ * saved). A 502 without the server's own answer came from something in
+ * between (the server may have dropped mid-save), so, like the server's
+ * "could not confirm" answer or no answer at all, it leaves the outcome
+ * unknown.
  */
 function knownNotSaved(error: unknown): boolean {
-  return (
-    error instanceof ApiError && (error.status < 500 || error.status === 502)
-  );
+  if (!(error instanceof ApiError)) return false;
+  if (error.status < 500) return true;
+  return error.status === 502 && error.detail !== undefined;
 }
 
 /** Set or replace the phone's 911 address. */
@@ -111,6 +128,8 @@ export function useSaveE911Address(did: string) {
     isPending: mutation.isPending,
     isError: mutation.isError,
     error: mutation.error,
+    /** What to tell the person about a failed save. */
+    errorMessage: mutation.isError ? e911FailureMessage(mutation.error) : "",
     /** The save failed in a way that does not say whether it went through. */
     outcomeUnknown: mutation.isError && !knownNotSaved(mutation.error),
   };

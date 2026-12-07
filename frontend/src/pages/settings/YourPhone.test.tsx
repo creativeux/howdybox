@@ -45,6 +45,8 @@ const e911 = vi.hoisted(() => ({
     | { configured: boolean; address: Record<string, string> | null }
     | undefined,
   isLoading: false,
+  isFetching: false,
+  isError: false,
   refetch: vi.fn(),
 }));
 vi.mock("../../hooks/useAuth", async () => {
@@ -56,6 +58,7 @@ const saveAddress = vi.hoisted(() => ({
   isPending: false,
   isError: false,
   error: null as Error | null,
+  errorMessage: "",
   outcomeUnknown: false,
 }));
 vi.mock("../../hooks/usePhoneSettings", () => ({
@@ -115,8 +118,11 @@ describe("YourPhone", () => {
     saveAddress.mutate.mockReset();
     saveAddress.isError = false;
     saveAddress.error = null;
+    saveAddress.errorMessage = "";
     saveAddress.outcomeUnknown = false;
     e911.isLoading = false;
+    e911.isFetching = false;
+    e911.isError = false;
     e911.data = { configured: true, address: ADDRESS };
     state.renameError = false;
     state.dids = [{ did: "3035550142", description: "Kitchen rotary" }];
@@ -345,6 +351,8 @@ describe("YourPhone", () => {
       saveAddress.error = new Error(
         "That address wasn't accepted as a 911 location. Check it and try again.",
       );
+      saveAddress.errorMessage =
+        "That address wasn't accepted as a 911 location. Check it and try again.";
       renderPhone();
       await userEvent.click(
         screen.getByRole("button", { name: "Change address" }),
@@ -427,6 +435,45 @@ describe("YourPhone", () => {
       expect(
         screen.getByText("Checking the address on file…"),
       ).toBeInTheDocument();
+    });
+  });
+
+  describe("after a save whose outcome is unknown", () => {
+    it("shows a check in progress, not the address held from before", async () => {
+      saveAddress.isError = true;
+      saveAddress.outcomeUnknown = true;
+      const view = render(
+        <MemoryRouter>
+          <YourPhone />
+        </MemoryRouter>,
+      );
+      await userEvent.click(
+        screen.getByRole("button", { name: "Change address" }),
+      );
+      e911.isFetching = true;
+      await userEvent.click(
+        screen.getByRole("button", { name: "Check the address on file" }),
+      );
+      view.rerender(
+        <MemoryRouter>
+          <YourPhone />
+        </MemoryRouter>,
+      );
+
+      expect(e911.refetch).toHaveBeenCalled();
+      expect(
+        screen.getByText("Checking the address on file…"),
+      ).toBeInTheDocument();
+      expect(screen.queryByText("On file")).not.toBeInTheDocument();
+    });
+
+    it("says the check failed rather than showing an older answer", () => {
+      e911.isError = true; // an earlier answer is still held in e911.data
+      renderPhone();
+      expect(
+        screen.getByText("We couldn't check the 911 address just now."),
+      ).toBeInTheDocument();
+      expect(screen.queryByText("On file")).not.toBeInTheDocument();
     });
   });
 });

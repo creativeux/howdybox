@@ -29,8 +29,11 @@ import { useSelectedPhone } from "../../hooks/useSelectedPhone";
 function Address911({ did }: { did: string }) {
   const e911 = useE911Address(did);
   const [editing, setEditing] = useState(false);
+  // Set when the person asks to look again after a save whose outcome is
+  // unknown: until that answer arrives, what is shown is not current.
+  const [rechecking, setRechecking] = useState(false);
 
-  if (e911.isLoading) {
+  if (e911.isLoading || (rechecking && e911.isFetching)) {
     return (
       <Card>
         <p className="hb-muted" role="status">
@@ -39,7 +42,9 @@ function Address911({ did }: { did: string }) {
       </Card>
     );
   }
-  if (!e911.data) {
+  // A failed check is shown as such even if an older answer is held: it is
+  // never presented as the address on file now.
+  if (e911.isError || !e911.data) {
     return (
       <Notice
         tone="external"
@@ -59,6 +64,7 @@ function Address911({ did }: { did: string }) {
         onDone={() => setEditing(false)}
         onCheck={() => {
           setEditing(false);
+          setRechecking(true);
           void e911.refetch();
         }}
       />
@@ -136,6 +142,8 @@ function Address911Editor({
       <E911AddressForm
         addressTypes={types.data?.address_types ?? []}
         loadingTypes={types.isLoading}
+        typesFailed={types.isError}
+        onRetryTypes={() => void types.refetch()}
         defaults={{
           firstName: first,
           lastName: rest.join(" "),
@@ -168,9 +176,7 @@ function Address911Editor({
             </Notice>
           ) : (
             <Notice tone="danger" title="We couldn't save this address">
-              {save.error instanceof Error && save.error.message
-                ? save.error.message
-                : "Check the address and try again."}{" "}
+              {save.errorMessage}{" "}
               {current && "The address already on file is unchanged."}
             </Notice>
           ))

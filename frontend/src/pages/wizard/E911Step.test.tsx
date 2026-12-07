@@ -14,10 +14,13 @@ const mockAddressTypes: E911AddressType[] = [
 interface UseWizardE911Mock {
   addressTypes: E911AddressType[];
   isLoadingAddressTypes: boolean;
+  addressTypesFailed: boolean;
+  retryAddressTypes: ReturnType<typeof vi.fn>;
   configureE911: ReturnType<typeof vi.fn>;
   isConfiguring: boolean;
   configResult: E911ConfigResponse | undefined;
   configError: Error | null;
+  configErrorMessage: string;
   resetConfig: ReturnType<typeof vi.fn>;
   skipE911: ReturnType<typeof vi.fn>;
   isSkipping: boolean;
@@ -58,10 +61,13 @@ describe("E911Step", () => {
     e911Mock = {
       addressTypes: mockAddressTypes,
       isLoadingAddressTypes: false,
+      addressTypesFailed: false,
+      retryAddressTypes: vi.fn(),
       configureE911: vi.fn().mockResolvedValue(undefined),
       isConfiguring: false,
       configResult: undefined,
       configError: null,
+      configErrorMessage: "",
       resetConfig: vi.fn(),
       skipE911: vi.fn().mockResolvedValue(undefined),
       isSkipping: false,
@@ -164,8 +170,87 @@ describe("E911Step", () => {
 
   it("renders the config error message", () => {
     e911Mock.configError = new Error("Invalid address");
+    e911Mock.configErrorMessage = "Check the ZIP code.";
     renderE911Step();
-    expect(screen.getByText("Invalid address")).toBeInTheDocument();
+    expect(screen.getByText("Check the ZIP code.")).toBeInTheDocument();
+    expect(screen.queryByText(/\[\{/)).not.toBeInTheDocument();
+  });
+
+  it("says what is wrong with each field instead of sending it", async () => {
+    const user = userEvent.setup();
+    renderE911Step();
+
+    await fillAddressForm(user);
+    const state = screen.getByLabelText("State");
+    await user.clear(state);
+    await user.type(state, "C1");
+    const email = screen.getByLabelText("Email");
+    await user.clear(email);
+    await user.type(email, "a@b");
+    await user.click(screen.getByRole("button", { name: "Save address" }));
+
+    expect(e911Mock.configureE911).not.toHaveBeenCalled();
+    expect(
+      screen.getByText("Use the two-letter state, such as CO."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Enter an email address, such as name@example.com."),
+    ).toBeInTheDocument();
+  });
+
+  it("sends trimmed values, so stray spaces are not a refusal", async () => {
+    const user = userEvent.setup();
+    renderE911Step();
+
+    await fillAddressForm(user);
+    await user.type(screen.getByLabelText("ZIP"), " ");
+    await user.type(screen.getByLabelText("City"), "  ");
+    await user.click(screen.getByRole("button", { name: "Save address" }));
+
+    expect(e911Mock.configureE911).toHaveBeenCalledWith(
+      expect.objectContaining({ zip_code: "80202", city: "Anytown" }),
+    );
+  });
+
+  it("asks for a kind of unit and preselects none", async () => {
+    const user = userEvent.setup();
+    renderE911Step();
+
+    await fillAddressForm(user);
+    await user.type(screen.getByLabelText("Apartment, suite or unit"), "2B");
+    expect(screen.getByLabelText("Kind of unit")).toHaveValue("");
+    await user.click(screen.getByRole("button", { name: "Save address" }));
+
+    expect(e911Mock.configureE911).not.toHaveBeenCalled();
+    expect(screen.getByText("Choose the kind of unit.")).toBeInTheDocument();
+  });
+
+  it("does not send a unit while the kinds of unit are loading", async () => {
+    const user = userEvent.setup();
+    e911Mock.isLoadingAddressTypes = true;
+    renderE911Step();
+
+    await fillAddressForm(user);
+    await user.type(screen.getByLabelText("Apartment, suite or unit"), "2B");
+
+    expect(screen.getByRole("button", { name: "Save address" })).toBeDisabled();
+  });
+
+  it("says when the kinds of unit could not be loaded, with a retry", async () => {
+    const user = userEvent.setup();
+    e911Mock.addressTypesFailed = true;
+    renderE911Step();
+
+    await fillAddressForm(user);
+    await user.type(screen.getByLabelText("Apartment, suite or unit"), "2B");
+    expect(
+      screen.getByText("We couldn't load the kinds of unit."),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(e911Mock.retryAddressTypes).toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Save address" }));
+    expect(e911Mock.configureE911).not.toHaveBeenCalled();
   });
 
   it("shows the configured success card with address summary", () => {

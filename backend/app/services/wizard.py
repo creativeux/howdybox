@@ -951,12 +951,14 @@ class WizardService:
         try:
             await provider.provision_e911(did=phone.did, **addr)
         except (*_PROVIDER_FAILURES, E911WriteUnconfirmedError) as exc:
+            # No traceback: the chained provider error carries the
+            # provider's own message, which can repeat the home address.
             logger.error(
                 "E911 provision failed after successful validation "
-                "for DID %s. Address was validated but provisioning "
+                "for DID %s (%s). Address was validated but provisioning "
                 "did not complete.",
                 phone.did,
-                exc_info=True,
+                type(exc).__name__,
             )
             raise E911ProvisioningError(
                 "E911 address was validated but provisioning failed. "

@@ -477,7 +477,7 @@ class E911AddressRejectedError(E911NotActivatableError):
 
 class E911SaveUnconfirmedError(Exception):
     """A 911 address was sent to the provider but whether it was saved is not
-    known (→ 503). The address on file may be the old one or the new one."""
+    known (→ 504). The address on file may be the old one or the new one."""
 
 
 class E911ProvisioningError(Exception):

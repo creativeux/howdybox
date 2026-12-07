@@ -10,10 +10,13 @@ export function E911Step() {
   const {
     addressTypes,
     isLoadingAddressTypes,
+    addressTypesFailed,
+    retryAddressTypes,
     configureE911,
     isConfiguring,
     configResult,
     configError,
+    configErrorMessage,
     resetConfig,
     skipE911,
     isSkipping,
@@ -59,15 +62,14 @@ export function E911Step() {
       <E911AddressForm
         addressTypes={addressTypes}
         loadingTypes={isLoadingAddressTypes}
+        typesFailed={addressTypesFailed}
+        onRetryTypes={retryAddressTypes}
         busy={isConfiguring}
         onSubmit={(address) => void handleConfigure(address)}
         error={
           configError && (
             <Notice tone="danger" title="We couldn't save this address">
-              {configError.message}
-              <span style={{ display: "block" }}>
-                Check the address and try again.
-              </span>
+              {configErrorMessage}
             </Notice>
           )
         }

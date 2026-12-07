@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { SectionLabel } from "../../components/ui/Card";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { ScheduleBar } from "../../components/ui/ScheduleBar";
 import { useSupportedTimezones } from "../../hooks/useAllowedContacts";
 import {
-  endsTooLate,
+  hoursTurnedDown,
   useRemoveSchedules,
   useSetSchedules,
 } from "../../hooks/usePhoneSchedule";
@@ -13,7 +13,14 @@ import type {
   ScheduleInput,
   ScheduleResponse,
 } from "../../types/parental-controls";
-import { latestRingEnd, parseTime, toTimeString } from "../../utils/schedule";
+import {
+  fitRingHours,
+  parseTime,
+  ringHoursFault,
+  ringHoursFaultSide,
+  toTimeString,
+  type RingHoursFault,
+} from "../../utils/schedule";
 import { SaveNote } from "./SaveNote";
 import { SwitchCard } from "./SwitchCard";
 import { useLatestWrite, type Save } from "./useSavedSetting";
@@ -37,19 +44,17 @@ const DEFAULT_HOURS: WeekHours = {
 };
 
 /**
- * The starting hours for a phone in this timezone: the defaults, ending no
- * later than the server is known to accept there. The server still decides;
- * this only keeps the first offer from being one it turns down.
+ * The starting hours for a phone in this timezone: the defaults, starting no
+ * earlier and ending no later than the server is known to accept there. The
+ * server still decides; this only keeps the first offer from being one it
+ * turns down. Every bar with nothing saved behind it shows these, never the
+ * plain defaults.
  */
 function startingHours(timezone: string): WeekHours {
-  const latest = latestRingEnd(timezone, new Date(), STEP);
-  const fit = ({ start, end }: Hours): Hours => {
-    const capped = Math.min(end, latest);
-    return { start: Math.min(start, capped - STEP), end: capped };
-  };
+  const now = new Date();
   return {
-    weekday: fit(DEFAULT_HOURS.weekday),
-    weekend: fit(DEFAULT_HOURS.weekend),
+    weekday: fitRingHours(DEFAULT_HOURS.weekday, timezone, now, STEP),
+    weekend: fitRingHours(DEFAULT_HOURS.weekend, timezone, now, STEP),
   };
 }
 
@@ -58,11 +63,45 @@ const SAVE_DELAY_MS = 600;
 
 const SAVE_FAILED =
   "We couldn't save that, so it's back to how it was. Try again in a moment.";
-/** The server turned the hours down: shown in place of its own wording. */
-const TOO_LATE_TO_TURN_ON =
-  "These hours end too late for this phone's carrier, so they are still off. Choose an earlier end time, then turn them on.";
-const TOO_LATE_TO_CHANGE =
-  "Those hours end too late for this phone's carrier, so they're back to how they were. Choose an earlier end time.";
+const DAY_TYPES = ["weekday", "weekend"] as const;
+
+/**
+ * The server turned the hours down: shown in place of its own wording, which
+ * is one sentence for both sides. Which side, and which bar, is worked out
+ * from the hours that were sent.
+ */
+function turnedDownMessage(
+  sent: WeekHours | null,
+  timezone: string,
+  on: boolean,
+): string {
+  const now = new Date();
+  const faults = DAY_TYPES.map((type) => ({
+    type,
+    fault: sent ? ringHoursFault(sent[type], timezone, now, STEP) : null,
+  })).filter(
+    (found): found is { type: DayType; fault: RingHoursFault } =>
+      found.fault !== null,
+  );
+  // Hours that look fine from here: go by the side this timezone can fail on.
+  const fault = faults[0]?.fault ?? ringHoursFaultSide(timezone, now);
+  // Name the bar only when exactly one of the two is at fault.
+  const which =
+    faults.length === 1
+      ? faults[0].type === "weekday"
+        ? "Weekday hours"
+        : "Weekend hours"
+      : on
+        ? "Those hours"
+        : "These hours";
+  const [problem, remedy] =
+    fault === "starts_too_early"
+      ? ["start too early", "Choose a later start time"]
+      : ["end too late", "Choose an earlier end time"];
+  return on
+    ? `${which} ${problem} for this phone's carrier, so they're back to how they were. ${remedy}.`
+    : `${which} ${problem} for this phone's carrier, so they are still off. ${remedy}, then turn them on.`;
+}
 
 /** What the phone should be using: hours, and whether they apply. */
 interface Wanted {
@@ -71,25 +110,30 @@ interface Wanted {
 }
 
 const sameHours = (a: WeekHours, b: WeekHours) =>
-  (["weekday", "weekend"] as const).every(
+  DAY_TYPES.every(
     (type) => a[type].start === b[type].start && a[type].end === b[type].end,
   );
 const sameWanted = (a: Wanted, b: Wanted) =>
   a.on === b.on && sameHours(a.hours, b.hours);
 
+/**
+ * The hours a bar shows while the hours are on: the saved ones, or `starting`
+ * for a kind of day with nothing saved (or with hours no slider can show).
+ */
 function savedHours(
   schedules: readonly ScheduleResponse[],
   type: DayType,
+  starting: WeekHours,
 ): Hours {
   const found = schedules.find((s) => s.schedule_type === type);
-  if (!found) return DEFAULT_HOURS[type];
+  if (!found) return starting[type];
   const start = parseTime(found.active_start);
   const end = parseTime(found.active_end);
-  return start < end ? { start, end } : DEFAULT_HOURS[type];
+  return start < end ? { start, end } : starting[type];
 }
 
 function toSchedules(hours: WeekHours): ScheduleInput[] {
-  return (["weekday", "weekend"] as const).map((type) => ({
+  return DAY_TYPES.map((type) => ({
     schedule_type: type,
     active_start: toTimeString(hours[type].start),
     active_end: toTimeString(hours[type].end),
@@ -193,14 +237,20 @@ export function WhenItRings({
   /** Which control the save note belongs to. */
   const [changed, setChanged] = useState<"hours" | "switch">("switch");
   const [asking, setAsking] = useState(false);
+  /** The hours the server last turned down, to say what was wrong with them. */
+  const [turnedDown, setTurnedDown] = useState<WeekHours | null>(null);
 
+  // A kind of day with nothing saved shows the starting hours for this
+  // timezone, as an unsaved phone does: any change saves both kinds, so the
+  // one not touched must also be hours the server accepts.
+  const starting = useMemo(() => startingHours(timezone), [timezone]);
   const server: Wanted =
     schedules.length > 0
       ? {
           on: true,
           hours: {
-            weekday: savedHours(schedules, "weekday"),
-            weekend: savedHours(schedules, "weekend"),
+            weekday: savedHours(schedules, "weekday", starting),
+            weekend: savedHours(schedules, "weekend", starting),
           },
         }
       : { on: false, hours: offHours };
@@ -217,7 +267,10 @@ export function WhenItRings({
       onSuccess: options.onSuccess,
       onError: (error) => {
         // Hours the server will not take must not be brought back later.
-        if (endsTooLate(error)) forgetHours(did);
+        if (hoursTurnedDown(error)) {
+          forgetHours(did);
+          setTurnedDown(wanted.hours);
+        }
         options.onError(error);
       },
     });
@@ -254,11 +307,9 @@ export function WhenItRings({
     write({ on: false, hours });
   }
 
-  const failure = !endsTooLate(error)
-    ? SAVE_FAILED
-    : on
-      ? TOO_LATE_TO_CHANGE
-      : TOO_LATE_TO_TURN_ON;
+  const failure = hoursTurnedDown(error)
+    ? turnedDownMessage(turnedDown, timezone, on)
+    : SAVE_FAILED;
 
   // A phone can have hours for only one kind of day; it then stays quiet on
   // the other. Any change here saves both.

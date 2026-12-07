@@ -1041,3 +1041,246 @@ def test_e911_request_refuses_values_out_of_bounds(change):
 def test_e911_request_accepts_a_zip_plus_four():
     body = {**NEW_ADDRESS.model_dump(), "zip_code": "80203-1234"}
     assert ConfigureE911Request.model_validate(body).zip_code == "80203-1234"
+
+
+# --- 911 address: a confirmed save is never read back as "none on file" ---
+
+
+@pytest.mark.asyncio
+async def test_a_save_the_provider_does_not_show_yet_is_still_on_file(session):
+    """The provider can lag after a first address. Its "none" right after a
+    confirmed write must not clear the record: adding it again is billed."""
+    _adopted_phone(session)
+    service, provider = _editing_service(session, on_file=None)
+    # None before the write, and still none when read back after it.
+    provider.fetch_e911_address = AsyncMock(return_value=None)
+
+    status = await service.set(DID, NEW_ADDRESS)
+
+    provider.provision_e911.assert_awaited_once()
+    assert status.configured is True
+    assert status.address is not None
+    assert (status.address.street_number, status.address.street_name) == (
+        "200",
+        "Sample Ave",
+    )
+    assert _only(session).e911_configured is True
+
+
+def test_put_e911_answers_configured_when_the_read_back_lags(client, session):
+    _adopted_phone(session)
+    provider_client = _fake_client()
+
+    async def lagging(did: str) -> None:
+        provider_client._record("e911Info", did=did)
+        raise VoipMsError("e911_disable")
+
+    provider_client.e911_info = lagging
+    resp = _put(client, provider_client)
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["configured"] is True
+    assert body["address"]["street_name"] == "Sample Ave"
+    assert _only(session).e911_configured is True
+    writes = [m for m, _ in provider_client.world.calls if m == "e911Provision"]
+    assert len(writes) == 1
+
+
+# --- 911 address: the provider's own words never reach the logs ---
+
+import logging  # noqa: E402
+
+from app.services.wizard import WizardService  # noqa: E402
+
+SECRET_MESSAGE = "200 Sample Ave, Denver CO 80203 (sam@example.com) not found"
+SECRET_PARTS = ("Sample Ave", "80203", "sam@example.com", "not found")
+
+
+def _stamped(method: str, status: str) -> VoipMsError:
+    """A failure as the transport raises it: message and method attached."""
+    exc = VoipMsError(status, SECRET_MESSAGE)
+    exc.method = method
+    return exc
+
+
+def _assert_no_provider_words(caplog: pytest.LogCaptureFixture) -> None:
+    lines = [record.getMessage() for record in caplog.records]
+    lines += [record.exc_text or "" for record in caplog.records]
+    lines.append(caplog.text)
+    for part in SECRET_PARTS:
+        assert not any(part in line for line in lines), part
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("call", "client_method", "api_method", "status"),
+    [
+        ("validate_e911", "e911_validate", "e911Validate", "invalid_did"),
+        ("validate_e911", "e911_validate", "e911Validate", "invalid_address"),
+        ("provision_e911", "e911_provision", "e911Provision", "no_provision"),
+        ("provision_e911", "e911_provision", "e911Provision", "invalid_did"),
+        ("update_e911", "e911_update", "e911Update", "provider_outofservice"),
+    ],
+)
+@pytest.mark.parametrize("stamped", [True, False])
+async def test_a_911_failure_logs_the_method_and_status_only(
+    caplog, call, client_method, api_method, status, stamped
+):
+    repo, client = _provider_repo()
+    failure = (
+        _stamped(api_method, status) if stamped else VoipMsError(status, SECRET_MESSAGE)
+    )
+    setattr(client, client_method, AsyncMock(side_effect=failure))
+
+    with caplog.at_level(logging.DEBUG), pytest.raises(Exception):  # noqa: B017
+        await getattr(repo, call)(did=DID, **NEW_ADDRESS.provider_params())
+
+    _assert_no_provider_words(caplog)
+    assert status in caplog.text
+    if status != "invalid_address":  # a refusal logs its status alone
+        assert api_method in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stamped", [True, False])
+async def test_a_failed_911_read_logs_the_method_and_status_only(caplog, stamped):
+    repo, client = _provider_repo()
+    failure = (
+        _stamped("e911Info", "invalid_did")
+        if stamped
+        else VoipMsError("invalid_did", SECRET_MESSAGE)
+    )
+    client.e911_info = AsyncMock(side_effect=failure)
+
+    with caplog.at_level(logging.DEBUG), pytest.raises(ProviderLookupError):
+        await repo.fetch_e911_address(DID)
+
+    _assert_no_provider_words(caplog)
+    assert "e911Info: invalid_did" in caplog.text
+
+
+def test_a_failed_911_save_over_http_logs_no_provider_words(client, session, caplog):
+    _adopted_phone(session)
+    provider_client = _fake_client()
+
+    async def refuse(did: str, **addr: str) -> None:
+        raise _stamped("e911Provision", "invalid_did")
+
+    provider_client.e911_provision = refuse
+    with caplog.at_level(logging.DEBUG):
+        resp = _put(client, provider_client)
+
+    assert resp.status_code == 502
+    for part in SECRET_PARTS:
+        assert part not in resp.text
+    _assert_no_provider_words(caplog)
+
+
+@pytest.mark.asyncio
+async def test_setup_logs_no_provider_words_when_the_first_save_fails(session, caplog):
+    """The setup wizard's own log line used to carry a traceback, whose
+    chained provider error prints the provider's message."""
+    phone = _wizard_phone(session)
+    repo, client = _provider_repo()
+    client.e911_provision = AsyncMock(
+        side_effect=_stamped("e911Provision", "invalid_did")
+    )
+    service = WizardService.__new__(WizardService)
+    service._get_active_session = lambda *_: object()  # type: ignore[method-assign]
+    service._get_phone = lambda _ws: phone  # type: ignore[method-assign]
+    service._provider_for = lambda _account: repo  # type: ignore[method-assign]
+
+    with caplog.at_level(logging.DEBUG), pytest.raises(E911ProvisioningError):
+        await service.configure_e911(TEST_USER_ID, TEST_ACCOUNT_ID, NEW_ADDRESS)
+
+    _assert_no_provider_words(caplog)
+    assert "e911Provision: invalid_did" in caplog.text
+
+
+# --- 911 address: the refusal reading, status by status ---
+
+from app.repositories.voipms.wizard import _is_e911_refusal_status  # noqa: E402
+
+REFUSAL_TABLE = [
+    # The provider examined the address and said no.
+    ("no_provision", True),
+    ("invalid_e911", True),
+    ("invalid_address", True),
+    ("invalid_street", True),
+    ("invalid_street_name", True),
+    ("invalid_street_number", True),
+    ("invalid_address_number", True),
+    ("invalid_address_type", True),
+    ("invalid_type", True),
+    ("invalid_number", True),
+    ("invalid_city", True),
+    ("invalid_state", True),
+    ("invalid_province", True),
+    ("invalid_country", True),
+    ("invalid_zip", True),
+    ("invalid_zip_code", True),
+    ("invalid_zipcode", True),
+    ("invalid_postalcode", True),
+    ("invalid_postal_code", True),
+    ("invalid_email", True),
+    ("invalid_name", True),
+    ("invalid_full_name", True),
+    ("invalid_fullname", True),
+    ("invalid_language", True),
+    ("missing_full_name", True),
+    ("missing_email", True),
+    ("missing_zip", True),
+    ("INVALID_CITY", True),
+    # About the caller, the line or the service: never the address's fault.
+    ("invalid_ip_address", False),
+    ("invalid_account_state", False),
+    ("invalid_account_type", False),
+    ("invalid_did", False),
+    ("invalid_did_number", False),
+    ("missing_did", False),
+    ("invalid_api_email", False),
+    ("invalid_method", False),
+    ("missing_method", False),
+    ("invalid_credentials", False),
+    ("missing_credentials", False),
+    ("invalid_client", False),
+    # A word inside another word is not the word.
+    ("invalid_estate", False),
+    ("invalid_capacity", False),
+    ("invalid_username", False),
+    ("invalid_typeface", False),
+    ("invalid_code", False),
+    # No invalid_/missing_ prefix: not a judgement on a field.
+    ("address_not_found", False),
+    ("e911_disable", False),
+    ("ip_not_enabled", False),
+    ("api_limit_exceeded", False),
+    ("method_maintenance", False),
+    ("provider_outofservice", False),
+    ("", False),
+]
+
+
+@pytest.mark.parametrize(("status", "refusal"), REFUSAL_TABLE)
+def test_which_statuses_read_as_a_refused_address(status, refusal):
+    assert len(REFUSAL_TABLE) >= 20
+    assert _is_e911_refusal_status(status) is refusal
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "refusal"), REFUSAL_TABLE)
+async def test_the_repository_files_each_status_the_same_way(status, refusal):
+    repo, client = _provider_repo()
+    client.e911_validate = AsyncMock(side_effect=VoipMsError(status or "unknown"))
+    expected = (
+        E911AddressRejectedError
+        if refusal
+        else (ProviderLookupError, InvalidCredentialsError, IpNotWhitelistedError)
+    )
+    if status == "invalid_client":
+        return  # a scope rejection has its own error, covered elsewhere
+    with pytest.raises(expected) as raised:
+        await repo.validate_e911(did=DID, **NEW_ADDRESS.provider_params())
+    if not refusal:
+        assert not isinstance(raised.value, E911AddressRejectedError)

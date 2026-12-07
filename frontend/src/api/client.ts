@@ -2,10 +2,18 @@ export const BASE_URL = import.meta.env.VITE_API_URL ?? "";
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, detail: string) {
-    super(detail);
+  /**
+   * The response body's `detail` as the server sent it (a string, or a list
+   * of field errors for a request that broke a field rule). Undefined when
+   * the body was not JSON or had no `detail`: the answer did not come from
+   * this app's API (a proxy's own error page, say).
+   */
+  detail?: unknown;
+  constructor(status: number, message: string, detail?: unknown) {
+    super(message);
     this.name = "ApiError";
     this.status = status;
+    this.detail = detail;
   }
 }
 
@@ -61,15 +69,15 @@ export async function apiFetch<T>(
 
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    const detail =
-      (body as Record<string, unknown>).detail ?? `HTTP ${response.status}`;
+    const sent = (body as Record<string, unknown> | null)?.detail;
+    const detail = sent ?? `HTTP ${response.status}`;
     const message =
       typeof detail === "string"
         ? detail
         : (detail as Record<string, unknown>).message
           ? String((detail as Record<string, unknown>).message)
           : JSON.stringify(detail);
-    throw new ApiError(response.status, message);
+    throw new ApiError(response.status, message, sent ?? undefined);
   }
 
   if (response.status === 204) {
