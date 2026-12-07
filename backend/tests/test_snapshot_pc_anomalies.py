@@ -134,6 +134,15 @@ class TestRoutingConfigDrift:
         data["did_config"]["routing"] = "vm:100"
         assert _check_routing_config_drift(data, ctx) is None
 
+    def test_list_enforced_with_busy_chosen_expects_busy(self):
+        ctx = _pc_context()
+        ctx["after_hours_action"] = "busy"
+        data = _base_data()
+        data["did_config"]["routing"] = "sys:busy"
+        assert _check_routing_config_drift(data, ctx) is None
+        data["did_config"]["routing"] = "vm:100"
+        assert _check_routing_config_drift(data, ctx) is not None
+
     def test_list_enforced_but_number_still_leads_to_the_hours(self):
         """How the app routed such a number before: anyone rings during hours."""
         ctx = _pc_context(

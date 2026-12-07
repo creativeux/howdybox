@@ -92,31 +92,33 @@ def _weekday_params(
     return WEEKEND_START_SAT, WEEKEND_END_SUN
 
 
-def _no_schedule_routing(allow_all: bool, sub_id: str, vm_id: str) -> str:
-    """DID routing when no schedules are configured.
-
-    Routes to the sub-account if allow_all is True, otherwise to voicemail.
-    """
-    return _number_routing(allow_all, f"account:{sub_id}", vm_id)
-
-
-def _number_routing(allow_all: bool, open_routing: str, vm_id: str) -> str:
-    """Where the number itself routes: where a caller goes who matches no
-    contact's filter.
-
-    With the list enforced that is voicemail, whatever the hour. Listed
-    callers never get here: their filters carry them to the phone or to the
-    ringing hours. Only when anyone may call does the number itself lead to
-    ``open_routing`` (the phone, or the ringing hours when there are some).
-    """
-    return open_routing if allow_all else f"vm:{vm_id}"
-
-
 def _nomatch_routing(action: AfterHoursAction, voicemail_id: str) -> str:
-    """Routing for calls outside active hours (time condition nomatch)."""
+    """Where a call goes that may not ring the phone: the household's choice
+    (voicemail or a busy signal). Used for calls outside the ringing hours
+    and for callers who are not on the list."""
     if action == AfterHoursAction.BUSY:
         return "sys:busy"
     return f"vm:{voicemail_id}"
+
+
+def _no_schedule_routing(controls: ParentalControls) -> str:
+    """The number's routing when there are no ringing hours."""
+    return _number_routing(controls, f"account:{controls.sub_account_id}")
+
+
+def _number_routing(controls: ParentalControls, open_routing: str) -> str:
+    """Where the number itself routes: where a caller goes who matches no
+    contact's filter.
+
+    With the list enforced that is the household's choice for calls that may
+    not ring (voicemail or busy), whatever the hour. Listed callers never get
+    here: their filters carry them to the phone or to the ringing hours. Only
+    when anyone may call does the number itself lead to ``open_routing`` (the
+    phone, or the ringing hours when there are some).
+    """
+    if controls.allow_all_callers:
+        return open_routing
+    return _nomatch_routing(controls.after_hours_action, controls.voicemail_id)
 
 
 # VoIP.ms truncates time-condition names to 15 characters, so the weekday /
@@ -245,8 +247,8 @@ class ParentalControlsService:
 
             # Push routing to VoIP.ms
             if existing is None:
-                routing = _no_schedule_routing(False, account_username, resolved_vm_id)
-                await self._provider.apply_did_routing(did, routing)
+                # A new household starts with the list enforced and voicemail.
+                await self._provider.apply_did_routing(did, f"vm:{resolved_vm_id}")
             else:
                 # Turning controls back on. Disabling deleted the time
                 # conditions at the provider and left every contact's filter
@@ -639,11 +641,7 @@ class ParentalControlsService:
             # to one that is gone. (When controls are off the number and the
             # filters already lead to the phone.)
             if controls.enabled:
-                routing = _no_schedule_routing(
-                    controls.allow_all_callers,
-                    controls.sub_account_id,
-                    controls.voicemail_id,
-                )
+                routing = _no_schedule_routing(controls)
                 await self._provider.apply_did_routing(did, routing)
                 await self._refresh_contact_filters(did, controls)
 
@@ -671,10 +669,10 @@ class ParentalControlsService:
         try:
             self._repo.update_after_hours_action(did, action)
 
-            # Re-push all TCs with new nomatch routing
-            schedules = self._repo.get_schedules(did)
-            if schedules and controls.enabled:
-                # Update controls object for routing helper
+            # The choice applies outside the ringing hours and to callers
+            # who are not on the list, so the number's own routing follows
+            # it too, with or without hours.
+            if controls.enabled:
                 controls.after_hours_action = action
                 await self._update_did_routing_for_schedules(did, controls)
 
@@ -745,9 +743,8 @@ class ParentalControlsService:
                     await self._update_did_routing_for_schedules(did, current)
                 else:
                     open_routing = entry or f"account:{controls.sub_account_id}"
-                    routing = _number_routing(
-                        allow_all, open_routing, controls.voicemail_id
-                    )
+                    controls.allow_all_callers = allow_all
+                    routing = _number_routing(controls, open_routing)
                     await self._provider.apply_did_routing(did, routing)
 
             self._session.commit()
@@ -853,10 +850,9 @@ class ParentalControlsService:
         schedules = self._repo.get_schedules(did)
         vm_id = controls.voicemail_id
         sub_id = controls.sub_account_id
-        allow_all = controls.allow_all_callers
 
         if not schedules:
-            routing = _no_schedule_routing(allow_all, sub_id, vm_id)
+            routing = _no_schedule_routing(controls)
             await self._provider.apply_did_routing(did, routing)
             await self._refresh_contact_filters(did, controls)
             return
@@ -888,7 +884,7 @@ class ParentalControlsService:
             )
             self._repo.update_schedule_tc_id(sched.id, tc_id)
             await self._provider.apply_did_routing(
-                did, _number_routing(allow_all, f"tc:{tc_id}", vm_id)
+                did, _number_routing(controls, f"tc:{tc_id}")
             )
             await self._refresh_contact_filters(did, controls)
             return
@@ -947,7 +943,7 @@ class ParentalControlsService:
 
             # DID routes to weekday TC
             await self._provider.apply_did_routing(
-                did, _number_routing(allow_all, f"tc:{tc_id}", vm_id)
+                did, _number_routing(controls, f"tc:{tc_id}")
             )
             await self._refresh_contact_filters(did, controls)
         else:

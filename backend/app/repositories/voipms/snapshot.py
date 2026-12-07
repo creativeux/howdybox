@@ -340,7 +340,9 @@ def _check_routing_config_drift(
     # ringing hours; only when anyone may call does it lead to the hours (the
     # weekday time condition, or the only one) or straight to the phone.
     if not allow_all:
-        expected = f"vm:{vm_id}"
+        # The household's choice for callers who may not ring the phone.
+        busy = pc_context.get("after_hours_action") == "busy"
+        expected = "sys:busy" if busy else f"vm:{vm_id}"
     elif schedules:
         weekday = [s for s in schedules if s.get("schedule_type") == "weekday"]
         entry = weekday[0] if weekday else schedules[0]

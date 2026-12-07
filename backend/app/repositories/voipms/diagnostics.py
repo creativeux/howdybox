@@ -167,6 +167,8 @@ def routing_target_kind(routing: str) -> RoutingTargetKind:
         return RoutingTargetKind.TIME_CONDITION
     if routing.startswith("vm:"):
         return RoutingTargetKind.VOICEMAIL
+    if routing == "sys:busy":
+        return RoutingTargetKind.BUSY
     return RoutingTargetKind.OTHER
 
 

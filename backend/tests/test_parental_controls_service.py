@@ -813,6 +813,27 @@ class TestSetAfterHoursAction:
         )
 
         assert result.after_hours_action == "busy"
+        # Callers who are not on the list get the same choice, hours or not.
+        routing = service._client.set_did_routing.await_args.kwargs["routing"]
+        assert routing == "sys:busy"
+
+        await service.set_after_hours_action("5551234567", AfterHoursAction.VOICEMAIL)
+        routing = service._client.set_did_routing.await_args.kwargs["routing"]
+        assert routing == "vm:101"
+
+    @pytest.mark.asyncio
+    async def test_the_choice_does_not_apply_when_anyone_may_call(self, session):
+        service = _make_service(session)
+        await self._enable(service)
+        service._client.set_did_routing = AsyncMock()
+        await service.set_allow_all_callers("5551234567", True)
+
+        from app.models.parental_controls import AfterHoursAction
+
+        await service.set_after_hours_action("5551234567", AfterHoursAction.BUSY)
+
+        routing = service._client.set_did_routing.await_args.kwargs["routing"]
+        assert routing.startswith("account:")
 
     @pytest.mark.asyncio
     async def test_set_after_hours_action_not_configured(self, session):
@@ -1458,6 +1479,24 @@ class TestHoursSurviveOffAndOn:
         filters = self._filters(service)
         assert filters["5559876543"] == self._entry(service)
         assert filters["5559870000"].startswith("account:")
+
+    @pytest.mark.asyncio
+    async def test_unlisted_callers_get_busy_when_that_is_the_choice(self, session):
+        from app.models.parental_controls import AfterHoursAction
+
+        service = _make_service(session)
+        await self._household(service, allow_all=False)
+
+        await service.set_after_hours_action(self.DID, AfterHoursAction.BUSY)
+
+        assert self._number(service) == "sys:busy"
+        # Listed callers still reach the hours; emergency contacts the phone.
+        filters = self._filters(service)
+        assert filters["5559876543"] == self._entry(service)
+        assert filters["5559870000"].startswith("account:")
+
+        await service.remove_schedules(self.DID)
+        assert self._number(service) == "sys:busy"
 
     @pytest.mark.asyncio
     async def test_turning_off_points_contacts_at_the_phone(self, session):

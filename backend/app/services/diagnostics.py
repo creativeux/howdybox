@@ -131,7 +131,10 @@ class DiagnosticsService:
                 pc_summary is not None
                 and pc_summary.enabled
                 and did_routing.routing_mode == RoutingMode.UNREACHABLE
-                and line.routing_target_kind == RoutingTargetKind.VOICEMAIL
+                # Where unlisted callers go: voicemail or a busy signal,
+                # whichever the household chose.
+                and line.routing_target_kind
+                in (RoutingTargetKind.VOICEMAIL, RoutingTargetKind.BUSY)
                 and pc_summary.contact_count > 0
             ):
                 did_routing.routing_mode = RoutingMode.FILTERED_ONLY
