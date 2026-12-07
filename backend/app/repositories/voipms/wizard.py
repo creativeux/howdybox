@@ -168,6 +168,13 @@ _DID_ABSENT_STATUSES = frozenset({"no_did", "invalid_did"})
 _SUB_ACCOUNT_ABSENT_STATUSES = frozenset({"no_account", "no_subaccount"})
 
 
+def _is_fax_server(server: VoipMsServerInfo) -> bool:
+    """VoIP.ms lists its fax servers (``fax1.voip.ms``, "Fax Server 1") with
+    its voice servers. A phone line can't use them, so setup never offers
+    them as a place to connect."""
+    return server.server_hostname.lower().startswith("fax")
+
+
 class VoipMsWizardProviderRepository(WizardProviderRepository):
     """Implements ``WizardProviderRepository`` against VoIP.ms."""
 
@@ -272,7 +279,7 @@ class VoipMsWizardProviderRepository(WizardProviderRepository):
             raw = await self._client.get_servers_info()
         except Exception as exc:
             _translate(exc)
-        return [self._map_server(s) for s in raw.servers]
+        return [self._map_server(s) for s in raw.servers if not _is_fax_server(s)]
 
     async def get_registration_status(
         self, sub_account: str

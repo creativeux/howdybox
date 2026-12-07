@@ -149,6 +149,34 @@ class TestReads:
         assert result[0].hostname == "atlanta1.voip.ms"
         assert result[0].recommended is True
 
+    @pytest.mark.asyncio
+    async def test_list_servers_leaves_out_fax_servers(self):
+        repo, client = _repo()
+        client.get_servers_info = AsyncMock(
+            return_value=VoipMsServersInfoResponse(
+                status="success",
+                servers=[
+                    VoipMsServerInfo(
+                        server_hostname="atlanta1.voip.ms",
+                        server_name="Atlanta 1, GA",
+                        server_pop="54",
+                    ),
+                    VoipMsServerInfo(
+                        server_hostname="fax1.voip.ms",
+                        server_name="Fax Server 1",
+                        server_pop="28",
+                    ),
+                    VoipMsServerInfo(
+                        server_hostname="fax2.voip.ms",
+                        server_name="Fax Server 2",
+                        server_pop="93",
+                    ),
+                ],
+            )
+        )
+        result = await repo.list_servers()
+        assert [s.hostname for s in result] == ["atlanta1.voip.ms"]
+
 
 class TestWrites:
     @pytest.mark.asyncio
