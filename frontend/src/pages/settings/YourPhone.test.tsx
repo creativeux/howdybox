@@ -18,6 +18,10 @@ const state = vi.hoisted(() => ({
   phonesLoading: false,
   timezone: "America/Denver" as string | undefined,
   timezoneError: null as Error | null,
+  wizard: null as { path: string; current_step: string } | null,
+}));
+vi.mock("../../hooks/useWizard", () => ({
+  useWizard: () => ({ status: state.wizard }),
 }));
 
 vi.mock("../../hooks/useSelectedPhone", () => ({
@@ -128,6 +132,7 @@ describe("YourPhone", () => {
     state.renameError = false;
     state.dids = [{ did: "3035550142", description: "Kitchen rotary" }];
     state.phonesLoading = false;
+    state.wizard = null;
     state.timezone = "America/Denver";
     state.timezoneError = null;
   });
@@ -240,6 +245,19 @@ describe("YourPhone", () => {
     expect(
       screen.getByRole("link", { name: "Set up a phone" }),
     ).toHaveAttribute("href", "/setup");
+  });
+
+  it("offers to continue setup that is under way", () => {
+    state.dids = [];
+    state.wizard = { path: "full", current_step: "sub_account" };
+    renderPhone();
+    expect(screen.getByText(/almost ready/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Continue setup" }),
+    ).toHaveAttribute("href", "/setup");
+    expect(
+      screen.queryByRole("link", { name: "Set up a phone" }),
+    ).not.toBeInTheDocument();
   });
 
   describe("naming the phone", () => {
