@@ -1,5 +1,5 @@
 import { useCallback, useState, type ComponentType } from "react";
-import { useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { ApiError } from "../api/client";
 import { Button, Notice } from "../components/ui";
 import { useWizard } from "../hooks/useWizard";
@@ -39,13 +39,16 @@ export function SetupWizard({
     cancelWizard,
     isCancelling,
   } = useWizard();
-  const [completionResult, setCompletionResult] =
-    useState<WizardCompleteResponse | null>(null);
   const [selectedPath, setSelectedPath] = useState<WizardPath>("full");
 
-  const handleComplete = useCallback((result: WizardCompleteResponse) => {
-    setCompletionResult(result);
-  }, []);
+  // The done screen has its own address, so the frame around it can tell
+  // that setup is finished (no "Save and exit" once there is nothing to save).
+  const handleComplete = useCallback(
+    (result: WizardCompleteResponse) => {
+      navigate("/setup/done", { replace: true, state: { result } });
+    },
+    [navigate],
+  );
 
   const CANCELLABLE_STEPS: Set<WizardStep> = new Set([
     "welcome",
@@ -99,15 +102,6 @@ export function SetupWizard({
 
   if (!status) return null;
 
-  // Setup is finished.
-  if (completionResult) {
-    return (
-      <WizardLayout currentStep="complete" path={status.path}>
-        <CompletionStep result={completionResult} />
-      </WizardLayout>
-    );
-  }
-
   // Setup in progress: the current step.
   return (
     <WizardLayout
@@ -129,6 +123,22 @@ export function SetupWizard({
       {status.current_step === "test_call" && (
         <TestCallStep status={status} onComplete={handleComplete} />
       )}
+    </WizardLayout>
+  );
+}
+
+/**
+ * The screen after setup finishes. It is reached only from the last step,
+ * which hands over the result; opened any other way (a reload, a bookmark)
+ * there is nothing to show, so it goes Home.
+ */
+export function SetupDone() {
+  const { state } = useLocation();
+  const result = (state as { result?: WizardCompleteResponse } | null)?.result;
+  if (!result) return <Navigate to="/" replace />;
+  return (
+    <WizardLayout currentStep="complete" path="full">
+      <CompletionStep result={result} />
     </WizardLayout>
   );
 }

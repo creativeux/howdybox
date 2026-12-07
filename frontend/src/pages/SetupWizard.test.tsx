@@ -1,10 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TestEditionProvider } from "../test/edition";
 import type { WizardStatus, WizardStep } from "../types/wizard";
-import { SetupWizard } from "./SetupWizard";
+import { SetupDone, SetupWizard } from "./SetupWizard";
 
 let currentStep: WizardStep = "account_connection";
 
@@ -39,6 +39,28 @@ vi.mock("../hooks/useWizard", () => ({
 vi.mock("./wizard/HardwareStep", () => ({
   HardwareStep: () => <p>Hardware step</p>,
 }));
+vi.mock("./wizard/TestCallStep", () => ({
+  TestCallStep: ({
+    onComplete,
+  }: {
+    onComplete: (result: typeof DONE) => void;
+  }) => <button onClick={() => onComplete(DONE)}>Finish setup</button>,
+}));
+vi.mock("./wizard/CompletionStep", () => ({
+  CompletionStep: ({ result }: { result: typeof DONE }) => (
+    <p>Ready: {result.display_number}</p>
+  ),
+}));
+
+const DONE = {
+  phone_id: "phone-1",
+  did: "3035550142",
+  display_number: "(303) 555-0142",
+  friendly_name: "Kitchen rotary",
+  pop_server: "denver.voip.ms",
+  e911_configured: true,
+  status: "active",
+} as const;
 
 function CustomStep() {
   return <p>Custom connection step</p>;
@@ -96,5 +118,40 @@ describe("SetupWizard — externalProvisioningStep (S4)", () => {
     expect(
       screen.queryByText("Custom connection step"),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("SetupDone", () => {
+  function renderSetup(path = "/setup") {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    return render(
+      <QueryClientProvider client={queryClient}>
+        <TestEditionProvider edition={{}}>
+          <MemoryRouter initialEntries={[path]}>
+            <Routes>
+              <Route path="/" element={<p>Home screen</p>} />
+              <Route path="/setup" element={<SetupWizard />} />
+              <Route path="/setup/done" element={<SetupDone />} />
+            </Routes>
+          </MemoryRouter>
+        </TestEditionProvider>
+      </QueryClientProvider>,
+    );
+  }
+
+  it("shows the finished phone on its own address after the last step", () => {
+    currentStep = "test_call";
+    renderSetup();
+
+    fireEvent.click(screen.getByRole("button", { name: "Finish setup" }));
+
+    expect(screen.getByText("Ready: (303) 555-0142")).toBeInTheDocument();
+  });
+
+  it("goes Home when opened without finishing setup", () => {
+    renderSetup("/setup/done");
+    expect(screen.getByText("Home screen")).toBeInTheDocument();
   });
 });

@@ -130,6 +130,20 @@ class TestEnableControls:
         assert resp.json()["enabled"] is True
 
     @patch("app.routers.parental_controls.ParentalControlsService")
+    def test_passes_the_timezone_through(self, mock_cls):
+        svc = _mock_service()
+        svc.enable_controls = AsyncMock(return_value=_ok_status())
+        mock_cls.return_value = svc
+
+        client.post(
+            f"{BASE}/controls/enable",
+            json={"timezone": "America/Denver"},
+            headers=CSRF_HEADERS,
+        )
+
+        assert svc.enable_controls.call_args.kwargs["timezone"] == "America/Denver"
+
+    @patch("app.routers.parental_controls.ParentalControlsService")
     def test_409_already_enabled(self, mock_cls):
         svc = _mock_service()
         svc.enable_controls = AsyncMock(side_effect=AlreadyEnabledError())

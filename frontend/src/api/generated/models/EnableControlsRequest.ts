@@ -10,4 +10,5 @@
  */
 export interface EnableControlsRequest {
   voicemail_id?: string | null;
+  timezone?: string | null;
 }

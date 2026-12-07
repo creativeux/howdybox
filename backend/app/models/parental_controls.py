@@ -193,6 +193,10 @@ class EnableControlsRequest(BaseModel):
     """Request body for POST /controls/enable."""
 
     voicemail_id: str | None = None
+    # Where the phone is, as the browser reports it. Used only when controls
+    # are first set up, and only if it is a supported timezone; otherwise the
+    # phone starts on the default (Eastern) and can be changed in settings.
+    timezone: str | None = None
 
 
 class AddContactRequest(BaseModel):

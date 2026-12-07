@@ -236,7 +236,7 @@ class TestPurchaseNumber:
             )
 
         assert result.did == "3035551234"
-        assert result.display_number == "+1 (303) 555-1234"
+        assert result.display_number == "(303) 555-1234"
         assert result.phone_id
 
         # Verify DID was ordered with sub-account routing

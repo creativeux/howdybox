@@ -212,11 +212,14 @@ class ParentalControlsService:
         self,
         did: str,
         voicemail_id: str | None = None,
+        timezone: str | None = None,
     ) -> ControlsStatusResponse:
         """Enable parental controls for a DID.
 
         First-time: creates DB record, resolves sub-account and voicemail,
-        pushes routing and lock_international to VoIP.ms.
+        pushes routing and lock_international to VoIP.ms. ``timezone`` sets
+        the phone's timezone if it is a supported one; anything else leaves
+        the default.
         Re-enable (after disable): reuses existing config (including
         voicemail_id), sets enabled=True, and re-pushes routing.
         """
@@ -241,6 +244,7 @@ class ParentalControlsService:
                     did=did,
                     sub_account_id=account_username,
                     voicemail_id=resolved_vm_id,
+                    timezone=(timezone if timezone in SUPPORTED_TIMEZONE_IDS else None),
                 )
             else:
                 self._repo.update_enabled(did, enabled=True)

@@ -42,6 +42,7 @@ class ParentalControlsRepository:
         did: str,
         sub_account_id: str,
         voicemail_id: str,
+        timezone: str | None = None,
     ) -> ParentalControls:
         controls = ParentalControls(
             account_id=self._account_id,
@@ -50,6 +51,8 @@ class ParentalControlsRepository:
             voicemail_id=voicemail_id,
             enabled=True,
         )
+        if timezone is not None:
+            controls.timezone = timezone
         self._session.add(controls)
         self._session.flush()
         return controls

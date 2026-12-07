@@ -87,9 +87,12 @@ export function AppShell({ children }: { children: ReactNode }) {
         <header className="fa-top">
           <HomeLink />
           <span className="fa-grow" />
-          <ButtonLink to="/" variant="quiet">
-            Save and exit
-          </ButtonLink>
+          {/* Once setup is done there is nothing left to save. */}
+          {pathname !== "/setup/done" && (
+            <ButtonLink to="/" variant="quiet">
+              Save and exit
+            </ButtonLink>
+          )}
         </header>
         {children}
       </div>

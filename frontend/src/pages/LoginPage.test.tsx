@@ -1,12 +1,17 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AuthConfigResponse } from "../api/generated/models";
 import { LoginPage } from "./LoginPage";
 
+const auth = vi.hoisted(() => ({
+  login: vi.fn(),
+  loginWithPassword: vi.fn(),
+}));
+
 vi.mock("../hooks/useAuth", () => ({
-  useAuth: () => ({ login: vi.fn(), loginWithPassword: vi.fn() }),
+  useAuth: () => auth,
 }));
 
 function stubConfig(config: AuthConfigResponse | "error" | "hang") {
@@ -112,5 +117,41 @@ describe("LoginPage", () => {
         "Your Google account's email address isn't verified. Verify it with Google, then try again.",
       ),
     ).toBeTruthy();
+  });
+
+  it("goes on to the page that was asked for", async () => {
+    stubConfig(config(true));
+    renderLogin("/login?next=%2Fcalls");
+
+    fireEvent.change(screen.getByLabelText("Email"), {
+      target: { value: "sam@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "correct-horse-battery-9" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    await waitFor(() =>
+      expect(auth.loginWithPassword).toHaveBeenCalledWith(
+        "sam@example.com",
+        "correct-horse-battery-9",
+        "/calls",
+      ),
+    );
+  });
+
+  it("keeps the page asked for across a Google sign-in", async () => {
+    stubConfig({
+      password_auth_enabled: false,
+      oauth_providers: ["google"],
+      registration_open: true,
+    });
+    renderLogin("/login?next=%2Fcontrols");
+
+    fireEvent.click(await screen.findByRole("button", { name: /google/i }));
+
+    expect(auth.login).toHaveBeenCalledWith("google");
+    expect(sessionStorage.getItem("howdybox.returnTo")).toBe("/controls");
+    sessionStorage.clear();
   });
 });

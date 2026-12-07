@@ -38,6 +38,7 @@ export interface ContactListResponse {
 
 export interface EnableControlsRequest {
   voicemail_id?: string;
+  timezone?: string;
 }
 
 export interface AddContactRequest {
