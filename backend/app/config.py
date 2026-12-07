@@ -2,10 +2,11 @@ import json
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import field_validator, model_validator
+from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode
 
 from app.models.edition import Edition
+from app.models.email import SmtpTls
 from app.models.user import RegistrationPolicy
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -35,6 +36,24 @@ class Settings(BaseSettings):
     # "invitation_only" (only invited addresses; the first user of an empty
     # install can always register). Any other value fails start-up.
     registration_policy: RegistrationPolicy = RegistrationPolicy.OPEN
+
+    # Outgoing email (off by default). Used only for password-reset links.
+    # Email is available when SMTP_HOST and SMTP_FROM are both set (or an
+    # extension registers its own sender). The password is a SecretStr so it
+    # never appears in a repr or a log line.
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: SecretStr = SecretStr("")
+    smtp_from: str = ""
+    # "starttls" (default; port 587), "ssl" (implicit TLS; port 465) or "none"
+    # (plain text; only for a local relay).
+    smtp_tls: SmtpTls = SmtpTls.STARTTLS
+
+    @property
+    def smtp_configured(self) -> bool:
+        """SMTP has the settings it needs to send: a host and a sender."""
+        return bool(self.smtp_host.strip() and self.smtp_from.strip())
 
     # Extensions (open-core seam): slugs resolved against the
     # ``howdybox.extensions`` entry-point group. Nothing installed loads unless

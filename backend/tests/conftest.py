@@ -6,12 +6,13 @@ from sqlmodel import Session
 
 from app.db import get_session
 from app.dependencies import get_current_account_id, get_current_user_id
+from app.email import reset_email_sender
 from app.extensions import reset_edition_features
 from app.main import app
 from app.models.provisioning import ProviderTenancy
 from app.providers.credentials import reset_credential_resolvers
 from app.providers.registry import reset_registry
-from app.rate_limit import limiter
+from app.rate_limit import limiter, password_reset_email_limit
 from app.services.provisioning import reset_strategies
 
 TEST_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
@@ -36,8 +37,18 @@ def _reset_rate_limiter():
     pytest-randomly).
     """
     limiter.reset()
+    password_reset_email_limit.reset()
     yield
     limiter.reset()
+    password_reset_email_limit.reset()
+
+
+@pytest.fixture(autouse=True)
+def _email_sender():
+    """The email-sender registry is module-level: none survives a test."""
+    reset_email_sender()
+    yield
+    reset_email_sender()
 
 
 @pytest.fixture(autouse=True)
