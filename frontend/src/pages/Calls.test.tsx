@@ -345,8 +345,8 @@ describe("Calls", () => {
     );
   });
 
-  it("points to setup when there is no phone yet", async () => {
-    stubCalls([]);
+  it("points to setup when there is no phone yet, without asking for calls", async () => {
+    const fetchMock = stubCalls([]);
     renderApp(<Calls />, { phones: [] });
     expect(await screen.findByRole("link", { name: /setup/i })).toHaveAttribute(
       "href",
@@ -355,5 +355,6 @@ describe("Calls", () => {
     expect(
       screen.queryByRole("heading", { level: 1, name: "Calls" }),
     ).not.toBeInTheDocument();
+    expect(callUrls(fetchMock)).toEqual([]);
   });
 });

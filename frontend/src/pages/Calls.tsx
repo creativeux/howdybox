@@ -84,7 +84,8 @@ export function Calls() {
     range === "custom" && (!customFrom || !customTo || customFrom > customTo);
   // The zone goes with the dates, so the server keeps exactly those days
   // where the phone is. Wait for the phone's zone so the first request is
-  // already the right one.
+  // already the right one. With no phone yet there are no calls to ask for:
+  // the page shows the setup prompt instead.
   const { data, isLoading, isError, refetch } = useCallLog(
     {
       dateFrom,
@@ -94,7 +95,7 @@ export function Calls() {
       did: selectedDid,
       timezone,
     },
-    !controls.isLoading && !badRange,
+    hasPhone === true && !controls.isLoading && !badRange,
   );
 
   if (hasPhone === false) {
