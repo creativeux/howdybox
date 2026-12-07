@@ -622,19 +622,13 @@ class TestSetAllowAllCallers:
         with pytest.raises(NotConfiguredError):
             await service.set_allow_all_callers("9999999999", True)
 
-    @pytest.mark.asyncio
-    async def test_no_routing_call_when_schedules_exist(self, session):
-        service = _make_service(session)
-        await self._enable(service)
+    async def _with_weekday_hours(self, service):
+        from app.models.parental_controls import ScheduleInput
 
-        # Add a schedule
         service._client.set_time_condition = AsyncMock(
             return_value=_mock_time_condition()
         )
         service._client.set_did_routing = AsyncMock()
-
-        from app.models.parental_controls import ScheduleInput
-
         await service.set_schedules(
             "5551234567",
             [
@@ -645,14 +639,50 @@ class TestSetAllowAllCallers:
                 )
             ],
         )
+        return service._client.set_did_routing.call_args.kwargs["routing"]
 
-        # Reset mock to track only the allow-all call
+    @pytest.mark.asyncio
+    async def test_hours_do_not_let_unlisted_callers_through(self, session):
+        """With the list enforced (the default), setting ringing hours must
+        leave the number itself on voicemail: only contacts' filters reach
+        the hours check."""
+        service = _make_service(session)
+        await self._enable(service)
+
+        assert await self._with_weekday_hours(service) == "vm:101"
+
+    @pytest.mark.asyncio
+    async def test_hours_apply_to_everyone_when_anyone_may_call(self, session):
+        service = _make_service(session)
+        await self._enable(service)
         service._client.set_did_routing = AsyncMock()
-
         await service.set_allow_all_callers("5551234567", True)
 
-        # Should NOT push routing because schedules exist
-        service._client.set_did_routing.assert_not_awaited()
+        assert (await self._with_weekday_hours(service)).startswith("tc:")
+
+    @pytest.mark.asyncio
+    async def test_switching_the_list_re_routes_the_number_with_hours_set(
+        self, session
+    ):
+        service = _make_service(session)
+        await self._enable(service)
+        await self._with_weekday_hours(service)
+        service._client.set_time_condition = AsyncMock()
+        service._client.del_time_condition = AsyncMock()
+
+        service._client.set_did_routing = AsyncMock()
+        await service.set_allow_all_callers("5551234567", True)
+        opened = service._client.set_did_routing.call_args.kwargs["routing"]
+
+        service._client.set_did_routing = AsyncMock()
+        await service.set_allow_all_callers("5551234567", False)
+        closed = service._client.set_did_routing.call_args.kwargs["routing"]
+
+        assert opened.startswith("tc:")
+        assert closed == "vm:101"
+        # The hours themselves are not rebuilt by this switch.
+        service._client.set_time_condition.assert_not_awaited()
+        service._client.del_time_condition.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_remove_schedules_respects_allow_all(self, session):
@@ -912,8 +942,11 @@ class TestWeekdayWeekendTCChaining:
         # The weekday TC's nomatch must chain to the (latest) weekend TC...
         assert last_wd_nomatch == f"tc:{last_we_id}"
         # ...and the DID must route to the weekday TC (not the weekend TC).
+        # The list is enforced by default, so the number itself stays on
+        # voicemail; the chain above is what contacts' filters enter.
         final_routing = service._client.set_did_routing.await_args.kwargs["routing"]
-        assert final_routing == f"tc:{last_wd_id}"
+        assert final_routing == "vm:101"
+        assert last_wd_id
         # The re-created weekday TC is deleted immediately before being re-set
         # (del-before-set — VoIP.ms has no update, only create/delete).
         assert order[-2:] == ["del", "set"]

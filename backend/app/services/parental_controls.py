@@ -97,9 +97,19 @@ def _no_schedule_routing(allow_all: bool, sub_id: str, vm_id: str) -> str:
 
     Routes to the sub-account if allow_all is True, otherwise to voicemail.
     """
-    if allow_all:
-        return f"account:{sub_id}"
-    return f"vm:{vm_id}"
+    return _number_routing(allow_all, f"account:{sub_id}", vm_id)
+
+
+def _number_routing(allow_all: bool, open_routing: str, vm_id: str) -> str:
+    """Where the number itself routes: where a caller goes who matches no
+    contact's filter.
+
+    With the list enforced that is voicemail, whatever the hour. Listed
+    callers never get here: their filters carry them to the phone or to the
+    ringing hours. Only when anyone may call does the number itself lead to
+    ``open_routing`` (the phone, or the ringing hours when there are some).
+    """
+    return open_routing if allow_all else f"vm:{vm_id}"
 
 
 def _nomatch_routing(action: AfterHoursAction, voicemail_id: str) -> str:
@@ -691,13 +701,15 @@ class ParentalControlsService:
         try:
             self._repo.update_allow_all_callers(did, allow_all)
 
-            # Re-push DID routing only when enabled and no schedules
-            schedules = self._repo.get_schedules(did)
-            if controls.enabled and not schedules:
-                routing = _no_schedule_routing(
-                    allow_all,
-                    controls.sub_account_id,
-                    controls.voicemail_id,
+            # The number's own routing is what an unlisted caller meets, so it
+            # follows this setting with or without ringing hours. The hours
+            # themselves (and each contact's filter) are untouched.
+            if controls.enabled:
+                open_routing = (
+                    self._entry_tc_routing(did) or f"account:{controls.sub_account_id}"
+                )
+                routing = _number_routing(
+                    allow_all, open_routing, controls.voicemail_id
                 )
                 await self._provider.apply_did_routing(did, routing)
 
@@ -791,11 +803,15 @@ class ParentalControlsService:
     ) -> None:
         """Set DID routing based on active schedules.
 
-        Routing chain:
-        - No schedules: DID → sub-account (allow_all) or voicemail.
+        Routing chain when anyone may call (allow_all):
+        - No schedules: DID → sub-account.
         - One schedule: DID → TC (nomatch → after-hours action).
         - Two schedules: DID → weekday TC (nomatch → weekend TC,
           weekend nomatch → after-hours action).
+
+        When only listed callers may ring, the DID itself always routes to
+        voicemail: an unlisted caller never reaches the hours check. The time
+        conditions are still built, because each contact's filter enters them.
         """
         schedules = self._repo.get_schedules(did)
         vm_id = controls.voicemail_id
@@ -834,7 +850,9 @@ class ParentalControlsService:
                 weekdayend=wde,
             )
             self._repo.update_schedule_tc_id(sched.id, tc_id)
-            await self._provider.apply_did_routing(did, f"tc:{tc_id}")
+            await self._provider.apply_did_routing(
+                did, _number_routing(allow_all, f"tc:{tc_id}", vm_id)
+            )
             await self._refresh_contact_filters(did, controls)
             return
 
@@ -891,7 +909,9 @@ class ParentalControlsService:
             self._repo.update_schedule_tc_id(weekday_sched.id, tc_id)
 
             # DID routes to weekday TC
-            await self._provider.apply_did_routing(did, f"tc:{tc_id}")
+            await self._provider.apply_did_routing(
+                did, _number_routing(allow_all, f"tc:{tc_id}", vm_id)
+            )
             await self._refresh_contact_filters(did, controls)
         else:
             logger.error(
