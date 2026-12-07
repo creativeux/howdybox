@@ -1220,7 +1220,9 @@ async def test_setup_logs_no_provider_words_when_the_first_save_fails(session, c
     client.e911_provision = AsyncMock(
         side_effect=_stamped("e911Provision", "invalid_did")
     )
+    client.e911_info = AsyncMock(side_effect=VoipMsError("e911_disable"))
     service = WizardService.__new__(WizardService)
+    service._session = session
     service._get_active_session = lambda *_: object()  # type: ignore[method-assign]
     service._get_phone = lambda _ws: phone  # type: ignore[method-assign]
     service._provider_for = lambda _account: repo  # type: ignore[method-assign]
