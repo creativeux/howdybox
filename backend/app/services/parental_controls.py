@@ -6,6 +6,7 @@ from datetime import time
 from sqlmodel import Session
 
 from app.models.parental_controls import (
+    SCHEDULE_DAYS,
     SUPPORTED_TIMEZONE_IDS,
     SUPPORTED_TIMEZONES,
     AfterHoursAction,
@@ -30,15 +31,9 @@ from app.repositories.parental_controls import (
     ParentalControlsRepository,
 )
 from app.repositories.protocols import ParentalControlsProviderRepository
-from app.schedule_timezone import to_reference_hhmm
+from app.schedule_timezone import WeeklyRange, to_reference_ranges
 
 logger = logging.getLogger(__name__)
-
-# VoIP.ms weekday encoding: lowercase day abbreviations
-WEEKDAY_START_MON = "mon"
-WEEKDAY_END_FRI = "fri"
-WEEKEND_START_SAT = "sat"
-WEEKEND_END_SUN = "sun"
 
 
 def _parse_time(value: str) -> time:
@@ -83,15 +78,6 @@ def _schedule_to_response(
     )
 
 
-def _weekday_params(
-    schedule_type: ScheduleType,
-) -> tuple[str, str]:
-    """Return VoIP.ms weekday start/end abbreviations for the schedule type."""
-    if schedule_type == ScheduleType.WEEKDAY:
-        return WEEKDAY_START_MON, WEEKDAY_END_FRI
-    return WEEKEND_START_SAT, WEEKEND_END_SUN
-
-
 def _nomatch_routing(action: AfterHoursAction, voicemail_id: str) -> str:
     """Where a call goes that may not ring the phone: the household's choice
     (voicemail or a busy signal). Used for calls outside the ringing hours
@@ -133,39 +119,24 @@ def _tc_name(did: str, schedule_type: ScheduleType) -> str:
     return f"HB{disc}_{did}"[:_TC_NAME_MAX_LEN]
 
 
-class ScheduleWrapsMidnightError(ValueError):
-    """A schedule window crosses midnight once converted to the VoIP.ms clock.
+def _tc_ranges(
+    start: time, end: time, schedule_type: ScheduleType, tz_name: str
+) -> list[WeeklyRange]:
+    """The reference-clock ranges of one schedule's time condition.
 
-    VoIP.ms time-condition wrap-around (start > end) is unverified, so rather
-    than push inverted hours that would silently misroute calls, we reject the
-    window. Tracked for proper overnight support (split into day segments) in
-    specs/2026-06-27_bugfix_scheduleTimezone/.
+    A line-local window on the schedule's days, converted to the VoIP.ms
+    clock. An overnight window (end <= start, e.g. 19:00-07:00 on weekdays)
+    or one that only crosses midnight once converted comes back as an evening
+    range on the scheduled days plus a morning range on the day after each
+    (weekdays: Mon-Fri evening, Tue-Sat morning; weekend: Sat-Sun evening,
+    Sun and Mon morning). Both go into the schedule type's own condition; see
+    ``_update_did_routing_for_schedules`` for why that is right even though
+    the weekend's Monday morning is a weekday.
+
+    Raises ``EmptyWindowError`` (a ``ValueError``) if start equals end.
     """
-
-    def __init__(self) -> None:
-        super().__init__(
-            "Active hours that extend close to midnight aren't supported yet "
-            "for this phone's timezone. Please choose an earlier end time."
-        )
-
-
-def _tc_hours(start: time, end: time, tz_name: str) -> dict[str, str]:
-    """Convert a line-local window to VoIP.ms reference-clock hour params.
-
-    Raises ScheduleWrapsMidnightError if the converted window crosses midnight
-    (start > end in the reference zone), which VoIP.ms cannot be relied on to
-    interpret as an overnight window.
-    """
-    sh, sm = to_reference_hhmm(start, tz_name)
-    eh, em = to_reference_hhmm(end, tz_name)
-    if (sh, sm) >= (eh, em):
-        raise ScheduleWrapsMidnightError
-    return {
-        "starthour": f"{sh:02d}",
-        "startminute": f"{sm:02d}",
-        "endhour": f"{eh:02d}",
-        "endminute": f"{em:02d}",
-    }
+    first_day, last_day = SCHEDULE_DAYS[schedule_type]
+    return to_reference_ranges(start, end, first_day, last_day, tz_name)
 
 
 class ParentalControlsService:
@@ -594,11 +565,11 @@ class ParentalControlsService:
                 msg = "Duplicate schedule type"
                 raise ValueError(msg)
             seen_types.add(si.schedule_type)
-            # Raises ScheduleWrapsMidnightError if the window crosses midnight
-            # once converted to the VoIP.ms reference clock.
-            _tc_hours(
+            # Raises EmptyWindowError (a ValueError) if start equals end.
+            _tc_ranges(
                 _parse_time(si.active_start),
                 _parse_time(si.active_end),
+                si.schedule_type,
                 controls.timezone,
             )
 
@@ -620,7 +591,6 @@ class ParentalControlsService:
                 if schedule.provider_ref:
                     await self._provider.delete_time_condition(schedule.provider_ref)
 
-                wds, wde = _weekday_params(si.schedule_type)
                 nomatch = _nomatch_routing(
                     controls.after_hours_action,
                     controls.voicemail_id,
@@ -630,9 +600,7 @@ class ParentalControlsService:
                     name=_tc_name(did, si.schedule_type),
                     routing_match=f"account:{controls.sub_account_id}",
                     routing_nomatch=nomatch,
-                    **_tc_hours(start, end, controls.timezone),
-                    weekdaystart=wds,
-                    weekdayend=wde,
+                    ranges=_tc_ranges(start, end, si.schedule_type, controls.timezone),
                 )
                 self._repo.update_schedule_tc_id(schedule.id, tc_id)
                 schedules.append(schedule)
@@ -809,19 +777,11 @@ class ParentalControlsService:
         try:
             updated = self._repo.update_timezone(did, timezone)
             # Re-push schedules converted to the new zone (also refreshes
-            # contact filters). Rejects windows that now wrap midnight.
+            # contact filters). A window that now crosses midnight on the
+            # VoIP.ms clock is split into evening and morning ranges.
             if updated.enabled:
                 await self._update_did_routing_for_schedules(did, updated)
             self._session.commit()
-        except ScheduleWrapsMidnightError:
-            # A refusal, not a failure: the hours don't fit the new zone. It
-            # is checked before anything is written, and the person is told.
-            self._session.rollback()
-            logger.info(
-                "Timezone change for DID %s refused: hours would cross midnight",
-                did,
-            )
-            raise
         except Exception:
             self._session.rollback()
             logger.warning(
@@ -886,6 +846,23 @@ class ParentalControlsService:
         - Two schedules: DID → weekday TC (nomatch → weekend TC,
           weekend nomatch → after-hours action).
 
+        Overnight windows and the weekday/weekend split: the chain rings the
+        phone when *either* condition matches the minute (weekday match →
+        phone; otherwise weekend match → phone; otherwise after-hours). So
+        the conditions act as a union, and a range may sit in either one
+        without the other needing to know. Each overnight window's morning
+        half therefore stays in its own schedule's condition, even where it
+        lands on a day of the other type: a Friday-night weekday window rings
+        until its end on Saturday morning (weekday TC, morning range Tue-Sat)
+        and a Sunday-night weekend window until its end on Monday morning
+        (weekend TC, morning ranges Sun and Mon). Moving the Monday morning
+        into the weekday condition would give the same result in the two-
+        schedule chain but break the one-schedule chain (a weekend-only line
+        has no weekday condition), and the diagnostic compares each condition
+        with its own schedule. The night belongs to the day it started on,
+        which is also how ``services/diagnostics._is_in_active_window``
+        reads it.
+
         When only listed callers may ring, the DID itself always routes to
         voicemail: an unlisted caller never reaches the hours check. The time
         conditions are still built, because each contact's filter enters them.
@@ -900,12 +877,19 @@ class ParentalControlsService:
             await self._refresh_contact_filters(did, controls)
             return
 
-        # Convert every window up front so a midnight-wrapping schedule raises
-        # before any VoIP.ms del/set call — no partial state. This guards the
-        # entry points that don't pre-validate (set_after_hours_action,
-        # sync_config), not just set_schedules.
-        for sched in schedules:
-            _tc_hours(sched.active_start, sched.active_end, controls.timezone)
+        # Convert every window up front so an unusable one (start == end,
+        # which the API refuses) raises before any VoIP.ms del/set call — no
+        # partial state. This guards the entry points that don't pre-validate
+        # (set_after_hours_action, sync_config), not just set_schedules.
+        ranges = {
+            sched.id: _tc_ranges(
+                sched.active_start,
+                sched.active_end,
+                sched.schedule_type,
+                controls.timezone,
+            )
+            for sched in schedules
+        }
 
         after_hours = controls.after_hours_action
 
@@ -915,15 +899,12 @@ class ParentalControlsService:
             sched = schedules[0]
             if sched.provider_ref:
                 await self._provider.delete_time_condition(sched.provider_ref)
-            wds, wde = _weekday_params(sched.schedule_type)
             nomatch = _nomatch_routing(after_hours, vm_id)
             tc_id = await self._provider.create_time_condition(
                 name=_tc_name(did, sched.schedule_type),
                 routing_match=f"account:{sub_id}",
                 routing_nomatch=nomatch,
-                **_tc_hours(sched.active_start, sched.active_end, controls.timezone),
-                weekdaystart=wds,
-                weekdayend=wde,
+                ranges=ranges[sched.id],
             )
             self._repo.update_schedule_tc_id(sched.id, tc_id)
             await self._provider.apply_did_routing(
@@ -951,36 +932,22 @@ class ParentalControlsService:
             final_nomatch = _nomatch_routing(after_hours, vm_id)
             if weekend_sched.provider_ref:
                 await self._provider.delete_time_condition(weekend_sched.provider_ref)
-            wds_we, wde_we = _weekday_params(ScheduleType.WEEKEND)
             we_tc_id = await self._provider.create_time_condition(
                 name=_tc_name(did, ScheduleType.WEEKEND),
                 routing_match=f"account:{sub_id}",
                 routing_nomatch=final_nomatch,
-                **_tc_hours(
-                    weekend_sched.active_start,
-                    weekend_sched.active_end,
-                    controls.timezone,
-                ),
-                weekdaystart=wds_we,
-                weekdayend=wde_we,
+                ranges=ranges[weekend_sched.id],
             )
             self._repo.update_schedule_tc_id(weekend_sched.id, we_tc_id)
 
             # Re-create weekday TC with nomatch → weekend TC
             if weekday_sched.provider_ref:
                 await self._provider.delete_time_condition(weekday_sched.provider_ref)
-            wds, wde = _weekday_params(ScheduleType.WEEKDAY)
             tc_id = await self._provider.create_time_condition(
                 name=_tc_name(did, ScheduleType.WEEKDAY),
                 routing_match=f"account:{sub_id}",
                 routing_nomatch=f"tc:{we_tc_id}",
-                **_tc_hours(
-                    weekday_sched.active_start,
-                    weekday_sched.active_end,
-                    controls.timezone,
-                ),
-                weekdaystart=wds,
-                weekdayend=wde,
+                ranges=ranges[weekday_sched.id],
             )
             self._repo.update_schedule_tc_id(weekday_sched.id, tc_id)
 
