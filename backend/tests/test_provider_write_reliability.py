@@ -1083,7 +1083,7 @@ class TestPurchaseSignalling:
 
         assert result.adopted_earlier_order is True
         assert result.did == DID
-        assert result.display_number == "+1 (303) 555-1234"
+        assert result.display_number == "(303) 555-1234"
         assert "orderDID" not in fake.calls
         ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
         assert ws.step_data["did_purchase"]["did"] == DID

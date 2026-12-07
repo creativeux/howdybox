@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { Button, Field, Notice } from "../components/ui";
 import { useAuth } from "../hooks/useAuth";
 import { useAuthConfig } from "../hooks/useAuthConfig";
+import { rememberReturnTo } from "../utils/returnTo";
 import { SignedOutLayout } from "./SignedOutLayout";
 
 const ERROR_MESSAGES: Record<string, string> = {
@@ -23,18 +24,26 @@ export function LoginPage() {
   const { data: config } = useAuthConfig();
   const [searchParams] = useSearchParams();
   const error = searchParams.get("error");
+  const next = searchParams.get("next");
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [formError, setFormError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
+  function signInWith(provider: "google" | "facebook") {
+    // The provider sends the person back to /auth/callback, not here, so the
+    // page to return to is kept for that step.
+    rememberReturnTo(next ?? "/");
+    login(provider);
+  }
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setFormError("");
     setSubmitting(true);
     try {
-      await loginWithPassword(email, password);
+      await loginWithPassword(email, password, next);
     } catch (err) {
       setFormError(
         err instanceof Error
@@ -96,12 +105,12 @@ export function LoginPage() {
             </p>
           )}
           {config.oauth_providers.includes("google") && (
-            <Button block onClick={() => login("google")}>
+            <Button block onClick={() => signInWith("google")}>
               Continue with Google
             </Button>
           )}
           {config.oauth_providers.includes("facebook") && (
-            <Button block onClick={() => login("facebook")}>
+            <Button block onClick={() => signInWith("facebook")}>
               Continue with Facebook
             </Button>
           )}

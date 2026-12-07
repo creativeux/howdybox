@@ -10,6 +10,7 @@ import {
   registerWithPassword as apiRegister,
 } from "../api/auth";
 import { ApiError, apiFetch, BASE_URL } from "../api/client";
+import { safeReturnTo } from "../utils/returnTo";
 import { AuthContext, type AuthUser } from "./auth-context-value";
 
 export type { AuthContextValue, AuthUser } from "./auth-context-value";
@@ -45,9 +46,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const loginWithPassword = useCallback(
-    async (email: string, password: string) => {
+    async (email: string, password: string, next?: string | null) => {
       await apiLoginWithPassword(email, password);
-      window.location.href = "/";
+      window.location.href = safeReturnTo(next);
     },
     [],
   );

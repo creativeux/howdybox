@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { exchangeCodeForToken } from "../api/auth";
 import { ApiError } from "../api/client";
 import { Notice } from "../components/ui";
+import { takeReturnTo } from "../utils/returnTo";
 import { SignedOutLayout } from "./SignedOutLayout";
 
 export function AuthCallbackPage() {
@@ -23,8 +24,9 @@ export function AuthCallbackPage() {
 
     exchangeCodeForToken(code)
       .then(() => {
-        // Full reload to re-initialize AuthProvider with new token
-        window.location.href = "/";
+        // Full reload to re-initialize AuthProvider with new token, on the
+        // page the person was going to before signing in.
+        window.location.href = takeReturnTo();
       })
       .catch((err) => {
         const message =

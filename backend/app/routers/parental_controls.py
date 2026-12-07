@@ -169,6 +169,7 @@ async def enable_controls(
             return await service.enable_controls(
                 did=did,
                 voicemail_id=body.voicemail_id,
+                timezone=body.timezone,
             )
         except AlreadyEnabledError as exc:
             raise HTTPException(409, detail=str(exc)) from exc

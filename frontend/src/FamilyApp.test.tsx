@@ -58,6 +58,7 @@ vi.mock("./pages/SetupWizard", () => ({
   }: {
     externalProvisioningStep?: React.ComponentType;
   }) => <div>Setup screen{Step && <Step />}</div>,
+  SetupDone: () => <p>Setup done screen</p>,
 }));
 
 function renderApp(
@@ -94,6 +95,7 @@ describe("FamilyApp routes", () => {
     ["/settings/help", "Help screen"],
     ["/settings/help/advanced", "Diagnostic screen"],
     ["/setup", "Setup screen"],
+    ["/setup/done", "Setup done screen"],
   ])("serves %s", (path, text) => {
     renderApp(path);
     expect(screen.getByText(text)).toBeInTheDocument();

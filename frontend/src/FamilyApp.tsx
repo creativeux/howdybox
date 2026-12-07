@@ -13,7 +13,7 @@ import { FamilySettings } from "./pages/settings/FamilySettings";
 import { Help } from "./pages/settings/Help";
 import { PhoneService } from "./pages/settings/PhoneService";
 import { YourPhone } from "./pages/settings/YourPhone";
-import { SetupWizard } from "./pages/SetupWizard";
+import { SetupDone, SetupWizard } from "./pages/SetupWizard";
 
 /** Places where an app built on this package supplies its own piece. */
 export interface FamilyAppSlots {
@@ -73,6 +73,7 @@ export function FamilyApp({ slots = {} }: { slots?: FamilyAppSlots }) {
               <SetupWizard externalProvisioningStep={slots.accountStep} />
             }
           />
+          <Route path="/setup/done" element={<SetupDone />} />
           {/* Addresses from before Settings existed. */}
           <Route
             path="/diagnostic"

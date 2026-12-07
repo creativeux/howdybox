@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { createElement } from "react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import {
   AuthContext,
@@ -8,22 +8,27 @@ import {
 } from "../contexts/auth-context-value";
 import { ProtectedRoute } from "./ProtectedRoute";
 
-function renderWithAuth(value: AuthContextValue) {
+function LoginStub() {
+  const { search } = useLocation();
+  return <div>Login Page{search}</div>;
+}
+
+function renderWithAuth(value: AuthContextValue, path = "/") {
   return render(
-    <MemoryRouter initialEntries={["/"]}>
+    <MemoryRouter initialEntries={[path]}>
       {createElement(
         AuthContext.Provider,
         { value },
         <Routes>
           <Route
-            path="/"
+            path="/*"
             element={
               <ProtectedRoute>
                 <div>Protected Content</div>
               </ProtectedRoute>
             }
           />
-          <Route path="/login" element={<div>Login Page</div>} />
+          <Route path="/login" element={<LoginStub />} />
         </Routes>,
       )}
     </MemoryRouter>,
@@ -79,5 +84,13 @@ describe("ProtectedRoute", () => {
     expect(screen.getByText("Login Page")).toBeInTheDocument();
     expect(screen.queryByText("Protected Content")).not.toBeInTheDocument();
     expect(container.querySelector(".animate-spin")).not.toBeInTheDocument();
+  });
+
+  it("names the page asked for, so sign-in can come back to it", () => {
+    renderWithAuth(authValue({ isAuthenticated: false }), "/calls?range=30d");
+
+    expect(
+      screen.getByText("Login Page?next=%2Fcalls%3Frange%3D30d"),
+    ).toBeInTheDocument();
   });
 });

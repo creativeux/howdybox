@@ -20,7 +20,12 @@ export interface AuthContextValue {
   isLoading: boolean;
   isAuthenticated: boolean;
   login: (provider: "google" | "facebook") => void;
-  loginWithPassword: (email: string, password: string) => Promise<void>;
+  /** Signs in, then goes to `next` if it is a page on this site, else Home. */
+  loginWithPassword: (
+    email: string,
+    password: string,
+    next?: string | null,
+  ) => Promise<void>;
   register: (email: string, password: string, name: string) => Promise<void>;
   logout: () => void;
   refreshUser: () => Promise<void>;

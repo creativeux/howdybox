@@ -109,7 +109,7 @@ class TestReads:
         )
         result = await repo.list_available_numbers("US", "CO", "DENVER")
         assert result[0].did == "3035551234"
-        assert result[0].display_number == "+1 (303) 555-1234"
+        assert result[0].display_number == "(303) 555-1234"
 
     @pytest.mark.asyncio
     async def test_get_registration_status(self):

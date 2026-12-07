@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { type ReactNode, createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useParentalControls } from "./useParentalControls";
+import { useEnableControls, useParentalControls } from "./useParentalControls";
 
 const mockControls = {
   did: "5551234567",
@@ -80,5 +80,34 @@ describe("useParentalControls", () => {
 
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(result.current.error?.message).toContain("not configured");
+  });
+});
+
+describe("useEnableControls", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("tells the server which timezone the browser is in", async () => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
+      timeZone: "America/Denver",
+    } as Intl.ResolvedDateTimeFormatOptions);
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve(mockControls),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const queryClient = new QueryClient();
+    const { result } = renderHook(() => useEnableControls("5551234567"), {
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client: queryClient }, children),
+    });
+
+    act(() => result.current.enable({ voicemail_id: "101" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(body).toEqual({ timezone: "America/Denver", voicemail_id: "101" });
   });
 });

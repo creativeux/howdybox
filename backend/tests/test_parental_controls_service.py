@@ -160,6 +160,45 @@ class TestEnableControls:
         assert call_kwargs["id"] == "100001"
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("given", "stored"),
+        [
+            ("America/Denver", "America/Denver"),
+            ("Europe/London", "America/New_York"),
+            (None, "America/New_York"),
+        ],
+    )
+    async def test_a_new_phone_starts_on_the_given_timezone_if_supported(
+        self, session, given, stored
+    ):
+        service = _make_service(session)
+        self._mock_sub_resolution(service)
+        service._client.get_voicemails = AsyncMock(return_value=_mock_voicemails(1))
+        service._client.set_did_routing = AsyncMock()
+        service._client.set_sub_account = AsyncMock()
+
+        result = await service.enable_controls(did="5551234567", timezone=given)
+
+        assert result.timezone == stored
+
+    @pytest.mark.asyncio
+    async def test_turning_back_on_keeps_the_chosen_timezone(self, session):
+        service = _make_service(session)
+        self._mock_sub_resolution(service)
+        service._client.get_voicemails = AsyncMock(return_value=_mock_voicemails(1))
+        service._client.set_did_routing = AsyncMock()
+        service._client.set_sub_account = AsyncMock()
+        service._client.del_time_condition = AsyncMock()
+        await service.enable_controls(did="5551234567", timezone="America/Denver")
+        await service.disable_controls("5551234567")
+
+        result = await service.enable_controls(
+            did="5551234567", timezone="America/Chicago"
+        )
+
+        assert result.timezone == "America/Denver"
+
+    @pytest.mark.asyncio
     async def test_enable_with_explicit_voicemail(self, session):
         service = _make_service(session)
         self._mock_sub_resolution(service)

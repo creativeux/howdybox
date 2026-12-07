@@ -200,4 +200,11 @@ describe("AppShell", () => {
       "/",
     );
   });
+
+  it("offers no Save and exit once setup is done", () => {
+    renderShell({ path: "/setup/done" });
+    expect(
+      screen.queryByRole("link", { name: "Save and exit" }),
+    ).not.toBeInTheDocument();
+  });
 });

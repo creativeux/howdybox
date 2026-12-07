@@ -5,6 +5,7 @@ import type {
   EnableControlsRequest,
   VoicemailOption,
 } from "../types/parental-controls";
+import { browserTimezone } from "../utils/browserTimezone";
 import { controlsKey } from "./queryKeys";
 import { useSettledMutate } from "./useSettledMutate";
 
@@ -31,12 +32,14 @@ export function useEnableControls(did: string) {
     Error,
     EnableControlsRequest
   >({
+    // A phone being set up starts in the browser's timezone; the server
+    // uses it only if it is one it supports, and only the first time.
     mutationFn: (body) =>
       apiFetch<ControlsStatusResponse>(
         `/api/v1/phones/${did}/controls/enable`,
         {
           method: "POST",
-          body: JSON.stringify(body),
+          body: JSON.stringify({ timezone: browserTimezone(), ...body }),
         },
       ),
     onSuccess: () => {

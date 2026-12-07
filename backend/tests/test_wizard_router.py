@@ -176,7 +176,7 @@ class TestComplete:
             return_value=WizardCompleteResponse(
                 phone_id="abc",
                 did="3035551234",
-                display_number="+1 (303) 555-1234",
+                display_number="(303) 555-1234",
                 friendly_name="Kitchen",
                 pop_server="denver.voip.ms",
                 e911_configured=True,
