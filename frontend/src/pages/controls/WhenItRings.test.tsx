@@ -39,7 +39,13 @@ const succeed = (index: number) =>
   act(() => requests()[index].options.onSuccess?.());
 const fail = (index: number, error?: unknown) =>
   act(() => requests()[index].options.onError?.(error));
-/** What the server answers when the hours reach midnight on its own clock. */
+/**
+ * What the server answers when the hours cross midnight on the carrier's
+ * clock, whichever side is at fault. Copied word for word from
+ * `ScheduleWrapsMidnightError` in backend/app/services/parental_controls.py:
+ * `hoursTurnedDown` (hooks/usePhoneSchedule.ts) recognises the rejection by
+ * this sentence, so if it is reworded there, change it here and there too.
+ */
 const tooLate = () =>
   new ApiError(
     400,
@@ -453,6 +459,164 @@ describe("choosing hours before turning them on", () => {
     expect(weekdayStart()).toHaveAttribute("aria-valuetext", "9:15 AM");
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Those hours end too late for this phone's carrier, so they're back to how they were. Choose an earlier end time.",
+    );
+  });
+
+  it("keeps recognising the server's sentence, and nothing else, as hours turned down", async () => {
+    const { hoursTurnedDown } = await import("../../hooks/usePhoneSchedule");
+    expect(hoursTurnedDown(tooLate())).toBe(true);
+    expect(hoursTurnedDown(new ApiError(400, "Invalid schedule"))).toBe(false);
+    expect(hoursTurnedDown(new ApiError(502, tooLate().message))).toBe(false);
+    expect(hoursTurnedDown(new Error(tooLate().message))).toBe(false);
+  });
+});
+
+describe("a kind of day with nothing saved", () => {
+  const WEEKDAYS_ONLY: ScheduleResponse[] = [SAVED[0]];
+
+  it("shows hours the server accepts for the timezone, and saves those", () => {
+    vi.useFakeTimers();
+    // 9 PM Pacific is midnight Eastern: the plain weekend default would be
+    // turned down, taking the weekday change with it.
+    render(ui("3035550141", WEEKDAYS_ONLY, "America/Los_Angeles"));
+    expect(weekendEnd()).toHaveAttribute("aria-valuetext", "8:45 PM");
+
+    later();
+    wait();
+    expect(requests()[0]).toMatchObject({
+      kind: "put",
+      schedules: [
+        {
+          schedule_type: "weekday",
+          active_start: "09:30",
+          active_end: "17:00",
+        },
+        {
+          schedule_type: "weekend",
+          active_start: "08:00",
+          active_end: "20:45",
+        },
+      ],
+    });
+  });
+
+  it("does the same when only weekends are saved", () => {
+    render(ui("3035550142", [SAVED[1]], "Pacific/Honolulu"));
+    // Honolulu is 5 or 6 hours behind Eastern, depending on the season.
+    expect(["5:45 PM", "6:45 PM"]).toContain(
+      slider("Weekdays: phone stops ringing").getAttribute("aria-valuetext"),
+    );
+  });
+
+  it("keeps the plain default where it fits", () => {
+    render(ui("3035550143", WEEKDAYS_ONLY, "America/Halifax"));
+    expect(weekendEnd()).toHaveAttribute("aria-valuetext", "9:00 PM");
+    expect(slider("Weekends: phone starts ringing")).toHaveAttribute(
+      "aria-valuetext",
+      "8:00 AM",
+    );
+  });
+});
+
+describe("saying what was wrong with hours the server turned down", () => {
+  const keep = (did: string, weekHours: object) =>
+    window.localStorage.setItem(
+      `howdybox:ring-hours:${did}`,
+      JSON.stringify(weekHours),
+    );
+  const FINE = { start: 9 * 60, end: 17 * 60 };
+
+  async function turnOnAndBeTurnedDown() {
+    await userEvent.click(hoursSwitch());
+    fail(0, tooLate());
+    return screen.getByRole("alert");
+  }
+
+  it("names the bar that starts too early east of the carrier's clock", async () => {
+    const did = "3035550151";
+    // 12:30 AM in Halifax is 11:30 PM the day before in Eastern.
+    keep(did, { weekday: { start: 30, end: 20 * 60 }, weekend: FINE });
+    render(ui(did, [], "America/Halifax"));
+    expect(await turnOnAndBeTurnedDown()).toHaveTextContent(
+      "Weekday hours start too early for this phone's carrier, so they are still off. Choose a later start time, then turn them on.",
+    );
+    expect(screen.getByRole("alert")).not.toHaveTextContent(/end/i);
+  });
+
+  it("counts the half hour in St. John's", async () => {
+    const did = "3035550152";
+    // 1:15 AM is fine in Halifax but still the day before in St. John's.
+    keep(did, { weekday: FINE, weekend: { start: 75, end: 20 * 60 } });
+    render(ui(did, [], "America/St_Johns"));
+    expect(await turnOnAndBeTurnedDown()).toHaveTextContent(
+      "Weekend hours start too early for this phone's carrier, so they are still off. Choose a later start time, then turn them on.",
+    );
+  });
+
+  it("names neither bar when both start too early", async () => {
+    const did = "3035550153";
+    const early = { start: 30, end: 20 * 60 };
+    keep(did, { weekday: early, weekend: early });
+    render(ui(did, [], "America/Halifax"));
+    expect(await turnOnAndBeTurnedDown()).toHaveTextContent(
+      "These hours start too early for this phone's carrier, so they are still off. Choose a later start time, then turn them on.",
+    );
+  });
+
+  it("names the bar that ends too late west of the carrier's clock", async () => {
+    const did = "3035550154";
+    keep(did, { weekday: FINE, weekend: { start: 8 * 60, end: 21 * 60 } });
+    render(ui(did, [], "America/Los_Angeles"));
+    expect(await turnOnAndBeTurnedDown()).toHaveTextContent(
+      "Weekend hours end too late for this phone's carrier, so they are still off. Choose an earlier end time, then turn them on.",
+    );
+  });
+
+  it("goes by the timezone when the hours look fine from here", async () => {
+    const did = "3035550155";
+    render(ui(did, [], "America/Halifax"));
+    expect(await turnOnAndBeTurnedDown()).toHaveTextContent(
+      "These hours start too early for this phone's carrier, so they are still off. Choose a later start time, then turn them on.",
+    );
+  });
+
+  it("names the bar for a change made while the hours are on", () => {
+    vi.useFakeTimers();
+    const saved: ScheduleResponse[] = [
+      SAVED[0],
+      {
+        schedule_type: "weekend",
+        active_start: "01:00:00",
+        active_end: "18:00:00",
+      },
+    ];
+    render(ui("3035550156", saved, "America/Halifax"));
+    const weekendStart = slider("Weekends: phone starts ringing");
+    fireEvent.keyDown(weekendStart, { key: "ArrowLeft" }); // 12:45 AM
+    wait();
+    fail(0, tooLate());
+    expect(weekendStart).toHaveAttribute("aria-valuetext", "1:00 AM");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Weekend hours start too early for this phone's carrier, so they're back to how they were. Choose a later start time.",
+    );
+  });
+
+  it("names the bar that ends too late for a change made while the hours are on", () => {
+    vi.useFakeTimers();
+    const saved: ScheduleResponse[] = [
+      SAVED[0],
+      {
+        schedule_type: "weekend",
+        active_start: "10:00:00",
+        active_end: "20:45:00",
+      },
+    ];
+    render(ui("3035550157", saved, "America/Los_Angeles"));
+    fireEvent.keyDown(weekendEnd(), { key: "ArrowRight" }); // 9:00 PM
+    wait();
+    fail(0, tooLate());
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Weekend hours end too late for this phone's carrier, so they're back to how they were. Choose an earlier end time.",
     );
   });
 });

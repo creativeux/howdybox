@@ -71,7 +71,10 @@ export interface PhoneHealthInputs {
 }
 
 const HELP = "/settings/help";
-/** Added to a known warning when the phone itself could not be checked. */
+/**
+ * Added to a known warning when the phone's own status (connection, route
+ * for calls) was not known. Never for rules that failed to load.
+ */
 const UNCHECKED = "We couldn't check the phone itself just now.";
 
 export function phoneHealth(inputs: PhoneHealthInputs): PhoneHealth {
@@ -134,21 +137,27 @@ export function phoneHealth(inputs: PhoneHealthInputs): PhoneHealth {
   }
   // "Ready" needs evidence: the adapter seen connected, a route for calls
   // seen, and the hours known. Nothing below may say calls work on a guess.
-  const checked =
-    inputs.connected === true &&
-    inputs.callsUnreachable === false &&
-    inputs.ring.kind !== "unknown";
-  // These two come from the rules and the balance, which are known even when
-  // the phone itself could not be checked, so they are not hidden by that.
-  // They then say so, and leave out the claim that calls work.
-  if (inputs.missingEmergencyContact) {
+  // The two are kept apart: rules that failed to load say nothing about the
+  // phone itself, and a phone that could not be checked says nothing about
+  // the rules.
+  const phoneChecked =
+    inputs.connected === true && inputs.callsUnreachable === false;
+  const rulesKnown = inputs.ring.kind !== "unknown";
+  const checked = phoneChecked && rulesKnown;
+  // Said only when the phone's own status was not known.
+  const unchecked = phoneChecked ? "" : ` ${UNCHECKED}`;
+  // These two come from the rules and the balance, which can be known even
+  // when the phone itself could not be checked, so they are not hidden by
+  // that. They then say so, and leave out the claim that calls work. Rules
+  // that failed to load give no warning about the rules at all.
+  if (inputs.missingEmergencyContact && rulesKnown) {
     return {
       kind: "no_emergency_contact",
       tone: "warning",
       title: "No one is set to always ring through.",
       detail: checked
         ? "Calls work during your set hours. Outside them, no one can reach the phone."
-        : `Outside your set hours, no one can reach the phone. ${UNCHECKED}`,
+        : `Outside your set hours, no one can reach the phone.${unchecked}`,
       action: { label: "Add an emergency contact", to: "/controls" },
     };
   }
@@ -159,7 +168,7 @@ export function phoneHealth(inputs: PhoneHealthInputs): PhoneHealth {
       title: "Your phone carrier balance is running low.",
       detail: checked
         ? "Calls work for now. They stop when the balance reaches zero."
-        : `Calls stop when the balance reaches zero. ${UNCHECKED}`,
+        : `Calls stop when the balance reaches zero.${unchecked}`,
       action: { label: "Open Phone service", to: "/settings/service" },
     };
   }
@@ -167,7 +176,10 @@ export function phoneHealth(inputs: PhoneHealthInputs): PhoneHealth {
     return {
       kind: "unknown",
       tone: "info",
-      title: "We couldn't check your phone just now.",
+      // With the phone itself checked, only its hours are not known.
+      title: phoneChecked
+        ? "We couldn't check your phone's hours just now."
+        : "We couldn't check your phone just now.",
       detail: "That doesn't mean anything is wrong with the phone.",
       action: { label: "Try again" },
     };
