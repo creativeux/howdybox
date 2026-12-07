@@ -348,17 +348,26 @@ class ContactListResponse(BaseModel):
 # --- Utilities ---
 
 
+# A contact is matched against the caller id of incoming calls, which carries
+# the area code and number (10 digits) and at most an E.164 number (15).
+CONTACT_NUMBER_MIN_DIGITS = 10
+CONTACT_NUMBER_MAX_DIGITS = 15
+
+
 def normalize_phone_number(raw: str) -> str:
-    """Strip all non-digit characters.
+    """Strip all non-digit characters and check the length.
 
-    Raises ValueError if result contains no digits.
-
-    Note: No length or format validation is performed — the resulting
-    digit string is passed through to VoIP.ms as-is.
+    Raises ValueError (its message is shown to the person) when there are no
+    digits, fewer than 10 (no area code) or more than 15 (longer than any
+    caller id, so the contact could never match a call).
     """
     digits = re.sub(r"\D", "", raw)
     if not digits:
         raise ValueError("Phone number must contain at least one digit")
+    if len(digits) < CONTACT_NUMBER_MIN_DIGITS:
+        raise ValueError("That number looks too short. Include the area code.")
+    if len(digits) > CONTACT_NUMBER_MAX_DIGITS:
+        raise ValueError("That number looks too long. Check it and try again.")
     return digits
 
 

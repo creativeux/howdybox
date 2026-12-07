@@ -31,11 +31,15 @@ export function ContactForm({
   const cleanPhone = phone.trim();
   // Ten digits at least: the area code and number. Anything shorter is no
   // number a caller can ring from, and the carrier would take it anyway.
+  // Fifteen at most: no caller id is longer. The server checks the same.
+  const digitCount = cleanPhone.replace(/\D/g, "").length;
   const phoneError = !cleanPhone
     ? "Enter a phone number, with its area code."
-    : cleanPhone.replace(/\D/g, "").length < 10
+    : digitCount < 10
       ? "That number looks too short. Include the area code."
-      : undefined;
+      : digitCount > 15
+        ? "That number looks too long. Check it and try again."
+        : undefined;
 
   function submit(e: FormEvent) {
     e.preventDefault();
