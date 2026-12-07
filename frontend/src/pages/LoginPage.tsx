@@ -64,14 +64,18 @@ export function LoginPage() {
         <form onSubmit={handleSubmit} className="fa-stack">
           <Field
             label="Email"
+            id="email"
+            name="email"
             type="email"
-            autoComplete="email"
+            autoComplete="username"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
           />
           <Field
             label="Password"
+            id="password"
+            name="password"
             type="password"
             autoComplete="current-password"
             value={password}

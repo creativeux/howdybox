@@ -63,14 +63,18 @@ export function RegisterPage() {
       <form onSubmit={handleSubmit} className="fa-stack">
         <Field
           label="Email"
+          id="email"
+          name="email"
           type="email"
-          autoComplete="email"
+          autoComplete="username"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           required
         />
         <Field
           label="Name (optional)"
+          id="name"
+          name="name"
           type="text"
           autoComplete="name"
           value={name}
@@ -78,6 +82,8 @@ export function RegisterPage() {
         />
         <Field
           label="Password"
+          id="new-password"
+          name="new-password"
           type="password"
           autoComplete="new-password"
           value={password}
@@ -89,6 +95,8 @@ export function RegisterPage() {
         />
         <Field
           label="Confirm password"
+          id="confirm-password"
+          name="confirm-password"
           type="password"
           autoComplete="new-password"
           value={confirmPassword}
