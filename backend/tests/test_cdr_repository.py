@@ -309,7 +309,8 @@ def _bare_repo() -> VoipMsCdrRepository:
     return VoipMsCdrRepository.__new__(VoipMsCdrRepository)
 
 
-def test_incoming_record_carries_voicemail():
+def test_a_caller_who_hung_up_before_voicemail_was_not_sent_to_it():
+    # Rang, the caller hung up, and the log still routes to voicemail.
     record = _bare_repo()._to_record(
         _entry(
             disposition="NO ANSWER",
@@ -319,8 +320,21 @@ def test_incoming_record_carries_voicemail():
         CallDirection.INCOMING,
     )
     assert record.disposition == CallDisposition.MISSED
-    assert record.sent_to_voicemail is True
+    assert record.sent_to_voicemail is False
     assert record.reason is None
+
+
+def test_a_caller_gone_before_voicemail_keeps_the_reason():
+    record = _bare_repo()._to_record(
+        _entry(
+            disposition="NO ANSWER",
+            seconds=0,
+            call_logs=_HEADER + _AFTER_HOURS + "Routing to voicemail: 1\n",
+        ),
+        CallDirection.INCOMING,
+    )
+    assert record.sent_to_voicemail is False
+    assert record.reason == CallReason.AFTER_HOURS
 
 
 def test_a_call_voicemail_answered_counts_as_missed():

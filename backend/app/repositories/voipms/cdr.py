@@ -311,14 +311,19 @@ class VoipMsCdrRepository(CdrRepository):
         sent_to_voicemail = False
         reason: CallReason | None = None
         if direction == CallDirection.INCOMING and entry.call_logs:
-            picked_up, sent_to_voicemail, reason = _read_routing(entry.call_logs)
-            # The provider counts a call voicemail took as answered. Nobody
-            # picked up, so for the household it was missed.
+            picked_up, routed_to_voicemail, reason = _read_routing(entry.call_logs)
+            # The routing log names voicemail whenever the call was passed on
+            # to it, even if the caller had already hung up. Voicemail only
+            # took the call when the provider counts it as answered: a caller
+            # gone first leaves NO ANSWER and no time (checked on three
+            # months of calls, 2026-12-07). Nobody in the house picked up a
+            # call voicemail took, so for the household it was missed.
             if (
                 disposition == CallDisposition.ANSWERED
-                and sent_to_voicemail
+                and routed_to_voicemail
                 and not picked_up
             ):
+                sent_to_voicemail = True
                 disposition = CallDisposition.MISSED
         return CallRecord(
             id=entry.uniqueid,

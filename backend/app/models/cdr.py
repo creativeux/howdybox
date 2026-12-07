@@ -46,7 +46,8 @@ class CallRecord(BaseModel):
     disposition: CallDisposition
     duration_seconds: int
     duration_display: str  # e.g., "2m 34s"
-    # Incoming only: the call was handed to voicemail instead of a person.
+    # Incoming only: voicemail took the call (not just a caller who hung up
+    # while the call was being passed to it).
     sent_to_voicemail: bool = False
     # Incoming only: why nobody was reached, when the provider's record says.
     reason: CallReason | None = None
