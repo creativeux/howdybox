@@ -80,10 +80,22 @@ export function useE911AddressTypes(enabled: boolean) {
   });
 }
 
+/**
+ * Whether a failed save is known not to have changed anything. The server
+ * says so with a 4xx (the address was refused) or a 502 (it was not saved).
+ * Anything else (its "could not confirm" answer, or no answer at all) leaves
+ * the outcome unknown.
+ */
+function knownNotSaved(error: unknown): boolean {
+  return (
+    error instanceof ApiError && (error.status < 500 || error.status === 502)
+  );
+}
+
 /** Set or replace the phone's 911 address. */
 export function useSaveE911Address(did: string) {
   const queryClient = useQueryClient();
-  return useMutation({
+  const mutation = useMutation({
     mutationFn: (address: E911AddressInput) =>
       apiFetch<E911StatusResponse>(`/api/v1/phones/${did}/e911`, {
         method: "PUT",
@@ -94,4 +106,12 @@ export function useSaveE911Address(did: string) {
       void queryClient.invalidateQueries({ queryKey: ["account", "dids"] });
     },
   });
+  return {
+    mutate: mutation.mutate,
+    isPending: mutation.isPending,
+    isError: mutation.isError,
+    error: mutation.error,
+    /** The save failed in a way that does not say whether it went through. */
+    outcomeUnknown: mutation.isError && !knownNotSaved(mutation.error),
+  };
 }

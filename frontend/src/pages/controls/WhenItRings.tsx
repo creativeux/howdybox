@@ -5,6 +5,7 @@ import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { ScheduleBar } from "../../components/ui/ScheduleBar";
 import { useSupportedTimezones } from "../../hooks/useAllowedContacts";
 import {
+  endsTooLate,
   useRemoveSchedules,
   useSetSchedules,
 } from "../../hooks/usePhoneSchedule";
@@ -12,7 +13,7 @@ import type {
   ScheduleInput,
   ScheduleResponse,
 } from "../../types/parental-controls";
-import { formatClock, parseTime, toTimeString } from "../../utils/schedule";
+import { latestRingEnd, parseTime, toTimeString } from "../../utils/schedule";
 import { SaveNote } from "./SaveNote";
 import { SwitchCard } from "./SwitchCard";
 import { useLatestWrite, type Save } from "./useSavedSetting";
@@ -24,17 +25,44 @@ interface Hours {
 }
 type WeekHours = Record<DayType, Hours>;
 
+/** Minutes each move of a slider snaps to. */
+const STEP = 15;
+/** The latest end a slider can produce. */
+const LATEST_END = 24 * 60 - STEP;
+
 /** Offered when a phone has no hours saved: 7 AM to 8 PM, 8 AM to 9 PM. */
 const DEFAULT_HOURS: WeekHours = {
   weekday: { start: 7 * 60, end: 20 * 60 },
   weekend: { start: 8 * 60, end: 21 * 60 },
 };
 
+/**
+ * The starting hours for a phone in this timezone: the defaults, ending no
+ * later than the server is known to accept there. The server still decides;
+ * this only keeps the first offer from being one it turns down.
+ */
+function startingHours(timezone: string): WeekHours {
+  const latest = latestRingEnd(timezone, new Date(), STEP);
+  const fit = ({ start, end }: Hours): Hours => {
+    const capped = Math.min(end, latest);
+    return { start: Math.min(start, capped - STEP), end: capped };
+  };
+  return {
+    weekday: fit(DEFAULT_HOURS.weekday),
+    weekend: fit(DEFAULT_HOURS.weekend),
+  };
+}
+
 /** How long after the last move of a slider the hours are saved. */
 const SAVE_DELAY_MS = 600;
 
 const SAVE_FAILED =
   "We couldn't save that, so it's back to how it was. Try again in a moment.";
+/** The server turned the hours down: shown in place of its own wording. */
+const TOO_LATE_TO_TURN_ON =
+  "These hours end too late for this phone's carrier, so they are still off. Choose an earlier end time, then turn them on.";
+const TOO_LATE_TO_CHANGE =
+  "Those hours end too late for this phone's carrier, so they're back to how they were. Choose an earlier end time.";
 
 /** What the phone should be using: hours, and whether they apply. */
 interface Wanted {
@@ -71,7 +99,8 @@ function toSchedules(hours: WeekHours): ScheduleInput[] {
 // Turning the hours off removes them from the server, which has no "paused"
 // state. So the last hours are kept on this device, per phone, to bring back
 // when the hours are turned on again. Without storage they last only until
-// the page is reloaded.
+// the page is reloaded: `keptInMemory` holds whatever storage refused, and
+// is read first so that it is found again whether or not storage can be read.
 const storageKey = (did: string) => `howdybox:ring-hours:${did}`;
 const keptInMemory = new Map<string, WeekHours>();
 
@@ -82,7 +111,7 @@ function isHours(value: unknown): value is Hours {
     Number.isInteger(start) &&
     Number.isInteger(end) &&
     (start as number) >= 0 &&
-    (end as number) <= 24 * 60 &&
+    (end as number) <= LATEST_END &&
     (start as number) < (end as number)
   );
 }
@@ -100,6 +129,8 @@ function canKeepHours(): boolean {
 }
 
 function readKeptHours(did: string): WeekHours | null {
+  const inMemory = keptInMemory.get(did);
+  if (inMemory) return inMemory;
   try {
     const raw = window.localStorage.getItem(storageKey(did));
     const parsed: unknown = raw ? JSON.parse(raw) : null;
@@ -115,20 +146,28 @@ function readKeptHours(did: string): WeekHours | null {
     return null;
   } catch {
     // Storage is unavailable (or holds something unreadable).
-    return keptInMemory.get(did) ?? null;
+    return null;
   }
 }
 
 function keepHours(did: string, hours: WeekHours) {
   try {
     window.localStorage.setItem(storageKey(did), JSON.stringify(hours));
+    keptInMemory.delete(did);
   } catch {
     keptInMemory.set(did, hours);
   }
 }
 
-const range = (hours: Hours) =>
-  `${formatClock(hours.start)} to ${formatClock(hours.end)}`;
+/** Forgets hours the server turned down, so they are not offered again. */
+function forgetHours(did: string) {
+  keptInMemory.delete(did);
+  try {
+    window.localStorage.removeItem(storageKey(did));
+  } catch {
+    // Nothing was stored there.
+  }
+}
 
 /** The hours the phone rings, on weekdays and weekends. */
 export function WhenItRings({
@@ -145,14 +184,16 @@ export function WhenItRings({
   const { removeSchedules } = useRemoveSchedules(did);
   const { data: zones } = useSupportedTimezones(did);
 
-  /** The hours last turned off on this device, if any. */
-  const [kept, setKept] = useState(() => readKeptHours(did));
+  // The hours on the sliders while the hours are off: nothing is saved for
+  // them on the server, so they live here. They start as the hours last
+  // turned off on this device, or the starting hours for this timezone.
+  const [offHours, setOffHours] = useState(
+    () => readKeptHours(did) ?? startingHours(timezone),
+  );
   /** Which control the save note belongs to. */
   const [changed, setChanged] = useState<"hours" | "switch">("switch");
-  const [asking, setAsking] = useState<"off" | "on" | null>(null);
+  const [asking, setAsking] = useState(false);
 
-  // What the server holds. With no hours saved, the sliders show the hours
-  // that turning the switch on would apply.
   const server: Wanted =
     schedules.length > 0
       ? {
@@ -162,37 +203,62 @@ export function WhenItRings({
             weekend: savedHours(schedules, "weekend"),
           },
         }
-      : { on: false, hours: kept ?? DEFAULT_HOURS };
+      : { on: false, hours: offHours };
 
   // Every change goes through one writer: one request at a time (setting the
   // hours and removing them never overlap), the latest choice wins, and
   // "Saved." means the server holds what is shown.
-  const send: Save<Wanted> = (wanted, options) =>
-    wanted.on
-      ? setSchedules(toSchedules(wanted.hours), options)
-      : removeSchedules(undefined, options);
-  const { value, state, write } = useLatestWrite(server, send, sameWanted);
-  const { on, hours } = value;
+  const send: Save<Wanted> = (wanted, options) => {
+    if (!wanted.on) {
+      removeSchedules(undefined, options);
+      return;
+    }
+    setSchedules(toSchedules(wanted.hours), {
+      onSuccess: options.onSuccess,
+      onError: (error) => {
+        // Hours the server will not take must not be brought back later.
+        if (endsTooLate(error)) forgetHours(did);
+        options.onError(error);
+      },
+    });
+  };
+  const { value, state, error, write } = useLatestWrite(
+    server,
+    send,
+    sameWanted,
+  );
+  const on = value.on;
+  // While off, the sliders are the parent's to set before turning on.
+  const hours = on ? value.hours : offHours;
 
   function changeHours(type: DayType, start: number, end: number) {
+    const next = { ...hours, [type]: { start, end } };
+    if (!on) {
+      // Nothing to save until the hours are turned on.
+      setOffHours(next);
+      return;
+    }
     setChanged("hours");
-    write(
-      { on: true, hours: { ...hours, [type]: { start, end } } },
-      SAVE_DELAY_MS,
-    );
+    write({ on: true, hours: next }, SAVE_DELAY_MS);
   }
 
-  function turnOn(next: WeekHours) {
+  function turnOn() {
     setChanged("switch");
-    write({ on: true, hours: next });
+    write({ on: true, hours });
   }
 
   function turnOff() {
     keepHours(did, hours);
-    setKept(hours);
+    setOffHours(hours);
     setChanged("switch");
     write({ on: false, hours });
   }
+
+  const failure = !endsTooLate(error)
+    ? SAVE_FAILED
+    : on
+      ? TOO_LATE_TO_CHANGE
+      : TOO_LATE_TO_TURN_ON;
 
   // A phone can have hours for only one kind of day; it then stays quiet on
   // the other. Any change here saves both.
@@ -213,20 +279,20 @@ export function WhenItRings({
         label="Weekdays"
         start={hours.weekday.start}
         end={hours.weekday.end}
-        disabled={!on}
+        step={STEP}
         onChange={(start, end) => changeHours("weekday", start, end)}
       />
       <ScheduleBar
         label="Weekends"
         start={hours.weekend.start}
         end={hours.weekend.end}
-        disabled={!on}
+        step={STEP}
         onChange={(start, end) => changeHours("weekend", start, end)}
       />
       <SaveNote
         block
         state={changed === "hours" ? state : "idle"}
-        error={SAVE_FAILED}
+        error={failure}
       />
       {unsaved && (
         <p className="fa-small">
@@ -238,20 +304,17 @@ export function WhenItRings({
         label="Use these hours"
         checked={on}
         onChange={(next) => {
-          if (!next) setAsking("off");
-          else if (kept) turnOn(kept);
-          else setAsking("on");
+          if (next) turnOn();
+          else setAsking(true);
         }}
         description={
           <>
             {on
               ? "Outside these hours the phone does not ring."
-              : kept
-                ? "The phone rings at any hour. Turn this on to use the hours above again."
-                : "The phone rings at any hour."}{" "}
+              : "The phone rings at any hour. Set the hours above, then turn this on to use them."}{" "}
             <SaveNote
               state={changed === "switch" ? state : "idle"}
-              error={SAVE_FAILED}
+              error={failure}
             />
           </>
         }
@@ -263,14 +326,14 @@ export function WhenItRings({
         </Link>
         .
       </p>
-      {asking === "off" && (
+      {asking && (
         <ConfirmDialog
           title="Stop using these hours?"
           confirmLabel="Turn off"
           tone="danger"
-          onCancel={() => setAsking(null)}
+          onCancel={() => setAsking(false)}
           onConfirm={() => {
-            setAsking(null);
+            setAsking(false);
             turnOff();
           }}
         >
@@ -283,25 +346,6 @@ export function WhenItRings({
                 ? "These hours are kept on this device, so you can turn them back on here."
                 : "This browser can't keep these hours. If you turn hours back on later, you may need to set them again."}
             </li>
-          </ul>
-        </ConfirmDialog>
-      )}
-      {asking === "on" && (
-        <ConfirmDialog
-          title="Start with these hours?"
-          confirmLabel="Use these hours"
-          onCancel={() => setAsking(null)}
-          onConfirm={() => {
-            setAsking(null);
-            turnOn(DEFAULT_HOURS);
-          }}
-        >
-          <p>No hours are saved for this phone, so it will start with these:</p>
-          <ul>
-            <li>Weekdays, {range(DEFAULT_HOURS.weekday)}.</li>
-            <li>Weekends, {range(DEFAULT_HOURS.weekend)}.</li>
-            <li>Outside these hours the phone will not ring.</li>
-            <li>You can change the hours here once they are on.</li>
           </ul>
         </ConfirmDialog>
       )}

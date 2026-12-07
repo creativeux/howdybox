@@ -3,7 +3,11 @@ import type { E911AddressType } from "../api/generated/models";
 import { SelectField } from "../pages/wizard/parts";
 import { Button, Field } from "./ui";
 
-/** What the form hands back: the shape the API takes for a 911 address. */
+/**
+ * What the form hands back: the shape the API takes for a 911 address. The
+ * field lengths below mirror the API's limits (first and last name together
+ * make the full name, which may be 100 characters).
+ */
 export interface E911AddressInput {
   full_name: string;
   street_number: string;
@@ -117,6 +121,7 @@ export function E911AddressForm({
       <div style={pair}>
         <Field
           label="First name"
+          maxLength={49}
           autoComplete="given-name"
           value={firstName}
           onChange={(e) => setFirstName(e.target.value)}
@@ -124,6 +129,7 @@ export function E911AddressForm({
         />
         <Field
           label="Last name"
+          maxLength={49}
           autoComplete="family-name"
           value={lastName}
           onChange={(e) => setLastName(e.target.value)}
@@ -133,6 +139,7 @@ export function E911AddressForm({
 
       <Field
         label="Email"
+        maxLength={254}
         type="email"
         autoComplete="email"
         value={address.email}
@@ -143,12 +150,14 @@ export function E911AddressForm({
       <div style={{ ...pair, gridTemplateColumns: "1fr 2fr" }}>
         <Field
           label="Street number"
+          maxLength={20}
           value={address.street_number}
           onChange={(e) => update("street_number", e.target.value)}
           required
         />
         <Field
           label="Street name"
+          maxLength={100}
           value={address.street_name}
           onChange={(e) => update("street_name", e.target.value)}
           required
@@ -157,6 +166,7 @@ export function E911AddressForm({
 
       <Field
         label="Apartment, suite or unit"
+        maxLength={20}
         value={address.address_number}
         onChange={(e) => update("address_number", e.target.value)}
         help="Leave blank if there isn't one."
@@ -164,6 +174,7 @@ export function E911AddressForm({
 
       <Field
         label="City"
+        maxLength={60}
         autoComplete="address-level2"
         value={address.city}
         onChange={(e) => update("city", e.target.value)}
@@ -185,6 +196,7 @@ export function E911AddressForm({
           mono
           inputMode="numeric"
           autoComplete="postal-code"
+          maxLength={10}
           value={address.zip_code}
           onChange={(e) => update("zip_code", e.target.value)}
           required

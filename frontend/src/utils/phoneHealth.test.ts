@@ -57,12 +57,60 @@ describe("phoneHealth", () => {
     expect(needsAttention(health)).toBe(false);
   });
 
-  it("does not let a warning that says calls work hide that nothing is known", () => {
-    expect(kind({ connected: null, missingEmergencyContact: true })).toBe(
-      "unknown",
+  it.each([
+    ["the adapter's state is not known", { connected: null }],
+    ["the route for calls is not known", { callsUnreachable: null }],
+  ] as const)(
+    "still raises what is known from the rules and the balance when %s",
+    (_label, unknown) => {
+      const contact = phoneHealth({
+        ...OK,
+        ...unknown,
+        missingEmergencyContact: true,
+      });
+      expect(contact.kind).toBe("no_emergency_contact");
+      expect(contact.action).toEqual({
+        label: "Add an emergency contact",
+        to: "/controls",
+      });
+      // The header pill stays up.
+      expect(needsAttention(contact)).toBe(true);
+
+      const low = phoneHealth({ ...OK, ...unknown, balance: "2.00" });
+      expect(low.kind).toBe("balance_low");
+      expect(needsAttention(low)).toBe(true);
+
+      const flagged = phoneHealth({ ...OK, ...unknown, balanceIsLow: true });
+      expect(flagged.kind).toBe("balance_low");
+    },
+  );
+
+  it("does not say calls work in a warning when the phone could not be checked, and says it could not", () => {
+    const contact = phoneHealth({
+      ...OK,
+      connected: null,
+      missingEmergencyContact: true,
+    });
+    expect(contact.detail).toBe(
+      "Outside your set hours, no one can reach the phone. We couldn't check the phone itself just now.",
     );
-    expect(kind({ callsUnreachable: null, balance: "2.00" })).toBe("unknown");
-    // What is known to be broken still comes first.
+    const low = phoneHealth({ ...OK, callsUnreachable: null, balance: "2.00" });
+    expect(low.detail).toBe(
+      "Calls stop when the balance reaches zero. We couldn't check the phone itself just now.",
+    );
+    for (const health of [contact, low]) {
+      expect(health.detail).not.toMatch(/calls work/i);
+    }
+    // With the phone checked, the warnings keep saying what still works.
+    expect(
+      phoneHealth({ ...OK, missingEmergencyContact: true }).detail,
+    ).toMatch(/^Calls work during your set hours\./);
+    expect(phoneHealth({ ...OK, balance: "2.00" }).detail).toMatch(
+      /^Calls work for now\./,
+    );
+  });
+
+  it("puts what is known to be broken ahead of what is not known", () => {
     expect(kind({ connected: null, balance: "0.00" })).toBe("balance_empty");
     expect(kind({ connected: false, callsUnreachable: null })).toBe(
       "not_connected",

@@ -1,4 +1,5 @@
-import { Fragment } from "react";
+import { Fragment, useEffect } from "react";
+import { useSearchParams } from "react-router-dom";
 import { SetupPrompt } from "../components/SetupPrompt";
 import { Page } from "../components/shell/AppShell";
 import { Button } from "../components/ui/Button";
@@ -25,6 +26,23 @@ export function Controls() {
     isNotConfigured,
     refetch,
   } = useParentalControls(did);
+
+  // "?add=" (from a call's "Add to who can call") opens the add form in the
+  // list below. A phone whose controls were never turned on has no list, so
+  // drop it rather than let it open the form at some later time.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const hasStrayAdd = isNotConfigured && searchParams.has("add");
+  useEffect(() => {
+    if (!hasStrayAdd) return;
+    setSearchParams(
+      (params) => {
+        const next = new URLSearchParams(params);
+        next.delete("add");
+        return next;
+      },
+      { replace: true },
+    );
+  }, [hasStrayAdd, setSearchParams]);
 
   if (hasPhone === false) {
     return (

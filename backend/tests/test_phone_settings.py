@@ -397,6 +397,7 @@ ADDRESS = E911Address(
     state="CO",
     zip_code="80202",
     country="US",
+    email="pat@example.com",
 )
 
 
@@ -414,7 +415,6 @@ async def test_repository_reads_the_address_on_file():
             info=[
                 VoipMsE911Info(
                     did=DID,
-                    email="sam@example.com",
                     language="EN",
                     **ADDRESS.model_dump(),
                 )
@@ -430,10 +430,27 @@ async def test_repository_reads_no_address_as_none():
     client.e911_info = AsyncMock(side_effect=VoipMsError("e911_disable"))
     assert await repo.fetch_e911_address(DID) is None
 
+
+@pytest.mark.asyncio
+async def test_repository_does_not_read_an_empty_success_as_no_address():
+    repo, client = _provider_repo()
     client.e911_info = AsyncMock(
         return_value=VoipMsE911InfoResponse(status="success", info=[])
     )
-    assert await repo.fetch_e911_address(DID) is None
+    with pytest.raises(ProviderLookupError):
+        await repo.fetch_e911_address(DID)
+
+
+@pytest.mark.asyncio
+async def test_e911_read_that_fails_leaves_the_record_alone(session):
+    _wizard_phone(session, e911_configured=True)
+    repo, client = _provider_repo()
+    client.e911_info = AsyncMock(
+        return_value=VoipMsE911InfoResponse(status="success", info=[])
+    )
+    with pytest.raises(ProviderLookupError):
+        await E911Service(session, TEST_ACCOUNT_ID, repo).get(DID)
+    assert _only(session).e911_configured is True
 
 
 @pytest.mark.asyncio
@@ -548,8 +565,7 @@ async def test_changing_an_address_updates_instead_of_provisioning(session):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "failure",
-    [E911NotActivatableError(), ProviderLookupError("upstream", "e911Validate")],
+    "failure", [E911NotActivatableError(), E911AddressRejectedError()]
 )
 async def test_a_refused_address_changes_nothing(session, failure):
     _wizard_phone(session, e911_configured=True)
@@ -565,10 +581,19 @@ async def test_a_refused_address_changes_nothing(session, failure):
 
 
 @pytest.mark.asyncio
-async def test_an_unreachable_provider_is_not_blamed_on_the_address(session):
+@pytest.mark.parametrize(
+    "failure",
+    [
+        ProviderLookupError("timeout"),
+        ProviderLookupError("unreachable"),
+        # The provider answered, but not about the address.
+        ProviderLookupError("upstream", "e911Validate: invalid_did"),
+    ],
+)
+async def test_a_provider_failure_is_not_blamed_on_the_address(session, failure):
     _wizard_phone(session, e911_configured=True)
     service, provider = _editing_service(session, on_file=ADDRESS)
-    provider.validate_e911 = AsyncMock(side_effect=ProviderLookupError("timeout"))
+    provider.validate_e911 = AsyncMock(side_effect=failure)
 
     with pytest.raises(ProviderLookupError):
         await service.set(DID, NEW_ADDRESS)
@@ -618,5 +643,379 @@ def test_changing_a_911_address_needs_the_csrf_header(client, session):
 
 def test_an_empty_unit_is_not_sent_to_the_provider():
     assert "address_number" not in NEW_ADDRESS.provider_params()
+    # Replacing an address: sent blank, so a unit on file is cleared.
+    assert NEW_ADDRESS.provider_params(replacing=True)["address_number"] == ""
     with_unit = NEW_ADDRESS.model_copy(update={"address_number": "2B"})
     assert with_unit.provider_params()["address_number"] == "2B"
+
+
+@pytest.mark.asyncio
+async def test_replacing_an_address_clears_a_unit_no_longer_given(session):
+    _wizard_phone(session, e911_configured=True)
+    service, provider = _editing_service(session, on_file=ADDRESS)
+
+    await service.set(DID, NEW_ADDRESS)
+
+    assert provider.update_e911.await_args.kwargs["address_number"] == ""
+    # The check is made on the address as a first one would be sent.
+    assert "address_number" not in provider.validate_e911.await_args.kwargs
+
+
+@pytest.mark.asyncio
+async def test_a_first_address_without_a_unit_sends_none(session):
+    _adopted_phone(session)
+    service, provider = _editing_service(session, on_file=None)
+
+    await service.set(DID, NEW_ADDRESS)
+
+    assert "address_number" not in provider.provision_e911.await_args.kwargs
+
+
+# --- 911 address: which provider answers are a refusal ---
+
+from app.clients.voipms import (  # noqa: E402
+    IndeterminateReason,
+    VoipMsIndeterminateError,
+)
+from app.models.wizard import (  # noqa: E402
+    E911SaveUnconfirmedError,
+    InvalidCredentialsError,
+    IpNotWhitelistedError,
+)
+from app.repositories.protocols import E911WriteUnconfirmedError  # noqa: E402
+from tests.provider_fakes import patch_get_provider  # noqa: E402
+from tests.voipms_world import FakeVoipMs, VoipMsWorld  # noqa: E402
+
+
+def _indeterminate(reason: IndeterminateReason) -> VoipMsIndeterminateError:
+    return VoipMsIndeterminateError(reason, "indeterminate", "")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status",
+    [
+        "no_provision",
+        "invalid_e911",
+        "invalid_address",
+        "invalid_street_name",
+        "invalid_city",
+        "invalid_state",
+        "invalid_zip_code",
+        "invalid_country",
+        "missing_full_name",
+    ],
+)
+async def test_repository_reports_an_address_the_provider_refused(status):
+    repo, client = _provider_repo()
+    client.e911_validate = AsyncMock(side_effect=VoipMsError(status))
+    with pytest.raises(E911AddressRejectedError):
+        await repo.validate_e911(did=DID, **NEW_ADDRESS.provider_params())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure",
+    [
+        VoipMsError("invalid_did"),
+        VoipMsError("api_limit_exceeded"),
+        VoipMsError("method_maintenance"),
+        VoipMsError("provider_outofservice"),
+        VoipMsError("e911_disabled"),
+        _indeterminate(IndeterminateReason.SERVER_ERROR),
+        _indeterminate(IndeterminateReason.EMPTY_BODY),
+        _indeterminate(IndeterminateReason.INVALID_BODY),
+        _indeterminate(IndeterminateReason.TIMEOUT),
+    ],
+)
+async def test_repository_does_not_call_a_provider_failure_a_refusal(failure):
+    repo, client = _provider_repo()
+    client.e911_validate = AsyncMock(side_effect=failure)
+    with pytest.raises(ProviderLookupError):
+        await repo.validate_e911(did=DID, **NEW_ADDRESS.provider_params())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["provision_e911", "update_e911"])
+async def test_repository_reports_a_write_with_an_unknown_outcome(method):
+    repo, client = _provider_repo()
+    failure = _indeterminate(IndeterminateReason.TIMEOUT)
+    client.e911_provision = AsyncMock(side_effect=failure)
+    client.e911_update = AsyncMock(side_effect=failure)
+    with pytest.raises(E911WriteUnconfirmedError):
+        await getattr(repo, method)(did=DID, **NEW_ADDRESS.provider_params())
+
+
+@pytest.mark.asyncio
+async def test_repository_reports_a_write_the_provider_turned_down():
+    repo, client = _provider_repo()
+    client.e911_update = AsyncMock(side_effect=VoipMsError("invalid_did"))
+    with pytest.raises(ProviderLookupError):
+        await repo.update_e911(did=DID, **NEW_ADDRESS.provider_params())
+
+
+# --- 911 address: a save that worked is never reported as failed ---
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure",
+    [ProviderLookupError("timeout"), InvalidCredentialsError()],
+)
+async def test_a_save_whose_read_back_fails_is_still_a_success(session, failure):
+    _adopted_phone(session)  # nothing recorded locally yet
+    service, provider = _editing_service(session, on_file=None)
+    # No address before the write; the read after it fails.
+    provider.fetch_e911_address = AsyncMock(side_effect=[None, failure])
+
+    status = await service.set(DID, NEW_ADDRESS.model_copy(update={"state": "CO"}))
+
+    provider.provision_e911.assert_awaited_once()
+    assert status.configured is True
+    assert status.address is not None
+    assert (status.address.street_number, status.address.street_name) == (
+        "200",
+        "Sample Ave",
+    )
+    assert status.address.email == "sam@example.com"
+    assert _only(session).e911_configured is True
+
+
+@pytest.mark.asyncio
+async def test_a_save_returns_what_the_provider_holds_when_it_can_be_read(session):
+    _adopted_phone(session)
+    service, _ = _editing_service(session, on_file=None)
+    status = await service.set(DID, NEW_ADDRESS)
+    assert status.address == ADDRESS  # the fake's read-back, not the request
+
+
+@pytest.mark.asyncio
+async def test_a_failed_read_before_the_write_writes_nothing(session):
+    _wizard_phone(session, e911_configured=True)
+    service, provider = _editing_service(session, on_file=ADDRESS)
+    provider.fetch_e911_address = AsyncMock(
+        side_effect=ProviderLookupError("upstream", "e911Info")
+    )
+
+    with pytest.raises(ProviderLookupError):
+        await service.set(DID, NEW_ADDRESS)
+
+    provider.update_e911.assert_not_awaited()
+    provider.provision_e911.assert_not_awaited()
+    assert _only(session).e911_configured is True
+
+
+@pytest.mark.asyncio
+async def test_a_write_with_an_unknown_outcome_is_its_own_error(session):
+    _adopted_phone(session)
+    service, provider = _editing_service(session, on_file=None)
+    provider.provision_e911 = AsyncMock(side_effect=E911WriteUnconfirmedError())
+
+    with pytest.raises(E911SaveUnconfirmedError):
+        await service.set(DID, NEW_ADDRESS)
+    # Not known to be saved, so not recorded as saved.
+    assert _only(session).e911_configured is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure", [InvalidCredentialsError(), IpNotWhitelistedError()]
+)
+async def test_a_credential_failure_on_the_write_is_a_failed_save(session, failure):
+    _wizard_phone(session, e911_configured=True)
+    service, provider = _editing_service(session, on_file=ADDRESS)
+    provider.update_e911 = AsyncMock(side_effect=failure)
+    with pytest.raises(E911ProvisioningError):
+        await service.set(DID, NEW_ADDRESS)
+
+
+# --- 911 address: the endpoints, over the real service and repository ---
+
+E911_URL = f"/api/v1/phones/{DID}/e911"
+GENERIC_502 = "Unable to reach phone service. Please try again later."
+
+
+def _fake_client(**on_file: str) -> FakeVoipMs:
+    world = VoipMsWorld()
+    if on_file:
+        world.e911[DID] = on_file
+    return FakeVoipMs(world)
+
+
+def _put(client: TestClient, provider_client: object, body: dict | None = None):
+    with patch_get_provider("app.routers.phones.get_provider", provider_client):
+        return client.put(
+            E911_URL,
+            json=body or NEW_ADDRESS.model_dump(),
+            headers=CSRF_HEADERS,
+        )
+
+
+def _get(client: TestClient, provider_client: object):
+    with patch_get_provider("app.routers.phones.get_provider", provider_client):
+        return client.get(E911_URL)
+
+
+def test_get_e911_returns_the_address_and_is_never_cached(client, session):
+    _adopted_phone(session)
+    resp = _get(client, _fake_client(**ADDRESS.model_dump()))
+    assert resp.status_code == 200
+    assert resp.headers["cache-control"] == "no-store"
+    body = resp.json()
+    assert body["configured"] is True
+    assert body["address"]["street_name"] == "Example St"
+    # The contact email on file comes back, so a change can keep it.
+    assert body["address"]["email"] == "pat@example.com"
+
+
+def test_get_e911_with_no_address_on_file(client, session):
+    _adopted_phone(session)
+    resp = _get(client, _fake_client())
+    assert resp.status_code == 200
+    assert resp.json() == {"configured": False, "address": None}
+
+
+def test_put_e911_saves_and_is_never_cached(client, session):
+    _adopted_phone(session)
+    fake = _fake_client()
+    resp = _put(client, fake)
+    assert resp.status_code == 200
+    assert resp.headers["cache-control"] == "no-store"
+    assert resp.json()["configured"] is True
+    assert resp.json()["address"]["street_name"] == "Sample Ave"
+    assert [m for m, _ in fake.world.calls] == [
+        "e911Validate",
+        "e911Info",
+        "e911Provision",
+        "e911Info",
+    ]
+    assert _only(session).e911_configured is True
+
+
+def test_put_e911_replacing_an_address_clears_its_unit(client, session):
+    _wizard_phone(session, e911_configured=True)
+    fake = _fake_client(**ADDRESS.model_dump())
+    resp = _put(client, fake)
+    assert resp.status_code == 200
+    assert resp.json()["address"]["address_number"] == ""
+    assert fake.world.e911[DID]["address_number"] == ""
+
+
+def test_put_e911_refused_address_is_a_422(client, session):
+    _wizard_phone(session, e911_configured=True)
+    fake = _fake_client(**ADDRESS.model_dump())
+    fake.e911_validate = AsyncMock(side_effect=VoipMsError("invalid_zip_code"))
+    resp = _put(client, fake)
+    assert resp.status_code == 422
+    assert "wasn't accepted" in resp.json()["detail"]
+    assert fake.world.e911[DID]["street_name"] == "Example St"
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        VoipMsError("invalid_did"),
+        VoipMsError("api_limit_exceeded"),
+        _indeterminate(IndeterminateReason.SERVER_ERROR),
+        _indeterminate(IndeterminateReason.EMPTY_BODY),
+        VoipMsError("invalid_credentials", "Username or password is incorrect"),
+        VoipMsError("ip_not_enabled", "This IP is not enabled for API use"),
+    ],
+)
+def test_put_e911_provider_failure_is_a_generic_502(client, session, failure):
+    _wizard_phone(session, e911_configured=True)
+    fake = _fake_client(**ADDRESS.model_dump())
+    fake.e911_validate = AsyncMock(side_effect=failure)
+    resp = _put(client, fake)
+    assert resp.status_code == 502
+    assert resp.json() == {"detail": GENERIC_502}
+    assert fake.world.e911[DID]["street_name"] == "Example St"
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        VoipMsError("invalid_did"),
+        _indeterminate(IndeterminateReason.TIMEOUT),
+        VoipMsError("invalid_credentials", "Username or password is incorrect"),
+        VoipMsError("ip_not_enabled", "This IP is not enabled for API use"),
+    ],
+)
+def test_get_e911_provider_failure_is_a_generic_502(client, session, failure):
+    _wizard_phone(session, e911_configured=True)
+    fake = _fake_client()
+    fake.e911_info = AsyncMock(side_effect=failure)
+    resp = _get(client, fake)
+    assert resp.status_code == 502
+    assert resp.json() == {"detail": GENERIC_502}
+    assert _only(session).e911_configured is True
+
+
+def test_put_e911_failed_read_before_the_write_is_a_502(client, session):
+    _wizard_phone(session, e911_configured=True)
+    fake = _fake_client(**ADDRESS.model_dump())
+    fake.e911_info = AsyncMock(side_effect=VoipMsError("api_limit_exceeded"))
+    resp = _put(client, fake)
+    assert resp.status_code == 502
+    assert "e911Update" not in [m for m, _ in fake.world.calls]
+
+
+def test_put_e911_turned_down_write_is_a_502_that_says_so(client, session):
+    _wizard_phone(session, e911_configured=True)
+    fake = _fake_client(**ADDRESS.model_dump())
+    fake.e911_update = AsyncMock(side_effect=VoipMsError("invalid_did"))
+    resp = _put(client, fake)
+    assert resp.status_code == 502
+    assert "couldn't be saved" in resp.json()["detail"]
+
+
+def test_put_e911_write_with_an_unknown_outcome_is_a_504(client, session):
+    _wizard_phone(session, e911_configured=True)
+    fake = _fake_client(**ADDRESS.model_dump())
+    fake.e911_update = AsyncMock(
+        side_effect=_indeterminate(IndeterminateReason.TIMEOUT)
+    )
+    resp = _put(client, fake)
+    assert resp.status_code == 504
+    assert "couldn't confirm" in resp.json()["detail"]
+
+
+def test_put_e911_is_a_200_when_only_the_read_back_fails(client, session):
+    _adopted_phone(session)
+    fake = _fake_client()
+    fake.e911_info = AsyncMock(
+        side_effect=[
+            VoipMsError("e911_disable"),  # before the write: none on file
+            _indeterminate(IndeterminateReason.TIMEOUT),  # the read-back
+        ]
+    )
+    resp = _put(client, fake)
+    assert resp.status_code == 200
+    assert resp.json()["configured"] is True
+    assert resp.json()["address"]["street_name"] == "Sample Ave"
+    assert _only(session).e911_configured is True
+    assert DID in fake.world.e911
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"state": "Colorado"},
+        {"state": "C1"},
+        {"country": "USA"},
+        {"zip_code": "8020A"},
+        {"zip_code": ""},
+        {"email": "not-an-email"},
+        {"full_name": ""},
+        {"street_name": "x" * 101},
+        {"address_number": "x" * 21},
+    ],
+)
+def test_e911_request_refuses_values_out_of_bounds(change):
+    with pytest.raises(ValidationError):
+        ConfigureE911Request.model_validate({**NEW_ADDRESS.model_dump(), **change})
+
+
+def test_e911_request_accepts_a_zip_plus_four():
+    body = {**NEW_ADDRESS.model_dump(), "zip_code": "80203-1234"}
+    assert ConfigureE911Request.model_validate(body).zip_code == "80203-1234"

@@ -42,8 +42,21 @@ function ringLine(
   };
 }
 
-function RecentCalls({ did, timezone }: { did: string; timezone?: string }) {
-  const { data, isLoading, isError } = useCallLog({ did });
+function RecentCalls({
+  did,
+  timezone,
+  ready,
+}: {
+  did: string;
+  timezone?: string;
+  /** The phone's timezone is known (or known to be unset). */
+  ready: boolean;
+}) {
+  // The zone makes "the last week" days where the phone is. Waiting for it
+  // keeps this to one request.
+  const log = useCallLog({ did, timezone }, ready);
+  const { data, isError } = log;
+  const isLoading = log.isLoading || !ready;
   const calls = data?.calls.slice(0, RECENT_CALLS) ?? [];
   return (
     <section className="fa-stack fa-home-calls">
@@ -188,7 +201,11 @@ export function Home() {
               <span>{line.text}</span>
             </p>
           </Card>
-          <RecentCalls did={phone.did} timezone={controls?.timezone} />
+          <RecentCalls
+            did={phone.did}
+            timezone={controls?.timezone || undefined}
+            ready={rules !== "loading"}
+          />
           <section className="fa-stack fa-home-rules">
             <SectionLabel>Your rules</SectionLabel>
             {rules === "failed" ? (

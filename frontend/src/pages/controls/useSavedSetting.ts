@@ -5,7 +5,7 @@ export type SaveState = "idle" | "saving" | "saved" | "failed";
 /** A save function shaped like a mutation hook's `mutate`. */
 export type Save<T> = (
   value: T,
-  options: { onSuccess: () => void; onError: () => void },
+  options: { onSuccess: () => void; onError: (error?: unknown) => void },
 ) => void;
 
 interface Chosen<T> {
@@ -30,8 +30,13 @@ interface Chosen<T> {
  *   change made elsewhere shows up when it is refetched.
  *
  * `write(value, delayMs)` can hold a value back for a moment (a slider being
- * dragged); a later `write` replaces it. Whatever has not been sent when the
- * screen is left is sent then.
+ * dragged); a later `write` replaces it, and whatever was waiting behind the
+ * write in flight. Whatever has not been sent when the screen is left is
+ * still sent: at once if nothing is in flight, otherwise when that settles.
+ * For that, `save` must report the result even after the screen has gone
+ * (see `useSettledMutate`).
+ *
+ * `error` is what the failed save of the latest choice was rejected with.
  */
 export function useLatestWrite<T>(
   saved: T,
@@ -40,6 +45,7 @@ export function useLatestWrite<T>(
 ) {
   const [chosen, setChosen] = useState<Chosen<T> | null>(null);
   const [state, setState] = useState<SaveState>("idle");
+  const [error, setError] = useState<unknown>(null);
 
   // The server has moved on from what it held when the save settled (or
   // caught up with it): follow the server again.
@@ -67,7 +73,7 @@ export function useLatestWrite<T>(
   // this ref.
   const next = useRef<(value: T) => void>(() => {});
   const start = useCallback((value: T) => {
-    function settle(ok: boolean) {
+    function settle(ok: boolean, failure?: unknown) {
       const queued = flight.current?.queued ?? null;
       flight.current = null;
       if (queued && !(ok && latest.current.same(queued.value, value))) {
@@ -81,13 +87,14 @@ export function useLatestWrite<T>(
         setState("saved");
       } else {
         setChosen(null);
+        setError(failure ?? null);
         setState("failed");
       }
     }
     flight.current = { queued: null };
     latest.current.save(value, {
       onSuccess: () => settle(true),
-      onError: () => settle(false),
+      onError: (failure) => settle(false, failure),
     });
   }, []);
 
@@ -109,6 +116,8 @@ export function useLatestWrite<T>(
       setState("saving");
       if (held.current) clearTimeout(held.current.timer);
       held.current = null;
+      // This choice replaces whatever was waiting behind the write in flight.
+      if (flight.current) flight.current.queued = null;
       if (delayMs <= 0) {
         submit(next);
         return;
@@ -124,24 +133,21 @@ export function useLatestWrite<T>(
     [submit],
   );
 
-  // Leaving the screen still sends the last choice.
+  // Leaving the screen still sends the last choice, but never alongside a
+  // write that is still in flight: it waits its turn behind that one.
   useEffect(
     () => () => {
-      if (held.current) clearTimeout(held.current.timer);
-      const unsent = held.current ?? flight.current?.queued ?? null;
+      if (!held.current) return;
+      clearTimeout(held.current.timer);
+      const unsent = { value: held.current.value };
       held.current = null;
-      if (flight.current) flight.current.queued = null;
-      if (unsent) {
-        latest.current.save(unsent.value, {
-          onSuccess: () => {},
-          onError: () => {},
-        });
-      }
+      if (flight.current) flight.current.queued = unsent;
+      else next.current(unsent.value);
     },
     [],
   );
 
-  return { value: chosen ? chosen.value : saved, state, write };
+  return { value: chosen ? chosen.value : saved, state, error, write };
 }
 
 /**

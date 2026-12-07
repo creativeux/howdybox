@@ -95,7 +95,34 @@ describe("useCallLog", () => {
     expect(url).toContain("disposition=missed");
   });
 
-  it("does not send a timezone param (dates are absolute UTC)", async () => {
+  it("sends the phone's timezone, so the dates are days where the phone is", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve(mockResponse),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result, rerender } = renderHook(
+      ({ timezone }) =>
+        useCallLog({ dateFrom: "2026-03-01", dateTo: "2026-03-04", timezone }),
+      { wrapper, initialProps: { timezone: "America/Denver" } },
+    );
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    const url = new URL(fetchMock.mock.calls[0][0] as string, "http://x");
+    expect(url.searchParams.get("timezone")).toBe("America/Denver");
+    expect(url.searchParams.get("date_from")).toBe("2026-03-01");
+    expect(url.searchParams.get("date_to")).toBe("2026-03-04");
+
+    // Another zone is another answer: it is asked for, not read from cache.
+    rerender({ timezone: "Pacific/Honolulu" });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(fetchMock.mock.calls[1][0] as string).toContain(
+      "timezone=Pacific%2FHonolulu",
+    );
+  });
+
+  it("sends no timezone when none is given", async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: () => Promise.resolve(mockResponse),

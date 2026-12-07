@@ -87,10 +87,84 @@ class TestGetCallLog:
             ]
         )
         resp = await CDRService(repo).get_call_log(
-            date_from="d", date_to="d", reason_filter=CallReason.NOT_ON_LIST
+            date_from="d",
+            date_to="d",
+            did="3035550101",
+            reason_filter=CallReason.NOT_ON_LIST,
+            caller_list_enforced=True,
         )
         assert [c.id for c in resp.calls] == ["n"]
         assert resp.stats.total_calls == 3
+
+    @staticmethod
+    def _straight_to_voicemail() -> FakeCdrRepository:
+        return FakeCdrRepository(
+            [
+                _call(
+                    id="stranger",
+                    phone_number="7205550199",
+                    disposition=CallDisposition.MISSED,
+                    sent_to_voicemail=True,
+                    reason=CallReason.NOT_ON_LIST,
+                ),
+                _call(
+                    id="grandma",
+                    phone_number="3035550123",
+                    disposition=CallDisposition.MISSED,
+                    sent_to_voicemail=True,
+                    reason=CallReason.NOT_ON_LIST,
+                ),
+            ]
+        )
+
+    @pytest.mark.asyncio
+    async def test_not_on_list_is_kept_only_for_callers_off_an_enforced_list(self):
+        resp = await CDRService(self._straight_to_voicemail()).get_call_log(
+            date_from="d",
+            date_to="d",
+            did="3035550101",
+            contact_names={"3035550123": "Grandma"},
+            caller_list_enforced=True,
+        )
+        by_id = {c.id: c for c in resp.calls}
+        assert by_id["stranger"].reason == CallReason.NOT_ON_LIST
+        # A listed caller who still reached voicemail was not kept out by
+        # the list (her filter may be missing at the provider): no reason.
+        assert by_id["grandma"].reason is None
+        assert by_id["grandma"].sent_to_voicemail is True
+
+    @pytest.mark.asyncio
+    async def test_not_on_list_is_dropped_when_the_list_is_not_enforced(self):
+        resp = await CDRService(self._straight_to_voicemail()).get_call_log(
+            date_from="d",
+            date_to="d",
+            did="3035550101",
+            contact_names={"3035550123": "Grandma"},
+            reason_filter=CallReason.NOT_ON_LIST,
+        )
+        # Cleared before the reason filter, so nothing matches it.
+        assert resp.calls == []
+
+        everything = await CDRService(self._straight_to_voicemail()).get_call_log(
+            date_from="d", date_to="d", did="3035550101"
+        )
+        assert [c.reason for c in everything.calls] == [None, None]
+        assert all(c.sent_to_voicemail for c in everything.calls)
+
+    @pytest.mark.asyncio
+    async def test_not_on_list_is_never_given_without_a_phone(self):
+        resp = await CDRService(self._straight_to_voicemail()).get_call_log(
+            date_from="d", date_to="d", caller_list_enforced=True
+        )
+        assert [c.reason for c in resp.calls] == [None, None]
+
+    @pytest.mark.asyncio
+    async def test_other_reasons_do_not_depend_on_the_list(self):
+        repo = FakeCdrRepository(
+            [_call(disposition=CallDisposition.MISSED, reason=CallReason.AFTER_HOURS)]
+        )
+        resp = await CDRService(repo).get_call_log(date_from="d", date_to="d")
+        assert resp.calls[0].reason == CallReason.AFTER_HOURS
 
     @pytest.mark.asyncio
     async def test_disposition_filter_applies_to_calls_not_stats(self):

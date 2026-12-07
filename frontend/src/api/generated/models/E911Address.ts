@@ -19,4 +19,5 @@ export interface E911Address {
   state: string;
   zip_code: string;
   country?: string;
+  email?: string;
 }

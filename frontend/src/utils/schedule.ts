@@ -82,6 +82,33 @@ export function clockIn(
   };
 }
 
+/** The clock the phone's carrier applies ring hours on (US Eastern). */
+const CARRIER_ZONE = "America/New_York";
+const DAY_MINUTES = 24 * 60;
+
+/**
+ * The latest time ring hours can end in a timezone and still be saved, in
+ * minutes after midnight. The server turns down hours that reach midnight on
+ * the carrier's clock (`_tc_hours` in backend/app/services/
+ * parental_controls.py), so west of US Eastern the day ends early: 8:45 PM
+ * Pacific, for one. This is only that one bound, for choosing starting hours
+ * the server will accept; the server remains the judge of any hours.
+ */
+export function latestRingEnd(
+  timezone: string | undefined,
+  now: Date = new Date(),
+  step = 15,
+): number {
+  const local = clockIn(timezone, now).minutes;
+  const carrier = clockIn(CARRIER_ZONE, now).minutes;
+  // How far the carrier's clock is ahead, between -12 and +12 hours.
+  const ahead =
+    ((((carrier - local) % DAY_MINUTES) + DAY_MINUTES + DAY_MINUTES / 2) %
+      DAY_MINUTES) -
+    DAY_MINUTES / 2;
+  return DAY_MINUTES - step - Math.max(0, ahead);
+}
+
 interface Hours {
   start: number;
   end: number;

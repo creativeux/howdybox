@@ -71,6 +71,8 @@ export interface PhoneHealthInputs {
 }
 
 const HELP = "/settings/help";
+/** Added to a known warning when the phone itself could not be checked. */
+const UNCHECKED = "We couldn't check the phone itself just now.";
 
 export function phoneHealth(inputs: PhoneHealthInputs): PhoneHealth {
   if (!inputs.serverReachable) {
@@ -131,28 +133,22 @@ export function phoneHealth(inputs: PhoneHealthInputs): PhoneHealth {
     };
   }
   // "Ready" needs evidence: the adapter seen connected, a route for calls
-  // seen, and the hours known. The lines below all say calls work, so none
-  // of them may be reached on a guess.
-  if (
-    inputs.connected !== true ||
-    inputs.callsUnreachable !== false ||
-    inputs.ring.kind === "unknown"
-  ) {
-    return {
-      kind: "unknown",
-      tone: "info",
-      title: "We couldn't check your phone just now.",
-      detail: "That doesn't mean anything is wrong with the phone.",
-      action: { label: "Try again" },
-    };
-  }
+  // seen, and the hours known. Nothing below may say calls work on a guess.
+  const checked =
+    inputs.connected === true &&
+    inputs.callsUnreachable === false &&
+    inputs.ring.kind !== "unknown";
+  // These two come from the rules and the balance, which are known even when
+  // the phone itself could not be checked, so they are not hidden by that.
+  // They then say so, and leave out the claim that calls work.
   if (inputs.missingEmergencyContact) {
     return {
       kind: "no_emergency_contact",
       tone: "warning",
       title: "No one is set to always ring through.",
-      detail:
-        "Calls work during your set hours. Outside them, no one can reach the phone.",
+      detail: checked
+        ? "Calls work during your set hours. Outside them, no one can reach the phone."
+        : `Outside your set hours, no one can reach the phone. ${UNCHECKED}`,
       action: { label: "Add an emergency contact", to: "/controls" },
     };
   }
@@ -161,8 +157,19 @@ export function phoneHealth(inputs: PhoneHealthInputs): PhoneHealth {
       kind: "balance_low",
       tone: "warning",
       title: "Your phone carrier balance is running low.",
-      detail: "Calls work for now. They stop when the balance reaches zero.",
+      detail: checked
+        ? "Calls work for now. They stop when the balance reaches zero."
+        : `Calls stop when the balance reaches zero. ${UNCHECKED}`,
       action: { label: "Open Phone service", to: "/settings/service" },
+    };
+  }
+  if (!checked) {
+    return {
+      kind: "unknown",
+      tone: "info",
+      title: "We couldn't check your phone just now.",
+      detail: "That doesn't mean anything is wrong with the phone.",
+      action: { label: "Try again" },
     };
   }
   if (inputs.ring.kind === "quiet") {

@@ -6,9 +6,13 @@ import type {
   ScheduleInput,
   ScheduleResponse,
 } from "../../types/parental-controls";
+import { ApiError } from "../../api/client";
 import { WhenItRings } from "./WhenItRings";
 
-type Options = { onSuccess?: () => void; onError?: () => void };
+type Options = {
+  onSuccess?: () => void;
+  onError?: (error?: unknown) => void;
+};
 type Request =
   | { kind: "put"; schedules: ScheduleInput[]; options: Options }
   | { kind: "delete"; options: Options };
@@ -16,7 +20,8 @@ type Request =
 const h = vi.hoisted(() => ({ requests: [] as unknown[] }));
 const requests = () => h.requests as Request[];
 
-vi.mock("../../hooks/usePhoneSchedule", () => ({
+vi.mock("../../hooks/usePhoneSchedule", async (original) => ({
+  ...(await original<typeof import("../../hooks/usePhoneSchedule")>()),
   useSetSchedules: () => ({
     setSchedules: (schedules: ScheduleInput[], options: Options) =>
       h.requests.push({ kind: "put", schedules, options }),
@@ -32,8 +37,14 @@ vi.mock("../../hooks/useAllowedContacts", () => ({
 
 const succeed = (index: number) =>
   act(() => requests()[index].options.onSuccess?.());
-const fail = (index: number) =>
-  act(() => requests()[index].options.onError?.());
+const fail = (index: number, error?: unknown) =>
+  act(() => requests()[index].options.onError?.(error));
+/** What the server answers when the hours reach midnight on its own clock. */
+const tooLate = () =>
+  new ApiError(
+    400,
+    "Active hours that extend close to midnight aren't supported yet for this phone's timezone. Please choose an earlier end time.",
+  );
 
 const SAVED: ScheduleResponse[] = [
   {
@@ -59,13 +70,20 @@ function hours(weekdayStart: string): ScheduleInput[] {
   ];
 }
 
-function ui(did: string, schedules: ScheduleResponse[]) {
+function ui(
+  did: string,
+  schedules: ScheduleResponse[],
+  timezone = "America/Denver",
+) {
   return (
     <MemoryRouter>
-      <WhenItRings did={did} schedules={schedules} timezone="America/Denver" />
+      <WhenItRings did={did} schedules={schedules} timezone={timezone} />
     </MemoryRouter>
   );
 }
+
+const slider = (name: string) => screen.getByRole("slider", { name });
+const weekendEnd = () => slider("Weekends: phone stops ringing");
 
 const weekdayStart = () =>
   screen.getByRole("slider", { name: "Weekdays: phone starts ringing" });
@@ -190,6 +208,24 @@ describe("saving the hours, one request at a time", () => {
   });
 });
 
+describe("leaving the screen in the middle of a save", () => {
+  it("removes the hours only after the save on its way has finished", () => {
+    vi.useFakeTimers();
+    const { unmount } = render(ui("3035550106", SAVED));
+    later();
+    wait(); // the hours are on their way
+    fireEvent.click(hoursSwitch());
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Turn off" }));
+
+    unmount();
+    // Two requests for one phone must not cross.
+    expect(requests().map((r) => r.kind)).toEqual(["put"]);
+
+    succeed(0);
+    expect(requests().map((r) => r.kind)).toEqual(["put", "delete"]);
+  });
+});
+
 describe("turning the hours off and on again", () => {
   it("brings back the last hours after a reload, without asking", async () => {
     const did = "3035550111";
@@ -205,7 +241,7 @@ describe("turning the hours off and on again", () => {
     expect(hoursSwitch()).toHaveAttribute("aria-checked", "false");
     expect(weekdayStart()).toHaveAttribute("aria-valuetext", "9:15 AM");
     expect(
-      screen.getByText(/Turn this on to use the hours above again\./),
+      screen.getByText(/Set the hours above, then turn this on to use them\./),
     ).toBeInTheDocument();
 
     await userEvent.click(hoursSwitch());
@@ -232,18 +268,24 @@ describe("turning the hours off and on again", () => {
 
     render(ui("3035550114", []));
     expect(weekdayStart()).toHaveAttribute("aria-valuetext", "7:00 AM");
-    await userEvent.click(hoursSwitch());
-    expect(dialog()).toHaveTextContent("Start with these hours?");
   });
 
-  it("ignores stored hours it cannot read", async () => {
+  it("ignores stored hours it cannot read", () => {
     window.localStorage.setItem(
       "howdybox:ring-hours:3035550115",
       '{"weekday":{"start":900,"end":60}}',
     );
     render(ui("3035550115", []));
-    await userEvent.click(hoursSwitch());
-    expect(dialog()).toHaveTextContent("Weekdays, 7:00 AM to 8:00 PM.");
+    expect(weekdayStart()).toHaveAttribute("aria-valuetext", "7:00 AM");
+  });
+
+  it("ignores stored hours that end at midnight, which no slider can show", () => {
+    window.localStorage.setItem(
+      "howdybox:ring-hours:3035550116",
+      '{"weekday":{"start":600,"end":1440},"weekend":{"start":600,"end":1440}}',
+    );
+    render(ui("3035550116", []));
+    expect(weekdayStart()).toHaveAttribute("aria-valuetext", "7:00 AM");
   });
 
   describe("when the browser cannot store anything", () => {
@@ -278,11 +320,139 @@ describe("turning the hours off and on again", () => {
       });
     });
 
-    it("asks before applying the starting hours when nothing is remembered", async () => {
+    it("applies only the hours on the sliders when nothing is remembered", async () => {
       render(ui("3035550123", []));
+      expect(weekendEnd()).toHaveAttribute("aria-valuetext", "9:00 PM");
       await userEvent.click(hoursSwitch());
-      expect(requests()).toHaveLength(0);
-      expect(dialog()).toHaveTextContent("Weekends, 8:00 AM to 9:00 PM.");
+      expect(requests()[0]).toMatchObject({
+        kind: "put",
+        schedules: [
+          { schedule_type: "weekday", active_start: "07:00" },
+          { schedule_type: "weekend", active_end: "21:00" },
+        ],
+      });
     });
+  });
+
+  it("finds the hours again after leaving the page when storage can be read but not written", async () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    const did = "3035550124";
+    const first = render(ui(did, SAVED));
+    await turnOff();
+    succeed(0);
+    first.unmount();
+
+    render(ui(did, []));
+    expect(weekdayStart()).toHaveAttribute("aria-valuetext", "9:15 AM");
+  });
+});
+
+describe("choosing hours before turning them on", () => {
+  it("lets the hours be set while they are off, saving nothing until they are turned on", async () => {
+    render(ui("3035550131", []));
+    expect(weekdayStart()).toBeEnabled();
+
+    later(); // 7:15, while off
+    expect(weekdayStart()).toHaveAttribute("aria-valuetext", "7:15 AM");
+    expect(requests()).toHaveLength(0);
+
+    await userEvent.click(hoursSwitch());
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(requests()).toHaveLength(1);
+    expect(requests()[0]).toMatchObject({
+      kind: "put",
+      schedules: [
+        {
+          schedule_type: "weekday",
+          active_start: "07:15",
+          active_end: "20:00",
+        },
+        {
+          schedule_type: "weekend",
+          active_start: "08:00",
+          active_end: "21:00",
+        },
+      ],
+    });
+    succeed(0);
+    expect(hoursSwitch()).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByText("Saved.")).toBeInTheDocument();
+  });
+
+  it("starts with hours the server accepts where the day ends early for the carrier", () => {
+    // 9 PM Pacific is midnight Eastern, which the server turns down.
+    render(ui("3035550132", [], "America/Los_Angeles"));
+    expect(weekendEnd()).toHaveAttribute("aria-valuetext", "8:45 PM");
+    expect(slider("Weekdays: phone stops ringing")).toHaveAttribute(
+      "aria-valuetext",
+      "8:00 PM",
+    );
+  });
+
+  it("starts with hours that fit in Honolulu, where both defaults end too late", () => {
+    render(ui("3035550133", [], "Pacific/Honolulu"));
+    // Honolulu is 5 or 6 hours behind Eastern, depending on the season.
+    expect(["5:45 PM", "6:45 PM"]).toContain(
+      weekendEnd().getAttribute("aria-valuetext"),
+    );
+    expect(weekdayStart()).toHaveAttribute("aria-valuetext", "7:00 AM");
+  });
+
+  it("says why when the server turns the hours down, keeps them on the sliders and leaves the hours off", async () => {
+    render(ui("3035550134", []));
+    later(); // 7:15
+    await userEvent.click(hoursSwitch());
+    fail(0, tooLate());
+
+    expect(hoursSwitch()).toHaveAttribute("aria-checked", "false");
+    expect(weekdayStart()).toHaveAttribute("aria-valuetext", "7:15 AM");
+    expect(weekdayStart()).toBeEnabled();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "These hours end too late for this phone's carrier, so they are still off. Choose an earlier end time, then turn them on.",
+    );
+    expect(screen.getByRole("alert")).not.toHaveTextContent(/try again/i);
+  });
+
+  it("forgets remembered hours the server turns down, so they are not sent again unseen", async () => {
+    const did = "3035550135";
+    const first = render(ui(did, SAVED));
+    await turnOff();
+    succeed(0);
+    first.unmount();
+
+    h.requests = [];
+    const second = render(ui(did, []));
+    await userEvent.click(hoursSwitch());
+    fail(0, tooLate());
+    second.unmount();
+
+    // Next visit: the rejected hours are gone, the starting hours are back.
+    h.requests = [];
+    render(ui(did, []));
+    expect(weekdayStart()).toHaveAttribute("aria-valuetext", "7:00 AM");
+    expect(requests()).toHaveLength(0);
+  });
+
+  it("keeps the general message for a failure that is not about the hours", async () => {
+    render(ui("3035550136", []));
+    await userEvent.click(hoursSwitch());
+    fail(0, new ApiError(502, "Bad gateway"));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /couldn't save that, so it's back to how it was/,
+    );
+  });
+
+  it("says the hours went back when a change to hours that are on is turned down", () => {
+    vi.useFakeTimers();
+    render(ui("3035550137", SAVED));
+    later();
+    wait();
+    fail(0, tooLate());
+    expect(weekdayStart()).toHaveAttribute("aria-valuetext", "9:15 AM");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Those hours end too late for this phone's carrier, so they're back to how they were. Choose an earlier end time.",
+    );
   });
 });

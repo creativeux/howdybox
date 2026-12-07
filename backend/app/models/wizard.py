@@ -2,7 +2,7 @@ import uuid
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, EmailStr, field_validator
 from pydantic import Field as PydanticField
 from sqlalchemy import JSON, Column
 from sqlmodel import Field, SQLModel
@@ -154,25 +154,34 @@ class CreateSubAccountRequest(BaseModel):
 
 
 class ConfigureE911Request(BaseModel):
-    full_name: str
-    street_number: str
-    street_name: str
-    city: str
-    state: str
-    zip_code: str
-    email: str
-    address_type: str
+    full_name: str = PydanticField(min_length=1, max_length=100)
+    street_number: str = PydanticField(min_length=1, max_length=20)
+    street_name: str = PydanticField(min_length=1, max_length=100)
+    city: str = PydanticField(min_length=1, max_length=60)
+    state: str = PydanticField(pattern=r"^[A-Za-z]{2}$")
+    zip_code: str = PydanticField(pattern=r"^[0-9][0-9-]{2,9}$")
+    email: EmailStr = PydanticField(max_length=254)
+    address_type: str = PydanticField(min_length=1, max_length=30)
     # Apartment, suite or unit number; empty when the address has none.
-    address_number: str = ""
-    country: str = "US"
-    language: str = "EN"
+    address_number: str = PydanticField(default="", max_length=20)
+    country: str = PydanticField(default="US", pattern=r"^[A-Za-z]{2}$")
+    language: str = PydanticField(default="EN", pattern=r"^[A-Za-z]{2}$")
 
-    def provider_params(self) -> dict[str, str]:
-        """The address as provider parameters. An empty unit is left out
-        rather than sent blank."""
-        params = self.model_dump()
+    def provider_params(self, *, replacing: bool = False) -> dict[str, str]:
+        """The address as provider parameters.
+
+        An empty unit is left out when the address is the phone's first.
+        When ``replacing`` an address already on file it is sent as an empty
+        string, so a unit on file is cleared rather than kept. ASSUMPTION:
+        the provider clears the unit when it is sent blank; that had not been
+        confirmed against the provider when this was written (2026-12-06).
+        """
+        params: dict[str, str] = {k: str(v) for k, v in self.model_dump().items()}
         if not params["address_number"].strip():
-            del params["address_number"]
+            if replacing:
+                params["address_number"] = ""
+            else:
+                del params["address_number"]
         return params
 
 
@@ -322,6 +331,9 @@ class E911Address(BaseModel):
     state: str
     zip_code: str
     country: str = ""
+    # The contact email the household gave with the address. Returned only to
+    # the household that owns the phone, so a change does not replace it.
+    email: str = ""
 
 
 class E911StatusResponse(BaseModel):
@@ -449,8 +461,14 @@ class DIDOrderResult(BaseModel):
     read_back: ProvisionedDID | None = None
 
 
-class E911AddressRejectedError(Exception):
-    """The provider did not accept the address as a 911 location (→ 422)."""
+class E911AddressRejectedError(E911NotActivatableError):
+    """The provider looked at the address and did not accept it as a 911
+    location (→ 422). Never raised for a provider that failed to answer."""
+
+
+class E911SaveUnconfirmedError(Exception):
+    """A 911 address was sent to the provider but whether it was saved is not
+    known (→ 503). The address on file may be the old one or the new one."""
 
 
 class E911ProvisioningError(Exception):

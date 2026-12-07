@@ -57,6 +57,10 @@ function Address911({ did }: { did: string }) {
         did={did}
         current={address ?? null}
         onDone={() => setEditing(false)}
+        onCheck={() => {
+          setEditing(false);
+          void e911.refetch();
+        }}
       />
     );
   }
@@ -107,10 +111,13 @@ function Address911Editor({
   did,
   current,
   onDone,
+  onCheck,
 }: {
   did: string;
   current: E911Address | null;
   onDone: () => void;
+  /** Leave the form and read the address on file again. */
+  onCheck: () => void;
 }) {
   const { user } = useAuth();
   const types = useE911AddressTypes(true);
@@ -132,7 +139,9 @@ function Address911Editor({
         defaults={{
           firstName: first,
           lastName: rest.join(" "),
-          email: user?.email ?? "",
+          // The contact email given with the address; the signed-in
+          // person's only when there is none on file.
+          email: current?.email || user?.email || "",
           addressType: current?.address_type,
           street_number: current?.street_number,
           street_name: current?.street_name,
@@ -145,14 +154,26 @@ function Address911Editor({
         onCancel={onDone}
         onSubmit={(address) => save.mutate(address, { onSuccess: onDone })}
         error={
-          save.isError && (
+          save.isError &&
+          (save.outcomeUnknown ? (
+            <Notice
+              tone="danger"
+              title="We don't know if this address was saved"
+              action={
+                <Button onClick={onCheck}>Check the address on file</Button>
+              }
+            >
+              The save may or may not have gone through. Check the address on
+              file before trying again.
+            </Notice>
+          ) : (
             <Notice tone="danger" title="We couldn't save this address">
               {save.error instanceof Error && save.error.message
                 ? save.error.message
                 : "Check the address and try again."}{" "}
               {current && "The address already on file is unchanged."}
             </Notice>
-          )
+          ))
         }
       />
     </Card>
