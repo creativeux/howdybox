@@ -813,6 +813,15 @@ class ParentalControlsService:
             if updated.enabled:
                 await self._update_did_routing_for_schedules(did, updated)
             self._session.commit()
+        except ScheduleWrapsMidnightError:
+            # A refusal, not a failure: the hours don't fit the new zone. It
+            # is checked before anything is written, and the person is told.
+            self._session.rollback()
+            logger.info(
+                "Timezone change for DID %s refused: hours would cross midnight",
+                did,
+            )
+            raise
         except Exception:
             self._session.rollback()
             logger.warning(
