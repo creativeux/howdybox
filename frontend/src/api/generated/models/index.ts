@@ -85,6 +85,7 @@ export * from "./SetContactEmergencyRequest";
 export * from "./SetLockInternationalRequest";
 export * from "./SetSchedulesRequest";
 export * from "./SetTimezoneRequest";
+export * from "./SignInMethod";
 export * from "./SipRegistration";
 export * from "./SkipE911Request";
 export * from "./SnapshotAvailabilityApiDiagnosticsSnapshotAvailabilityGetParams";

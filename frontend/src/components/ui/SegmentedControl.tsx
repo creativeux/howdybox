@@ -36,6 +36,10 @@ export function SegmentedControl<T extends string>({
     onChange(segments[next].value);
   }
 
+  // With no match the first option stays reachable by keyboard.
+  const chosen = segments.findIndex((segment) => segment.value === value);
+  const tabbable = Math.max(chosen, 0);
+
   return (
     <div className="hb-tabs fa-seg" role="radiogroup" aria-label={label}>
       {segments.map((segment, index) => {
@@ -50,7 +54,7 @@ export function SegmentedControl<T extends string>({
             className="hb-tab"
             role="radio"
             aria-checked={checked}
-            tabIndex={checked ? 0 : -1}
+            tabIndex={index === tabbable ? 0 : -1}
             onClick={() => onChange(segment.value)}
             onKeyDown={(e) => onKeyDown(e, index)}
           >

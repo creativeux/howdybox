@@ -1,6 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ScheduleBar } from "./ScheduleBar";
 
 function setup(start = 7 * 60, end = 20 * 60) {
@@ -74,5 +75,116 @@ describe("ScheduleBar", () => {
     for (const knob of screen.getAllByRole("slider")) {
       expect(knob).toBeDisabled();
     }
+  });
+
+  describe("dragging", () => {
+    // A 288px track: one pixel is five minutes, a 15-minute step is 3px.
+    const TRACK = { left: 0, top: 0, width: 288, height: 20 } as DOMRect;
+
+    function Live({ start, end }: { start: number; end: number }) {
+      const [range, setRange] = useState({ start, end });
+      return (
+        <ScheduleBar
+          label="Weekdays"
+          start={range.start}
+          end={range.end}
+          onChange={(s, e) => setRange({ start: s, end: e })}
+        />
+      );
+    }
+
+    function setupDrag(start: number, end: number) {
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+        TRACK,
+      );
+      render(<Live start={start} end={end} />);
+      const startKnob = screen.getByRole("slider", {
+        name: "Weekdays: phone starts ringing",
+      });
+      const endKnob = screen.getByRole("slider", {
+        name: "Weekdays: phone stops ringing",
+      });
+      const drag = (on: HTMLElement, from: number, ...to: number[]) => {
+        fireEvent.pointerDown(on, { pointerId: 1, clientX: from });
+        for (const clientX of to) {
+          fireEvent.pointerMove(on, { pointerId: 1, clientX });
+        }
+        fireEvent.pointerUp(on, { pointerId: 1, clientX: to[to.length - 1] });
+      };
+      return { startKnob, endKnob, drag };
+    }
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it("moves the knob that was pressed when they are apart", () => {
+      // 7:00 AM is at 84px, 8:00 PM at 240px.
+      const { startKnob, endKnob, drag } = setupDrag(420, 1200);
+      drag(startKnob, 84, 96);
+      expect(startKnob).toHaveAttribute("aria-valuetext", "8:00 AM");
+      expect(endKnob).toHaveAttribute("aria-valuetext", "8:00 PM");
+      expect(startKnob).toHaveFocus();
+      drag(endKnob, 240, 252);
+      expect(endKnob).toHaveAttribute("aria-valuetext", "9:00 PM");
+      expect(startKnob).toHaveAttribute("aria-valuetext", "8:00 AM");
+    });
+
+    it("stops moving once the pointer is released", () => {
+      const { startKnob, drag } = setupDrag(420, 1200);
+      drag(startKnob, 84, 96);
+      fireEvent.pointerMove(startKnob, { pointerId: 1, clientX: 120 });
+      expect(startKnob).toHaveAttribute("aria-valuetext", "8:00 AM");
+    });
+
+    it("drags the start back out from under the end when the knobs meet", () => {
+      // 10:00 AM at 120px and 10:15 AM at 123px: the end knob is on top.
+      const { startKnob, endKnob, drag } = setupDrag(600, 615);
+      drag(endKnob, 124, 122, 108, 96);
+      expect(startKnob).toHaveAttribute("aria-valuetext", "8:00 AM");
+      expect(endKnob).toHaveAttribute("aria-valuetext", "10:15 AM");
+      expect(startKnob).toHaveFocus();
+    });
+
+    it("drags the end away to the right when the knobs meet", () => {
+      const { startKnob, endKnob, drag } = setupDrag(600, 615);
+      drag(endKnob, 118, 132, 144);
+      expect(startKnob).toHaveAttribute("aria-valuetext", "10:00 AM");
+      expect(endKnob).toHaveAttribute("aria-valuetext", "12:00 PM");
+    });
+
+    it("can still move the start when both knobs sit at the latest time", () => {
+      // 11:30 PM at 282px and 11:45 PM (the latest) at 285px.
+      const { startKnob, endKnob, drag } = setupDrag(1410, 1425);
+      drag(endKnob, 285, 270, 240);
+      expect(startKnob).toHaveAttribute("aria-valuetext", "8:00 PM");
+      expect(endKnob).toHaveAttribute("aria-valuetext", "11:45 PM");
+    });
+
+    it("picks by side when the knobs overlap but are more than a step apart", () => {
+      // 10:00 AM at 120px and 11:00 AM at 132px: 12px apart, 28px wide.
+      const { startKnob, endKnob, drag } = setupDrag(600, 660);
+      drag(endKnob, 140, 150);
+      expect(endKnob).toHaveAttribute("aria-valuetext", "12:30 PM");
+      expect(startKnob).toHaveAttribute("aria-valuetext", "10:00 AM");
+    });
+
+    it("ignores a press while disabled", () => {
+      const onChange = vi.fn();
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+        TRACK,
+      );
+      render(
+        <ScheduleBar
+          label="Weekends"
+          start={600}
+          end={615}
+          onChange={onChange}
+          disabled
+        />,
+      );
+      const knob = screen.getAllByRole("slider")[1];
+      fireEvent.pointerDown(knob, { pointerId: 1, clientX: 122 });
+      fireEvent.pointerMove(knob, { pointerId: 1, clientX: 60 });
+      expect(onChange).not.toHaveBeenCalled();
+    });
   });
 });

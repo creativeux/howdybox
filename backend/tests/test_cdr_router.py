@@ -51,8 +51,42 @@ class TestGetCallsValidation:
         response = client.get("/api/calls", params={"disposition": "bogus"})
         assert response.status_code == 422
 
+    def test_unknown_timezone(self):
+        response = client.get("/api/calls", params={"timezone": "Mars/Olympus"})
+        assert response.status_code == 400
+        assert response.json()["detail"] == "Invalid timezone"
+
 
 class TestGetCallsSuccess:
+    @patch("app.routers.cdr.CDRService")
+    def test_timezone_is_passed_to_the_service(self, mock_cls):
+        mock_service = AsyncMock()
+        mock_service.get_call_log = AsyncMock(return_value=_empty_response())
+        mock_cls.return_value = mock_service
+
+        response = client.get(
+            "/api/calls",
+            params={
+                "date_from": "2026-12-01",
+                "date_to": "2026-12-01",
+                "timezone": "America/Denver",
+            },
+        )
+        assert response.status_code == 200
+        kwargs = mock_service.get_call_log.call_args.kwargs
+        assert kwargs["timezone"] == "America/Denver"
+        assert kwargs["date_from"] == "2026-12-01"
+
+    @patch("app.routers.cdr.CDRService")
+    def test_timezone_is_optional(self, mock_cls):
+        mock_service = AsyncMock()
+        mock_service.get_call_log = AsyncMock(return_value=_empty_response())
+        mock_cls.return_value = mock_service
+
+        response = client.get("/api/calls", params={"date_from": "2026-12-01"})
+        assert response.status_code == 200
+        assert mock_service.get_call_log.call_args.kwargs["timezone"] is None
+
     @patch("app.routers.cdr.CDRService")
     def test_200_with_valid_params(self, mock_cls):
         mock_service = AsyncMock()

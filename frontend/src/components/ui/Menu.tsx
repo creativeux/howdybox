@@ -1,11 +1,4 @@
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type ReactNode,
-} from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 export interface MenuProps {
   /** Names the menu for assistive technology: "Account". */
@@ -27,9 +20,9 @@ export interface MenuProps {
 const ITEMS = "a[href], button:not([disabled])";
 
 /**
- * A button that opens a list of actions or choices. Arrow keys move between
- * items; Escape, choosing an item or pressing outside closes it and returns
- * focus to the button.
+ * A button that opens a list of actions or choices. Arrow keys, Home and End
+ * move between items; Space or Enter acts on one. Escape, choosing an item or
+ * pressing outside closes it and returns focus to the button.
  */
 export function Menu({
   label,
@@ -54,26 +47,47 @@ export function Menu({
     document.getElementById(buttonId)?.focus();
   }
 
-  function onKeyDown(e: KeyboardEvent) {
-    if (e.key === "Escape") {
-      e.stopPropagation();
-      close();
-      return;
+  // Listens on the document so the keys work wherever focus has landed, such
+  // as after a press on text in the menu that is not an item.
+  useEffect(() => {
+    if (!open) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setOpen(false);
+        document.getElementById(buttonId)?.focus();
+        return;
+      }
+      if (e.key === "Tab") {
+        setOpen(false);
+        return;
+      }
+      const items = Array.from(
+        panel.current?.querySelectorAll<HTMLElement>(ITEMS) ?? [],
+      );
+      if (items.length === 0) return;
+      const active = document.activeElement as HTMLElement;
+      const index = items.indexOf(active);
+      // A link does not act on Space by itself; a menu item must.
+      if (e.key === " " && index >= 0 && active.tagName === "A") {
+        e.preventDefault();
+        active.click();
+        return;
+      }
+      const last = items.length - 1;
+      const next: Record<string, number> = {
+        ArrowDown: index >= last ? 0 : index + 1,
+        ArrowUp: index <= 0 ? last : index - 1,
+        Home: 0,
+        End: last,
+      };
+      if (!(e.key in next)) return;
+      e.preventDefault();
+      items[next[e.key]].focus();
     }
-    if (e.key === "Tab") {
-      setOpen(false);
-      return;
-    }
-    const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
-    if (step === 0) return;
-    e.preventDefault();
-    const items = Array.from(
-      panel.current?.querySelectorAll<HTMLElement>(ITEMS) ?? [],
-    );
-    if (items.length === 0) return;
-    const index = items.indexOf(document.activeElement as HTMLElement);
-    items[(index + step + items.length) % items.length].focus();
-  }
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
+  }, [open, buttonId]);
 
   return (
     <div className="fa-menu-anchor">
@@ -94,7 +108,11 @@ export function Menu({
           <div
             className="fa-scrim"
             data-testid="menu-scrim"
-            onMouseDown={() => setOpen(false)}
+            onMouseDown={(e) => {
+              // Without this the press itself would take focus off the button.
+              e.preventDefault();
+              close();
+            }}
           />
           <div
             ref={panel}
@@ -102,7 +120,7 @@ export function Menu({
             className={`fa-menu fa-menu-${align}`}
             role={role}
             aria-label={label}
-            onKeyDown={onKeyDown}
+            tabIndex={-1}
           >
             {children(close)}
           </div>

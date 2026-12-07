@@ -3,7 +3,9 @@
  * timezone. Mirrors the backend's `_is_in_active_window`
  * (backend/app/services/diagnostics.py): no schedules means it always rings,
  * a day type with no schedule does not ring that day, and a window whose
- * start is after its end runs across midnight.
+ * start is after its end runs across midnight, but only within days of its
+ * own type: a weekday overnight window stops at Saturday 00:00, and a weekend
+ * one is already active from Saturday 00:00 until its end.
  */
 
 export interface ScheduleWindow {
@@ -12,8 +14,6 @@ export interface ScheduleWindow {
   active_start: string;
   active_end: string;
 }
-
-const DAY = 24 * 60;
 
 /** Minutes after midnight from "HH:MM" or "HH:MM:SS". */
 export function parseTime(time: string): number {
@@ -36,11 +36,28 @@ export function formatClock(minutes: number): string {
   return `${hour12}:${String(minute).padStart(2, "0")} ${hour24 < 12 ? "AM" : "PM"}`;
 }
 
-/** The wall clock in a timezone: minutes after midnight and the day type. */
+/** Day names by index, Sunday first, as `Date.getDay()` counts them. */
+const SHORT_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const DAY_NAMES = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+];
+
+const isWeekendDay = (weekday: number) => weekday === 0 || weekday === 6;
+
+/**
+ * The wall clock in a timezone: minutes after midnight and the day of the
+ * week (0 is Sunday).
+ */
 export function clockIn(
   timezone: string | undefined,
   now: Date,
-): { minutes: number; isWeekend: boolean } {
+): { minutes: number; isWeekend: boolean; weekday: number } {
   const read = (timeZone: string | undefined) =>
     new Intl.DateTimeFormat("en-US", {
       timeZone,
@@ -57,29 +74,64 @@ export function clockIn(
     parts = read(undefined);
   }
   const part = (type: string) => parts.find((p) => p.type === type)?.value;
-  const weekday = part("weekday");
+  const weekday = Math.max(0, SHORT_DAYS.indexOf(part("weekday") ?? ""));
   return {
     minutes: Number(part("hour")) * 60 + Number(part("minute")),
-    isWeekend: weekday === "Sat" || weekday === "Sun",
+    isWeekend: isWeekendDay(weekday),
+    weekday,
   };
 }
 
-function windowFor(schedules: readonly ScheduleWindow[], isWeekend: boolean) {
-  const found = schedules.find(
-    (s) => s.schedule_type === (isWeekend ? "weekend" : "weekday"),
+interface Hours {
+  start: number;
+  end: number;
+}
+
+function windowsFor(
+  schedules: readonly ScheduleWindow[],
+  isWeekend: boolean,
+): Hours[] {
+  const type = isWeekend ? "weekend" : "weekday";
+  return schedules
+    .filter((s) => s.schedule_type === type)
+    .map((s) => ({
+      start: parseTime(s.active_start),
+      end: parseTime(s.active_end),
+    }));
+}
+
+/** The backend's rule for one moment, given that day type's windows. */
+function isActive(windows: readonly Hours[], minutes: number): boolean {
+  return windows.some((w) =>
+    w.start <= w.end
+      ? w.start <= minutes && minutes < w.end
+      : minutes >= w.start || minutes < w.end,
   );
-  return found
-    ? { start: parseTime(found.active_start), end: parseTime(found.active_end) }
-    : null;
+}
+
+/** A day other than today, counted in calendar days in the phone's zone. */
+export interface RingDay {
+  /** Calendar days from today: 1 is tomorrow. */
+  ahead: number;
+  /** "Monday". */
+  name: string;
 }
 
 export type RingStatus =
   /** No schedule: the phone rings at any hour. */
   | { kind: "always" }
-  /** Inside the set hours; `until` is when they end today. */
-  | { kind: "ringing"; until: number }
+  /**
+   * Inside the set hours. `until` is the wall-clock time they next stop, in
+   * minutes after midnight, on `day` (today when `day` is absent).
+   */
+  | { kind: "ringing"; until: number | null; day?: RingDay }
   /** Outside the set hours; `until` is when they next start (if ever). */
-  | { kind: "quiet"; until: number | null };
+  | { kind: "quiet"; until: number | null; day?: RingDay }
+  /** The hours could not be loaded, so nothing can be said. */
+  | { kind: "unknown" };
+
+/** How many calendar days ahead to look for the next change. */
+const LOOK_AHEAD_DAYS = 8;
 
 export function ringStatus(
   schedules: readonly ScheduleWindow[],
@@ -87,39 +139,59 @@ export function ringStatus(
   now: Date = new Date(),
 ): RingStatus {
   if (schedules.length === 0) return { kind: "always" };
-  const { minutes, isWeekend } = clockIn(timezone, now);
-  const today = windowFor(schedules, isWeekend);
+  const { minutes, weekday } = clockIn(timezone, now);
+  const active = isActive(
+    windowsFor(schedules, isWeekendDay(weekday)),
+    minutes,
+  );
+  const kind = active ? "ringing" : "quiet";
 
-  if (today) {
-    const overnight = today.start > today.end;
-    const active = overnight
-      ? minutes >= today.start || minutes < today.end
-      : minutes >= today.start && minutes < today.end;
-    if (active) return { kind: "ringing", until: today.end };
-    // Before today's start (for an overnight window: between end and start).
-    if (minutes < today.start) return { kind: "quiet", until: today.start };
+  // Walk forward a calendar day at a time (never by 24 hours, which a
+  // daylight-saving change makes a different day). Within a day the answer
+  // can only change at midnight or at a window's start or end.
+  for (let ahead = 0; ahead <= LOOK_AHEAD_DAYS; ahead++) {
+    const day = (weekday + ahead) % 7;
+    const windows = windowsFor(schedules, isWeekendDay(day));
+    const moments = [0, ...windows.flatMap((w) => [w.start, w.end])]
+      .filter((m) => ahead > 0 || m > minutes)
+      .sort((a, b) => a - b);
+    for (const moment of moments) {
+      if (isActive(windows, moment) === active) continue;
+      return ahead === 0
+        ? { kind, until: moment }
+        : { kind, until: moment, day: { ahead, name: DAY_NAMES[day] } };
+    }
   }
+  return { kind, until: null };
+}
 
-  // Past today's hours: the next day that has a schedule decides.
-  for (let ahead = 1; ahead <= 7; ahead++) {
-    const later = new Date(now.getTime() + ahead * DAY * 60_000);
-    const next = windowFor(schedules, clockIn(timezone, later).isWeekend);
-    if (next) return { kind: "quiet", until: next.start };
+/**
+ * When the hours next change, for the end of a sentence: "8:00 PM" today,
+ * "midnight", "tomorrow 7:00 AM", "Monday 7:00 AM". `null` when they never do.
+ */
+export function ringUntil(status: RingStatus): string | null {
+  if (status.kind === "always" || status.kind === "unknown") return null;
+  if (status.until === null) return null;
+  const clock = formatClock(status.until);
+  if (!status.day) return clock;
+  if (status.day.ahead === 1) {
+    return status.until === 0 ? "midnight" : `tomorrow ${clock}`;
   }
-  return { kind: "quiet", until: null };
+  return `${status.day.name} ${clock}`;
 }
 
 /** The ring line under the phone's number: "Ringing until 8:00 PM". */
 export function ringSentence(status: RingStatus): string {
+  const until = ringUntil(status);
   switch (status.kind) {
     case "always":
       return "Rings at any hour";
+    case "unknown":
+      return "We couldn't check the hours just now";
     case "ringing":
-      return `Ringing until ${formatClock(status.until)}`;
+      return until === null ? "Ringing" : `Ringing until ${until}`;
     case "quiet":
-      return status.until === null
-        ? "Quiet"
-        : `Quiet until ${formatClock(status.until)}`;
+      return until === null ? "Quiet" : `Quiet until ${until}`;
   }
 }
 
@@ -130,7 +202,7 @@ export function todayHours(
   now: Date = new Date(),
 ): string {
   if (schedules.length === 0) return "At any hour";
-  const today = windowFor(schedules, clockIn(timezone, now).isWeekend);
+  const [today] = windowsFor(schedules, clockIn(timezone, now).isWeekend);
   if (!today) return "Not today";
   return `Today, ${formatClock(today.start)} to ${formatClock(today.end)}`;
 }

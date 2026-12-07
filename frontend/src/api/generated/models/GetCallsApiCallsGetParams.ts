@@ -11,4 +11,5 @@ export type GetCallsApiCallsGetParams = {
   date_to?: string | null;
   disposition?: CallDisposition | null;
   did?: string | null;
+  timezone?: string | null;
 };

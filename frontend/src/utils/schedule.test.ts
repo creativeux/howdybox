@@ -5,6 +5,7 @@ import {
   parseTime,
   ringSentence,
   ringStatus,
+  ringUntil,
   toTimeString,
   todayHours,
   type ScheduleWindow,
@@ -37,6 +38,7 @@ describe("time helpers", () => {
     expect(clockIn(TZ, now)).toEqual({
       minutes: 20 * 60 + 30,
       isWeekend: false,
+      weekday: 5,
     });
   });
 
@@ -73,6 +75,7 @@ describe("ringStatus", () => {
     expect(ringStatus(HOURS, TZ, denver(4, "21:30"))).toEqual({
       kind: "quiet",
       until: 420,
+      day: { ahead: 1, name: "Thursday" },
     });
   });
 
@@ -80,15 +83,122 @@ describe("ringStatus", () => {
     expect(ringStatus(HOURS, TZ, denver(6, "21:30"))).toEqual({
       kind: "quiet",
       until: 480,
+      day: { ahead: 1, name: "Saturday" },
     });
   });
 
   it("does not ring on a day type with no schedule, and finds the next one", () => {
     const weekdaysOnly = [HOURS[0]];
-    expect(ringStatus(weekdaysOnly, TZ, denver(7, "12:00"))).toEqual({
+    // Saturday noon: quiet until Monday, not "7:00 AM" with no day.
+    const saturday = ringStatus(weekdaysOnly, TZ, denver(7, "12:00"));
+    expect(saturday).toEqual({
       kind: "quiet",
       until: 420,
+      day: { ahead: 2, name: "Monday" },
     });
+    expect(ringSentence(saturday)).toBe("Quiet until Monday 7:00 AM");
+    // Friday 9 PM, after the weekday hours: the same Monday.
+    expect(ringSentence(ringStatus(weekdaysOnly, TZ, denver(6, "21:00")))).toBe(
+      "Quiet until Monday 7:00 AM",
+    );
+  });
+
+  it("stops a weekday overnight window at Saturday midnight, as the server does", () => {
+    const overnight: ScheduleWindow[] = [
+      { schedule_type: "weekday", active_start: "20:00", active_end: "07:00" },
+    ];
+    const friday = ringStatus(overnight, TZ, denver(6, "23:00"));
+    expect(friday).toEqual({
+      kind: "ringing",
+      until: 0,
+      day: { ahead: 1, name: "Saturday" },
+    });
+    expect(ringSentence(friday)).toBe("Ringing until midnight");
+    // All weekend it is quiet, and Monday begins inside the window.
+    expect(ringSentence(ringStatus(overnight, TZ, denver(7, "03:00")))).toBe(
+      "Quiet until Monday 12:00 AM",
+    );
+    expect(ringSentence(ringStatus(overnight, TZ, denver(1, "22:00")))).toBe(
+      "Quiet until midnight",
+    );
+  });
+
+  it("starts a weekend overnight window at Saturday midnight, as the server does", () => {
+    const weekend: ScheduleWindow[] = [
+      { schedule_type: "weekend", active_start: "22:00", active_end: "06:00" },
+    ];
+    expect(ringSentence(ringStatus(weekend, TZ, denver(6, "21:00")))).toBe(
+      "Quiet until midnight",
+    );
+    expect(ringSentence(ringStatus(weekend, TZ, denver(7, "01:00")))).toBe(
+      "Ringing until 6:00 AM",
+    );
+    // Sunday 11 PM: the window ends with the weekend, not at 6 AM Monday.
+    expect(ringSentence(ringStatus(weekend, TZ, denver(1, "23:00")))).toBe(
+      "Ringing until midnight",
+    );
+  });
+
+  it("steps by calendar day across the spring-forward change", () => {
+    // 2026-03-08 is 23 hours long in Denver. Saturday 11:30 PM plus 24 hours
+    // is Monday 12:30 AM, which would skip Sunday altogether.
+    const weekendOnly: ScheduleWindow[] = [
+      { schedule_type: "weekend", active_start: "08:00", active_end: "21:00" },
+    ];
+    const saturdayNight = new Date("2026-03-07T23:30:00-07:00");
+    expect(ringStatus(weekendOnly, TZ, saturdayNight)).toEqual({
+      kind: "quiet",
+      until: 480,
+      day: { ahead: 1, name: "Sunday" },
+    });
+    // Sunday 9:30 PM (now UTC-6): next weekend, six calendar days on.
+    const sundayNight = new Date("2026-03-08T21:30:00-06:00");
+    expect(ringSentence(ringStatus(weekendOnly, TZ, sundayNight))).toBe(
+      "Quiet until Saturday 8:00 AM",
+    );
+  });
+
+  it("agrees with the server's rule at every quarter hour of a week", () => {
+    // The rule of `_is_in_active_window`, written out again here.
+    const serverSays = (
+      schedules: ScheduleWindow[],
+      weekday: number,
+      minutes: number,
+    ) =>
+      schedules.some((s) => {
+        const weekendDay = weekday === 0 || weekday === 6;
+        if ((s.schedule_type === "weekend") !== weekendDay) return false;
+        const start = parseTime(s.active_start);
+        const end = parseTime(s.active_end);
+        return start <= end
+          ? start <= minutes && minutes < end
+          : minutes >= start || minutes < end;
+      });
+    const mixed: ScheduleWindow[] = [
+      { schedule_type: "weekday", active_start: "20:00", active_end: "07:00" },
+      { schedule_type: "weekend", active_start: "09:00", active_end: "18:30" },
+    ];
+    // 2026-03-01 is a Sunday; the week stays clear of the clock change.
+    for (let step = 0; step < 7 * 96; step++) {
+      const now = new Date(Date.UTC(2026, 2, 1, 7, step * 15));
+      const { weekday, minutes } = clockIn(TZ, now);
+      const status = ringStatus(mixed, TZ, now);
+      expect(status.kind).toBe(
+        serverSays(mixed, weekday, minutes) ? "ringing" : "quiet",
+      );
+      if (status.kind !== "ringing" && status.kind !== "quiet") continue;
+      // The moment it names is the first one where the server's answer flips.
+      const ahead = status.day?.ahead ?? 0;
+      const changeDay = (weekday + ahead) % 7;
+      const before = (status.until! + 7 * 1440 - 1) % 1440;
+      const beforeDay = status.until === 0 ? (changeDay + 6) % 7 : changeDay;
+      expect(serverSays(mixed, changeDay, status.until!)).toBe(
+        status.kind === "quiet",
+      );
+      expect(serverSays(mixed, beforeDay, before)).toBe(
+        status.kind === "ringing",
+      );
+    }
   });
 
   it("supports a window that runs across midnight", () => {
@@ -98,6 +208,7 @@ describe("ringStatus", () => {
     expect(ringStatus(overnight, TZ, denver(4, "23:00"))).toEqual({
       kind: "ringing",
       until: 420,
+      day: { ahead: 1, name: "Thursday" },
     });
     expect(ringStatus(overnight, TZ, denver(4, "03:00")).kind).toBe("ringing");
     expect(ringStatus(overnight, TZ, denver(4, "12:00"))).toEqual({
@@ -117,6 +228,24 @@ describe("sentences", () => {
       "Quiet until 7:00 AM",
     );
     expect(ringSentence({ kind: "quiet", until: null })).toBe("Quiet");
+    expect(
+      ringSentence({
+        kind: "quiet",
+        until: 420,
+        day: { ahead: 1, name: "Thursday" },
+      }),
+    ).toBe("Quiet until tomorrow 7:00 AM");
+    expect(
+      ringSentence({
+        kind: "quiet",
+        until: 420,
+        day: { ahead: 3, name: "Monday" },
+      }),
+    ).toBe("Quiet until Monday 7:00 AM");
+    expect(ringSentence({ kind: "unknown" })).toBe(
+      "We couldn't check the hours just now",
+    );
+    expect(ringUntil({ kind: "always" })).toBeNull();
   });
 
   it("words today's hours", () => {

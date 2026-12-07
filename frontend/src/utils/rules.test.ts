@@ -3,7 +3,7 @@ import type {
   ContactResponse,
   ControlsStatusResponse,
 } from "../types/parental-controls";
-import { whoCanCall } from "./rules";
+import { rulesState, whoCanCall } from "./rules";
 
 function contact(id: string, emergency = false): ContactResponse {
   return {
@@ -57,5 +57,34 @@ describe("whoCanCall", () => {
         }),
       ),
     ).toBe("4 people, 2 always ring");
+  });
+});
+
+describe("rulesState", () => {
+  const query = {
+    data: undefined,
+    isLoading: false,
+    isError: false,
+    isNotConfigured: false,
+  };
+
+  it("tells a failed load apart from a phone with no controls", () => {
+    // 404: controls were never turned on, so "Anyone" is the truth.
+    expect(rulesState({ ...query, isError: true, isNotConfigured: true })).toBe(
+      "none",
+    );
+    // Anything else says nothing about the rules.
+    expect(rulesState({ ...query, isError: true })).toBe("failed");
+  });
+
+  it("is loading until an answer arrives, then loaded", () => {
+    expect(rulesState({ ...query, isLoading: true })).toBe("loading");
+    expect(rulesState({ ...query, data: controls() })).toBe("loaded");
+  });
+
+  it("keeps rules already loaded when a later refresh fails", () => {
+    expect(rulesState({ ...query, data: controls(), isError: true })).toBe(
+      "loaded",
+    );
   });
 });

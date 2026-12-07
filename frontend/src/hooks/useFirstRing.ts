@@ -4,6 +4,9 @@ import { useCallLog } from "./useCallLog";
 
 const key = (did: string) => `howdybox:first-ring:${did}`;
 
+/** The calendar day (UTC) of an ISO time, as the call log takes it. */
+const day = (iso: string | null | undefined) => iso?.slice(0, 10) || undefined;
+
 function wasMarked(did: string): boolean {
   try {
     return window.localStorage.getItem(key(did)) !== null;
@@ -23,7 +26,12 @@ export function useFirstRing(
 ) {
   const [marked, setMarked] = useState(() => wasMarked(did));
   const eligible = !marked && !!activatedAt;
-  const { data } = useCallLog({ did }, eligible);
+  // Ask for everything since setup. The default range is the last week, and
+  // on day ten that would crown a later call as the first.
+  const { data } = useCallLog(
+    { did, dateFrom: day(activatedAt), dateTo: day(new Date().toISOString()) },
+    eligible,
+  );
   const call = eligible ? firstRing(data?.calls, activatedAt) : null;
 
   const dismiss = () => {

@@ -79,8 +79,7 @@ def _adopted_phone(session: Session, did: str = DID, account=TEST_ACCOUNT_ID) ->
 
 def test_rename_stores_the_name(session):
     _wizard_phone(session)
-    result = PhoneSettingsService(session, TEST_ACCOUNT_ID).rename(DID, "Playroom")
-    assert result.friendly_name == "Playroom"
+    PhoneSettingsService(session, TEST_ACCOUNT_ID).rename(DID, "Playroom")
     assert session.get(Phone, _only(session).id).friendly_name == "Playroom"
 
 
@@ -163,7 +162,10 @@ async def test_phone_list_carries_each_phones_name_and_state(session):
     assert (kitchen.did, kitchen.description) == (DID, "DENVER, CO")
     assert kitchen.friendly_name == "Kitchen"
     assert kitchen.e911_configured is True
-    assert kitchen.activated_at is not None
+    # The time goes out with its offset: without one a browser would read
+    # it as local time. (The database hands it back without.)
+    assert kitchen.activated_at == activated
+    assert kitchen.model_dump_json().count("2026-03-04T12:00:00Z") == 1
     # A line found on the account, not set up here: nothing is known of it.
     assert (adopted.friendly_name, adopted.e911_configured) == ("", None)
     assert adopted.activated_at is None
@@ -185,8 +187,22 @@ def test_patch_phone_renames_it(client, session):
         json={"friendly_name": "Playroom"},
         headers=CSRF_HEADERS,
     )
+    assert resp.status_code == 204
+    assert _only(session).friendly_name == "Playroom"
+
+
+def test_changing_a_phone_needs_the_csrf_header(client, session):
+    _wizard_phone(session)
+    resp = client.patch(f"/api/v1/phones/{DID}", json={"friendly_name": "Den"})
+    assert resp.status_code == 403
+    assert _only(session).friendly_name != "Den"
+
+
+def test_adapter_settings_are_never_cached(client, session):
+    _wizard_phone(session)
+    resp = client.get(f"/api/v1/phones/{DID}/adapter-settings")
     assert resp.status_code == 200
-    assert resp.json()["friendly_name"] == "Playroom"
+    assert resp.headers["cache-control"] == "no-store"
 
 
 def test_patch_phone_of_another_household_is_a_404(client, session):
@@ -272,6 +288,15 @@ def test_setup_is_complete_once_a_phone_is_active(session):
     assert AuthService(session).get_user_profile(TEST_USER_ID).setup_complete is True
 
     phone.status = PhoneStatus.PROVISIONING
+    session.add(phone)
+    session.commit()
+    assert AuthService(session).get_user_profile(TEST_USER_ID).setup_complete is False
+
+
+def test_a_phone_whose_setup_failed_does_not_complete_setup(session):
+    _user(session)
+    phone = _wizard_phone(session)
+    phone.status = PhoneStatus.ERROR
     session.add(phone)
     session.commit()
     assert AuthService(session).get_user_profile(TEST_USER_ID).setup_complete is False

@@ -7,6 +7,7 @@ import {
   List,
   Notice,
 } from "../../components/ui";
+import { useEditionContext } from "../../hooks/useEditionContext";
 import { useWizardSubAccount } from "../../hooks/useWizardSubAccount";
 import { SelectField } from "./parts";
 
@@ -21,6 +22,10 @@ export function SubAccountStep() {
     createError,
     resetCreate,
   } = useWizardSubAccount();
+
+  // A household whose service is provided for it is never shown the
+  // carrier's servers by name: it picks a place, and that is all it sees.
+  const { isDedicatedTenancy } = useEditionContext();
 
   const [username, setUsername] = useState("");
   const [popServer, setPopServer] = useState("");
@@ -43,7 +48,9 @@ export function SubAccountStep() {
     const details = [
       ["Line username", subAccountResult.sip_username],
       ["Line password", subAccountResult.sip_password],
-      ["Carrier server", subAccountResult.pop_server],
+      ...(isDedicatedTenancy
+        ? [["Carrier server", subAccountResult.pop_server]]
+        : []),
     ];
     return (
       <>
@@ -89,19 +96,43 @@ export function SubAccountStep() {
         help="Used as the line's username, for example kids-phone. Leave it blank and we'll make one up."
       />
 
-      <SelectField
-        label="Carrier server"
-        value={selectedServer}
-        onChange={(e) => setPopServer(e.target.value)}
-        disabled={isLoadingServers}
-        help="The carrier's server your adapter connects to. The one nearest your home usually sounds best."
-      >
-        {servers.map((s) => (
-          <option key={s.hostname} value={s.hostname}>
-            {s.name} ({s.hostname}){s.recommended ? " (recommended)" : ""}
-          </option>
-        ))}
-      </SelectField>
+      {isDedicatedTenancy ? (
+        <SelectField
+          label="Carrier server"
+          value={selectedServer}
+          onChange={(e) => setPopServer(e.target.value)}
+          disabled={isLoadingServers}
+          help="The carrier's server your adapter connects to. The one nearest your home usually sounds best."
+        >
+          {servers.map((s) => (
+            <option key={s.hostname} value={s.hostname}>
+              {s.name} ({s.hostname}){s.recommended ? " (recommended)" : ""}
+            </option>
+          ))}
+        </SelectField>
+      ) : (
+        // The choice still matters (the nearest place sounds best), so it is
+        // kept, by place name only. The option values are positions in the
+        // list, so no server name reaches the page.
+        <SelectField
+          label="Nearest city"
+          value={String(
+            servers.findIndex((s) => s.hostname === selectedServer),
+          )}
+          onChange={(e) =>
+            setPopServer(servers[Number(e.target.value)]?.hostname ?? "")
+          }
+          disabled={isLoadingServers}
+          help="Pick the place nearest your home. Calls usually sound best that way."
+        >
+          {servers.map((s, index) => (
+            <option key={s.hostname} value={index}>
+              {s.name}
+              {s.recommended ? " (recommended)" : ""}
+            </option>
+          ))}
+        </SelectField>
+      )}
 
       {createError && (
         <Notice tone="danger" title="We couldn't create the phone line">

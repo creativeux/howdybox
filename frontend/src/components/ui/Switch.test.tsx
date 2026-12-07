@@ -30,4 +30,26 @@ describe("Switch", () => {
     await userEvent.click(screen.getByRole("switch"));
     expect(onChange).not.toHaveBeenCalled();
   });
+
+  it("is described by its description, when it has one", () => {
+    const { rerender } = render(
+      <Switch
+        label="International calls"
+        description="The phone can't call outside the US and Canada."
+        checked={false}
+        onChange={() => {}}
+      />,
+    );
+    expect(screen.getByRole("switch")).toHaveAccessibleDescription(
+      "The phone can't call outside the US and Canada.",
+    );
+    rerender(
+      <Switch
+        label="International calls"
+        checked={false}
+        onChange={() => {}}
+      />,
+    );
+    expect(screen.getByRole("switch")).not.toHaveAttribute("aria-describedby");
+  });
 });

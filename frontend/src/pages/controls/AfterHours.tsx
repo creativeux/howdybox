@@ -44,14 +44,11 @@ export function AfterHours({
           if (next !== setting.value) setting.change(next);
         }}
       />
-      {(setting.state === "saved" || setting.state === "failed") && (
-        <p className="fa-small">
-          <SaveNote
-            state={setting.state}
-            error="We couldn't save that, so it's back to how it was. Try again in a moment."
-          />
-        </p>
-      )}
+      <SaveNote
+        block
+        state={setting.state}
+        error="We couldn't save that, so it's back to how it was. Try again in a moment."
+      />
     </section>
   );
 }

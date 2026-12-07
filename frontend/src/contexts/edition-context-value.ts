@@ -22,6 +22,8 @@ export interface EditionContextValue {
   isLoading: boolean;
   /** True when the endpoint failed and `edition` is the self-host fallback. */
   isFallback: boolean;
+  /** Ask for the edition again after a failure. */
+  retry: () => void;
   /** Deny-by-default: only slugs the server lists are on. */
   hasFeature: (slug: string) => boolean;
   /**
@@ -38,12 +40,17 @@ export const EditionContext = createContext<EditionContextValue | null>(null);
 /** Build a context value from a known edition (provider and tests). */
 export function editionContextValue(
   edition: EditionResponse,
-  { isLoading = false, isFallback = false } = {},
+  {
+    isLoading = false,
+    isFallback = false,
+    retry = () => {},
+  }: { isLoading?: boolean; isFallback?: boolean; retry?: () => void } = {},
 ): EditionContextValue {
   return {
     edition,
     isLoading,
     isFallback,
+    retry,
     hasFeature: (slug) => edition.features.includes(slug),
     isDedicatedTenancy: !isLoading && edition.provider_tenancy === "dedicated",
   };

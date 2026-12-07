@@ -36,8 +36,57 @@ describe("phoneHealth", () => {
     expect(health.tone).toBe("success");
   });
 
-  it("treats a hidden balance and an unknown connection as fine", () => {
-    expect(kind({ balance: null, connected: null })).toBe("ready");
+  it("treats a hidden balance as fine", () => {
+    expect(kind({ balance: null })).toBe("ready");
+  });
+
+  it.each([
+    ["the adapter's state is not known", { connected: null }],
+    ["the route for calls is not known", { callsUnreachable: null }],
+    ["the hours could not be loaded", { ring: { kind: "unknown" } }],
+  ] as const)("never says ready when %s", (_label, overrides) => {
+    const health = phoneHealth({ ...OK, ...overrides });
+    expect(health).toEqual({
+      kind: "unknown",
+      tone: "info",
+      title: "We couldn't check your phone just now.",
+      detail: "That doesn't mean anything is wrong with the phone.",
+      action: { label: "Try again" },
+    });
+    // Calm, not alarming: no pill in the header.
+    expect(needsAttention(health)).toBe(false);
+  });
+
+  it("does not let a warning that says calls work hide that nothing is known", () => {
+    expect(kind({ connected: null, missingEmergencyContact: true })).toBe(
+      "unknown",
+    );
+    expect(kind({ callsUnreachable: null, balance: "2.00" })).toBe("unknown");
+    // What is known to be broken still comes first.
+    expect(kind({ connected: null, balance: "0.00" })).toBe("balance_empty");
+    expect(kind({ connected: false, callsUnreachable: null })).toBe(
+      "not_connected",
+    );
+  });
+
+  it("says there is no phone rather than that one is ready", () => {
+    const health = phoneHealth({
+      ...OK,
+      hasPhone: false,
+      connected: null,
+      callsUnreachable: null,
+    });
+    expect(health.kind).toBe("no_phone");
+    expect(needsAttention(health)).toBe(false);
+  });
+
+  it("names the day the quiet ends when it is not today", () => {
+    expect(
+      phoneHealth({
+        ...OK,
+        ring: { kind: "quiet", until: 420, day: { ahead: 3, name: "Monday" } },
+      }).title,
+    ).toBe("Your phone is ready. It's quiet until Monday 7:00 AM.");
   });
 
   it.each([

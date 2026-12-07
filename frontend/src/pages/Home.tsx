@@ -8,6 +8,7 @@ import { HealthLine } from "../components/ui/HealthLine";
 import { Icon } from "../components/ui/Icon";
 import type { IconName } from "../components/ui/icons";
 import { IconDisc, List, ListRow } from "../components/ui/ListRow";
+import { Notice } from "../components/ui/Notice";
 import { PhoneNumber } from "../components/ui/PhoneNumber";
 import { useCallLog } from "../hooks/useCallLog";
 import { useHasPhone } from "../hooks/useHasPhone";
@@ -31,6 +32,9 @@ function ringLine(
       icon: "blocked",
       text: "Not ringing until the phone is connected",
     };
+  }
+  if (ring.kind === "unknown") {
+    return { icon: "schedule", text: ringSentence(ring) };
   }
   return {
     icon: ring.kind === "quiet" ? "schedule" : "bell",
@@ -116,7 +120,10 @@ function FirstRing({
 export function Home() {
   const hasPhone = useHasPhone();
   const { dids, selectedDid } = useSelectedPhone();
-  const { health, ring, controls, isChecking, recheck } = usePhoneHealth();
+  // Home is where the phone's state is read, so it keeps checking.
+  const { health, ring, controls, rules, recheck } = usePhoneHealth({
+    live: true,
+  });
 
   if (hasPhone === false) {
     return (
@@ -184,32 +191,43 @@ export function Home() {
           <RecentCalls did={phone.did} timezone={controls?.timezone} />
           <section className="fa-stack fa-home-rules">
             <SectionLabel>Your rules</SectionLabel>
-            <List>
-              <ListRow
-                to="/controls"
-                leading={
-                  <IconDisc>
-                    <Icon name="contact" />
-                  </IconDisc>
-                }
-                title="Who can call"
-                subtitle={isChecking ? "Checking…" : whoCanCall(controls)}
-              />
-              <ListRow
-                to="/controls"
-                leading={
-                  <IconDisc>
-                    <Icon name="schedule" />
-                  </IconDisc>
-                }
-                title="When it rings"
-                subtitle={
-                  isChecking
-                    ? "Checking…"
-                    : todayHours(hoursOn, controls?.timezone)
-                }
-              />
-            </List>
+            {rules === "failed" ? (
+              <Notice
+                title="We couldn't load your rules just now."
+                action={<Button onClick={recheck}>Try again</Button>}
+              >
+                They are still in place on the phone.
+              </Notice>
+            ) : (
+              <List>
+                <ListRow
+                  to="/controls"
+                  leading={
+                    <IconDisc>
+                      <Icon name="contact" />
+                    </IconDisc>
+                  }
+                  title="Who can call"
+                  subtitle={
+                    rules === "loading" ? "Checking…" : whoCanCall(controls)
+                  }
+                />
+                <ListRow
+                  to="/controls"
+                  leading={
+                    <IconDisc>
+                      <Icon name="schedule" />
+                    </IconDisc>
+                  }
+                  title="When it rings"
+                  subtitle={
+                    rules === "loading"
+                      ? "Checking…"
+                      : todayHours(hoursOn, controls?.timezone)
+                  }
+                />
+              </List>
+            )}
           </section>
         </div>
       )}

@@ -1,13 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiFetch } from "../api/client";
-import type { ATAConfigResponse, DIDOption } from "../api/generated/models";
+import { ApiError, apiFetch } from "../api/client";
+import type { ATAConfigResponse } from "../api/generated/models";
 
 /** Give a phone a name of the household's own. Blank clears it. */
 export function useRenamePhone(did: string) {
   const queryClient = useQueryClient();
-  const mutation = useMutation<DIDOption, Error, string>({
+  const mutation = useMutation<void, Error, string>({
     mutationFn: (friendlyName) =>
-      apiFetch<DIDOption>(`/api/v1/phones/${did}`, {
+      apiFetch<void>(`/api/v1/phones/${did}`, {
         method: "PATCH",
         body: JSON.stringify({ friendly_name: friendlyName }),
       }),
@@ -27,8 +27,10 @@ export function useRenamePhone(did: string) {
  * only when asked for and never kept: it is a credential.
  */
 export function useAdapterSettings(did: string | undefined, enabled: boolean) {
-  return useQuery({
-    queryKey: ["phones", did, "adapter-settings"],
+  const queryClient = useQueryClient();
+  const queryKey = ["phones", did, "adapter-settings"];
+  const query = useQuery({
+    queryKey,
     queryFn: () =>
       apiFetch<ATAConfigResponse>(`/api/v1/phones/${did}/adapter-settings`),
     enabled: enabled && !!did,
@@ -36,4 +38,15 @@ export function useAdapterSettings(did: string | undefined, enabled: boolean) {
     staleTime: 0,
     gcTime: 0,
   });
+  return {
+    data: query.data,
+    isLoading: query.isLoading,
+    /** The phone has no stored settings (it was not set up here). */
+    notStored: query.error instanceof ApiError && query.error.status === 404,
+    /** The settings could not be fetched; nothing is known about them. */
+    failed: query.isError,
+    retry: () => void query.refetch(),
+    /** Drop the password from memory. A paused query would keep it. */
+    forget: () => queryClient.removeQueries({ queryKey }),
+  };
 }

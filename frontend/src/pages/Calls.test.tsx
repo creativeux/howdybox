@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderApp, stubApi } from "../test/app";
@@ -92,9 +92,89 @@ describe("Calls", () => {
     const url = new URL(callUrls(fetchMock)[0], "http://localhost");
     expect(url.searchParams.get("did")).toBe("3035550142");
     expect(url.searchParams.get("disposition")).toBeNull();
+    // Seven days back to today where the phone is, plus a day on each side
+    // because the call log is asked for by UTC day.
     const from = new Date(url.searchParams.get("date_from")!);
     const to = new Date(url.searchParams.get("date_to")!);
-    expect(Math.round((to.getTime() - from.getTime()) / 86_400_000)).toBe(7);
+    expect(Math.round((to.getTime() - from.getTime()) / 86_400_000)).toBe(9);
+  });
+
+  describe("days are days where the phone is", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("counts today from the phone's clock, not UTC", async () => {
+      // 6:30 PM on Dec 1 in Denver is already Dec 2 in UTC.
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-12-02T01:30:00Z"));
+      const fetchMock = stubCalls([
+        call("a", { date: "2026-12-02T01:00:00Z" }),
+      ]);
+      renderApp(<Calls />);
+      await screen.findByText("Incoming · answered");
+
+      const url = new URL(callUrls(fetchMock)[0], "http://localhost");
+      // Nov 24 to Dec 1 in Denver, widened by a day each way.
+      expect(url.searchParams.get("date_from")).toBe("2026-11-23");
+      expect(url.searchParams.get("date_to")).toBe("2026-12-02");
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Last 7 days" }),
+      );
+      await userEvent.click(
+        screen.getByRole("option", { name: "Choose dates" }),
+      );
+      expect(screen.getByLabelText("To")).toHaveValue("2026-12-01");
+      expect(screen.getByLabelText("From")).toHaveValue("2026-11-24");
+    });
+
+    it("shows exactly the chosen local day", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-12-05T18:00:00Z"));
+      // Denver is UTC-7: Dec 1 there runs 07:00Z Dec 1 to 07:00Z Dec 2.
+      const fetchMock = stubCalls([
+        call("next-day", {
+          date: "2026-12-02T07:00:00Z",
+          contact_name: "Next day",
+        }),
+        call("late", { date: "2026-12-02T06:59:00Z", contact_name: "Late" }),
+        call("early", { date: "2026-12-01T07:00:00Z", contact_name: "Early" }),
+        call("before", {
+          date: "2026-12-01T00:30:00Z",
+          contact_name: "Evening before",
+        }),
+      ]);
+      renderApp(<Calls />);
+      await screen.findByText("Late");
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Last 7 days" }),
+      );
+      await userEvent.click(
+        screen.getByRole("option", { name: "Choose dates" }),
+      );
+      fireEvent.change(screen.getByLabelText("To"), {
+        target: { value: "2026-12-01" },
+      });
+      fireEvent.change(screen.getByLabelText("From"), {
+        target: { value: "2026-12-01" },
+      });
+
+      await vi.waitFor(() => {
+        const last = new URL(callUrls(fetchMock).at(-1)!, "http://localhost");
+        expect(last.searchParams.get("date_from")).toBe("2026-11-30");
+        expect(last.searchParams.get("date_to")).toBe("2026-12-02");
+      });
+      await vi.waitFor(() => {
+        expect(screen.getByText("Late")).toBeInTheDocument();
+        expect(screen.queryByText("Next day")).not.toBeInTheDocument();
+      });
+      expect(screen.getByText("Early")).toBeInTheDocument();
+      expect(screen.queryByText("Evening before")).not.toBeInTheDocument();
+      // One heading: every call shown is on the day that was picked.
+      expect(screen.getAllByRole("heading", { level: 2 })).toHaveLength(1);
+    });
   });
 
   it("filters to missed calls", async () => {
@@ -122,7 +202,7 @@ describe("Calls", () => {
       const last = new URL(callUrls(fetchMock).at(-1)!, "http://localhost");
       const from = new Date(last.searchParams.get("date_from")!);
       const to = new Date(last.searchParams.get("date_to")!);
-      expect(Math.round((to.getTime() - from.getTime()) / 86_400_000)).toBe(30);
+      expect(Math.round((to.getTime() - from.getTime()) / 86_400_000)).toBe(32);
     });
 
     expect(screen.queryByLabelText("From")).not.toBeInTheDocument();

@@ -140,6 +140,7 @@ const dialog = () => screen.getByRole("alertdialog");
 const FAILED = /couldn't save that, so it's back to how it was/i;
 
 beforeEach(() => {
+  window.localStorage.clear();
   h.hasPhone = true;
   h.enableError = null;
   h.voicemails = [];
@@ -362,6 +363,51 @@ describe("Controls: who can call", () => {
     expect(screen.getByText("Grandma Jo was removed.")).toBeInTheDocument();
   });
 
+  it("moves focus to Add someone after a removal, not to the page", async () => {
+    renderControls();
+    await userEvent.click(screen.getByRole("button", { name: /Grandma Jo/ }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Remove Grandma Jo" }),
+    );
+    await userEvent.click(
+      within(dialog()).getByRole("button", { name: "Remove" }),
+    );
+    expect(screen.getByRole("button", { name: "Add someone" })).toHaveFocus();
+  });
+
+  it("moves focus to the list's heading when the add form is open", async () => {
+    renderControls();
+    await userEvent.click(screen.getByRole("button", { name: "Add someone" }));
+    await userEvent.click(screen.getByRole("button", { name: /Grandma Jo/ }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Remove Grandma Jo" }),
+    );
+    await userEvent.click(
+      within(dialog()).getByRole("button", { name: "Remove" }),
+    );
+    expect(screen.getByRole("heading", { name: "Who can call" })).toHaveFocus();
+  });
+
+  it("announces a removal in a status that was already in the page", async () => {
+    renderControls();
+    const list = screen
+      .getByRole("heading", { name: "Who can call" })
+      .closest("section") as HTMLElement;
+    const status = within(list)
+      .getAllByRole("status")
+      .find((node) => node.tagName === "P") as HTMLElement;
+    expect(status).toBeEmptyDOMElement();
+
+    await userEvent.click(screen.getByRole("button", { name: /Grandma Jo/ }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Remove Grandma Jo" }),
+    );
+    await userEvent.click(
+      within(dialog()).getByRole("button", { name: "Remove" }),
+    );
+    expect(status).toHaveTextContent("Grandma Jo was removed.");
+  });
+
   it("says the person is still on the list when removing fails", async () => {
     fail("removeContact");
     renderControls();
@@ -525,7 +571,7 @@ describe("Controls: when it rings", () => {
     expect(h.m.removeSchedules).toHaveBeenCalledTimes(1);
     expect(hoursSwitch()).toHaveAttribute("aria-checked", "false");
     expect(
-      screen.getByText("The phone rings at any hour."),
+      screen.getByText(/The phone rings at any hour\./),
     ).toBeInTheDocument();
     expect(weekdayStart()).toBeDisabled();
   });
@@ -569,12 +615,27 @@ describe("Controls: when it rings", () => {
     expect(hoursSwitch()).toHaveAttribute("aria-checked", "true");
   });
 
-  it("starts from 7 AM to 8 PM and 8 AM to 9 PM when no hours were saved", async () => {
+  it("says which hours it will start with when none were saved, and saves them only on confirm", async () => {
     load({ schedules: [] });
     renderControls();
     expect(hoursSwitch()).toHaveAttribute("aria-checked", "false");
     await userEvent.click(hoursSwitch());
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(h.m.setSchedules).not.toHaveBeenCalled();
+    expect(dialog()).toHaveTextContent("Start with these hours?");
+    expect(dialog()).toHaveTextContent("Weekdays, 7:00 AM to 8:00 PM.");
+    expect(dialog()).toHaveTextContent("Weekends, 8:00 AM to 9:00 PM.");
+
+    await userEvent.click(
+      within(dialog()).getByRole("button", { name: "Cancel" }),
+    );
+    expect(h.m.setSchedules).not.toHaveBeenCalled();
+    expect(hoursSwitch()).toHaveAttribute("aria-checked", "false");
+
+    await userEvent.click(hoursSwitch());
+    await userEvent.click(
+      within(dialog()).getByRole("button", { name: "Use these hours" }),
+    );
+    expect(hoursSwitch()).toHaveAttribute("aria-checked", "true");
     expect(h.m.setSchedules).toHaveBeenCalledWith(
       [
         {
@@ -617,6 +678,21 @@ describe("Controls: when it rings", () => {
     expect(
       screen.getByText(/No weekend hours are saved yet/),
     ).toBeInTheDocument();
+  });
+});
+
+describe("Controls: saying a change was saved", () => {
+  it("fills a status that was already in the page, so it is read out", async () => {
+    renderControls();
+    const section = screen
+      .getByRole("heading", { name: "Outside those hours" })
+      .closest("section") as HTMLElement;
+    const status = within(section).getByRole("status");
+    expect(status).toBeEmptyDOMElement();
+
+    await userEvent.click(screen.getByRole("radio", { name: /Busy signal/ }));
+    expect(status).toHaveTextContent("Saved.");
+    expect(within(section).getByRole("status")).toBe(status);
   });
 });
 

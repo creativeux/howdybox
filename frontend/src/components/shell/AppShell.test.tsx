@@ -153,6 +153,17 @@ describe("AppShell", () => {
     expect(logout).toHaveBeenCalledTimes(1);
   });
 
+  it("opens settings from the account menu with the Space key", async () => {
+    renderShell();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Account menu for Sam Rivera" }),
+    );
+    expect(screen.getByRole("menuitem", { name: "Settings" })).toHaveFocus();
+    await userEvent.keyboard(" ");
+    expect(screen.getByText("Settings screen")).toBeInTheDocument();
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
   it("shows no phone switcher for a household with one phone", () => {
     renderShell();
     expect(screen.queryByText("Kitchen rotary")).not.toBeInTheDocument();

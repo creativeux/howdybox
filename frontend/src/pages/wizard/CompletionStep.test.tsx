@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { WizardCompleteResponse } from "../../types/wizard";
 import type { EditionResponse } from "../../api/generated/models";
 import { TestEditionProvider } from "../../test/edition";
@@ -28,6 +28,11 @@ function renderCompletionStep(
     </TestEditionProvider>,
   );
 }
+
+const refreshUser = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("../../hooks/useAuth", () => ({
+  useAuth: () => ({ refreshUser }),
+}));
 
 describe("CompletionStep", () => {
   it("renders the setup complete heading", () => {
@@ -82,5 +87,11 @@ describe("CompletionStep", () => {
       name: "Choose who can call and when",
     });
     expect(link).toHaveAttribute("href", "/controls");
+  });
+
+  it("asks again whether the household has a phone, now that it does", () => {
+    refreshUser.mockClear();
+    renderCompletionStep();
+    expect(refreshUser).toHaveBeenCalledOnce();
   });
 });

@@ -267,6 +267,74 @@ describe("Home", () => {
     ).toHaveTextContent("Anyone");
   });
 
+  describe("when the phone could not be checked", () => {
+    const count = (fetchMock: ReturnType<typeof stubHome>, path: string) =>
+      fetchMock.mock.calls.filter(([url]) => String(url).includes(path)).length;
+
+    it.each([
+      ["the check fails", { status: 502 }],
+      [
+        "the adapter's state comes back unknown",
+        { ...CONNECTED, sip_registrations: [{ status: "unknown" }] },
+      ],
+      [
+        "no adapter is reported at all",
+        { ...CONNECTED, sip_registrations: [] },
+      ],
+      ["the route for calls is missing", { ...CONNECTED, did_routing: null }],
+    ])("does not say the phone is ready when %s", async (_label, reply) => {
+      stubHome({ "/api/diagnostics": reply });
+      renderApp(<Home />);
+
+      const status = (
+        await screen.findByText("We couldn't check your phone just now.")
+      ).closest("[role=status]");
+      expect(status).not.toBeNull();
+      expect(screen.queryByText(/Your phone is ready/)).not.toBeInTheDocument();
+      // Calm: a status, not an alert.
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("checks again on Try again", async () => {
+      const fetchMock = stubHome({ "/api/diagnostics": { status: 502 } });
+      renderApp(<Home />);
+      await screen.findByText("We couldn't check your phone just now.");
+
+      const before = count(fetchMock, "/api/diagnostics");
+      await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await vi.waitFor(() =>
+        expect(count(fetchMock, "/api/diagnostics")).toBeGreaterThan(before),
+      );
+    });
+
+    it("says the rules could not be loaded, not that there are none", async () => {
+      const fetchMock = stubHome({ "/controls": { status: 500 } });
+      renderApp(<Home />);
+
+      expect(
+        await screen.findByText("We couldn't load your rules just now."),
+      ).toBeInTheDocument();
+      expect(screen.queryByText("Anyone")).not.toBeInTheDocument();
+      expect(screen.queryByText("At any hour")).not.toBeInTheDocument();
+      expect(screen.queryByText("Rings at any hour")).not.toBeInTheDocument();
+      expect(
+        screen.getByText("We couldn't check the hours just now"),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/Your phone is ready/)).not.toBeInTheDocument();
+
+      const before = count(fetchMock, "/controls");
+      const rules = screen
+        .getByText("We couldn't load your rules just now.")
+        .closest("[role=status]") as HTMLElement;
+      await userEvent.click(
+        within(rules).getByRole("button", { name: "Try again" }),
+      );
+      await vi.waitFor(() =>
+        expect(count(fetchMock, "/controls")).toBeGreaterThan(before),
+      );
+    });
+  });
+
   describe("before a phone is set up", () => {
     it("invites the household to start setup", async () => {
       stubHome({ "/wizard/status": { status: 404 } });

@@ -2,8 +2,8 @@ import {
   useEffect,
   useId,
   useRef,
-  type KeyboardEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { Button } from "./Button";
 
@@ -17,15 +17,38 @@ export interface ConfirmDialogProps {
   cancelLabel?: string;
   /** `danger` for removing or turning off something that protects a child. */
   tone?: "primary" | "danger";
-  /** Disables both buttons while the action runs. */
+  /** Disables both buttons while the action runs, and keeps the dialog open. */
   busy?: boolean;
+  /**
+   * Where focus goes on close when the element that opened the dialog is
+   * gone (the "Remove" button of a row the action deleted). Point it at
+   * something that outlives the action, such as the list's heading (give a
+   * non-interactive element `tabIndex={-1}`) or its "Add" button.
+   */
+  returnFocusTo?: RefObject<HTMLElement | null>;
   onConfirm: () => void;
   onCancel: () => void;
 }
 
+const FOCUSABLE = "button:not([disabled]), a[href]";
+
+/** Focuses the first candidate still on the page that takes focus. */
+function focusFirst(candidates: (Element | null | undefined)[]): boolean {
+  for (const candidate of candidates) {
+    if (!(candidate instanceof HTMLElement) || !candidate.isConnected) continue;
+    candidate.focus();
+    if (document.activeElement === candidate) return true;
+  }
+  return false;
+}
+
 /**
  * Asks before a change that is hard to undo. Opens focused on Cancel, keeps
- * focus inside, closes on Escape, and returns focus to where it was.
+ * focus inside, and closes on Escape or a press outside, except while `busy`.
+ *
+ * On close, focus returns to where it was. If that element no longer exists
+ * (the action removed it), focus goes to `returnFocusTo` when given, and
+ * otherwise to the page's `<main>`, so it is never lost to the document body.
  */
 export function ConfirmDialog({
   title,
@@ -34,10 +57,12 @@ export function ConfirmDialog({
   cancelLabel = "Cancel",
   tone = "primary",
   busy = false,
+  returnFocusTo,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
   const titleId = useId();
+  const bodyId = useId();
   const dialog = useRef<HTMLDivElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
 
@@ -45,37 +70,67 @@ export function ConfirmDialog({
     const previous = document.activeElement;
     cancel.current?.focus();
     return () => {
-      if (previous instanceof HTMLElement) previous.focus();
+      // Read at close on purpose: the fallback is whatever is there by then.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      if (focusFirst([previous, returnFocusTo?.current])) return;
+      const main = document.querySelector("main");
+      if (main && !main.hasAttribute("tabindex")) main.tabIndex = -1;
+      main?.focus();
     };
+    // Focus is captured on open and restored on close, once each.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function onKeyDown(e: KeyboardEvent) {
-    if (e.key === "Escape") {
-      e.stopPropagation();
-      onCancel();
-      return;
+  // A button that becomes disabled drops focus; hold it on the dialog while
+  // busy, and hand it back to Cancel if the dialog stays open afterwards.
+  useEffect(() => {
+    const active = document.activeElement;
+    if (busy) dialog.current?.focus();
+    else if (active === dialog.current || active === document.body)
+      cancel.current?.focus();
+  }, [busy]);
+
+  // Listens on the document so the keys work wherever focus has landed.
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      const panel = dialog.current;
+      if (!panel) return;
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        if (!busy) onCancel();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const items = panel.querySelectorAll<HTMLElement>(FOCUSABLE);
+      if (items.length === 0) {
+        e.preventDefault();
+        panel.focus();
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      const inside = active !== panel && panel.contains(active);
+      if (e.shiftKey && (!inside || active === first)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (!inside || active === last)) {
+        e.preventDefault();
+        first.focus();
+      }
     }
-    if (e.key !== "Tab") return;
-    const buttons = dialog.current?.querySelectorAll<HTMLElement>(
-      "button:not([disabled]), a[href]",
-    );
-    if (!buttons || buttons.length === 0) return;
-    const first = buttons[0];
-    const last = buttons[buttons.length - 1];
-    if (e.shiftKey && document.activeElement === first) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault();
-      first.focus();
-    }
-  }
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
+  }, [busy, onCancel]);
 
   return (
     <div
       className="fa-dialog-layer"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onCancel();
+        if (e.target !== e.currentTarget) return;
+        // Keeps focus in the dialog when the press does not close it.
+        e.preventDefault();
+        if (!busy) onCancel();
       }}
     >
       <div
@@ -84,10 +139,11 @@ export function ConfirmDialog({
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        onKeyDown={onKeyDown}
+        aria-describedby={children ? bodyId : undefined}
+        tabIndex={-1}
       >
         <h3 id={titleId}>{title}</h3>
-        {children}
+        {children && <div id={bodyId}>{children}</div>}
         <footer>
           <Button ref={cancel} onClick={onCancel} disabled={busy}>
             {cancelLabel}

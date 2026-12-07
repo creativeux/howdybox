@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ServerOption, SubAccountResponse } from "../../types/wizard";
+import { TestEditionProvider } from "../../test/edition";
 import { SubAccountStep } from "./SubAccountStep";
 
 const mockServers: ServerOption[] = [
@@ -40,15 +41,17 @@ vi.mock("../../hooks/useWizardSubAccount", () => ({
   useWizardSubAccount: () => subAccountMock,
 }));
 
-function renderSubAccountStep() {
+function renderSubAccountStep(tenancy: "dedicated" | "shared" = "dedicated") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>
-        <SubAccountStep />
-      </MemoryRouter>
+      <TestEditionProvider edition={{ provider_tenancy: tenancy }}>
+        <MemoryRouter>
+          <SubAccountStep />
+        </MemoryRouter>
+      </TestEditionProvider>
     </QueryClientProvider>,
   );
 }
@@ -179,5 +182,53 @@ describe("SubAccountStep", () => {
     expect(
       screen.queryByRole("button", { name: "Create phone line" }),
     ).not.toBeInTheDocument();
+  });
+
+  describe("when the service is provided for the household", () => {
+    const CARRIER = /voip\.ms|carrier server|atlanta1|seattle1/i;
+
+    it("offers places by name only, never a server name", () => {
+      const { container } = renderSubAccountStep("shared");
+      expect(screen.queryByLabelText("Carrier server")).not.toBeInTheDocument();
+      const select = screen.getByLabelText("Nearest city");
+      expect(
+        screen.getByRole("option", { name: "Atlanta (recommended)" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("option", { name: "Seattle" }),
+      ).toBeInTheDocument();
+      expect(select).toHaveDisplayValue("Atlanta (recommended)");
+      // Not in the text, and not in the markup either.
+      expect(container.innerHTML).not.toMatch(CARRIER);
+    });
+
+    it("still creates the line on the place that was picked", async () => {
+      const user = userEvent.setup();
+      renderSubAccountStep("shared");
+      await user.selectOptions(
+        screen.getByLabelText("Nearest city"),
+        screen.getByRole("option", { name: "Seattle" }),
+      );
+      await user.click(
+        screen.getByRole("button", { name: "Create phone line" }),
+      );
+      expect(subAccountMock.createSubAccount).toHaveBeenCalledWith({
+        username: undefined,
+        popServer: "seattle1.voip.ms",
+      });
+    });
+
+    it("leaves the server out of the result", () => {
+      subAccountMock.subAccountResult = {
+        sub_account_name: "100000_kidsphone",
+        sip_username: "100000_kidsphone",
+        sip_password: "example-password",
+        pop_server: "atlanta1.voip.ms",
+      };
+      const { container } = renderSubAccountStep("shared");
+      expect(screen.getByText("Line username")).toBeInTheDocument();
+      expect(screen.getByText("Line password")).toBeInTheDocument();
+      expect(container.innerHTML).not.toMatch(CARRIER);
+    });
   });
 });

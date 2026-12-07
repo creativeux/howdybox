@@ -1,5 +1,5 @@
 import type { RingStatus } from "./schedule";
-import { formatClock } from "./schedule";
+import { ringUntil } from "./schedule";
 
 /**
  * The one answer to "does the phone work?", chosen from everything the app
@@ -9,6 +9,8 @@ import { formatClock } from "./schedule";
 
 export type PhoneHealthKind =
   | "checking"
+  | "no_phone"
+  | "unknown"
   | "ready"
   | "quiet"
   | "server_unreachable"
@@ -46,14 +48,19 @@ export const LOW_BALANCE = 5;
 export interface PhoneHealthInputs {
   /** Nothing has answered yet. */
   isChecking: boolean;
+  /** There is a phone to check. Absent means there is. */
+  hasPhone?: boolean;
   /** The app's own server answered. */
   serverReachable: boolean;
   /** The server could reach the phone carrier. */
   carrierReachable: boolean;
   /** Whether the adapter is registered; `null` when not known. */
   connected: boolean | null;
-  /** Incoming calls have no route to the phone. */
-  callsUnreachable: boolean;
+  /**
+   * Incoming calls have no route to the phone: `false` only when a route was
+   * seen, `null` when the routing is not known.
+   */
+  callsUnreachable: boolean | null;
   /** Controls are on, hours are set, and nobody always rings through. */
   missingEmergencyContact: boolean;
   /** Carrier balance as the API gives it; `null` when hidden or unknown. */
@@ -78,6 +85,13 @@ export function phoneHealth(inputs: PhoneHealthInputs): PhoneHealth {
   }
   if (inputs.isChecking) {
     return { kind: "checking", tone: "info", title: "Checking on your phone…" };
+  }
+  if (inputs.hasPhone === false) {
+    return {
+      kind: "no_phone",
+      tone: "info",
+      title: "There is no phone to check yet.",
+    };
   }
   if (inputs.connected === false) {
     return {
@@ -116,6 +130,22 @@ export function phoneHealth(inputs: PhoneHealthInputs): PhoneHealth {
       action: { label: "Open Phone service", to: "/settings/service" },
     };
   }
+  // "Ready" needs evidence: the adapter seen connected, a route for calls
+  // seen, and the hours known. The lines below all say calls work, so none
+  // of them may be reached on a guess.
+  if (
+    inputs.connected !== true ||
+    inputs.callsUnreachable !== false ||
+    inputs.ring.kind === "unknown"
+  ) {
+    return {
+      kind: "unknown",
+      tone: "info",
+      title: "We couldn't check your phone just now.",
+      detail: "That doesn't mean anything is wrong with the phone.",
+      action: { label: "Try again" },
+    };
+  }
   if (inputs.missingEmergencyContact) {
     return {
       kind: "no_emergency_contact",
@@ -136,13 +166,14 @@ export function phoneHealth(inputs: PhoneHealthInputs): PhoneHealth {
     };
   }
   if (inputs.ring.kind === "quiet") {
+    const until = ringUntil(inputs.ring);
     return {
       kind: "quiet",
       tone: "success",
       title:
-        inputs.ring.until === null
+        until === null
           ? "Your phone is ready. It's quiet right now."
-          : `Your phone is ready. It's quiet until ${formatClock(inputs.ring.until)}.`,
+          : `Your phone is ready. It's quiet until ${until}.`,
     };
   }
   return {
@@ -152,7 +183,10 @@ export function phoneHealth(inputs: PhoneHealthInputs): PhoneHealth {
   };
 }
 
-/** Whether a state should pull attention from any screen (the header pill). */
+/**
+ * Whether a state should pull attention from any screen (the header pill).
+ * Not knowing is not a problem to raise: `unknown` and `checking` are calm.
+ */
 export function needsAttention(health: PhoneHealth): boolean {
   return health.tone === "warning" || health.tone === "danger";
 }
