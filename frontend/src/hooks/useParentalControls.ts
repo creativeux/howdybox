@@ -6,6 +6,7 @@ import type {
   VoicemailOption,
 } from "../types/parental-controls";
 import { controlsKey } from "./queryKeys";
+import { useSettledMutate } from "./useSettledMutate";
 
 export function useParentalControls(did: string) {
   const query = useQuery({
@@ -43,8 +44,10 @@ export function useEnableControls(did: string) {
     },
   });
 
+  const enable = useSettledMutate(mutation.mutateAsync);
+
   return {
-    enable: mutation.mutate,
+    enable,
     isPending: mutation.isPending,
     isSuccess: mutation.isSuccess,
     error: mutation.error,
@@ -80,8 +83,10 @@ export function useSetAfterHoursAction(did: string) {
     },
   });
 
+  const setAfterHoursAction = useSettledMutate(mutation.mutateAsync);
+
   return {
-    setAfterHoursAction: mutation.mutate,
+    setAfterHoursAction,
     isPending: mutation.isPending,
     error: mutation.error,
   };
@@ -103,8 +108,10 @@ export function useSetAllowAllCallers(did: string) {
     },
   });
 
+  const setAllowAllCallers = useSettledMutate(mutation.mutateAsync);
+
   return {
-    setAllowAllCallers: mutation.mutate,
+    setAllowAllCallers,
     isPending: mutation.isPending,
     error: mutation.error,
   };
@@ -147,8 +154,10 @@ export function useSetLockInternational(did: string) {
     },
   });
 
+  const setLockInternational = useSettledMutate(mutation.mutateAsync);
+
   return {
-    setLockInternational: mutation.mutate,
+    setLockInternational,
     isPending: mutation.isPending,
     error: mutation.error,
   };
@@ -169,8 +178,10 @@ export function useDisableControls(did: string) {
     },
   });
 
+  const disable = useSettledMutate(mutation.mutateAsync);
+
   return {
-    disable: mutation.mutate,
+    disable,
     isPending: mutation.isPending,
     isSuccess: mutation.isSuccess,
     error: mutation.error,

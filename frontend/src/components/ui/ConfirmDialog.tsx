@@ -6,6 +6,7 @@ import {
   type RefObject,
 } from "react";
 import { Button } from "./Button";
+import { useOverlayKeys } from "./useOverlayKeys";
 
 export interface ConfirmDialogProps {
   /** The question, naming what will happen: "Remove Dad?". */
@@ -30,7 +31,14 @@ export interface ConfirmDialogProps {
   onCancel: () => void;
 }
 
-const FOCUSABLE = "button:not([disabled]), a[href]";
+/** Everything in a dialog that Tab should reach, fields included. */
+const FOCUSABLE = [
+  "button:not([disabled])",
+  "a[href]",
+  'input:not([disabled]):not([type="hidden"])',
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+].join(", ");
 
 /** Focuses the first candidate still on the page that takes focus. */
 function focusFirst(candidates: (Element | null | undefined)[]): boolean {
@@ -90,38 +98,34 @@ export function ConfirmDialog({
       cancel.current?.focus();
   }, [busy]);
 
-  // Listens on the document so the keys work wherever focus has landed.
-  useEffect(() => {
-    function onKeyDown(e: KeyboardEvent) {
-      const panel = dialog.current;
-      if (!panel) return;
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        if (!busy) onCancel();
-        return;
-      }
-      if (e.key !== "Tab") return;
-      const items = panel.querySelectorAll<HTMLElement>(FOCUSABLE);
-      if (items.length === 0) {
-        e.preventDefault();
-        panel.focus();
-        return;
-      }
-      const first = items[0];
-      const last = items[items.length - 1];
-      const active = document.activeElement;
-      const inside = active !== panel && panel.contains(active);
-      if (e.shiftKey && (!inside || active === first)) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && (!inside || active === last)) {
-        e.preventDefault();
-        first.focus();
-      }
+  // The keys work wherever focus has landed, and only while this dialog is
+  // the overlay on top.
+  useOverlayKeys(true, (e) => {
+    const panel = dialog.current;
+    if (!panel) return;
+    if (e.key === "Escape") {
+      if (!busy) onCancel();
+      return;
     }
-    document.addEventListener("keydown", onKeyDown, true);
-    return () => document.removeEventListener("keydown", onKeyDown, true);
-  }, [busy, onCancel]);
+    if (e.key !== "Tab") return;
+    const items = panel.querySelectorAll<HTMLElement>(FOCUSABLE);
+    if (items.length === 0) {
+      e.preventDefault();
+      panel.focus();
+      return;
+    }
+    const first = items[0];
+    const last = items[items.length - 1];
+    const active = document.activeElement;
+    const inside = active !== panel && panel.contains(active);
+    if (e.shiftKey && (!inside || active === first)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && (!inside || active === last)) {
+      e.preventDefault();
+      first.focus();
+    }
+  });
 
   return (
     <div

@@ -75,16 +75,16 @@ export function Calls() {
   const dateFrom =
     range === "custom" ? customFrom : localDay(Number(range), timezone);
   const dateTo = range === "custom" ? customTo : localDay(0, timezone);
-  // The call log is asked for by UTC day, and a day where the phone is
-  // straddles two of those. Ask for a day more on each side, then keep
-  // exactly the local days. Wait for the phone's zone so the first request
-  // is already the right one.
+  // The zone goes with the dates, so the server keeps exactly those days
+  // where the phone is. Wait for the phone's zone so the first request is
+  // already the right one.
   const { data, isLoading, isError, refetch } = useCallLog(
     {
-      dateFrom: shiftDay(dateFrom, -1),
-      dateTo: shiftDay(dateTo, 1),
+      dateFrom,
+      dateTo,
       disposition: show === "missed" ? "missed" : undefined,
       did: selectedDid,
+      timezone,
     },
     !controls.isLoading,
   );
@@ -97,13 +97,7 @@ export function Calls() {
     );
   }
 
-  const calls = (data?.calls ?? []).filter((call) => {
-    const when = new Date(call.date);
-    // A date that cannot be read is shown rather than hidden.
-    if (Number.isNaN(when.getTime())) return true;
-    const day = dayKey(when, timezone);
-    return day >= dateFrom && day <= dateTo;
-  });
+  const calls = data?.calls ?? [];
   const groups = groupCallsByDay(calls.slice(0, visible), timezone);
   const isFiltered = show !== "all" || range !== "7";
   const reset = () => setVisible(PAGE_SIZE);

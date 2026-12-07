@@ -30,7 +30,13 @@ export function SubAccountStep() {
   const [username, setUsername] = useState("");
   const [popServer, setPopServer] = useState("");
 
-  const selectedServer = popServer || defaultServer;
+  // What the select shows is what is sent. A default that is not one of the
+  // servers on offer cannot be shown, so it is not sent either: the choice
+  // starts on the recommended server, or the first.
+  const wanted = popServer || defaultServer;
+  const selectedServer = servers.some((s) => s.hostname === wanted)
+    ? wanted
+    : ((servers.find((s) => s.recommended) ?? servers[0])?.hostname ?? "");
 
   async function handleCreate() {
     resetCreate();

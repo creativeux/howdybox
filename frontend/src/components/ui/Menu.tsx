@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useOverlayKeys } from "./useOverlayKeys";
 
 export interface MenuProps {
   /** Names the menu for assistive technology: "Account". */
@@ -47,47 +48,42 @@ export function Menu({
     document.getElementById(buttonId)?.focus();
   }
 
-  // Listens on the document so the keys work wherever focus has landed, such
-  // as after a press on text in the menu that is not an item.
-  useEffect(() => {
-    if (!open) return;
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        setOpen(false);
-        document.getElementById(buttonId)?.focus();
-        return;
-      }
-      if (e.key === "Tab") {
-        setOpen(false);
-        return;
-      }
-      const items = Array.from(
-        panel.current?.querySelectorAll<HTMLElement>(ITEMS) ?? [],
-      );
-      if (items.length === 0) return;
-      const active = document.activeElement as HTMLElement;
-      const index = items.indexOf(active);
-      // A link does not act on Space by itself; a menu item must.
-      if (e.key === " " && index >= 0 && active.tagName === "A") {
-        e.preventDefault();
-        active.click();
-        return;
-      }
-      const last = items.length - 1;
-      const next: Record<string, number> = {
-        ArrowDown: index >= last ? 0 : index + 1,
-        ArrowUp: index <= 0 ? last : index - 1,
-        Home: 0,
-        End: last,
-      };
-      if (!(e.key in next)) return;
-      e.preventDefault();
-      items[next[e.key]].focus();
+  // The keys work wherever focus has landed, such as after a press on text
+  // in the menu that is not an item, and only while this menu is the overlay
+  // on top (a dialog opened over it takes them).
+  useOverlayKeys(open, (e) => {
+    if (e.key === "Escape") {
+      setOpen(false);
+      document.getElementById(buttonId)?.focus();
+      return;
     }
-    document.addEventListener("keydown", onKeyDown, true);
-    return () => document.removeEventListener("keydown", onKeyDown, true);
-  }, [open, buttonId]);
+    if (e.key === "Tab") {
+      setOpen(false);
+      return;
+    }
+    const items = Array.from(
+      panel.current?.querySelectorAll<HTMLElement>(ITEMS) ?? [],
+    );
+    if (items.length === 0) return;
+    const active = document.activeElement as HTMLElement;
+    const index = items.indexOf(active);
+    // A link does not act on Space by itself; a menu item must.
+    if (e.key === " " && index >= 0 && active.tagName === "A") {
+      e.preventDefault();
+      active.click();
+      return;
+    }
+    const last = items.length - 1;
+    const next: Record<string, number> = {
+      ArrowDown: index >= last ? 0 : index + 1,
+      ArrowUp: index <= 0 ? last : index - 1,
+      Home: 0,
+      End: last,
+    };
+    if (!(e.key in next)) return;
+    e.preventDefault();
+    items[next[e.key]].focus();
+  });
 
   return (
     <div className="fa-menu-anchor">

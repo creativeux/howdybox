@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { Menu } from "./Menu";
 
 function setup(busy = false) {
   const onConfirm = vi.fn();
@@ -124,6 +125,104 @@ describe("ConfirmDialog", () => {
     expect(document.body).toHaveFocus();
     await userEvent.keyboard("{Escape}");
     expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("reaches a field inside the dialog with Tab", async () => {
+    render(
+      <ConfirmDialog
+        title="Rename the phone?"
+        confirmLabel="Rename"
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+      >
+        <label>
+          New name
+          <input type="text" />
+        </label>
+        <label>
+          Room
+          <select>
+            <option>Kitchen</option>
+          </select>
+        </label>
+        <label>
+          Note
+          <textarea />
+        </label>
+      </ConfirmDialog>,
+    );
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    // Shift+Tab from the first button wraps to the last item, not past the
+    // fields; Tab from the last button wraps to the first field.
+    await userEvent.tab();
+    expect(screen.getByRole("button", { name: "Rename" })).toHaveFocus();
+    await userEvent.tab();
+    expect(screen.getByLabelText("New name")).toHaveFocus();
+    await userEvent.tab();
+    expect(screen.getByLabelText("Room")).toHaveFocus();
+    await userEvent.tab();
+    expect(screen.getByLabelText("Note")).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    await userEvent.tab({ shift: true });
+    expect(screen.getByLabelText("New name")).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    expect(screen.getByRole("button", { name: "Rename" })).toHaveFocus();
+  });
+
+  describe("over an open menu", () => {
+    function MenuWithDialog() {
+      const [asking, setAsking] = useState(false);
+      // Rendered again on every key, as a real screen may be.
+      const [, setKeys] = useState(0);
+      return (
+        <div onKeyDown={() => setKeys((n) => n + 1)}>
+          <Menu label="Account" triggerClassName="fa-avatarbtn" trigger="Open">
+            {() => (
+              <button role="menuitem" onClick={() => setAsking(true)}>
+                Sign out everywhere
+              </button>
+            )}
+          </Menu>
+          {asking && (
+            <ConfirmDialog
+              title="Sign out everywhere?"
+              confirmLabel="Sign out"
+              onConfirm={() => setAsking(false)}
+              onCancel={() => setAsking(false)}
+            />
+          )}
+        </div>
+      );
+    }
+
+    it("closes only the dialog on Escape, then the menu on the next", async () => {
+      render(<MenuWithDialog />);
+      await userEvent.click(screen.getByRole("button", { name: "Open" }));
+      await userEvent.click(
+        screen.getByRole("menuitem", { name: "Sign out everywhere" }),
+      );
+      expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+
+      await userEvent.keyboard("{Escape}");
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(screen.getByRole("menu")).toBeInTheDocument();
+
+      await userEvent.keyboard("{Escape}");
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    });
+
+    it("keeps Tab in the dialog without closing the menu under it", async () => {
+      render(<MenuWithDialog />);
+      await userEvent.click(screen.getByRole("button", { name: "Open" }));
+      await userEvent.click(
+        screen.getByRole("menuitem", { name: "Sign out everywhere" }),
+      );
+      await userEvent.tab();
+      expect(screen.getByRole("button", { name: "Sign out" })).toHaveFocus();
+      await userEvent.tab();
+      expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+      expect(screen.getByRole("menu")).toBeInTheDocument();
+    });
   });
 
   function Row({ fallback }: { fallback: boolean }) {

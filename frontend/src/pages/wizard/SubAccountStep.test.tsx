@@ -231,4 +231,66 @@ describe("SubAccountStep", () => {
       expect(container.innerHTML).not.toMatch(CARRIER);
     });
   });
+
+  describe("when the default server is not one of those on offer", () => {
+    beforeEach(() => {
+      subAccountMock.defaultServer = "dallas1.example.com";
+    });
+
+    it("sends the city it shows on a shared carrier account", async () => {
+      renderSubAccountStep("shared");
+      const city = screen.getByLabelText("Nearest city");
+      expect(city).toHaveDisplayValue("Atlanta (recommended)");
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Create phone line" }),
+      );
+      expect(subAccountMock.createSubAccount).toHaveBeenCalledWith(
+        expect.objectContaining({ popServer: "atlanta1.voip.ms" }),
+      );
+    });
+
+    it("starts on the first city when none is recommended", async () => {
+      subAccountMock.servers = mockServers
+        .map((s) => ({ ...s, recommended: false }))
+        .reverse();
+      renderSubAccountStep("shared");
+      expect(screen.getByLabelText("Nearest city")).toHaveDisplayValue(
+        "Seattle",
+      );
+      await userEvent.click(
+        screen.getByRole("button", { name: "Create phone line" }),
+      );
+      expect(subAccountMock.createSubAccount).toHaveBeenCalledWith(
+        expect.objectContaining({ popServer: "seattle1.voip.ms" }),
+      );
+    });
+
+    it("sends the server it shows on the household's own carrier account", async () => {
+      renderSubAccountStep("dedicated");
+      expect(screen.getByLabelText("Carrier server")).toHaveValue(
+        "atlanta1.voip.ms",
+      );
+      await userEvent.click(
+        screen.getByRole("button", { name: "Create phone line" }),
+      );
+      expect(subAccountMock.createSubAccount).toHaveBeenCalledWith(
+        expect.objectContaining({ popServer: "atlanta1.voip.ms" }),
+      );
+    });
+
+    it("still sends a city the parent picks", async () => {
+      renderSubAccountStep("shared");
+      await userEvent.selectOptions(
+        screen.getByLabelText("Nearest city"),
+        "Seattle",
+      );
+      await userEvent.click(
+        screen.getByRole("button", { name: "Create phone line" }),
+      );
+      expect(subAccountMock.createSubAccount).toHaveBeenCalledWith(
+        expect.objectContaining({ popServer: "seattle1.voip.ms" }),
+      );
+    });
+  });
 });
