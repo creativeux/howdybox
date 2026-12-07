@@ -73,6 +73,40 @@ describe("callOutcome", () => {
   });
 });
 
+describe("callOutcome with a reason", () => {
+  const missed = (overrides: Partial<CallRecord>) =>
+    callOutcome(makeCall({ disposition: "missed", ...overrides }));
+
+  it("says the phone wasn't connected", () => {
+    expect(
+      missed({ reason: "phone_unreachable", sent_to_voicemail: true }),
+    ).toBe("Incoming · phone wasn't connected, sent to voicemail");
+    expect(missed({ reason: "phone_unreachable" })).toBe(
+      "Incoming · phone wasn't connected",
+    );
+  });
+
+  it("says the call came after hours", () => {
+    expect(missed({ reason: "after_hours", sent_to_voicemail: true })).toBe(
+      "Incoming · after hours, sent to voicemail",
+    );
+    expect(missed({ reason: "after_hours" })).toBe("Incoming · after hours");
+  });
+
+  it("says voicemail took it when that is all that is known", () => {
+    expect(missed({ sent_to_voicemail: true })).toBe(
+      "Incoming · sent to voicemail",
+    );
+  });
+
+  it("leaves answered and outgoing calls as they were", () => {
+    expect(callOutcome(makeCall({ reason: null }))).toBe("Incoming · answered");
+    expect(
+      callOutcome(makeCall({ direction: "outgoing", disposition: "missed" })),
+    ).toBe("Outgoing · no answer");
+  });
+});
+
 describe("callDuration", () => {
   it("rounds to the unit a person would say", () => {
     expect(callDuration(0)).toBe("—");

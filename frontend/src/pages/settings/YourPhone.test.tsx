@@ -7,7 +7,13 @@ import { YourPhone } from "./YourPhone";
 const setTimezone = vi.fn();
 
 const state = vi.hoisted(() => ({
-  dids: [] as { did: string; description: string }[],
+  dids: [] as {
+    did: string;
+    description: string;
+    friendly_name?: string;
+    e911_configured?: boolean | null;
+  }[],
+  renameError: false,
   phonesLoading: false,
   timezone: "America/Denver" as string | undefined,
   timezoneError: null as Error | null,
@@ -33,6 +39,16 @@ vi.mock("../../hooks/useParentalControls", () => ({
     reset: () => {},
   }),
 }));
+const rename = vi.fn();
+vi.mock("../../hooks/usePhoneSettings", () => ({
+  useRenamePhone: (did: string) => ({
+    rename: (name: string, options?: { onSuccess?: () => void }) =>
+      rename(did, name, options),
+    isPending: false,
+    isError: state.renameError,
+    reset: () => {},
+  }),
+}));
 vi.mock("../../hooks/useAllowedContacts", () => ({
   useSupportedTimezones: () => ({
     data: [
@@ -53,6 +69,8 @@ function renderPhone() {
 describe("YourPhone", () => {
   beforeEach(() => {
     setTimezone.mockReset();
+    rename.mockReset();
+    state.renameError = false;
     state.dids = [{ did: "3035550142", description: "Kitchen rotary" }];
     state.phonesLoading = false;
     state.timezone = "America/Denver";
@@ -64,7 +82,9 @@ describe("YourPhone", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: "Your phone" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("Kitchen rotary")).toBeInTheDocument();
+    // Unnamed: the carrier's note is only a suggestion in the empty field.
+    expect(screen.getByLabelText("Phone name")).toHaveValue("");
+    expect(screen.getByPlaceholderText("Kitchen rotary")).toBeInTheDocument();
     expect(screen.getByText("(303) 555-0142")).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Copy phone number" }),
@@ -146,5 +166,62 @@ describe("YourPhone", () => {
     expect(
       screen.getByRole("link", { name: "Set up a phone" }),
     ).toHaveAttribute("href", "/setup");
+  });
+
+  describe("naming the phone", () => {
+    it("shows the household's own name for it", () => {
+      state.dids = [{ ...state.dids[0], friendly_name: "Playroom" }];
+      renderPhone();
+      expect(screen.getByLabelText("Phone name")).toHaveValue("Playroom");
+    });
+
+    it("saves a new name when the field is left", async () => {
+      renderPhone();
+      await userEvent.type(screen.getByLabelText("Phone name"), " Playroom  ");
+      await userEvent.tab();
+      expect(rename).toHaveBeenCalledWith(
+        "3035550142",
+        "Playroom",
+        expect.anything(),
+      );
+    });
+
+    it("does not save a name that has not changed", async () => {
+      state.dids = [{ ...state.dids[0], friendly_name: "Playroom" }];
+      renderPhone();
+      await userEvent.click(screen.getByLabelText("Phone name"));
+      await userEvent.tab();
+      expect(rename).not.toHaveBeenCalled();
+    });
+
+    it("says so when the name could not be saved", () => {
+      state.renameError = true;
+      renderPhone();
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "We couldn't save the name.",
+      );
+    });
+  });
+
+  describe("911 address", () => {
+    it("says an address is on file", () => {
+      state.dids = [{ ...state.dids[0], e911_configured: true }];
+      renderPhone();
+      expect(screen.getByText("An address is on file")).toBeInTheDocument();
+      expect(screen.getByText("Set up")).toBeInTheDocument();
+    });
+
+    it("says when there is none and what that means", () => {
+      state.dids = [{ ...state.dids[0], e911_configured: false }];
+      renderPhone();
+      expect(screen.getByText("No address on file")).toBeInTheDocument();
+      expect(screen.getByText(/may not connect/)).toBeInTheDocument();
+    });
+
+    it("says nothing when it is not known", () => {
+      state.dids = [{ ...state.dids[0], e911_configured: null }];
+      renderPhone();
+      expect(screen.queryByText("911 address")).not.toBeInTheDocument();
+    });
   });
 });

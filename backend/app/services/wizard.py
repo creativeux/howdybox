@@ -5,13 +5,12 @@ import string
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
-from decimal import Decimal, InvalidOperation
 
 import httpx
 from sqlmodel import Session
 
 from app.encryption import decrypt, encrypt
-from app.models.balance import AccountBalance
+from app.models.balance import LOW_BALANCE_THRESHOLD, AccountBalance
 from app.models.provider import ProviderAccount
 from app.models.provisioning import (
     ProviderAccountNotOwnedError,
@@ -63,6 +62,8 @@ from app.repositories.protocols import (
 )
 from app.repositories.provider_account import ProviderAccountRepository
 from app.repositories.wizard import PENDING_DID_ORDER_KEY, WizardRepository
+from app.services.balance import is_low_balance
+from app.services.phones import adapter_settings
 from app.services.provisioning import ProvisioningStrategy, active_strategy
 from app.utils.phone import format_phone_number
 
@@ -80,7 +81,7 @@ _PROVIDER_FAILURES = (
 )
 
 # Estimated minimum balance for setup (DID + E911 + buffer)
-MIN_BALANCE_ESTIMATE = "5.00"
+MIN_BALANCE_ESTIMATE = LOW_BALANCE_THRESHOLD
 
 # Monthly cost shown in the purchase response (unchanged display placeholder:
 # the per-minute default, whatever the billing type). Not sent to the
@@ -508,15 +509,10 @@ class WizardService:
         ws = self._wizard_repo.set_current_step(ws.id, next_step)
         self._session.commit()
 
-        try:
-            low_balance = Decimal(balance) < Decimal(MIN_BALANCE_ESTIMATE)
-        except InvalidOperation:
-            logger.warning("Could not parse balance %r, assuming low", balance)
-            low_balance = True
         return AccountConnectionResponse(
             connected=True,
             balance=balance,
-            low_balance_warning=low_balance,
+            low_balance_warning=is_low_balance(balance),
             server_ip=server_ip,
         )
 
@@ -922,18 +918,7 @@ class WizardService:
         ws = self._get_active_session(user_id, account_id)
         phone = self._get_phone(ws)
 
-        password = decrypt(phone.encrypted_sub_account_password)
-
-        return ATAConfigResponse(
-            primary_sip_server=phone.pop_server,
-            sip_user_id=phone.sub_account_name,
-            authenticate_id=phone.sub_account_name,
-            authenticate_password=password,
-            nat_traversal="Keep-Alive",
-            stun_server="stun.voip.ms",
-            use_random_sip_port=True,
-            use_random_rtp_port=True,
-        )
+        return adapter_settings(phone)
 
     # --- Step 7: E911 ---
 
@@ -1038,7 +1023,9 @@ class WizardService:
         phone = self._get_phone(ws)
 
         # Transition phone to active
-        self._phone_repo.update(phone.id, status=PhoneStatus.ACTIVE)
+        self._phone_repo.update(
+            phone.id, status=PhoneStatus.ACTIVE, activated_at=datetime.now(UTC)
+        )
         self._wizard_repo.deactivate_session(ws.id)
         self._session.commit()
 

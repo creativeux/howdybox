@@ -56,6 +56,12 @@ describe("phoneHealth", () => {
     expect(health.tone).toBe(tone);
   });
 
+  it("takes the server's word on a low balance when it gives one", () => {
+    expect(kind({ balance: "8.00", balanceIsLow: true })).toBe("balance_low");
+    expect(kind({ balance: "4.00", balanceIsLow: false })).toBe("ready");
+    expect(kind({ balance: "0.00", balanceIsLow: true })).toBe("balance_empty");
+  });
+
   it("shows only the most serious thing", () => {
     const everything: Partial<PhoneHealthInputs> = {
       connected: false,

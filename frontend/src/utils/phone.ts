@@ -1,3 +1,14 @@
+/**
+ * What to call a phone: the household's own name for it, else the carrier's
+ * note for the number, else a plain default.
+ */
+export function phoneName(phone: {
+  friendly_name?: string;
+  description?: string;
+}): string {
+  return phone.friendly_name || phone.description || "Your phone";
+}
+
 export function formatPhoneNumber(raw: string): string {
   // VoIP.ms caller ids arrive in SIP form: "Display Name" <number>. Prefer the
   // bracketed number — the display name may itself contain digits, which naive

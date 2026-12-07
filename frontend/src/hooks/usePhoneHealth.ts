@@ -77,6 +77,7 @@ export function usePhoneHealth(): PhoneHealthResult {
       !controls.contacts.some((c) => c.emergency),
     ),
     balance: balance.data?.current_balance ?? null,
+    balanceIsLow: balance.data?.is_low,
     ring,
   });
 

@@ -17,6 +17,9 @@ class VoipMsCDREntry(BaseModel):
     rate: str
     total: str
     uniqueid: str
+    # The provider's routing narrative for the call, one step per line. It
+    # names numbers and accounts: parse it, never store or log it.
+    call_logs: str = ""
 
 
 class VoipMsCDRResponse(BaseModel):

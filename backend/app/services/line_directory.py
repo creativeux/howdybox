@@ -25,9 +25,10 @@ import uuid
 
 from sqlmodel import Session
 
-from app.models.parental_controls import DIDOption, VoicemailOption
+from app.models.parental_controls import DIDOption, ProviderLine, VoicemailOption
 from app.repositories.phone import DidAlreadyRecordedError, PhoneRepository
 from app.repositories.protocols import LineDirectoryRepository
+from app.services.phones import phone_option
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +65,7 @@ class LineDirectoryService:
         phones = PhoneRepository(session)
         owners = phones.owners_by_did([line.did for line in lines])
 
-        result: list[DIDOption] = []
+        listed: list[ProviderLine] = []
         adopted = False
         for line in lines:
             line_owners = owners.get(line.did, set())
@@ -90,10 +91,17 @@ class LineDirectoryService:
                         )
                         continue
                 owners[line.did] = {account_id}  # duplicate DIDs in one listing
-            result.append(DIDOption(did=line.did, description=line.description))
+            listed.append(line)
         if adopted:
             session.commit()
-        return result
+        # The household's own record of each phone carries its name and state.
+        rows = {phone.did: phone for phone in phones.get_by_account(account_id)}
+        return [
+            phone_option(rows[line.did], line.description)
+            if line.did in rows
+            else DIDOption(did=line.did, description=line.description)
+            for line in listed
+        ]
 
     async def list_voicemails(self) -> list[VoicemailOption]:
         return await self._repo.list_voicemails()

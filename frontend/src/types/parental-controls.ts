@@ -52,10 +52,7 @@ export interface ScheduleInput {
   active_end: string;
 }
 
-export interface DIDOption {
-  did: string;
-  description: string;
-}
+export type { DIDOption } from "../api/generated/models";
 
 export interface VoicemailOption {
   mailbox: string;

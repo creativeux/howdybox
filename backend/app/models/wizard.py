@@ -2,7 +2,8 @@ import uuid
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
+from pydantic import Field as PydanticField
 from sqlalchemy import JSON, Column
 from sqlmodel import Field, SQLModel
 from sqlmodel.sql.sqltypes import AutoString
@@ -68,6 +69,9 @@ class Phone(SQLModel, table=True):
     billing_type: BillingType | None = Field(default=None, sa_type=AutoString())
     status: PhoneStatus = Field(default=PhoneStatus.PROVISIONING, sa_type=AutoString())
     e911_configured: bool = Field(default=False)
+    # When setup finished for this phone. NULL for a phone still in setup and
+    # for lines that predate the column or were adopted, not set up here.
+    activated_at: datetime | None = Field(default=None)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
@@ -268,6 +272,21 @@ class ATAConfigResponse(BaseModel):
     stun_server: str
     use_random_sip_port: bool
     use_random_rtp_port: bool
+
+
+class PhoneSettingsNotAvailableError(Exception):
+    """The phone has no stored adapter settings (a line not set up here)."""
+
+
+class RenamePhoneRequest(BaseModel):
+    """A new name for a phone. Blank clears it."""
+
+    friendly_name: str = PydanticField(max_length=60)
+
+    @field_validator("friendly_name")
+    @classmethod
+    def _trim(cls, value: str) -> str:
+        return " ".join(value.split())
 
 
 class E911AddressType(BaseModel):

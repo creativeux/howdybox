@@ -213,7 +213,7 @@ export function Help({ supportPanel: SupportPanel }: HelpProps) {
                 </IconDisc>
               }
               title="Advanced"
-              subtitle="Full diagnostics, system status, set up again"
+              subtitle="Full diagnostics, adapter settings, set up again"
             />
           </List>
           <p className="fa-small">

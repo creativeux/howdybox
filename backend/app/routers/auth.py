@@ -32,6 +32,7 @@ from app.models.user import (
     RegistrationClosedError,
     TokenExchangeRequest,
     TokenResponse,
+    UpdateProfileRequest,
     UserNotFoundError,
     UserResponse,
 )
@@ -246,6 +247,23 @@ def get_me(
     auth_service = AuthService(session)
     try:
         return auth_service.get_user_profile(user_id)
+    except UserNotFoundError as exc:
+        raise HTTPException(
+            status_code=401,
+            detail="User account no longer exists",
+        ) from exc
+
+
+@router.patch("/me", response_model=UserResponse)
+@limiter.limit("10/minute")
+def update_me(
+    request: Request,
+    body: UpdateProfileRequest,
+    session: Session = Depends(get_session),
+    user_id: uuid.UUID = Depends(get_current_user_id),
+) -> UserResponse:
+    try:
+        return AuthService(session).update_profile(user_id, body.name)
     except UserNotFoundError as exc:
         raise HTTPException(
             status_code=401,

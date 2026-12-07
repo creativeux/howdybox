@@ -23,8 +23,10 @@ from app.models.user import (
     UserNotFoundError,
     UserResponse,
 )
+from app.models.wizard import PhoneStatus
 from app.password import hash_password, verify_password
 from app.repositories.account import AccountRepository
+from app.repositories.phone import PhoneRepository
 from app.repositories.provider_account import ProviderAccountRepository
 from app.repositories.user import UserRepository
 from app.services.account_service import HOUSEHOLD_NAME_MAX_LENGTH, AccountService
@@ -66,6 +68,7 @@ class AuthService:
             session
         )
         self._account_repo = account_repo or AccountRepository(session)
+        self._phone_repo = PhoneRepository(session)
         self._account_service = AccountService(session)
 
     # --- Registration policy ---
@@ -364,6 +367,16 @@ class AuthService:
                 is not None
             )
 
+        # A phone counts once its setup here finished, or if it was never set
+        # up here at all (a line adopted from the provider account, which has
+        # no recorded billing type and is already in service).
+        setup_complete = membership is not None and any(
+            phone.status == PhoneStatus.ACTIVE or phone.billing_type is None
+            for phone in self._phone_repo.get_by_account(membership.account_id)
+        )
+        sign_in_methods = ["password"] if user.password_hash else []
+        sign_in_methods += [str(p) for p in self.repo.oauth_providers(user_id)]
+
         return UserResponse(
             id=str(user.id),
             email=user.email,
@@ -374,4 +387,14 @@ class AuthService:
             account_id=account_id,
             account_name=account_name,
             created_at=user.created_at.isoformat(),
+            sign_in_methods=sign_in_methods,
+            setup_complete=setup_complete,
         )
+
+    def update_profile(self, user_id: uuid.UUID, name: str) -> UserResponse:
+        user = self.repo.get_by_id(user_id)
+        if not user:
+            raise UserNotFoundError()
+        self.repo.update_name(user, name)
+        self._session.commit()
+        return self.get_user_profile(user_id)

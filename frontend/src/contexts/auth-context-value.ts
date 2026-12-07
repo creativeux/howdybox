@@ -9,6 +9,10 @@ export interface AuthUser {
   has_provider_connection: boolean;
   /** @deprecated Use `has_provider_connection` (always equal). */
   has_voipms_credentials: boolean;
+  /** How this person can sign in: "password" and/or a sign-in provider. */
+  sign_in_methods?: string[];
+  /** The household has a phone in service. Absent from an older server. */
+  setup_complete?: boolean;
 }
 
 export interface AuthContextValue {

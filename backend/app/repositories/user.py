@@ -27,6 +27,17 @@ class UserRepository:
         stmt = select(User).where(User.email == normalize_email(email))
         return self._session.exec(stmt).first()
 
+    def update_name(self, user: User, name: str) -> User:
+        user.name = name
+        self._session.add(user)
+        self._session.flush()
+        return user
+
+    def oauth_providers(self, user_id: uuid.UUID) -> list[OAuthProvider]:
+        """The sign-in providers linked to a user, in a stable order."""
+        stmt = select(OAuthAccount.provider).where(OAuthAccount.user_id == user_id)
+        return sorted(set(self._session.exec(stmt).all()))
+
     def has_any_user(self, excluding: uuid.UUID | None = None) -> bool:
         """Whether any user exists other than ``excluding``."""
         stmt = select(User.id)
