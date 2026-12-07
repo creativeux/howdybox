@@ -25,6 +25,7 @@ import { hoursTurnedDown } from "../../hooks/usePhoneSchedule";
 import { E911AddressForm } from "../../components/E911AddressForm";
 import type { E911Address } from "../../api/generated/models";
 import { useSelectedPhone } from "../../hooks/useSelectedPhone";
+import { useWizard } from "../../hooks/useWizard";
 
 /** The address emergency services are sent to, as the carrier holds it. */
 function Address911({ did }: { did: string }) {
@@ -338,6 +339,8 @@ export function YourPhone() {
   const { dids, selectedDid, isLoading } = useSelectedPhone();
   const phone = dids.find((d) => d.did === selectedDid);
   const controls = useParentalControls(phone?.did ?? "");
+  // Setup already under way: say so, as Home does, rather than offer to start.
+  const inSetup = Boolean(useWizard().status);
 
   return (
     <Page narrow>
@@ -388,9 +391,13 @@ export function YourPhone() {
         </Card>
       ) : (
         <Card style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <p className="hb-muted">No phone is set up yet.</p>
+          <p className="hb-muted">
+            {inSetup
+              ? "Your phone is almost ready. Pick up setup where you left off."
+              : "No phone is set up yet."}
+          </p>
           <ButtonLink to="/setup" variant="primary" block>
-            Set up a phone
+            {inSetup ? "Continue setup" : "Set up a phone"}
           </ButtonLink>
         </Card>
       )}

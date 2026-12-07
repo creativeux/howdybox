@@ -22,7 +22,10 @@ from app.models.snapshot import (
 )
 from app.repositories.parental_controls import ParentalControlsRepository
 from app.repositories.voipms.routing import extract_sub_account_from_routing
-from app.repositories.voipms.snapshot import SnapshotRepository
+from app.repositories.voipms.snapshot import (
+    SnapshotRepository,
+    friendly_collection_error,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +46,7 @@ def _collect_raw(
     """Store a successful result in raw_data. Mark exceptions."""
     if isinstance(result, BaseException):
         logger.warning("Raw data collection failed for %s: %s", key, result)
-        raw[key] = {"_error": str(result)}
+        raw[key] = {"_error": friendly_collection_error(result)}
         return
     raw[key] = result.model_dump()
 

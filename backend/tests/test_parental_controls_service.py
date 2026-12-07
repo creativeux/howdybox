@@ -1434,6 +1434,40 @@ class TestSetTimezone:
             await service.set_timezone("5551234567", "Mars/Olympus_Mons")
 
     @pytest.mark.asyncio
+    async def test_a_refused_change_logs_one_line_without_a_trace(
+        self, session, caplog
+    ):
+        from app.models.parental_controls import ScheduleInput
+        from app.services.parental_controls import ScheduleWrapsMidnightError
+
+        service = _make_service(session)
+        await self._enable(service)  # default timezone = America/New_York
+        service._client.set_time_condition = AsyncMock(
+            return_value=_mock_time_condition()
+        )
+        service._client.del_time_condition = AsyncMock()
+        await service.set_schedules(
+            "5551234567",
+            [
+                ScheduleInput(
+                    schedule_type="weekday", active_start="16:00", active_end="22:30"
+                )
+            ],
+        )
+
+        caplog.clear()
+        # Denver: 16:00-22:30 becomes 18:00-00:30 Eastern, across midnight.
+        with pytest.raises(ScheduleWrapsMidnightError):
+            await service.set_timezone("5551234567", "America/Denver")
+        records = [
+            r for r in caplog.records if r.name == "app.services.parental_controls"
+        ]
+        assert [r.getMessage() for r in records] == [
+            "Timezone change for DID 5551234567 refused: hours would cross midnight"
+        ]
+        assert all(r.exc_info is None for r in records)
+
+    @pytest.mark.asyncio
     async def test_set_timezone_updates_status(self, session):
         service = _make_service(session)
         await self._enable(service)

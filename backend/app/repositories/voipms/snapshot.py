@@ -14,9 +14,11 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 import httpx
+from pydantic import ValidationError
 
 from app.clients.voipms import (
     IndeterminateReason,
+    VoipMsError,
     VoipMsIndeterminateError,
     is_provider_timeout,
 )
@@ -642,8 +644,15 @@ _PC_ANOMALY_CHECKS = [
 ]
 
 
-def _friendly_error(exc: BaseException) -> str:
-    """Turn raw exceptions into user-friendly collection error messages."""
+# Shown for a part that could not be read for any other reason. The exception
+# itself goes to the logs only: its text is Python detail (a pydantic report
+# with a docs link, a stack of field names), not something to show a person.
+UNREADABLE = "Could not read this part of the phone service"
+UNEXPECTED_SHAPE = "Phone service sent an answer in a form we don't recognize"
+
+
+def friendly_collection_error(exc: BaseException) -> str:
+    """Turn a failed read into a plain message, never the exception's text."""
     if is_provider_timeout(exc):
         return "Request timed out while contacting phone service"
     if isinstance(exc, VoipMsIndeterminateError):
@@ -659,7 +668,13 @@ def _friendly_error(exc: BaseException) -> str:
         return f"Phone service returned HTTP {exc.response.status_code}"
     if isinstance(exc, httpx.HTTPError):
         return "Network error while contacting phone service"
-    return str(exc)
+    if isinstance(exc, VoipMsError):
+        # The carrier's own status code (e.g. ``no_did``) is short and is what
+        # its documentation and support use, so it helps whoever reads this.
+        return f"Phone service refused the request ({exc.status})"
+    if isinstance(exc, (ValidationError, AttributeError, TypeError, KeyError)):
+        return UNEXPECTED_SHAPE
+    return UNREADABLE
 
 
 class SnapshotRepository:
@@ -696,7 +711,7 @@ class SnapshotRepository:
         def _extract(key: str, result: Any) -> Any | None:
             if isinstance(result, BaseException):
                 logger.warning("Snapshot collection failed for %s: %s", key, result)
-                errors[key] = _friendly_error(result)
+                errors[key] = friendly_collection_error(result)
                 return None
             return result
 
@@ -725,7 +740,7 @@ class SnapshotRepository:
                     fn(resp)
                 except (AttributeError, TypeError) as exc:
                     logger.warning("Unexpected response shape for %s: %s", key, exc)
-                    errors[key] = f"Unexpected response: {exc}"
+                    errors[key] = UNEXPECTED_SHAPE
 
         _process(
             "registration",

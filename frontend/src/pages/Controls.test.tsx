@@ -375,6 +375,21 @@ describe("Controls: who can call", () => {
     ).toBeInTheDocument();
   });
 
+  it("says so when the number is longer than any caller id", async () => {
+    renderControls();
+    await userEvent.click(screen.getByRole("button", { name: "Add someone" }));
+    await userEvent.type(screen.getByLabelText("Name"), "Theo");
+    await userEvent.type(
+      screen.getByLabelText("Phone number"),
+      "1 303 555 0177 01770",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(h.m.addContact).not.toHaveBeenCalled();
+    expect(
+      screen.getByText("That number looks too long. Check it and try again."),
+    ).toBeInTheDocument();
+  });
+
   it("keeps the form open and says what to check when adding fails", async () => {
     fail("addContact");
     renderControls();

@@ -648,3 +648,34 @@ def test_busy_is_still_a_fault_otherwise(repo, overrides):
 def test_busy_with_no_household_settings_is_a_fault(repo):
     ids = {a.id for a in repo.compute_anomalies(_on_busy(repo))}
     assert "routing_to_system" in ids
+
+
+def test_a_response_in_the_wrong_shape_reads_plainly():
+    # The real case: getBalance answered "success" without a balance.
+    from pydantic import ValidationError
+
+    from app.repositories.voipms.models.diagnostics import (
+        VoipMsBalanceAdvancedResponse,
+    )
+    from app.repositories.voipms.snapshot import friendly_collection_error
+
+    with pytest.raises(ValidationError) as caught:
+        VoipMsBalanceAdvancedResponse(status="success")
+    message = friendly_collection_error(caught.value)
+    assert message == "Phone service sent an answer in a form we don't recognize"
+    assert "pydantic" not in message
+
+
+def test_a_refusal_names_the_carrier_status_only():
+    from app.clients.voipms import VoipMsError
+    from app.repositories.voipms.snapshot import friendly_collection_error
+
+    message = friendly_collection_error(VoipMsError("no_did", "some detail"))
+    assert message == "Phone service refused the request (no_did)"
+
+
+def test_anything_else_never_shows_its_text():
+    from app.repositories.voipms.snapshot import friendly_collection_error
+
+    message = friendly_collection_error(RuntimeError("secret internals"))
+    assert "secret" not in message

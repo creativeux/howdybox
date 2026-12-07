@@ -1024,9 +1024,9 @@ class TestReadSideClassificationUnchanged:
         ],
     )
     def test_snapshot_friendly_error_never_raw(self, exc, expected):
-        from app.repositories.voipms.snapshot import _friendly_error
+        from app.repositories.voipms.snapshot import friendly_collection_error
 
-        assert _friendly_error(exc) == expected
+        assert friendly_collection_error(exc) == expected
 
     @pytest.mark.asyncio
     async def test_wizard_read_connection_lost_is_unreachable(self):
