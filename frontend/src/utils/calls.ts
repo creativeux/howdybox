@@ -1,49 +1,5 @@
 import type { CallRecord } from "../hooks/useCallLog";
 
-export function relativeTime(dateStr: string): string {
-  const now = Date.now();
-  const then = new Date(dateStr).getTime();
-  if (Number.isNaN(then)) return dateStr;
-  const diffMs = now - then;
-  const diffMin = Math.floor(diffMs / 60_000);
-  if (diffMin < 1) return "just now";
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h ago`;
-  const diffDay = Math.floor(diffHr / 24);
-  return `${diffDay}d ago`;
-}
-
-export const dispositionConfig: Record<
-  string,
-  { label: string; bg: string; text: string; dot: string }
-> = {
-  answered: {
-    label: "Answered",
-    bg: "bg-[#2d7a4f]/10",
-    text: "text-[#2d7a4f]",
-    dot: "bg-[#2d7a4f]",
-  },
-  missed: {
-    label: "Missed",
-    bg: "bg-[#b83d2e]/10",
-    text: "text-[#b83d2e]",
-    dot: "bg-[#b83d2e]",
-  },
-  busy: {
-    label: "Busy",
-    bg: "bg-[#c27d0e]/10",
-    text: "text-[#c27d0e]",
-    dot: "bg-[#c27d0e]",
-  },
-  failed: {
-    label: "Failed",
-    bg: "bg-[#f0ece4]",
-    text: "text-[#8c7e6e]",
-    dot: "bg-[#b0a494]",
-  },
-};
-
 function parseCallerName(callerId: string): string | null {
   const match = callerId.match(/^"([^"]+)"/);
   return match ? match[1] : null;
@@ -55,4 +11,112 @@ export function callerDisplay(call: CallRecord): string | null {
   if (call.contact_name) return call.contact_name;
   if (call.direction !== "incoming") return null;
   return parseCallerName(call.caller_id);
+}
+
+/** "Incoming · missed": which way the call went and how it ended. */
+export function callOutcome(call: CallRecord): string {
+  const incoming = call.direction === "incoming";
+  const outcome = {
+    answered: "answered",
+    missed: incoming ? "missed" : "no answer",
+    busy: "busy",
+    failed: "didn't connect",
+  }[call.disposition];
+  return `${incoming ? "Incoming" : "Outgoing"} · ${outcome}`;
+}
+
+/** "18 min", "45 sec", "1 hr 5 min"; a dash for a call that never connected. */
+export function callDuration(seconds: number): string {
+  if (seconds <= 0) return "—";
+  if (seconds < 60) return `${seconds} sec`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min`;
+  const rest = minutes % 60;
+  return rest
+    ? `${Math.floor(minutes / 60)} hr ${rest} min`
+    : `${minutes / 60} hr`;
+}
+
+function formatIn(
+  date: Date,
+  timezone: string | undefined,
+  options: Intl.DateTimeFormatOptions,
+): string {
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      ...options,
+      timeZone: timezone,
+    }).format(date);
+  } catch {
+    // An unknown zone name: fall back to the browser's own clock.
+    return new Intl.DateTimeFormat("en-US", options).format(date);
+  }
+}
+
+/** The calendar day of an instant in a timezone, as "YYYY-MM-DD". */
+export function dayKey(date: Date, timezone: string | undefined): string {
+  // en-CA formats dates as YYYY-MM-DD.
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(
+      date,
+    );
+  } catch {
+    return new Intl.DateTimeFormat("en-CA").format(date);
+  }
+}
+
+/** "4:12 PM" in the phone's timezone. */
+export function callTime(
+  dateStr: string,
+  timezone: string | undefined,
+): string {
+  const date = new Date(dateStr);
+  if (Number.isNaN(date.getTime())) return dateStr;
+  return formatIn(date, timezone, { hour: "numeric", minute: "2-digit" });
+}
+
+/** "Today", "Yesterday" or "Monday, Dec 1" in the phone's timezone. */
+export function callDay(
+  dateStr: string,
+  timezone: string | undefined,
+  now: Date = new Date(),
+): string {
+  const date = new Date(dateStr);
+  if (Number.isNaN(date.getTime())) return dateStr;
+  const key = dayKey(date, timezone);
+  if (key === dayKey(now, timezone)) return "Today";
+  if (key === dayKey(new Date(now.getTime() - 86_400_000), timezone)) {
+    return "Yesterday";
+  }
+  return formatIn(date, timezone, {
+    weekday: "long",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+/** For a mixed list: the time for today's calls, otherwise the day. */
+export function callWhen(
+  dateStr: string,
+  timezone: string | undefined,
+  now: Date = new Date(),
+): string {
+  const day = callDay(dateStr, timezone, now);
+  return day === "Today" ? callTime(dateStr, timezone) : day;
+}
+
+/** Calls grouped by calendar day, keeping their order. */
+export function groupCallsByDay(
+  calls: readonly CallRecord[],
+  timezone: string | undefined,
+  now: Date = new Date(),
+): { day: string; calls: CallRecord[] }[] {
+  const groups: { day: string; calls: CallRecord[] }[] = [];
+  for (const call of calls) {
+    const day = callDay(call.date, timezone, now);
+    const last = groups[groups.length - 1];
+    if (last && last.day === day) last.calls.push(call);
+    else groups.push({ day, calls: [call] });
+  }
+  return groups;
 }

@@ -84,7 +84,7 @@ describe("useWizardNumbers", () => {
   it("purchases a number", async () => {
     const purchaseResult = {
       did: "3035551234",
-      display_number: "+1 (303) 555-1234",
+      display_number: "(303) 555-1234",
       monthly_cost: "0.85",
       billing_type: "per_minute",
       phone_id: "phone-uuid",

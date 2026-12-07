@@ -39,8 +39,10 @@ export * from "./hooks/useDIDs";
 export * from "./hooks/useDiagnostics";
 export * from "./hooks/useEdition";
 export * from "./hooks/useEditionContext";
+export * from "./hooks/useHasPhone";
 export * from "./hooks/useHealth";
 export * from "./hooks/useParentalControls";
+export * from "./hooks/usePhoneHealth";
 export * from "./hooks/usePhoneSchedule";
 export * from "./hooks/useRemediation";
 export * from "./hooks/useSelectedPhone";
@@ -56,10 +58,8 @@ export * from "./hooks/useWizardSubAccount";
 
 // --- Layout and shared components -------------------------------------------
 export * from "./components/CallRow";
-export * from "./components/DiagnosticsCard";
 export * from "./components/ProtectedRoute";
-export * from "./components/RecentCallsCard";
-export * from "./components/SetupRequired";
+export * from "./components/SetupPrompt";
 
 // --- The signed-in app, its shell and the design-system primitives ----------
 export * from "./FamilyApp";
@@ -70,14 +70,18 @@ export * from "./components/ui";
 
 // --- Pages -------------------------------------------------------------------
 export * from "./pages/AuthCallbackPage";
-export * from "./pages/CallLog";
-export * from "./pages/Dashboard";
-export * from "./pages/Diagnostic";
-export * from "./pages/Family";
+export * from "./pages/Calls";
+export * from "./pages/Home";
 export * from "./pages/LoginPage";
-export * from "./pages/ParentalControls";
+export * from "./pages/Controls";
 export * from "./pages/RegisterPage";
 export * from "./pages/Settings";
+export * from "./pages/settings/Account";
+export * from "./pages/settings/Advanced";
+export * from "./pages/settings/FamilySettings";
+export * from "./pages/settings/Help";
+export * from "./pages/settings/PhoneService";
+export * from "./pages/settings/YourPhone";
 export * from "./pages/SetupWizard";
 
 // --- Setup-wizard steps (a managed app swaps the account step) --------------

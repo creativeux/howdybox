@@ -92,19 +92,19 @@ describe("AccountStep", () => {
   it("renders the connect-account form", () => {
     renderAccountStep();
     expect(
-      screen.getByText("Step 2: Connect your account"),
+      screen.getByText("Connect your VoIP.ms account"),
     ).toBeInTheDocument();
-    expect(screen.getByLabelText("VoIP.ms Email")).toBeInTheDocument();
-    expect(screen.getByLabelText("API Password")).toBeInTheDocument();
+    expect(screen.getByLabelText("VoIP.ms email")).toBeInTheDocument();
+    expect(screen.getByLabelText("API password")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Connect Account" }),
+      screen.getByRole("button", { name: "Connect account" }),
     ).toBeInTheDocument();
   });
 
   it("does not render the server IP block when serverIp is missing", () => {
     renderAccountStep();
     expect(
-      screen.queryByText("Step 1: Whitelist this IP in VoIP.ms"),
+      screen.queryByText("First, allow this server in VoIP.ms"),
     ).not.toBeInTheDocument();
   });
 
@@ -112,50 +112,42 @@ describe("AccountStep", () => {
     accountMock.serverIp = "203.0.113.5";
     renderAccountStep();
     expect(
-      screen.getByText("Step 1: Whitelist this IP in VoIP.ms"),
+      screen.getByText("First, allow this server in VoIP.ms"),
     ).toBeInTheDocument();
     expect(screen.getByText("203.0.113.5")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Copy" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Copy IP address" }),
+    ).toBeInTheDocument();
   });
 
   it("disables the submit button until both fields are filled", async () => {
     const user = userEvent.setup();
     renderAccountStep();
 
-    const submit = screen.getByRole("button", { name: "Connect Account" });
+    const submit = screen.getByRole("button", { name: "Connect account" });
     expect(submit).toBeDisabled();
 
-    await user.type(screen.getByLabelText("VoIP.ms Email"), "me@example.com");
+    await user.type(screen.getByLabelText("VoIP.ms email"), "me@example.com");
     expect(submit).toBeDisabled();
 
-    await user.type(screen.getByLabelText("API Password"), "secret");
+    await user.type(screen.getByLabelText("API password"), "secret");
     expect(submit).toBeEnabled();
   });
 
-  it("toggles the API password help text", async () => {
-    const user = userEvent.setup();
+  it("explains what the API password is, next to its field", () => {
     renderAccountStep();
-
-    expect(
-      screen.queryByText(/different from your VoIP\.ms portal login password/),
-    ).not.toBeInTheDocument();
-
-    await user.click(
-      screen.getByRole("button", { name: "What's an API password?" }),
+    expect(screen.getByLabelText("API password")).toHaveAccessibleDescription(
+      /different from your VoIP\.ms portal login password/,
     );
-
-    expect(
-      screen.getByText(/different from your VoIP\.ms portal login password/),
-    ).toBeInTheDocument();
   });
 
   it("calls connectAccount with entered credentials on submit", async () => {
     const user = userEvent.setup();
     renderAccountStep();
 
-    await user.type(screen.getByLabelText("VoIP.ms Email"), "me@example.com");
-    await user.type(screen.getByLabelText("API Password"), "secret");
-    await user.click(screen.getByRole("button", { name: "Connect Account" }));
+    await user.type(screen.getByLabelText("VoIP.ms email"), "me@example.com");
+    await user.type(screen.getByLabelText("API password"), "secret");
+    await user.click(screen.getByRole("button", { name: "Connect account" }));
 
     expect(accountMock.resetConnection).toHaveBeenCalled();
     expect(accountMock.connectAccount).toHaveBeenCalledWith({
@@ -164,10 +156,10 @@ describe("AccountStep", () => {
     });
   });
 
-  it("shows Connecting... and disables submit while connecting", () => {
+  it("shows Connecting… and disables submit while connecting", () => {
     accountMock.isConnecting = true;
     renderAccountStep();
-    const submit = screen.getByRole("button", { name: "Connecting..." });
+    const submit = screen.getByRole("button", { name: "Connecting…" });
     expect(submit).toBeInTheDocument();
     expect(submit).toBeDisabled();
   });
@@ -186,13 +178,9 @@ describe("AccountStep", () => {
       server_ip: "203.0.113.5",
     };
     renderAccountStep();
-    expect(screen.getByText("Account Connected")).toBeInTheDocument();
+    expect(screen.getByText("Your account is connected")).toBeInTheDocument();
     expect(screen.getByText("$25.00")).toBeInTheDocument();
-    expect(
-      screen.queryByText(
-        "Your balance is low. You'll need at least $5 for setup.",
-      ),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Your balance is low/)).not.toBeInTheDocument();
   });
 
   it("shows low balance warning when flagged", () => {
@@ -217,17 +205,19 @@ describe("AccountStep", () => {
       account_username: "prev@example.com",
     };
     renderAccountStep();
-    expect(screen.getByText("VoIP.ms Account Connected")).toBeInTheDocument();
+    expect(
+      screen.getByText("Your VoIP.ms account is connected"),
+    ).toBeInTheDocument();
     expect(screen.getByText("prev@example.com")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Use Different Account" }),
+      screen.getByRole("button", { name: "Use a different account" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Continue" }),
     ).toBeInTheDocument();
   });
 
-  it("reveals the connect form when Use Different Account is clicked", async () => {
+  it("reveals the connect form when Use a different account is clicked", async () => {
     const user = userEvent.setup();
     wizardMock.status = {
       ...baseStatus,
@@ -237,14 +227,14 @@ describe("AccountStep", () => {
     renderAccountStep();
 
     await user.click(
-      screen.getByRole("button", { name: "Use Different Account" }),
+      screen.getByRole("button", { name: "Use a different account" }),
     );
 
     expect(
-      screen.getByText("Step 2: Connect your account"),
+      screen.getByText("Connect your VoIP.ms account"),
     ).toBeInTheDocument();
     expect(
-      screen.queryByText("VoIP.ms Account Connected"),
+      screen.queryByText("Your VoIP.ms account is connected"),
     ).not.toBeInTheDocument();
   });
 
@@ -276,7 +266,7 @@ describe("AccountStep", () => {
 
     it("renders the credentials form for byo_credentials", () => {
       renderAccountStep({ provisioning_strategy: "byo_credentials" });
-      expect(screen.getByLabelText("API Password")).toBeInTheDocument();
+      expect(screen.getByLabelText("API password")).toBeInTheDocument();
       expect(
         screen.queryByText("Setting up your phone service"),
       ).not.toBeInTheDocument();
@@ -292,7 +282,7 @@ describe("AccountStep", () => {
       expect(
         screen.getByText("Setting up your phone service"),
       ).toBeInTheDocument();
-      expect(screen.queryByLabelText("API Password")).not.toBeInTheDocument();
+      expect(screen.queryByLabelText("API password")).not.toBeInTheDocument();
       expect(screen.queryByText(/VoIP\.ms/)).not.toBeInTheDocument();
       expect(mockStepPolling).toHaveBeenCalledWith("account_connection");
     });
@@ -300,7 +290,7 @@ describe("AccountStep", () => {
     it("renders neither while the edition is loading", () => {
       renderAccountStep({}, true);
       expect(screen.getByLabelText("Loading")).toBeInTheDocument();
-      expect(screen.queryByLabelText("API Password")).not.toBeInTheDocument();
+      expect(screen.queryByLabelText("API password")).not.toBeInTheDocument();
       expect(
         screen.queryByText("Setting up your phone service"),
       ).not.toBeInTheDocument();
@@ -360,7 +350,7 @@ describe("AccountStep — externalProvisioningStep slot (S4)", () => {
     renderAccountStep({ provisioning_strategy: "byo_credentials" }, false, {
       externalProvisioningStep: CustomStep,
     });
-    expect(screen.getByLabelText("API Password")).toBeInTheDocument();
+    expect(screen.getByLabelText("API password")).toBeInTheDocument();
     expect(
       screen.queryByText("Custom connection step"),
     ).not.toBeInTheDocument();

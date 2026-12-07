@@ -43,11 +43,11 @@ function renderE911Step() {
 }
 
 async function fillAddressForm(user: ReturnType<typeof userEvent.setup>) {
-  await user.type(screen.getByLabelText("First Name"), "John");
-  await user.type(screen.getByLabelText("Last Name"), "Doe");
+  await user.type(screen.getByLabelText("First name"), "John");
+  await user.type(screen.getByLabelText("Last name"), "Doe");
   await user.type(screen.getByLabelText("Email"), "john@example.com");
-  await user.type(screen.getByLabelText("Street #"), "123");
-  await user.type(screen.getByLabelText("Street Name"), "Main St");
+  await user.type(screen.getByLabelText("Street number"), "123");
+  await user.type(screen.getByLabelText("Street name"), "Main St");
   await user.type(screen.getByLabelText("City"), "Anytown");
   await user.type(screen.getByLabelText("State"), "CO");
   await user.type(screen.getByLabelText("ZIP"), "80202");
@@ -74,23 +74,23 @@ describe("E911Step", () => {
 
   it("renders the E911 form heading and cost notice", () => {
     renderE911Step();
-    expect(screen.getByText("Emergency Services (E911)")).toBeInTheDocument();
+    expect(screen.getByText("Where does this phone live?")).toBeInTheDocument();
     expect(
-      screen.getByText("Cost: $1.50 setup + $1.50/month"),
+      screen.getByText("Cost: $1.50 to set up, then $1.50 a month."),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Set Up E911" }),
+      screen.getByRole("button", { name: "Save address" }),
     ).toBeInTheDocument();
   });
 
   it("renders all address fields", () => {
     renderE911Step();
-    expect(screen.getByLabelText("Address Type")).toBeInTheDocument();
-    expect(screen.getByLabelText("First Name")).toBeInTheDocument();
-    expect(screen.getByLabelText("Last Name")).toBeInTheDocument();
+    expect(screen.getByLabelText("Address type")).toBeInTheDocument();
+    expect(screen.getByLabelText("First name")).toBeInTheDocument();
+    expect(screen.getByLabelText("Last name")).toBeInTheDocument();
     expect(screen.getByLabelText("Email")).toBeInTheDocument();
-    expect(screen.getByLabelText("Street #")).toBeInTheDocument();
-    expect(screen.getByLabelText("Street Name")).toBeInTheDocument();
+    expect(screen.getByLabelText("Street number")).toBeInTheDocument();
+    expect(screen.getByLabelText("Street name")).toBeInTheDocument();
     expect(screen.getByLabelText("City")).toBeInTheDocument();
     expect(screen.getByLabelText("State")).toBeInTheDocument();
     expect(screen.getByLabelText("ZIP")).toBeInTheDocument();
@@ -109,7 +109,7 @@ describe("E911Step", () => {
   it("disables the address type select while loading", () => {
     e911Mock.isLoadingAddressTypes = true;
     renderE911Step();
-    expect(screen.getByLabelText("Address Type")).toBeDisabled();
+    expect(screen.getByLabelText("Address type")).toBeDisabled();
   });
 
   it("submits the configured address with combined full name", async () => {
@@ -117,7 +117,7 @@ describe("E911Step", () => {
     renderE911Step();
 
     await fillAddressForm(user);
-    await user.click(screen.getByRole("button", { name: "Set Up E911" }));
+    await user.click(screen.getByRole("button", { name: "Save address" }));
 
     expect(e911Mock.resetConfig).toHaveBeenCalled();
     expect(e911Mock.configureE911).toHaveBeenCalledWith({
@@ -137,19 +137,19 @@ describe("E911Step", () => {
     const user = userEvent.setup();
     renderE911Step();
 
-    await user.selectOptions(screen.getByLabelText("Address Type"), "2");
+    await user.selectOptions(screen.getByLabelText("Address type"), "2");
     await fillAddressForm(user);
-    await user.click(screen.getByRole("button", { name: "Set Up E911" }));
+    await user.click(screen.getByRole("button", { name: "Save address" }));
 
     expect(e911Mock.configureE911).toHaveBeenCalledWith(
       expect.objectContaining({ address_type: "2" }),
     );
   });
 
-  it("shows Configuring... and disables submit while configuring", () => {
+  it("shows Saving… and disables submit while configuring", () => {
     e911Mock.isConfiguring = true;
     renderE911Step();
-    const button = screen.getByRole("button", { name: "Configuring..." });
+    const button = screen.getByRole("button", { name: "Saving…" });
     expect(button).toBeInTheDocument();
     expect(button).toBeDisabled();
   });
@@ -167,23 +167,25 @@ describe("E911Step", () => {
       address_summary: "123 Main St, Anytown, CO 80202",
     };
     renderE911Step();
-    expect(screen.getByText("E911 Configured")).toBeInTheDocument();
+    expect(screen.getByText("Your 911 address is saved")).toBeInTheDocument();
     expect(
       screen.getByText("123 Main St, Anytown, CO 80202"),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Set Up E911" }),
+      screen.queryByRole("button", { name: "Save address" }),
     ).not.toBeInTheDocument();
   });
 
-  it("reveals the skip warning when Skip E911 setup is clicked", async () => {
+  it("reveals the skip warning when Skip 911 address is clicked", async () => {
     const user = userEvent.setup();
     renderE911Step();
 
-    await user.click(screen.getByRole("button", { name: "Skip E911 setup" }));
+    await user.click(screen.getByRole("button", { name: "Skip 911 address" }));
 
     expect(
-      screen.getByText("Warning: No Emergency Services"),
+      screen.getByText(
+        "Without a 911 address, 911 will not work from this phone",
+      ),
     ).toBeInTheDocument();
     expect(
       screen.getByText("I understand and accept the risk"),
@@ -194,9 +196,9 @@ describe("E911Step", () => {
     const user = userEvent.setup();
     renderE911Step();
 
-    await user.click(screen.getByRole("button", { name: "Skip E911 setup" }));
+    await user.click(screen.getByRole("button", { name: "Skip 911 address" }));
 
-    const skipButton = screen.getByRole("button", { name: "Skip E911" });
+    const skipButton = screen.getByRole("button", { name: "Skip without 911" });
     expect(skipButton).toBeDisabled();
 
     await user.click(screen.getByLabelText("I understand and accept the risk"));
@@ -207,9 +209,9 @@ describe("E911Step", () => {
     const user = userEvent.setup();
     renderE911Step();
 
-    await user.click(screen.getByRole("button", { name: "Skip E911 setup" }));
+    await user.click(screen.getByRole("button", { name: "Skip 911 address" }));
     await user.click(screen.getByLabelText("I understand and accept the risk"));
-    await user.click(screen.getByRole("button", { name: "Skip E911" }));
+    await user.click(screen.getByRole("button", { name: "Skip without 911" }));
 
     expect(e911Mock.skipE911).toHaveBeenCalled();
   });
@@ -218,14 +220,16 @@ describe("E911Step", () => {
     const user = userEvent.setup();
     renderE911Step();
 
-    await user.click(screen.getByRole("button", { name: "Skip E911 setup" }));
-    await user.click(screen.getByRole("button", { name: "Go Back" }));
+    await user.click(screen.getByRole("button", { name: "Skip 911 address" }));
+    await user.click(screen.getByRole("button", { name: "Go back" }));
 
     expect(
-      screen.queryByText("Warning: No Emergency Services"),
+      screen.queryByText(
+        "Without a 911 address, 911 will not work from this phone",
+      ),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Skip E911 setup" }),
+      screen.getByRole("button", { name: "Skip 911 address" }),
     ).toBeInTheDocument();
   });
 });

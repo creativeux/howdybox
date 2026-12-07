@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AuthContext } from "../../contexts/auth-context-value";
 import {
   PhoneContext,
@@ -9,6 +9,17 @@ import {
 } from "../../contexts/phone-context-value";
 import { testAuth } from "../../test/auth";
 import { AppShell } from "./AppShell";
+
+const health = vi.hoisted(() => ({
+  current: {
+    kind: "ready",
+    tone: "success",
+    title: "Your phone is ready to use.",
+  },
+}));
+vi.mock("../../hooks/usePhoneHealth", () => ({
+  usePhoneHealth: () => ({ health: health.current }),
+}));
 
 const ONE_PHONE = [{ did: "3035550142", description: "Kitchen rotary" }];
 const TWO_PHONES = [
@@ -52,6 +63,46 @@ function renderShell({
 }
 
 describe("AppShell", () => {
+  afterEach(() => {
+    health.current = {
+      kind: "ready",
+      tone: "success",
+      title: "Your phone is ready to use.",
+    };
+  });
+
+  it("stays quiet when the phone works", () => {
+    renderShell({ path: "/calls" });
+    expect(
+      screen.queryByRole("link", { name: "Needs a look" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("points to Home from other screens when the phone needs attention", () => {
+    health.current = {
+      kind: "not_connected",
+      tone: "danger",
+      title: "The phone isn't connected.",
+    };
+    renderShell({ path: "/calls" });
+    expect(screen.getByRole("link", { name: "Needs a look" })).toHaveAttribute(
+      "href",
+      "/",
+    );
+  });
+
+  it("does not repeat the problem on Home, which already shows it", () => {
+    health.current = {
+      kind: "balance_low",
+      tone: "warning",
+      title: "Your phone carrier balance is running low.",
+    };
+    renderShell({ path: "/" });
+    expect(
+      screen.queryByRole("link", { name: "Needs a look" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("offers exactly Home, Calls and Controls in each primary navigation", () => {
     renderShell({ path: "/calls" });
     const navs = screen.getAllByRole("navigation", { name: "Primary" });
@@ -117,7 +168,7 @@ describe("AppShell", () => {
     expect(options).toHaveLength(2);
     expect(options[0]).toHaveAttribute("aria-selected", "true");
     expect(options[0]).toHaveTextContent("Showing");
-    expect(options[1]).toHaveTextContent("+1 (303) 555-0177");
+    expect(options[1]).toHaveTextContent("(303) 555-0177");
 
     await userEvent.click(options[1]);
     expect(setSelectedDid).toHaveBeenCalledWith("3035550177");

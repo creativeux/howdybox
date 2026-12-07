@@ -54,11 +54,9 @@ describe("WelcomeStep", () => {
   it("shows full checklist by default", () => {
     renderWelcomeStep();
     expect(
-      screen.getByText("Set up the hardware (ATA + phone)"),
+      screen.getByText("Connect the adapter and the phone"),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText("Connect your VoIP.ms account"),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Connect your phone service")).toBeInTheDocument();
   });
 
   it("switches to has_hardware checklist on click", async () => {
@@ -68,11 +66,9 @@ describe("WelcomeStep", () => {
     await user.click(screen.getByText("I already have the hardware"));
 
     expect(
-      screen.queryByText("Set up the hardware (ATA + phone)"),
+      screen.queryByText("Connect the adapter and the phone"),
     ).not.toBeInTheDocument();
-    expect(
-      screen.getByText("Connect your VoIP.ms account"),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Connect your phone service")).toBeInTheDocument();
   });
 
   it("shows existing phones notice when phones exist", () => {
@@ -85,10 +81,10 @@ describe("WelcomeStep", () => {
     expect(screen.queryByText(/You have/)).not.toBeInTheDocument();
   });
 
-  it("renders the Begin Setup button", () => {
+  it("renders the Begin setup button", () => {
     renderWelcomeStep();
     expect(
-      screen.getByRole("button", { name: "Begin Setup" }),
+      screen.getByRole("button", { name: "Begin setup" }),
     ).toBeInTheDocument();
   });
 });

@@ -1,14 +1,18 @@
-import type { ComponentType, ReactNode } from "react";
+import type { ComponentType } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "./components/shell/AppShell";
 import { PhoneProvider } from "./contexts/PhoneContext";
 import { useEditionContext } from "./hooks/useEditionContext";
-import { CallLog } from "./pages/CallLog";
-import { Dashboard } from "./pages/Dashboard";
-import { Diagnostic } from "./pages/Diagnostic";
-import { Family } from "./pages/Family";
-import { ParentalControls } from "./pages/ParentalControls";
+import { Calls } from "./pages/Calls";
+import { Home } from "./pages/Home";
+import { Controls } from "./pages/Controls";
 import { Settings } from "./pages/Settings";
+import { Account } from "./pages/settings/Account";
+import { Advanced } from "./pages/settings/Advanced";
+import { FamilySettings } from "./pages/settings/FamilySettings";
+import { Help } from "./pages/settings/Help";
+import { PhoneService } from "./pages/settings/PhoneService";
+import { YourPhone } from "./pages/settings/YourPhone";
 import { SetupWizard } from "./pages/SetupWizard";
 
 /** Places where an app built on this package supplies its own piece. */
@@ -18,11 +22,16 @@ export interface FamilyAppSlots {
    * provider account itself (any strategy other than BYO credentials).
    */
   accountStep?: ComponentType;
-}
-
-/** A screen that still lays itself out (not yet on the design system). */
-function Legacy({ children }: { children: ReactNode }) {
-  return <main className="min-w-0 flex-1">{children}</main>;
+  /**
+   * Settings > Phone service for a household whose provider account is
+   * provided for it (shared tenancy). Never shown with a dedicated account.
+   */
+  servicePanel?: ComponentType;
+  /**
+   * How to get help, shown under Settings > Help and troubleshooting where
+   * the household cannot fix things itself (shared tenancy).
+   */
+  supportPanel?: ComponentType;
 }
 
 /** Whole-account diagnostics need a provider account of the household's own. */
@@ -30,11 +39,7 @@ function AdvancedRoute() {
   const { isDedicatedTenancy, isLoading } = useEditionContext();
   if (isLoading) return null;
   if (!isDedicatedTenancy) return <Navigate to="/settings" replace />;
-  return (
-    <Legacy>
-      <Diagnostic />
-    </Legacy>
-  );
+  return <Advanced />;
 }
 
 /**
@@ -46,46 +51,26 @@ export function FamilyApp({ slots = {} }: { slots?: FamilyAppSlots }) {
     <PhoneProvider>
       <AppShell>
         <Routes>
-          <Route
-            path="/"
-            element={
-              <Legacy>
-                <Dashboard />
-              </Legacy>
-            }
-          />
-          <Route
-            path="/calls"
-            element={
-              <Legacy>
-                <CallLog />
-              </Legacy>
-            }
-          />
-          <Route
-            path="/controls"
-            element={
-              <Legacy>
-                <ParentalControls />
-              </Legacy>
-            }
-          />
+          <Route path="/" element={<Home />} />
+          <Route path="/calls" element={<Calls />} />
+          <Route path="/controls" element={<Controls />} />
           <Route path="/settings" element={<Settings />} />
+          <Route path="/settings/phone" element={<YourPhone />} />
+          <Route path="/settings/family" element={<FamilySettings />} />
+          <Route path="/settings/account" element={<Account />} />
           <Route
-            path="/settings/family"
-            element={
-              <Legacy>
-                <Family />
-              </Legacy>
-            }
+            path="/settings/service"
+            element={<PhoneService servicePanel={slots.servicePanel} />}
+          />
+          <Route
+            path="/settings/help"
+            element={<Help supportPanel={slots.supportPanel} />}
           />
           <Route path="/settings/help/advanced" element={<AdvancedRoute />} />
           <Route
             path="/setup"
             element={
-              <Legacy>
-                <SetupWizard externalProvisioningStep={slots.accountStep} />
-              </Legacy>
+              <SetupWizard externalProvisioningStep={slots.accountStep} />
             }
           />
           {/* Addresses from before Settings existed. */}

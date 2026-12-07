@@ -1,6 +1,14 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { CallRecord } from "../hooks/useCallLog";
-import { callerDisplay, relativeTime } from "./calls";
+import {
+  callDay,
+  callDuration,
+  callOutcome,
+  callTime,
+  callWhen,
+  callerDisplay,
+  groupCallsByDay,
+} from "./calls";
 
 function makeCall(overrides: Partial<CallRecord> = {}): CallRecord {
   return {
@@ -47,26 +55,72 @@ describe("callerDisplay", () => {
   });
 });
 
-describe("relativeTime", () => {
-  afterEach(() => {
-    vi.useRealTimers();
+describe("callOutcome", () => {
+  it("words the direction and how the call ended", () => {
+    expect(callOutcome(makeCall())).toBe("Incoming · answered");
+    expect(callOutcome(makeCall({ disposition: "missed" }))).toBe(
+      "Incoming · missed",
+    );
+    expect(
+      callOutcome(makeCall({ direction: "outgoing", disposition: "missed" })),
+    ).toBe("Outgoing · no answer");
+    expect(
+      callOutcome(makeCall({ direction: "outgoing", disposition: "busy" })),
+    ).toBe("Outgoing · busy");
+    expect(callOutcome(makeCall({ disposition: "failed" }))).toBe(
+      "Incoming · didn't connect",
+    );
+  });
+});
+
+describe("callDuration", () => {
+  it("rounds to the unit a person would say", () => {
+    expect(callDuration(0)).toBe("—");
+    expect(callDuration(45)).toBe("45 sec");
+    expect(callDuration(18 * 60 + 10)).toBe("18 min");
+    expect(callDuration(65 * 60)).toBe("1 hr 5 min");
+    expect(callDuration(120 * 60)).toBe("2 hr");
+  });
+});
+
+describe("call times in the phone's timezone", () => {
+  const TZ = "America/Denver";
+  // 2026-03-04 16:12 in Denver (UTC-7).
+  const NOW = new Date("2026-03-04T23:12:00Z");
+
+  it("shows the time of day", () => {
+    expect(callTime("2026-03-04T23:12:00Z", TZ)).toBe("4:12 PM");
   });
 
-  it("treats a UTC 'Z' timestamp as an absolute instant", () => {
-    // 90 minutes after the call's UTC instant — must read as "1h ago"
-    // regardless of the host timezone, since the string is absolute UTC.
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-03-04T16:02:00Z"));
-    expect(relativeTime("2026-03-04T14:32:00Z")).toBe("1h ago");
+  it("names today, yesterday and earlier days by the phone's calendar", () => {
+    // 05:30 UTC on the 4th is still the evening of the 3rd in Denver.
+    expect(callDay("2026-03-04T15:00:00Z", TZ, NOW)).toBe("Today");
+    expect(callDay("2026-03-04T05:30:00Z", TZ, NOW)).toBe("Yesterday");
+    expect(callDay("2026-03-02T18:00:00Z", TZ, NOW)).toBe("Monday, Mar 2");
   });
 
-  it("renders recent calls as 'just now'", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-03-04T14:32:30Z"));
-    expect(relativeTime("2026-03-04T14:32:00Z")).toBe("just now");
+  it("shows the time for today's calls and the day for older ones", () => {
+    expect(callWhen("2026-03-04T15:05:00Z", TZ, NOW)).toBe("8:05 AM");
+    expect(callWhen("2026-03-04T05:30:00Z", TZ, NOW)).toBe("Yesterday");
   });
 
-  it("returns the input when it cannot be parsed", () => {
-    expect(relativeTime("not-a-date")).toBe("not-a-date");
+  it("groups consecutive calls by day", () => {
+    const groups = groupCallsByDay(
+      [
+        makeCall({ id: "a", date: "2026-03-04T22:00:00Z" }),
+        makeCall({ id: "b", date: "2026-03-04T15:00:00Z" }),
+        makeCall({ id: "c", date: "2026-03-04T05:30:00Z" }),
+      ],
+      TZ,
+      NOW,
+    );
+    expect(groups.map((g) => [g.day, g.calls.map((c) => c.id)])).toEqual([
+      ["Today", ["a", "b"]],
+      ["Yesterday", ["c"]],
+    ]);
+  });
+
+  it("falls back to the browser's zone for an unknown timezone", () => {
+    expect(() => callTime("2026-03-04T23:12:00Z", "Not/AZone")).not.toThrow();
   });
 });

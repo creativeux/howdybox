@@ -1,73 +1,69 @@
+import {
+  ButtonLink,
+  Icon,
+  IconDisc,
+  KeyValueRow,
+  List,
+  SectionLabel,
+  StatusBadge,
+} from "../../components/ui";
 import { Link } from "react-router-dom";
+import { useEditionContext } from "../../hooks/useEditionContext";
+import { formatPhoneNumber } from "../../utils/phone";
 import type { WizardCompleteResponse } from "../../types/wizard";
 
 export function CompletionStep({ result }: { result: WizardCompleteResponse }) {
+  // The carrier's server is only meaningful to a household that holds its
+  // own carrier account; elsewhere the carrier is not the household's concern.
+  const { isDedicatedTenancy } = useEditionContext();
   return (
-    <div className="space-y-6">
-      <div className="legacy-card overflow-hidden rounded-2xl border-[1.5px] border-[#a8d5b8] bg-[#f0faf3]">
-        <div className="h-1 bg-[#2d7a4f]" />
-        <div className="p-8 text-center">
-          <p className="mb-2 text-4xl">🎉</p>
-          <h2 className="text-xl font-bold text-[#2d7a4f]">Setup Complete!</h2>
-          <p className="mt-2 text-sm text-[#8c7e6e]">
-            Your phone is ready to use.
-          </p>
-        </div>
+    <>
+      <div className="fa-celebrate">
+        <span style={{ display: "inline-flex" }}>
+          <IconDisc>
+            <Icon name="check" size={28} />
+          </IconDisc>
+        </span>
+        <h1 className="fa-h1-lg" style={{ margin: "12px 0 8px" }}>
+          Your phone is ready
+        </h1>
+        <p className="fa-lead">
+          Setup is complete. Pick up the phone and make a call.
+        </p>
       </div>
 
-      <div className="legacy-card overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9]">
-        <div className="h-1 bg-[#c27d0e]" />
-        <div className="p-6">
-          <h3 className="mb-4 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#8c7e6e]">
-            Phone Summary
-          </h3>
-          <div className="space-y-2">
-            <div className="flex justify-between text-sm">
-              <span className="text-[#8c7e6e]">Number</span>
-              <span className="font-mono font-semibold text-[#2c2316]">
-                {result.display_number}
-              </span>
-            </div>
-            {result.friendly_name && (
-              <div className="flex justify-between text-sm">
-                <span className="text-[#8c7e6e]">Name</span>
-                <span className="font-semibold text-[#2c2316]">
-                  {result.friendly_name}
-                </span>
-              </div>
-            )}
-            <div className="flex justify-between text-sm">
-              <span className="text-[#8c7e6e]">Server</span>
-              <span className="font-mono text-[#2c2316]">
-                {result.pop_server}
-              </span>
-            </div>
-            <div className="flex justify-between text-sm">
-              <span className="text-[#8c7e6e]">E911</span>
-              <span
-                className={`font-semibold ${result.e911_configured ? "text-[#2d7a4f]" : "text-[#b83d2e]"}`}
-              >
-                {result.e911_configured ? "Configured" : "Not configured"}
-              </span>
-            </div>
-          </div>
-        </div>
-      </div>
+      <SectionLabel>Your phone</SectionLabel>
+      <List>
+        <KeyValueRow label="Phone number">
+          <span className="hb-mono">{formatPhoneNumber(result.did)}</span>
+        </KeyValueRow>
+        {result.friendly_name && (
+          <KeyValueRow label="Name">{result.friendly_name}</KeyValueRow>
+        )}
+        {isDedicatedTenancy && (
+          <KeyValueRow label="Carrier server">
+            <span className="hb-mono">{result.pop_server}</span>
+          </KeyValueRow>
+        )}
+        <KeyValueRow label="911 address">
+          {result.e911_configured ? (
+            <StatusBadge tone="success">Set up</StatusBadge>
+          ) : (
+            <StatusBadge tone="danger">Not set up</StatusBadge>
+          )}
+        </KeyValueRow>
+      </List>
 
-      <div className="space-y-3">
-        <Link
-          to="/"
-          className="block w-full rounded-lg bg-[#c27d0e] px-5 py-3 text-center text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#a96b0c] active:scale-[0.97]"
-        >
-          Go to Dashboard
-        </Link>
-        <Link
-          to={`/phones/${result.did}`}
-          className="block w-full text-center text-sm text-[#c27d0e] hover:underline"
-        >
-          Set up Parental Controls &rarr;
-        </Link>
-      </div>
-    </div>
+      <ButtonLink to="/" variant="primary" block>
+        Go to Home
+      </ButtonLink>
+      <Link
+        to="/controls"
+        className="fa-textlink"
+        style={{ alignSelf: "center" }}
+      >
+        Choose who can call and when
+      </Link>
+    </>
   );
 }

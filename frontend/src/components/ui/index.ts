@@ -37,7 +37,6 @@ export { Logo, type LogoProps } from "./Logo";
 export { Menu, type MenuProps } from "./Menu";
 export { Notice, type NoticeProps, type NoticeTone } from "./Notice";
 export { PhoneNumber, type PhoneNumberProps } from "./PhoneNumber";
-export { formatMinutes } from "./formatMinutes";
 export { ScheduleBar, type ScheduleBarProps } from "./ScheduleBar";
 export {
   SegmentedControl,

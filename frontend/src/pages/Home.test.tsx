@@ -1,0 +1,330 @@
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { renderApp, stubApi } from "../test/app";
+import { Home } from "./Home";
+
+const HEALTHY = {
+  status: "ok",
+  database: "connected",
+  provider: "reachable",
+  voipms: "reachable",
+};
+
+const CONNECTED = {
+  sip_registrations: [{ status: "registered" }],
+  did_routing: {
+    did: "3035550142",
+    routing_target: "sub",
+    routing_mode: "direct",
+    routes_to_sub_account: true,
+  },
+  checked_at: "2026-03-04T23:12:00Z",
+};
+
+const CONTROLS = {
+  did: "3035550142",
+  enabled: true,
+  lock_international: true,
+  voicemail_id: "",
+  after_hours_action: "voicemail",
+  allow_all_callers: false,
+  timezone: "America/Denver",
+  contacts: [
+    {
+      id: "1",
+      phone_number: "3035550117",
+      display_name: "Mom",
+      emergency: true,
+      created_at: "2026-01-01T00:00:00Z",
+    },
+    {
+      id: "2",
+      phone_number: "7205550164",
+      display_name: "Grandma Jo",
+      emergency: false,
+      created_at: "2026-01-01T00:00:00Z",
+    },
+  ],
+  schedules: [],
+};
+
+function call(id: string, overrides: Record<string, unknown> = {}) {
+  return {
+    id,
+    date: "2026-03-04T23:12:00Z",
+    direction: "incoming",
+    phone_number: "7205550164",
+    caller_id: "7205550164",
+    contact_name: "Grandma Jo",
+    disposition: "answered",
+    duration_seconds: 18 * 60,
+    duration_display: "18m 0s",
+    ...overrides,
+  };
+}
+
+const NO_CALLS = { calls: [], total: 0, stats: {} };
+
+function stubHome(overrides: Record<string, unknown> = {}) {
+  return stubApi({
+    "/api/health": HEALTHY,
+    "/api/diagnostics": CONNECTED,
+    "/controls": CONTROLS,
+    "/api/calls": NO_CALLS,
+    "/api/balance": { current_balance: "25.00" },
+    ...overrides,
+  });
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("Home", () => {
+  it("says the phone is ready and shows the phone, not system internals", async () => {
+    stubHome();
+    renderApp(<Home />);
+
+    expect(
+      await screen.findByText("Your phone is ready to use."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Kitchen rotary" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("(303) 555-0142")).toBeInTheDocument();
+    expect(screen.getByText("Rings at any hour")).toBeInTheDocument();
+
+    for (const internal of [/database/i, /voip\.ms/i, /balance/i, /SIP/]) {
+      expect(screen.queryByText(internal)).not.toBeInTheDocument();
+    }
+  });
+
+  it("summarises the rules and links them to Controls", async () => {
+    stubHome();
+    renderApp(<Home />);
+
+    await screen.findByText("2 people, 1 always rings");
+    expect(screen.getByRole("link", { name: /Who can call/ })).toHaveAttribute(
+      "href",
+      "/controls",
+    );
+    expect(
+      screen.getByRole("link", { name: /When it rings/ }),
+    ).toHaveTextContent("At any hour");
+  });
+
+  it("lists at most five recent calls and links to the rest", async () => {
+    stubHome({
+      "/api/calls": {
+        calls: ["a", "b", "c", "d", "e", "f"].map((id) => call(id)),
+        total: 6,
+        stats: {},
+      },
+    });
+    renderApp(<Home />);
+
+    expect(await screen.findAllByText("Incoming · answered")).toHaveLength(5);
+    expect(screen.getAllByText("Grandma Jo")).toHaveLength(5);
+    expect(screen.getAllByText("18 min")).toHaveLength(5);
+    expect(screen.getByRole("link", { name: "See all calls" })).toHaveAttribute(
+      "href",
+      "/calls",
+    );
+  });
+
+  it("says so when there are no calls yet", async () => {
+    stubHome();
+    renderApp(<Home />);
+    expect(await screen.findByText(/No calls yet/)).toBeInTheDocument();
+  });
+
+  it("raises an alert with what still works and one fix when the phone is not connected", async () => {
+    stubHome({
+      "/api/diagnostics": {
+        ...CONNECTED,
+        sip_registrations: [{ status: "not_registered" }],
+      },
+    });
+    renderApp(<Home />);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("The phone isn't connected.");
+    expect(alert).toHaveTextContent("including 911");
+    expect(alert).toHaveTextContent("call history are safe");
+    const links = within(alert).getAllByRole("link");
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveTextContent("See how to fix it");
+    expect(links[0]).toHaveAttribute("href", "/settings/help");
+    expect(
+      screen.getByText("Not ringing until the phone is connected"),
+    ).toBeInTheDocument();
+  });
+
+  it("warns when calls have no route to the phone", async () => {
+    stubHome({
+      "/api/diagnostics": {
+        ...CONNECTED,
+        did_routing: { ...CONNECTED.did_routing, routing_mode: "unreachable" },
+      },
+    });
+    renderApp(<Home />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Calls aren't getting through to the phone.",
+    );
+  });
+
+  it("warns when hours are set and nobody always rings through", async () => {
+    stubHome({
+      "/controls": {
+        ...CONTROLS,
+        contacts: [CONTROLS.contacts[1]],
+        schedules: [
+          {
+            schedule_type: "weekday",
+            active_start: "00:00",
+            active_end: "23:59",
+          },
+          {
+            schedule_type: "weekend",
+            active_start: "00:00",
+            active_end: "23:59",
+          },
+        ],
+      },
+    });
+    renderApp(<Home />);
+    expect(
+      await screen.findByText("No one is set to always ring through."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Add an emergency contact" }),
+    ).toHaveAttribute("href", "/controls");
+  });
+
+  it("mentions a low carrier balance to a self-hosted household", async () => {
+    stubHome({ "/api/balance": { current_balance: "4.12" } });
+    renderApp(<Home />);
+    expect(
+      await screen.findByText("Your phone carrier balance is running low."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Open Phone service" }),
+    ).toHaveAttribute("href", "/settings/service");
+  });
+
+  it("never asks for or mentions the balance on a shared carrier account", async () => {
+    const fetchMock = stubHome({ "/api/balance": { current_balance: "0.00" } });
+    renderApp(<Home />, { edition: { provider_tenancy: "shared" } });
+
+    expect(
+      await screen.findByText("Your phone is ready to use."),
+    ).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(([url]) =>
+        String(url).includes("/api/balance"),
+      ),
+    ).toBe(false);
+  });
+
+  it("explains a carrier outage without blaming the family", async () => {
+    stubHome({ "/api/health": { ...HEALTHY, provider: "unavailable" } });
+    renderApp(<Home />);
+    const status = await screen.findByText(
+      "We can't reach the phone carrier right now.",
+    );
+    expect(status.closest("[role=status]")).toHaveTextContent(
+      "You did nothing wrong.",
+    );
+  });
+
+  it("offers to try again when the app cannot reach its server", async () => {
+    const fetchMock = stubHome({ "/api/health": { status: 500 } });
+    renderApp(<Home />);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("We can't check on your phone right now.");
+    const before = fetchMock.mock.calls.filter(([url]) =>
+      String(url).includes("/api/health"),
+    ).length;
+    await userEvent.click(
+      within(alert).getByRole("button", { name: "Try again" }),
+    );
+    const after = fetchMock.mock.calls.filter(([url]) =>
+      String(url).includes("/api/health"),
+    ).length;
+    expect(after).toBeGreaterThan(before);
+  });
+
+  it("treats controls that were never turned on as no rules", async () => {
+    stubHome({ "/controls": { status: 404 } });
+    renderApp(<Home />);
+    expect(
+      await screen.findByText("Your phone is ready to use."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /Who can call/ }),
+    ).toHaveTextContent("Anyone");
+  });
+
+  describe("before a phone is set up", () => {
+    it("invites the household to start setup", async () => {
+      stubHome({ "/wizard/status": { status: 404 } });
+      renderApp(<Home />, {
+        auth: {
+          user: {
+            id: "1",
+            email: "sam@example.com",
+            name: "Sam Rivera",
+            avatar_url: "",
+            role: "owner",
+            has_provider_connection: false,
+            has_voipms_credentials: false,
+          },
+        },
+        phones: [],
+      });
+
+      expect(
+        await screen.findByRole("heading", {
+          level: 1,
+          name: "Let's set up your phone",
+        }),
+      ).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Start setup" })).toHaveAttribute(
+        "href",
+        "/setup",
+      );
+      expect(screen.queryByText("Recent calls")).not.toBeInTheDocument();
+    });
+
+    it("shows where setup stands when it is under way", async () => {
+      stubHome({
+        "/wizard/status": {
+          session_id: "s",
+          path: "full",
+          current_step: "did_purchase",
+          phone_id: null,
+          step_data: {},
+          account_connected: true,
+          account_username: null,
+          existing_phones: [],
+        },
+      });
+      renderApp(<Home />, { phones: [] });
+
+      expect(
+        await screen.findByRole("heading", {
+          level: 1,
+          name: "Your phone is almost ready",
+        }),
+      ).toBeInTheDocument();
+      expect(screen.getByText("Step 5 of 9")).toBeInTheDocument();
+      expect(screen.getByText("Number")).toBeInTheDocument();
+      expect(screen.getByText("Next: Adapter")).toBeInTheDocument();
+      expect(
+        screen.getByRole("link", { name: "Continue setup" }),
+      ).toHaveAttribute("href", "/setup");
+    });
+  });
+});

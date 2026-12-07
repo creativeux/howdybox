@@ -1,64 +1,63 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { WizardLayout } from "./WizardLayout";
 
 describe("WizardLayout", () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("renders the wizard header", () => {
+  it("renders its children in the page's main region", () => {
     render(
       <WizardLayout currentStep="welcome" path="full">
         <div>child content</div>
       </WizardLayout>,
     );
-    expect(screen.getByText("Setup Wizard")).toBeInTheDocument();
     expect(
-      screen.getByText("Let's get your phone up and running"),
+      within(screen.getByRole("main")).getByText("child content"),
     ).toBeInTheDocument();
   });
 
-  it("renders its children", () => {
+  it("leaves the page header and heading to the shell and the step", () => {
     render(
       <WizardLayout currentStep="welcome" path="full">
-        <div>child content</div>
+        <h1>Step heading</h1>
       </WizardLayout>,
     );
-    expect(screen.getByText("child content")).toBeInTheDocument();
+    expect(screen.queryByRole("banner")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("heading")).toHaveLength(1);
   });
 
-  it("renders the progress bar step labels for the full path", () => {
+  it("names the current step and the next one on the full path", () => {
     render(
-      <WizardLayout currentStep="welcome" path="full">
-        <div>child</div>
+      <WizardLayout currentStep="account_connection" path="full">
+        <div />
       </WizardLayout>,
     );
-    // Full path includes the Hardware step; "complete" is filtered out.
-    expect(screen.getByText("Welcome")).toBeInTheDocument();
-    expect(screen.getByText("Hardware")).toBeInTheDocument();
-    expect(screen.getByText("ATA Config")).toBeInTheDocument();
-    expect(screen.queryByText("Done")).not.toBeInTheDocument();
+    const progress = screen.getByRole("group", { name: "Setup progress" });
+    expect(within(progress).getByText("Step 2 of 9")).toBeInTheDocument();
+    expect(within(progress).getByText("Account")).toBeInTheDocument();
+    expect(within(progress).getByText("Next: Hardware")).toBeInTheDocument();
   });
 
-  it("omits the Hardware step label for the has_hardware path", () => {
+  it("skips the Hardware step on the has_hardware path", () => {
     render(
-      <WizardLayout currentStep="welcome" path="has_hardware">
-        <div>child</div>
+      <WizardLayout currentStep="account_connection" path="has_hardware">
+        <div />
       </WizardLayout>,
     );
-    expect(screen.getByText("Welcome")).toBeInTheDocument();
-    expect(screen.queryByText("Hardware")).not.toBeInTheDocument();
+    const progress = screen.getByRole("group", { name: "Setup progress" });
+    expect(within(progress).getByText("Step 2 of 8")).toBeInTheDocument();
+    expect(within(progress).getByText("Next: Phone line")).toBeInTheDocument();
+    expect(screen.queryByText(/Hardware/)).not.toBeInTheDocument();
   });
 
-  it("hides the progress bar on the complete step", () => {
+  it("hides progress on the complete step", () => {
     render(
       <WizardLayout currentStep="complete" path="full">
-        <div>child</div>
+        <div />
       </WizardLayout>,
     );
-    expect(screen.queryByText("Welcome")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("group", { name: "Setup progress" }),
+    ).not.toBeInTheDocument();
   });
 
   it("does not render a cancel button when canCancel is false", () => {
@@ -66,73 +65,96 @@ describe("WizardLayout", () => {
       <WizardLayout
         currentStep="welcome"
         path="full"
-        canCancel={false}
         onCancel={() => {}}
+        canCancel={false}
       >
-        <div>child</div>
+        <div />
       </WizardLayout>,
     );
     expect(
-      screen.queryByRole("button", { name: "Cancel Setup" }),
+      screen.queryByRole("button", { name: "Cancel setup" }),
     ).not.toBeInTheDocument();
   });
 
-  it("renders a cancel button when canCancel and onCancel are provided", () => {
+  it("does not render a cancel button without onCancel", () => {
+    render(
+      <WizardLayout currentStep="welcome" path="full" canCancel>
+        <div />
+      </WizardLayout>,
+    );
+    expect(
+      screen.queryByRole("button", { name: "Cancel setup" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("asks before cancelling and says what will be discarded", async () => {
+    const user = userEvent.setup();
+    const onCancel = vi.fn();
     render(
       <WizardLayout
         currentStep="welcome"
         path="full"
+        onCancel={onCancel}
         canCancel
-        onCancel={() => {}}
       >
-        <div>child</div>
+        <div />
       </WizardLayout>,
     );
+
+    await user.click(screen.getByRole("button", { name: "Cancel setup" }));
+
+    const dialog = screen.getByRole("alertdialog", { name: "Cancel setup?" });
     expect(
-      screen.getByRole("button", { name: "Cancel Setup" }),
+      within(dialog).getByText(/Your progress will be discarded/),
     ).toBeInTheDocument();
+    expect(within(dialog).getByText(/phone line/)).toBeInTheDocument();
+    expect(onCancel).not.toHaveBeenCalled();
   });
 
   it("calls onCancel when cancellation is confirmed", async () => {
     const user = userEvent.setup();
     const onCancel = vi.fn();
-    vi.spyOn(window, "confirm").mockReturnValue(true);
-
     render(
       <WizardLayout
         currentStep="welcome"
         path="full"
-        canCancel
         onCancel={onCancel}
+        canCancel
       >
-        <div>child</div>
+        <div />
       </WizardLayout>,
     );
 
-    await user.click(screen.getByRole("button", { name: "Cancel Setup" }));
+    await user.click(screen.getByRole("button", { name: "Cancel setup" }));
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "Cancel setup",
+      }),
+    );
 
     expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
-  it("does not call onCancel when cancellation is dismissed", async () => {
+  it("does not call onCancel when the dialog is dismissed", async () => {
     const user = userEvent.setup();
     const onCancel = vi.fn();
-    vi.spyOn(window, "confirm").mockReturnValue(false);
-
     render(
       <WizardLayout
         currentStep="welcome"
         path="full"
-        canCancel
         onCancel={onCancel}
+        canCancel
       >
-        <div>child</div>
+        <div />
       </WizardLayout>,
     );
 
-    await user.click(screen.getByRole("button", { name: "Cancel Setup" }));
+    await user.click(screen.getByRole("button", { name: "Cancel setup" }));
+    await user.click(screen.getByRole("button", { name: "Keep going" }));
 
     expect(onCancel).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
   it("shows the cancelling label and disables the button when isCancelling", () => {
@@ -140,15 +162,13 @@ describe("WizardLayout", () => {
       <WizardLayout
         currentStep="welcome"
         path="full"
-        canCancel
         onCancel={() => {}}
+        canCancel
         isCancelling
       >
-        <div>child</div>
+        <div />
       </WizardLayout>,
     );
-    const button = screen.getByRole("button", { name: "Cancelling..." });
-    expect(button).toBeInTheDocument();
-    expect(button).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancelling…" })).toBeDisabled();
   });
 });

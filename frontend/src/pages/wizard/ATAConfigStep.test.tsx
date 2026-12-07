@@ -70,7 +70,7 @@ describe("ATAConfigStep", () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText(/Failed to load ATA configuration/),
+        screen.getByText(/We couldn't load the adapter settings/),
       ).toBeInTheDocument();
     });
   });
@@ -88,9 +88,9 @@ describe("ATAConfigStep", () => {
     it("renders the configuration heading and instructions", async () => {
       renderATAConfigStep();
       await waitFor(() => {
-        expect(screen.getByText("ATA Configuration")).toBeInTheDocument();
+        expect(screen.getByText("Adapter settings")).toBeInTheDocument();
       });
-      expect(screen.getByText("Instructions")).toBeInTheDocument();
+      expect(screen.getByText("How to enter them")).toBeInTheDocument();
     });
 
     it("renders the config setting labels and values", async () => {
@@ -116,18 +116,48 @@ describe("ATAConfigStep", () => {
       renderATAConfigStep();
       await waitFor(() => {
         expect(
-          screen.getByRole("button", { name: "Copy All" }),
+          screen.getByRole("button", { name: "Copy all settings" }),
         ).toBeInTheDocument();
       });
       // One Copy button per setting row (8 settings).
-      expect(screen.getAllByRole("button", { name: "Copy" })).toHaveLength(8);
+      expect(
+        screen.getAllByRole("button", { name: /^Copy (?!all)/ }),
+      ).toHaveLength(8);
+    });
+
+    it("copies every setting, labelled, with Copy all", async () => {
+      const user = userEvent.setup();
+      renderATAConfigStep();
+
+      await user.click(
+        await screen.findByRole("button", { name: "Copy all settings" }),
+      );
+
+      const copied = await navigator.clipboard.readText();
+      expect(copied.split("\n")).toHaveLength(8);
+      expect(copied).toContain("Primary SIP Server: denver.voip.ms");
+      expect(copied).toContain("Authenticate Password: s3cr3t-pass");
+      expect(await screen.findByText("Copied")).toBeInTheDocument();
+    });
+
+    it("copies one setting from its row", async () => {
+      const user = userEvent.setup();
+      renderATAConfigStep();
+
+      await user.click(
+        await screen.findByRole("button", {
+          name: "Copy Authenticate Password",
+        }),
+      );
+
+      expect(await navigator.clipboard.readText()).toBe("s3cr3t-pass");
     });
 
     it("renders the complete button", async () => {
       renderATAConfigStep();
       await waitFor(() => {
         expect(
-          screen.getByRole("button", { name: "I've configured my ATA" }),
+          screen.getByRole("button", { name: "I've entered the settings" }),
         ).toBeInTheDocument();
       });
     });
@@ -139,12 +169,12 @@ describe("ATAConfigStep", () => {
 
       await waitFor(() => {
         expect(
-          screen.getByRole("button", { name: "I've configured my ATA" }),
+          screen.getByRole("button", { name: "I've entered the settings" }),
         ).toBeInTheDocument();
       });
 
       await user.click(
-        screen.getByRole("button", { name: "I've configured my ATA" }),
+        screen.getByRole("button", { name: "I've entered the settings" }),
       );
 
       await waitFor(() => {

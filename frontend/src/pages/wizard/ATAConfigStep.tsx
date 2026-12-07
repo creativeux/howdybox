@@ -1,36 +1,64 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import {
+  Button,
+  Card,
+  CopyButton,
+  KeyValueRow,
+  List,
+  Notice,
+  SectionLabel,
+} from "../../components/ui";
 import { useWizard } from "../../hooks/useWizard";
 import { useWizardATA } from "../../hooks/useWizardATA";
-
-function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <button
-      type="button"
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(text);
-          setCopied(true);
-          setTimeout(() => setCopied(false), 2000);
-        } catch {
-          // Clipboard API unavailable (e.g., HTTP context)
-        }
-      }}
-      className="rounded border border-[#e0d8ca] px-2 py-0.5 text-[11px] font-medium text-[#8c7e6e] hover:bg-[#f0ece4]"
-    >
-      {copied ? "Copied!" : "Copy"}
-    </button>
-  );
-}
+import { ataSettings } from "./ataSettings";
+import { StepSkeleton } from "./parts";
 
 const INSTRUCTIONS = [
-  "Find your HT801's IP address in your router's admin panel (look for MAC prefix 00:0B:82)",
-  "Open the HT801 web interface in your browser (http://[device-ip])",
-  "Login with the admin password (default: admin for HT801, or check the sticker for HT801 V2)",
-  "Go to the FXS Port tab and enter the settings shown above",
-  "Change the admin password to something secure",
-  "Click Save and Apply, then Reboot",
+  "Find your HT801's IP address in your router's admin panel (look for MAC prefix 00:0B:82).",
+  "Open the HT801 web interface in your browser (http://[device-ip]).",
+  "Log in with the admin password (default: admin for HT801, or check the sticker for HT801 V2).",
+  "Go to the FXS Port tab and enter the settings shown above.",
+  "Change the admin password to something secure.",
+  "Click Save and Apply, then Reboot.",
 ];
+
+type CopyAllState = "idle" | "copied" | "failed";
+
+const COPY_ALL_WORDS: Record<CopyAllState, string> = {
+  idle: "Copy all",
+  copied: "Copied",
+  failed: "Couldn't copy",
+};
+
+/** Copies every setting as "label: value" lines and confirms in words. */
+function CopyAllButton({ text }: { text: string }) {
+  const [state, setState] = useState<CopyAllState>("idle");
+
+  useEffect(() => {
+    if (state === "idle") return;
+    const timer = setTimeout(() => setState("idle"), 2000);
+    return () => clearTimeout(timer);
+  }, [state]);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setState("copied");
+    } catch {
+      setState("failed");
+    }
+  }
+
+  return (
+    <Button
+      variant="quiet"
+      aria-label={state === "idle" ? "Copy all settings" : undefined}
+      onClick={copy}
+    >
+      <span aria-live="polite">{COPY_ALL_WORDS[state]}</span>
+    </Button>
+  );
+}
 
 export function ATAConfigStep() {
   const { config, isLoading, error } = useWizardATA();
@@ -46,129 +74,79 @@ export function ATAConfigStep() {
     }
   }
 
-  async function handleCopyAll() {
-    if (!config) return;
-    const text = [
-      `Primary SIP Server: ${config.primary_sip_server}`,
-      `SIP User ID: ${config.sip_user_id}`,
-      `Authenticate ID: ${config.authenticate_id}`,
-      `Authenticate Password: ${config.authenticate_password}`,
-      `NAT Traversal: ${config.nat_traversal}`,
-      `STUN Server: ${config.stun_server}`,
-      `Use Random SIP Port: ${config.use_random_sip_port ? "Yes" : "No"}`,
-      `Use Random RTP Port: ${config.use_random_rtp_port ? "Yes" : "No"}`,
-    ].join("\n");
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      // Clipboard API unavailable
-    }
-  }
-
   if (isLoading) {
-    return (
-      <div className="space-y-4">
-        {Array.from({ length: 4 }).map((_, i) => (
-          <div
-            key={i}
-            className="h-12 animate-pulse rounded-lg bg-[#ece6da]/60"
-          />
-        ))}
-      </div>
-    );
+    return <StepSkeleton label="Loading adapter settings" height={320} />;
   }
 
   if (error || !config) {
     return (
-      <div className="rounded-2xl border-[1.5px] border-[#e8c8b8] bg-[#fdf5f0] px-5 py-4">
-        <p className="text-sm font-medium text-[#b83d2e]">
-          Failed to load ATA configuration. Please go back and try again.
-        </p>
-      </div>
+      <>
+        <h1 className="fa-h1-lg">Enter these settings in your adapter</h1>
+        <Notice tone="danger" title="We couldn't load the adapter settings">
+          Reload the page to try again.
+        </Notice>
+      </>
     );
   }
 
-  const settings = [
-    { label: "Primary SIP Server", value: config.primary_sip_server },
-    { label: "SIP User ID", value: config.sip_user_id },
-    { label: "Authenticate ID", value: config.authenticate_id },
-    { label: "Authenticate Password", value: config.authenticate_password },
-    { label: "NAT Traversal", value: config.nat_traversal },
-    { label: "STUN Server", value: config.stun_server },
-    {
-      label: "Use Random SIP Port",
-      value: config.use_random_sip_port ? "Yes" : "No",
-    },
-    {
-      label: "Use Random RTP Port",
-      value: config.use_random_rtp_port ? "Yes" : "No",
-    },
-  ];
+  const settings = ataSettings(config);
 
   return (
-    <div className="space-y-6">
-      <div className="legacy-card overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9]">
-        <div className="h-1 bg-[#c27d0e]" />
-        <div className="p-6">
-          <div className="mb-4 flex items-center justify-between">
-            <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#8c7e6e]">
-              ATA Configuration
-            </h3>
-            <button
-              type="button"
-              onClick={handleCopyAll}
-              className="rounded-lg border-[1.5px] border-[#e0d8ca] px-3 py-1.5 text-xs font-medium text-[#8c7e6e] hover:bg-[#f0ece4]"
-            >
-              Copy All
-            </button>
-          </div>
+    <>
+      <h1 className="fa-h1-lg">Enter these settings in your adapter</h1>
+      <p className="fa-lead">
+        These settings connect the adapter to your phone line. The names below
+        match the adapter&apos;s own settings page, so you can copy each one
+        across.
+      </p>
 
-          <div className="divide-y divide-[#e0d8ca]">
-            {settings.map(({ label, value }) => (
-              <div
-                key={label}
-                className="flex items-center justify-between py-2.5"
-              >
-                <span className="text-sm text-[#8c7e6e]">{label}</span>
-                <div className="flex items-center gap-2">
-                  <code className="font-mono text-sm font-semibold text-[#2c2316]">
-                    {value}
-                  </code>
-                  <CopyButton text={value} />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+      <div className="fa-line" style={{ justifyContent: "space-between" }}>
+        <SectionLabel>Adapter settings</SectionLabel>
+        <CopyAllButton
+          text={settings
+            .map(({ label, value }) => `${label}: ${value}`)
+            .join("\n")}
+        />
       </div>
+      <List>
+        {settings.map(({ label, value }) => (
+          <KeyValueRow
+            key={label}
+            label={label}
+            trailing={<CopyButton value={value} label={`Copy ${label}`} />}
+          >
+            <span className="hb-mono" style={{ overflowWrap: "anywhere" }}>
+              {value}
+            </span>
+          </KeyValueRow>
+        ))}
+      </List>
 
-      <div className="legacy-card overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9]">
-        <div className="h-1 bg-[#c27d0e]" />
-        <div className="p-6">
-          <h3 className="mb-4 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#8c7e6e]">
-            Instructions
-          </h3>
-          <ol className="space-y-3">
-            {INSTRUCTIONS.map((step, i) => (
-              <li key={i} className="flex gap-3 text-sm text-[#2c2316]">
-                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#f0ece4] text-[10px] font-bold text-[#8c7e6e]">
-                  {i + 1}
-                </span>
-                {step}
-              </li>
-            ))}
-          </ol>
-        </div>
-      </div>
+      <SectionLabel>How to enter them</SectionLabel>
+      <Card>
+        <ol
+          style={{
+            margin: 0,
+            paddingLeft: 20,
+            listStyle: "decimal",
+            display: "grid",
+            gap: 8,
+          }}
+        >
+          {INSTRUCTIONS.map((step) => (
+            <li key={step}>{step}</li>
+          ))}
+        </ol>
+      </Card>
 
-      <button
-        type="button"
+      <Button
+        variant="primary"
+        block
         onClick={handleComplete}
         disabled={isAdvancing}
-        className="w-full rounded-lg bg-[#c27d0e] px-5 py-3 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#a96b0c] active:scale-[0.97] disabled:opacity-50"
       >
-        {isAdvancing ? "Continuing..." : "I've configured my ATA"}
-      </button>
-    </div>
+        {isAdvancing ? "Continuing…" : "I've entered the settings"}
+      </Button>
+    </>
   );
 }

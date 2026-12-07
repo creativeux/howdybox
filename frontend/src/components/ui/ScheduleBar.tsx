@@ -1,5 +1,5 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from "react";
-import { formatMinutes } from "./formatMinutes";
+import { formatClock } from "../../utils/schedule";
 
 const DAY = 24 * 60;
 
@@ -82,7 +82,7 @@ export function ScheduleBar({
       aria-valuemin={which === "start" ? 0 : start + step}
       aria-valuemax={which === "start" ? end - step : max}
       aria-valuenow={value}
-      aria-valuetext={formatMinutes(value)}
+      aria-valuetext={formatClock(value)}
       aria-orientation="horizontal"
       disabled={disabled}
       onKeyDown={(e) => onKeyDown(e, which)}
@@ -96,7 +96,7 @@ export function ScheduleBar({
       <div className="hb-sched-head">
         <b>{label}</b>
         <span className="hb-mono">
-          {formatMinutes(start)} – {formatMinutes(end)}
+          {formatClock(start)} – {formatClock(end)}
         </span>
       </div>
       <div className="hb-sched-track" ref={track}>

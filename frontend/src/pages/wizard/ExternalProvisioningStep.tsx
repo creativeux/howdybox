@@ -1,3 +1,4 @@
+import { Notice } from "../../components/ui";
 import { useWizardStepPolling } from "../../hooks/useWizard";
 
 /**
@@ -11,26 +12,19 @@ export function ExternalProvisioningStep() {
   const { hasAdvanced } = useWizardStepPolling("account_connection");
 
   return (
-    <div className="space-y-6">
-      <div className="legacy-card overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9]">
-        <div className="h-1 animate-pulse bg-[#c27d0e]" />
-        <div className="flex items-start gap-3 p-6">
-          <span className="relative mt-1 flex h-3 w-3 shrink-0">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#c27d0e] opacity-75" />
-            <span className="relative inline-flex h-3 w-3 rounded-full bg-[#c27d0e]" />
-          </span>
-          <div>
-            <h3 className="text-sm font-bold text-[#2c2316]">
-              Setting up your phone service
-            </h3>
-            <p className="mt-1 text-sm text-[#8c7e6e]" role="status">
-              {hasAdvanced
-                ? "Your phone service is ready."
-                : "Your phone service is provisioned automatically. This page will continue on its own when it's ready."}
-            </p>
-          </div>
-        </div>
-      </div>
-    </div>
+    <>
+      <h1 className="fa-h1-lg">Setting up your phone service</h1>
+      <p className="fa-lead">
+        Your phone service is set up for you, so there is nothing to enter here.
+      </p>
+      {hasAdvanced ? (
+        <Notice tone="success">Your phone service is ready.</Notice>
+      ) : (
+        <Notice>
+          This can take a moment. The page will continue on its own when your
+          phone service is ready.
+        </Notice>
+      )}
+    </>
   );
 }

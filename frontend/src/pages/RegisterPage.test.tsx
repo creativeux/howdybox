@@ -75,7 +75,7 @@ describe("RegisterPage", () => {
     stubFetch(false);
     renderRegister();
     expect(await screen.findByText(NOTICE)).toBeInTheDocument();
-    expect(screen.getByPlaceholderText("Email")).toBeInTheDocument();
+    expect(screen.getByLabelText("Email")).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Create account" }),
     ).toBeInTheDocument();
@@ -86,12 +86,9 @@ describe("RegisterPage", () => {
     const user = userEvent.setup();
     const fetchMock = stubFetch(false);
     renderRegister();
-    await user.type(screen.getByPlaceholderText("Email"), "new@example.com");
-    await user.type(screen.getByPlaceholderText("Password"), "pass1234");
-    await user.type(
-      screen.getByPlaceholderText("Confirm password"),
-      "pass1234",
-    );
+    await user.type(screen.getByLabelText("Email"), "new@example.com");
+    await user.type(screen.getByLabelText("Password"), "pass1234");
+    await user.type(screen.getByLabelText("Confirm password"), "pass1234");
     await user.click(screen.getByRole("button", { name: "Create account" }));
     expect(await screen.findByText(DETAIL)).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith(

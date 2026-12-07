@@ -1,5 +1,4 @@
 import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { AuthContext } from "./contexts/auth-context-value";
@@ -18,14 +17,40 @@ vi.mock("./hooks/useSelectedPhone", () => ({
     setSelectedDid: vi.fn(),
   }),
 }));
-vi.mock("./pages/Dashboard", () => ({ Dashboard: () => <p>Home screen</p> }));
-vi.mock("./pages/CallLog", () => ({ CallLog: () => <p>Calls screen</p> }));
-vi.mock("./pages/ParentalControls", () => ({
-  ParentalControls: () => <p>Controls screen</p>,
+vi.mock("./hooks/usePhoneHealth", () => ({
+  usePhoneHealth: () => ({
+    health: { kind: "ready", tone: "success", title: "Ready" },
+  }),
 }));
-vi.mock("./pages/Family", () => ({ Family: () => <p>Family screen</p> }));
-vi.mock("./pages/Diagnostic", () => ({
-  Diagnostic: () => <p>Diagnostic screen</p>,
+vi.mock("./pages/Home", () => ({ Home: () => <p>Home screen</p> }));
+vi.mock("./pages/Calls", () => ({ Calls: () => <p>Calls screen</p> }));
+vi.mock("./pages/Controls", () => ({
+  Controls: () => <p>Controls screen</p>,
+}));
+vi.mock("./pages/Settings", () => ({ Settings: () => <p>Settings screen</p> }));
+vi.mock("./pages/settings/FamilySettings", () => ({
+  FamilySettings: () => <p>Family screen</p>,
+}));
+vi.mock("./pages/settings/YourPhone", () => ({
+  YourPhone: () => <p>Your phone screen</p>,
+}));
+vi.mock("./pages/settings/Account", () => ({
+  Account: () => <p>Account screen</p>,
+}));
+vi.mock("./pages/settings/PhoneService", () => ({
+  PhoneService: ({
+    servicePanel: Panel,
+  }: {
+    servicePanel?: React.ComponentType;
+  }) => <div>Service screen{Panel && <Panel />}</div>,
+}));
+vi.mock("./pages/settings/Help", () => ({
+  Help: ({ supportPanel: Panel }: { supportPanel?: React.ComponentType }) => (
+    <div>Help screen{Panel && <Panel />}</div>
+  ),
+}));
+vi.mock("./pages/settings/Advanced", () => ({
+  Advanced: () => <p>Diagnostic screen</p>,
 }));
 vi.mock("./pages/SetupWizard", () => ({
   SetupWizard: ({
@@ -61,7 +86,12 @@ describe("FamilyApp routes", () => {
     ["/", "Home screen"],
     ["/calls", "Calls screen"],
     ["/controls", "Controls screen"],
+    ["/settings", "Settings screen"],
+    ["/settings/phone", "Your phone screen"],
     ["/settings/family", "Family screen"],
+    ["/settings/account", "Account screen"],
+    ["/settings/service", "Service screen"],
+    ["/settings/help", "Help screen"],
     ["/settings/help/advanced", "Diagnostic screen"],
     ["/setup", "Setup screen"],
   ])("serves %s", (path, text) => {
@@ -78,34 +108,24 @@ describe("FamilyApp routes", () => {
     expect(screen.getByText(text)).toBeInTheDocument();
   });
 
-  it("lists settings, with advanced troubleshooting, for a self-hosted household", async () => {
-    renderApp("/settings");
-    expect(
-      screen.getByRole("heading", { level: 1, name: "Settings" }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Family/ })).toHaveAttribute(
-      "href",
-      "/settings/family",
-    );
-    await userEvent.click(
-      screen.getByRole("link", { name: /Advanced troubleshooting/ }),
-    );
-    expect(screen.getByText("Diagnostic screen")).toBeInTheDocument();
-  });
-
-  it("neither lists nor serves advanced troubleshooting on a shared provider account", () => {
-    renderApp("/settings", { tenancy: "shared" });
-    expect(
-      screen.queryByRole("link", { name: /Advanced troubleshooting/ }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("sends a shared-tenancy visit to the diagnostic back to settings", () => {
+  it("serves the full diagnostic only with a dedicated provider account", () => {
     renderApp("/diagnostic", { tenancy: "shared" });
     expect(screen.queryByText("Diagnostic screen")).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { level: 1, name: "Settings" }),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Settings screen")).toBeInTheDocument();
+  });
+
+  it("passes the service and support slots to their screens", () => {
+    renderApp("/settings/service", {
+      slots: { servicePanel: () => <p>Managed service</p> },
+    });
+    expect(screen.getByText("Managed service")).toBeInTheDocument();
+  });
+
+  it("passes the support slot to Help", () => {
+    renderApp("/settings/help", {
+      slots: { supportPanel: () => <p>Managed support</p> },
+    });
+    expect(screen.getByText("Managed support")).toBeInTheDocument();
   });
 
   it("passes the account-step slot to the setup wizard", () => {

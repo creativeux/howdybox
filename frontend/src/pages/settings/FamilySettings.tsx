@@ -1,0 +1,279 @@
+import { useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
+import { Page } from "../../components/shell/AppShell";
+import { Avatar } from "../../components/ui/Avatar";
+import { Button } from "../../components/ui/Button";
+import { Card, SectionLabel } from "../../components/ui/Card";
+import { Field } from "../../components/ui/Field";
+import { Icon } from "../../components/ui/Icon";
+import { List, ListRow } from "../../components/ui/ListRow";
+import { Notice } from "../../components/ui/Notice";
+import {
+  useAcceptInvitation,
+  useCancelInvitation,
+  useDeclineInvitation,
+  useIncomingInvitations,
+  useInviteMember,
+  useInvitations,
+  useMembers,
+  type IncomingInvitation,
+} from "../../hooks/useAccount";
+import { useAuth } from "../../hooks/useAuth";
+import { useEditionContext } from "../../hooks/useEditionContext";
+
+/** "Dec 3" from an ISO date; nothing if it can't be read. */
+function shortDate(iso: string): string | null {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+  }).format(date);
+}
+
+function IncomingInvitationCard({
+  invitation,
+  onAccept,
+  onDecline,
+  accepting,
+  declining,
+}: {
+  invitation: IncomingInvitation;
+  onAccept: () => void;
+  onDecline: () => void;
+  accepting: boolean;
+  declining: boolean;
+}) {
+  const { edition } = useEditionContext();
+  // Under shared tenancy a sole member's household never moves (the accept
+  // is refused with a 409), so the "will move" line would be wrong. Decided
+  // on the served tenancy, not `isDedicatedTenancy`, which is also false
+  // while the edition loads: self-hosters always see the line.
+  const phonesMove =
+    invitation.your_phone_count > 0 && edition.provider_tenancy !== "shared";
+  const busy = accepting || declining;
+  return (
+    <Card style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <p>
+        <b>
+          {invitation.invited_by.name} invited you to join{" "}
+          {invitation.account_name}.
+        </b>
+        {phonesMove && (
+          <span className="hb-muted" style={{ display: "block" }}>
+            Your {invitation.your_phone_count}{" "}
+            {invitation.your_phone_count > 1 ? "phones" : "phone"} will move
+            from {invitation.your_account_name} to {invitation.account_name}.
+          </span>
+        )}
+      </p>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <Button
+          onClick={onDecline}
+          disabled={busy}
+          aria-label={`Decline the invitation to ${invitation.account_name}`}
+        >
+          {declining ? "Declining…" : "Decline"}
+        </Button>
+        <Button
+          onClick={onAccept}
+          disabled={busy}
+          aria-label={`Accept the invitation to ${invitation.account_name}`}
+        >
+          {accepting ? "Joining…" : "Accept"}
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
+function InviteForm() {
+  const [email, setEmail] = useState("");
+  const { invite, isPending, error, reset } = useInviteMember();
+
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!email.trim()) return;
+    invite(email.trim(), { onSuccess: () => setEmail("") });
+  }
+
+  return (
+    <Card>
+      <form
+        onSubmit={handleSubmit}
+        style={{ display: "flex", flexDirection: "column", gap: 12 }}
+      >
+        <Field
+          label="Email"
+          type="email"
+          placeholder="name@example.com"
+          autoComplete="off"
+          required
+          value={email}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            if (error) reset();
+          }}
+          error={error?.message}
+          help="They get access to your household when they create an account with this email, and can see calls and change the rules, the same as you. HowdyBox doesn't send an email, so let them know yourself."
+        />
+        <Button
+          type="submit"
+          variant="primary"
+          block
+          disabled={isPending || !email.trim()}
+        >
+          {isPending ? "Sending…" : "Send invitation"}
+        </Button>
+      </form>
+    </Card>
+  );
+}
+
+/** Who shares the household: members, invitations sent and received. */
+export function FamilySettings() {
+  const { user, refreshUser } = useAuth();
+  const members = useMembers();
+  const invitations = useInvitations();
+  const incoming = useIncomingInvitations();
+  const {
+    cancel,
+    isPending: cancelPending,
+    error: cancelError,
+  } = useCancelInvitation();
+  const {
+    accept,
+    isPending: acceptPending,
+    error: acceptError,
+  } = useAcceptInvitation();
+  const {
+    decline,
+    isPending: declinePending,
+    error: declineError,
+  } = useDeclineInvitation();
+  const [activeInvitationId, setActiveInvitationId] = useState<string | null>(
+    null,
+  );
+
+  const pendingInvitations =
+    invitations.data?.filter((i) => i.status === "pending") ?? [];
+  const answerError = acceptError || declineError;
+  const sortedMembers = [...(members.data ?? [])].sort((a, b) => {
+    if (a.id === user?.id) return -1;
+    if (b.id === user?.id) return 1;
+    return a.name.localeCompare(b.name);
+  });
+
+  return (
+    <Page narrow>
+      <Link className="fa-back" to="/settings">
+        <Icon name="chevron-right" size={16} />
+        Settings
+      </Link>
+      <h1 className="fa-h1">Family</h1>
+
+      {incoming.data && incoming.data.length > 0 && (
+        <>
+          <SectionLabel>Invitations for you</SectionLabel>
+          {answerError && <Notice tone="danger">{answerError.message}</Notice>}
+          {incoming.data.map((inv) => (
+            <IncomingInvitationCard
+              key={inv.id}
+              invitation={inv}
+              onAccept={() => {
+                setActiveInvitationId(inv.id);
+                accept(inv.id)
+                  .then(refreshUser)
+                  .catch(() => {});
+              }}
+              onDecline={() => {
+                setActiveInvitationId(inv.id);
+                decline(inv.id);
+              }}
+              accepting={acceptPending && activeInvitationId === inv.id}
+              declining={declinePending && activeInvitationId === inv.id}
+            />
+          ))}
+        </>
+      )}
+
+      <SectionLabel>
+        Members{members.data ? ` (${members.data.length})` : ""}
+      </SectionLabel>
+      {members.isLoading && (
+        <Card>
+          <p className="hb-muted">Loading members…</p>
+        </Card>
+      )}
+      {members.isError && (
+        <Notice tone="danger">
+          We couldn&apos;t load the members. Try again in a moment.
+        </Notice>
+      )}
+      {members.data && (
+        <List>
+          {sortedMembers.map((m) => {
+            const isYou = m.id === user?.id;
+            return (
+              <ListRow
+                key={m.id}
+                leading={<Avatar name={m.name} imageUrl={m.avatar_url} />}
+                title={m.name}
+                subtitle={isYou ? `${m.email} · you` : m.email}
+              />
+            );
+          })}
+        </List>
+      )}
+
+      {pendingInvitations.length > 0 && (
+        <>
+          <SectionLabel>Waiting for an answer</SectionLabel>
+          {cancelError && (
+            <Notice tone="danger">
+              {cancelError.message ||
+                "We couldn't cancel the invitation. Try again."}
+            </Notice>
+          )}
+          <List>
+            {pendingInvitations.map((inv) => {
+              const cancelling = cancelPending && activeInvitationId === inv.id;
+              const invited = shortDate(inv.created_at);
+              return (
+                <ListRow
+                  key={inv.id}
+                  title={inv.email}
+                  subtitle={
+                    invited ? (
+                      <>
+                        Invited <span className="hb-mono">{invited}</span>
+                      </>
+                    ) : (
+                      "Invited"
+                    )
+                  }
+                  trailing={
+                    <Button
+                      variant="quiet"
+                      aria-label={`Cancel the invitation for ${inv.email}`}
+                      disabled={cancelling}
+                      onClick={() => {
+                        setActiveInvitationId(inv.id);
+                        cancel(inv.id);
+                      }}
+                    >
+                      {cancelling ? "Cancelling…" : "Cancel"}
+                    </Button>
+                  }
+                />
+              );
+            })}
+          </List>
+        </>
+      )}
+
+      <SectionLabel>Invite someone</SectionLabel>
+      <InviteForm />
+    </Page>
+  );
+}
