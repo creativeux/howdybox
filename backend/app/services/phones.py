@@ -77,6 +77,21 @@ class PhoneSettingsService:
             raise PhoneNotOwnedError(did)
         return phone
 
+    def known_line(self, did: str) -> str | None:
+        """The provider line (sub-account name) setup recorded for ``did``.
+
+        ``None`` for a number this account does not own and for one adopted
+        from outside setup, which has no line recorded. A number's routing
+        names its line only while calls go straight to the phone; with the
+        caller list on it routes to voicemail or busy and names none, so
+        callers that need the line ask here before working it out from the
+        routing.
+        """
+        phone = self._phones.get_by_did(did, self._account_id)
+        if phone is None or not phone.sub_account_name:
+            return None
+        return phone.sub_account_name
+
     def rename(self, did: str, friendly_name: str) -> None:
         phone = self._owned(did)
         self._phones.update(phone.id, friendly_name=friendly_name)

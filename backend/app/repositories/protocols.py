@@ -96,12 +96,19 @@ class CdrRepository(ABC):
 
     @abstractmethod
     async def fetch_calls(
-        self, *, date_from: str, date_to: str, did: str | None
+        self,
+        *,
+        date_from: str,
+        date_to: str,
+        did: str | None,
+        line: str | None = None,
     ) -> list[CallRecord]:
         """Return all calls for ``did`` (or the whole account if ``None``) in
         ``[date_from, date_to]``, merged and normalized to UTC. Unsorted and
-        unfiltered by disposition — those are HowdyBox concerns. Raises
-        ``CallLookupError`` on source failure."""
+        unfiltered by disposition — those are HowdyBox concerns. ``line`` is
+        the provider line ``did`` belongs to, when HowdyBox knows it; without
+        it the implementation works it out. Raises ``CallLookupError`` on
+        source failure."""
         ...
 
     @abstractmethod

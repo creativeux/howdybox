@@ -363,12 +363,24 @@ describe("Controls: who can call", () => {
     ).toBeInTheDocument();
   });
 
+  it("asks for the area code when the number is too short", async () => {
+    renderControls();
+    await userEvent.click(screen.getByRole("button", { name: "Add someone" }));
+    await userEvent.type(screen.getByLabelText("Name"), "Theo");
+    await userEvent.type(screen.getByLabelText("Phone number"), "555-0177");
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(h.m.addContact).not.toHaveBeenCalled();
+    expect(
+      screen.getByText("That number looks too short. Include the area code."),
+    ).toBeInTheDocument();
+  });
+
   it("keeps the form open and says what to check when adding fails", async () => {
     fail("addContact");
     renderControls();
     await userEvent.click(screen.getByRole("button", { name: "Add someone" }));
     await userEvent.type(screen.getByLabelText("Name"), "Theo");
-    await userEvent.type(screen.getByLabelText("Phone number"), "12");
+    await userEvent.type(screen.getByLabelText("Phone number"), "3035550177");
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
     expect(screen.getByText("We couldn't add Theo.")).toBeInTheDocument();
     expect(screen.getByLabelText("Name")).toHaveValue("Theo");

@@ -14,6 +14,7 @@ from app.providers.base import ProviderAccessUnavailableError
 from app.repositories.protocols import CallLookupError
 from app.services.cdr import CDRService
 from app.services.contacts import ContactDirectoryService
+from app.services.phones import PhoneSettingsService
 
 logger = logging.getLogger(__name__)
 
@@ -69,10 +70,12 @@ async def get_calls(
     # labelled as kept out by the list).
     contact_names: dict[str, str] = {}
     caller_list_enforced = False
+    line: str | None = None
     if did:
         directory = ContactDirectoryService(session, account_id)
         contact_names = directory.contact_name_map(did)
         caller_list_enforced = directory.caller_list_enforced(did)
+        line = PhoneSettingsService(session, account_id).known_line(did)
     service = CDRService(provider.cdr())
     try:
         return await service.get_call_log(
@@ -84,6 +87,7 @@ async def get_calls(
             contact_names=contact_names,
             timezone=timezone,
             caller_list_enforced=caller_list_enforced,
+            line=line,
         )
     except CallLookupError as exc:
         if exc.kind == "timeout":
