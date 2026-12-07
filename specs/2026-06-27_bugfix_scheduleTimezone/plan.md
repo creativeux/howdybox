@@ -100,7 +100,7 @@ unaffected (we track `voipms_tc_id`, not name).
 |------|------------|
 | VoIP.ms reference clock assumed Eastern | Encoded as `VOIPMS_REFERENCE_TZ` constant; verified empirically; conversion test pins it. Re-verify with a post-deploy evening test call. |
 | Non-DST zones (e.g. Arizona) drift vs Eastern across DST transitions | Offset is computed for the current date, so it's correct except in the transition window. Add a scheduled twice-yearly reconcile (re-push) as a follow-up; document limitation. |
-| Window wraps midnight after Eastern conversion | **Done**: rejected up front (`ScheduleWrapsMidnightError` → 400), no inverted hours pushed. Follow-up: split into day segments for full overnight support. |
+| Window wraps midnight after Eastern conversion | **Done**: rejected up front (`ScheduleWrapsMidnightError` → 400), no inverted hours pushed. **Superseded 2026-12-07**: split into evening and morning ranges in one time condition; the error is gone (see README). |
 | User edits schedule in UI before fix ships | Documented: avoid UI schedule edits on the affected line until deploy. |
 | Browser-derived timezone ≠ phone location | Onboarding/management UI (separate `spec-feature`) must default-from-browser but require explicit confirmation. |
 
