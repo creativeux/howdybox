@@ -161,7 +161,9 @@ class ConfigureE911Request(BaseModel):
     state: str = PydanticField(pattern=r"^[A-Za-z]{2}$")
     zip_code: str = PydanticField(pattern=r"^[0-9][0-9-]{2,9}$")
     email: EmailStr = PydanticField(max_length=254)
-    address_type: str = PydanticField(min_length=1, max_length=30)
+    # The kind of unit (apartment, suite, building...). The provider's types
+    # are all unit types, so a house has none: empty unless there is a unit.
+    address_type: str = PydanticField(default="", max_length=30)
     # Apartment, suite or unit number; empty when the address has none.
     address_number: str = PydanticField(default="", max_length=20)
     country: str = PydanticField(default="US", pattern=r"^[A-Za-z]{2}$")
@@ -170,18 +172,25 @@ class ConfigureE911Request(BaseModel):
     def provider_params(self, *, replacing: bool = False) -> dict[str, str]:
         """The address as provider parameters.
 
-        An empty unit is left out when the address is the phone's first.
-        When ``replacing`` an address already on file it is sent as an empty
-        string, so a unit on file is cleared rather than kept. ASSUMPTION:
-        the provider clears the unit when it is sent blank; that had not been
-        confirmed against the provider when this was written (2026-12-06).
+        An address with no unit number has no unit type either: a house is
+        not filed as an apartment. Both are left out when the address is the
+        phone's first, and sent as empty strings when ``replacing`` an address
+        already on file, so a unit on file is cleared rather than kept.
+
+        Checked against the provider on 2026-12-06: validation and an update
+        both accept an address with no unit type, and the update leaves the
+        type on file blank. Clearing a unit *number* this way was accepted
+        but not observed (the test address had none).
         """
         params: dict[str, str] = {k: str(v) for k, v in self.model_dump().items()}
         if not params["address_number"].strip():
-            if replacing:
-                params["address_number"] = ""
-            else:
-                del params["address_number"]
+            for field in ("address_number", "address_type"):
+                if replacing:
+                    params[field] = ""
+                else:
+                    del params[field]
+        elif not params["address_type"].strip():
+            del params["address_type"]
         return params
 
 

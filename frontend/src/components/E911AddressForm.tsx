@@ -17,7 +17,8 @@ export interface E911AddressInput {
   state: string;
   zip_code: string;
   email: string;
-  address_type: string;
+  /** The kind of unit; only sent when there is a unit number. */
+  address_type?: string;
   country: string;
 }
 
@@ -93,9 +94,9 @@ export function E911AddressForm({
     const unit = address_number.trim();
     onSubmit({
       full_name: `${firstName} ${lastName}`,
-      address_type: selectedType,
       ...rest,
-      ...(unit ? { address_number: unit } : {}),
+      // The carrier's types are kinds of unit, so a house has neither.
+      ...(unit ? { address_number: unit, address_type: selectedType } : {}),
       country: "US",
     });
   }
@@ -104,20 +105,6 @@ export function E911AddressForm({
 
   return (
     <form onSubmit={handleSubmit} className="fa-stack">
-      <SelectField
-        label="Address type"
-        value={selectedType}
-        onChange={(e) => setAddressType(e.target.value)}
-        disabled={loadingTypes}
-        required
-      >
-        {addressTypes.map((t) => (
-          <option key={t.code} value={t.code}>
-            {t.label}
-          </option>
-        ))}
-      </SelectField>
-
       <div style={pair}>
         <Field
           label="First name"
@@ -169,8 +156,24 @@ export function E911AddressForm({
         maxLength={20}
         value={address.address_number}
         onChange={(e) => update("address_number", e.target.value)}
-        help="Leave blank if there isn't one."
+        help="Leave blank for a house."
       />
+
+      {address.address_number.trim() && (
+        <SelectField
+          label="Kind of unit"
+          value={selectedType}
+          onChange={(e) => setAddressType(e.target.value)}
+          disabled={loadingTypes}
+          required
+        >
+          {addressTypes.map((t) => (
+            <option key={t.code} value={t.code}>
+              {t.label}
+            </option>
+          ))}
+        </SelectField>
+      )}
 
       <Field
         label="City"

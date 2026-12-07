@@ -649,6 +649,28 @@ def test_an_empty_unit_is_not_sent_to_the_provider():
     assert with_unit.provider_params()["address_number"] == "2B"
 
 
+def test_a_house_is_filed_with_no_kind_of_unit() -> None:
+    """The provider's address types are all kinds of unit. With no unit number
+    the type is left out (first address) or blanked (replacing), whatever the
+    client sent; with a unit number it is kept."""
+    house = NEW_ADDRESS.model_copy(
+        update={"address_number": "", "address_type": "Apartment"}
+    )
+    assert "address_type" not in house.provider_params()
+    assert house.provider_params(replacing=True)["address_type"] == ""
+
+    flat = NEW_ADDRESS.model_copy(
+        update={"address_number": "2B", "address_type": "Apartment"}
+    )
+    assert flat.provider_params()["address_type"] == "Apartment"
+    assert flat.provider_params(replacing=True)["address_type"] == "Apartment"
+
+    untyped = NEW_ADDRESS.model_copy(
+        update={"address_number": "2B", "address_type": ""}
+    )
+    assert "address_type" not in untyped.provider_params()
+
+
 @pytest.mark.asyncio
 async def test_replacing_an_address_clears_a_unit_no_longer_given(session):
     _wizard_phone(session, e911_configured=True)
