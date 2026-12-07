@@ -216,4 +216,32 @@ describe("EditionProvider", () => {
       vi.useRealTimers();
     }
   });
+
+  it("uses a shell's own fallback when the endpoint fails", async () => {
+    // A shell for households whose service is provided for them: a failed
+    // request must not show them what only a self-hosted household sees.
+    const provided = {
+      ...SELF_HOSTED_EDITION,
+      edition: "managed" as const,
+      provider_tenancy: "shared" as const,
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockRejectedValue(new TypeError("Failed to fetch")),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const { result } = renderHook(() => useEditionContext(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>
+          <EditionProvider fallback={provided}>{children}</EditionProvider>
+        </QueryClientProvider>
+      ),
+    });
+
+    await waitFor(() => expect(result.current.isFallback).toBe(true));
+    expect(result.current.edition).toEqual(provided);
+    expect(result.current.isDedicatedTenancy).toBe(false);
+  });
 });
