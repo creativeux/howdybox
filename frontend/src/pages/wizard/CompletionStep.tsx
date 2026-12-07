@@ -4,7 +4,7 @@ import type { WizardCompleteResponse } from "../../types/wizard";
 export function CompletionStep({ result }: { result: WizardCompleteResponse }) {
   return (
     <div className="space-y-6">
-      <div className="hb-card overflow-hidden rounded-2xl border-[1.5px] border-[#a8d5b8] bg-[#f0faf3]">
+      <div className="legacy-card overflow-hidden rounded-2xl border-[1.5px] border-[#a8d5b8] bg-[#f0faf3]">
         <div className="h-1 bg-[#2d7a4f]" />
         <div className="p-8 text-center">
           <p className="mb-2 text-4xl">🎉</p>
@@ -15,7 +15,7 @@ export function CompletionStep({ result }: { result: WizardCompleteResponse }) {
         </div>
       </div>
 
-      <div className="hb-card overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9]">
+      <div className="legacy-card overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9]">
         <div className="h-1 bg-[#c27d0e]" />
         <div className="p-6">
           <h3 className="mb-4 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#8c7e6e]">

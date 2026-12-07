@@ -7,7 +7,7 @@ export function RecentCallsCard({ did }: { did?: string }) {
   const recentCalls = data?.calls.slice(0, 5) ?? [];
 
   return (
-    <div className="hb-card group relative overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9] shadow-sm transition-shadow hover:shadow-md">
+    <div className="legacy-card group relative overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9] shadow-sm transition-shadow hover:shadow-md">
       {/* Warm amber accent strip */}
       <div className="h-1 bg-[#c27d0e]" />
 

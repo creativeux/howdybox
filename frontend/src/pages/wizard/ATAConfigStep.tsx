@@ -107,7 +107,7 @@ export function ATAConfigStep() {
 
   return (
     <div className="space-y-6">
-      <div className="hb-card overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9]">
+      <div className="legacy-card overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9]">
         <div className="h-1 bg-[#c27d0e]" />
         <div className="p-6">
           <div className="mb-4 flex items-center justify-between">
@@ -142,7 +142,7 @@ export function ATAConfigStep() {
         </div>
       </div>
 
-      <div className="hb-card overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9]">
+      <div className="legacy-card overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9]">
         <div className="h-1 bg-[#c27d0e]" />
         <div className="p-6">
           <h3 className="mb-4 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#8c7e6e]">

@@ -12,7 +12,7 @@ export function ExternalProvisioningStep() {
 
   return (
     <div className="space-y-6">
-      <div className="hb-card overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9]">
+      <div className="legacy-card overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9]">
         <div className="h-1 animate-pulse bg-[#c27d0e]" />
         <div className="flex items-start gap-3 p-6">
           <span className="relative mt-1 flex h-3 w-3 shrink-0">

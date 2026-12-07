@@ -97,7 +97,7 @@ export function NumberStep() {
   return (
     <div className="space-y-6">
       {/* Location selector */}
-      <div className="hb-card overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9]">
+      <div className="legacy-card overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9]">
         <div className="h-1 bg-[#c27d0e]" />
         {isCollapsed ? (
           <div className="flex items-center justify-between px-6 py-4">
@@ -222,7 +222,7 @@ export function NumberStep() {
               </p>
             </div>
           ) : selectedNumber ? (
-            <div className="hb-card overflow-hidden rounded-2xl border-[1.5px] border-[#c27d0e] bg-[#fdfcf9] shadow-md">
+            <div className="legacy-card overflow-hidden rounded-2xl border-[1.5px] border-[#c27d0e] bg-[#fdfcf9] shadow-md">
               <div className="h-1 bg-[#c27d0e]" />
               <div className="space-y-5 p-6">
                 {/* Selected number header */}

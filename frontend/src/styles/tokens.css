@@ -1,0 +1,166 @@
+/* HowdyBox design tokens, family expression: light theme, comfortable
+   density. Values come from the design system's tokens.json. They are CSS
+   custom properties so an app that builds on this package can override them. */
+
+:root {
+  /* Grounds */
+  --paper: #f5f2ec;
+  --surface: #fdfcf9;
+  --surface-sunken: #ece6da;
+  --surface-hover: #f0ece4;
+  --border: #e0d8ca;
+  --border-strong: #8f8270;
+
+  /* Text */
+  --ink: #2c2316;
+  --ink-muted: #655a4b;
+  --ink-subtle: #72675a;
+  --on-ink: #fdfcf9;
+
+  /* Bell blue: the only action colour */
+  --primary: #2c4a9a;
+  --primary-hover: #213a7c;
+  --on-primary: #ffffff;
+  --primary-tint: #eaeef8;
+  --primary-border: #b7c3e3;
+  --focus: var(--primary);
+
+  /* Status: always shown with its icon and a word */
+  --success: #24693f;
+  --success-tint: #edf7f0;
+  --success-border: #a8d5b8;
+  --warning: #875400;
+  --warning-tint: #fbf2dc;
+  --warning-border: #dfc27e;
+  --danger: #a8321f;
+  --danger-tint: #fcefea;
+  --danger-border: #e8c0b3;
+  --on-danger: #ffffff;
+  --info: var(--primary);
+  --info-tint: var(--primary-tint);
+  --info-border: var(--primary-border);
+  --external: #6a3d85;
+  --external-tint: #f4ecf8;
+  --external-border: #d3bde0;
+
+  /* Vintage phone colours: illustration only, never text, buttons or state */
+  --phone-cherry: #c8372d;
+  --phone-aqua: #4fa8a6;
+  --phone-harvest: #e0a526;
+  --phone-avocado: #6f7f3a;
+  --phone-rose: #e5a3a8;
+  --phone-ivory: #efe6d0;
+
+  /* Spacing */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* Density */
+  --control-comfortable: 44px;
+  --control-compact: 28px;
+  --row-comfortable: 56px;
+  --border-width: 1.5px;
+  --focus-width: 2px;
+}
+
+/* Tokens that share a name with a Tailwind theme key are declared once, here,
+   so `rounded-lg`, `font-display` or `shadow-card` and the component CSS read
+   the same value. `static` keeps every variable in the output. */
+@theme static {
+  --font-display: "Fraunces Variable", Fraunces, Georgia, serif;
+  --font-sans: "DM Sans Variable", "DM Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 16px;
+  --radius-full: 999px;
+
+  --shadow-card:
+    0 1px 2px rgba(44, 35, 22, 0.06), 0 2px 8px rgba(44, 35, 22, 0.04);
+  --shadow-raised: 0 8px 24px rgba(44, 35, 22, 0.16);
+  --shadow-well: inset 0 2px 3px rgba(44, 35, 22, 0.18);
+  --shadow-knob:
+    0 1px 3px rgba(44, 35, 22, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+
+  --text-display-xl: 48px;
+  --text-display-xl--line-height: 52px;
+  --text-display-xl--letter-spacing: -0.02em;
+  --text-display-xl--font-weight: 600;
+  --text-display-lg: 32px;
+  --text-display-lg--line-height: 38px;
+  --text-display-lg--letter-spacing: -0.015em;
+  --text-display-lg--font-weight: 600;
+  --text-display-md: 24px;
+  --text-display-md--line-height: 30px;
+  --text-display-md--letter-spacing: -0.01em;
+  --text-display-md--font-weight: 600;
+  --text-title: 20px;
+  --text-title--line-height: 26px;
+  --text-title--letter-spacing: -0.01em;
+  --text-title--font-weight: 700;
+  --text-heading: 16px;
+  --text-heading--line-height: 22px;
+  --text-heading--font-weight: 600;
+  --text-body-lg: 17px;
+  --text-body-lg--line-height: 26px;
+  --text-body: 15px;
+  --text-body--line-height: 22px;
+  --text-body-sm: 13px;
+  --text-body-sm--line-height: 18px;
+  --text-label: 11px;
+  --text-label--line-height: 16px;
+  --text-label--letter-spacing: 0.08em;
+  --text-label--font-weight: 600;
+  --text-mono-lg: 22px;
+  --text-mono-lg--line-height: 28px;
+  --text-mono-lg--font-weight: 500;
+  --text-mono-md: 14px;
+  --text-mono-md--line-height: 20px;
+  --text-mono-sm: 12px;
+  --text-mono-sm--line-height: 16px;
+}
+
+/* Colour utilities: bg-paper, text-ink-muted, border-border-strong, ... */
+@theme inline {
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-surface-sunken: var(--surface-sunken);
+  --color-surface-hover: var(--surface-hover);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-subtle: var(--ink-subtle);
+  --color-on-ink: var(--on-ink);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-on-primary: var(--on-primary);
+  --color-primary-tint: var(--primary-tint);
+  --color-primary-border: var(--primary-border);
+  --color-focus: var(--focus);
+  --color-success: var(--success);
+  --color-success-tint: var(--success-tint);
+  --color-success-border: var(--success-border);
+  --color-warning: var(--warning);
+  --color-warning-tint: var(--warning-tint);
+  --color-warning-border: var(--warning-border);
+  --color-danger: var(--danger);
+  --color-danger-tint: var(--danger-tint);
+  --color-danger-border: var(--danger-border);
+  --color-on-danger: var(--on-danger);
+  --color-info: var(--info);
+  --color-info-tint: var(--info-tint);
+  --color-info-border: var(--info-border);
+  --color-external: var(--external);
+  --color-external-tint: var(--external-tint);
+  --color-external-border: var(--external-border);
+}

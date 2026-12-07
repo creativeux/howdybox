@@ -118,7 +118,7 @@ export function DiagnosticsCard({ did }: { did?: string }) {
   const health: DotColor = data ? overallHealth(data) : "yellow";
 
   return (
-    <div className="hb-card flex flex-col overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9] font-sans shadow-sm transition-shadow hover:shadow-md">
+    <div className="legacy-card flex flex-col overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9] font-sans shadow-sm transition-shadow hover:shadow-md">
       {/* Dynamic accent strip — reflects overall health */}
       <div
         className={`h-1 transition-colors duration-500 ${

@@ -89,7 +89,7 @@ export function CallLog() {
             {/* Stats Bar */}
             {data && (
               <div className="mb-6 grid gap-4 sm:grid-cols-3">
-                <div className="hb-card overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9] shadow-sm">
+                <div className="legacy-card overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9] shadow-sm">
                   <div className="h-1 bg-[#c27d0e]" />
                   <div className="flex items-center gap-3 p-4">
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#c27d0e]/10">
@@ -117,7 +117,7 @@ export function CallLog() {
                     </div>
                   </div>
                 </div>
-                <div className="hb-card overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9] shadow-sm">
+                <div className="legacy-card overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9] shadow-sm">
                   <div className="h-1 bg-[#c27d0e]" />
                   <div className="flex items-center gap-3 p-4">
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#c27d0e]/10">
@@ -145,7 +145,7 @@ export function CallLog() {
                     </div>
                   </div>
                 </div>
-                <div className="hb-card overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9] shadow-sm">
+                <div className="legacy-card overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9] shadow-sm">
                   <div className="h-1 bg-[#b83d2e]" />
                   <div className="flex items-center gap-3 p-4">
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#b83d2e]/10">
