@@ -105,11 +105,16 @@ class CDRService:
         reason_filter: CallReason | None = None,
         contact_names: Mapping[str, str] | None = None,
         timezone: str | None = None,
+        caller_list_enforced: bool = False,
     ) -> CallLogResponse:
         """The call log between two dates, inclusive.
 
         ``timezone`` is an IANA zone name. When given, ``date_from`` and
         ``date_to`` (and the default window) are calendar days in that zone.
+
+        ``caller_list_enforced`` says the phone (``did``) rings only for its
+        listed callers. A call is reported as ``not_on_list`` only then, and
+        only when its caller is not one of ``contact_names``.
         """
         # With a timezone the dates are calendar days in that zone (the phone's);
         # without one they are the provider's days, as before.
@@ -147,6 +152,20 @@ class CDRService:
         if contact_names:
             for call in calls:
                 call.contact_name = _match_name(call.phone_number, contact_names)
+
+        # The repository reports what the routing log looks like; whether the
+        # caller really was kept out by the list is decided here. Without an
+        # enforced list, or for a caller who is on it, the log's look is
+        # explained by something else (controls off, a missing filter), so
+        # no reason is given. This judges by the list as it is now, not as
+        # it was when the call came in.
+        for call in calls:
+            if call.reason == CallReason.NOT_ON_LIST and not (
+                caller_list_enforced
+                and did
+                and _match_name(call.phone_number, contact_names) is None
+            ):
+                call.reason = None
 
         stats = compute_stats(calls, contact_names=contact_names)
 

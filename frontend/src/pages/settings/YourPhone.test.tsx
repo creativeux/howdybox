@@ -56,6 +56,7 @@ const saveAddress = vi.hoisted(() => ({
   isPending: false,
   isError: false,
   error: null as Error | null,
+  outcomeUnknown: false,
 }));
 vi.mock("../../hooks/usePhoneSettings", () => ({
   useE911Address: () => e911,
@@ -114,6 +115,7 @@ describe("YourPhone", () => {
     saveAddress.mutate.mockReset();
     saveAddress.isError = false;
     saveAddress.error = null;
+    saveAddress.outcomeUnknown = false;
     e911.isLoading = false;
     e911.data = { configured: true, address: ADDRESS };
     state.renameError = false;
@@ -350,6 +352,62 @@ describe("YourPhone", () => {
       expect(screen.getByRole("alert")).toHaveTextContent(
         /wasn't accepted as a 911 location.*already on file is unchanged/,
       );
+    });
+
+    it("does not claim the old address stands when the outcome is unknown", async () => {
+      saveAddress.isError = true;
+      saveAddress.outcomeUnknown = true;
+      saveAddress.error = new Error(
+        "We couldn't confirm whether the address was saved.",
+      );
+      renderPhone();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Change address" }),
+      );
+      const alert = screen.getByRole("alert");
+      expect(alert).toHaveTextContent(
+        "We don't know if this address was saved",
+      );
+      expect(alert).not.toHaveTextContent(/unchanged/);
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Check the address on file" }),
+      );
+      expect(e911.refetch).toHaveBeenCalledOnce();
+      expect(screen.queryByLabelText("Street name")).not.toBeInTheDocument();
+    });
+
+    it("keeps the contact email on file rather than the signed-in one", async () => {
+      e911.data = {
+        configured: true,
+        address: { ...ADDRESS, email: "pat@example.com" },
+      };
+      renderPhone();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Change address" }),
+      );
+      expect(screen.getByLabelText("Email")).toHaveValue("pat@example.com");
+    });
+
+    it("falls back to the signed-in email when none is on file", async () => {
+      renderPhone();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Change address" }),
+      );
+      expect(screen.getByLabelText("Email")).toHaveValue("sam@example.com");
+    });
+
+    it("limits each field to what the address can hold", async () => {
+      renderPhone();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Change address" }),
+      );
+      expect(screen.getByLabelText("Street name")).toHaveAttribute(
+        "maxlength",
+        "100",
+      );
+      expect(screen.getByLabelText("ZIP")).toHaveAttribute("maxlength", "10");
+      expect(screen.getByLabelText("State")).toHaveAttribute("maxlength", "2");
     });
 
     it("leaves without saving on Cancel", async () => {

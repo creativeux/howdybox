@@ -219,6 +219,28 @@ describe("Calls", () => {
     ).toHaveAttribute("href", "/controls?add=3035550190");
   });
 
+  it("does not offer to add a caller who hid their number", async () => {
+    stubCalls([
+      call("n", {
+        contact_name: null,
+        phone_number: "anonymous",
+        disposition: "missed",
+        reason: "not_on_list",
+      }),
+      call("s", {
+        contact_name: null,
+        phone_number: "5550190",
+        disposition: "missed",
+        reason: "not_on_list",
+      }),
+    ]);
+    renderApp(<Calls />);
+    expect(await screen.findAllByText(/not on the list/)).not.toHaveLength(0);
+    expect(
+      screen.queryByRole("link", { name: "Add to who can call" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("does not offer to add someone who is already a contact", async () => {
     stubCalls([
       call("n", {

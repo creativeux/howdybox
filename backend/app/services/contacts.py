@@ -21,3 +21,11 @@ class ContactDirectoryService:
     def contact_name_map(self, did: str) -> dict[str, str]:
         """Map of phone match-key → contact display name for a DID's contacts."""
         return self._repo.contact_name_map(did)
+
+    def caller_list_enforced(self, did: str) -> bool:
+        """Whether only listed callers may ring the phone: its controls
+        exist, are on, and do not let everyone call."""
+        controls = self._repo.get_controls(did)
+        return (
+            controls is not None and controls.enabled and not controls.allow_all_callers
+        )

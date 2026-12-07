@@ -111,8 +111,15 @@ export function WhoCanCall({
   // Arriving from a call ("Add to who can call") opens the form with that
   // caller's number filled in. Digits only: it comes from the address bar.
   const [searchParams, setSearchParams] = useSearchParams();
-  const numberToAdd = (searchParams.get("add") ?? "").replace(/\D/g, "");
+  // Fewer than ten digits is not a number anyone can be reached at (a
+  // blocked or anonymous caller), so it opens nothing and is dropped.
+  const requested = (searchParams.get("add") ?? "").replace(/\D/g, "");
+  const numberToAdd = requested.length >= 10 ? requested : "";
   const [adding, setAdding] = useState(numberToAdd !== "");
+  const hasUnusableAdd = searchParams.has("add") && numberToAdd === "";
+  useEffect(() => {
+    if (hasUnusableAdd) setSearchParams({}, { replace: true });
+  }, [hasUnusableAdd, setSearchParams]);
   const doneAdding = () => {
     setAdding(false);
     if (searchParams.has("add")) setSearchParams({}, { replace: true });

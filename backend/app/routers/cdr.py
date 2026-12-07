@@ -64,13 +64,15 @@ async def get_calls(
         raise HTTPException(400, detail="Start date must be before end date")
 
     provider = get_provider(session, account_id, did)
-    # Contact names are scoped to a line (DID); without one there's nothing to
-    # match against, so skip the lookup.
-    contact_names = (
-        ContactDirectoryService(session, account_id).contact_name_map(did)
-        if did
-        else {}
-    )
+    # Contacts and the caller list are scoped to a line (DID); without one
+    # there's nothing to match against, so skip the lookups (and no call is
+    # labelled as kept out by the list).
+    contact_names: dict[str, str] = {}
+    caller_list_enforced = False
+    if did:
+        directory = ContactDirectoryService(session, account_id)
+        contact_names = directory.contact_name_map(did)
+        caller_list_enforced = directory.caller_list_enforced(did)
     service = CDRService(provider.cdr())
     try:
         return await service.get_call_log(
@@ -81,6 +83,7 @@ async def get_calls(
             did=did,
             contact_names=contact_names,
             timezone=timezone,
+            caller_list_enforced=caller_list_enforced,
         )
     except CallLookupError as exc:
         if exc.kind == "timeout":

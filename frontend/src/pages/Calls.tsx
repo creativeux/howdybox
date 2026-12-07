@@ -17,6 +17,7 @@ import { useHasPhone } from "../hooks/useHasPhone";
 import { useParentalControls } from "../hooks/useParentalControls";
 import { useSelectedPhone } from "../hooks/useSelectedPhone";
 import { callTime, dayKey, groupCallsByDay } from "../utils/calls";
+import { isDialableNumber } from "../utils/phone";
 
 const PAGE_SIZE = 25;
 
@@ -222,8 +223,11 @@ export function Calls() {
                     when={callTime(call.date, timezone)}
                     action={
                       // Someone the phone turned away, who isn't a contact
-                      // yet: one tap to let them through next time.
-                      call.reason === "not_on_list" && !call.contact_name ? (
+                      // yet: one tap to let them through next time. A caller
+                      // who hid their number has nothing to add.
+                      call.reason === "not_on_list" &&
+                      !call.contact_name &&
+                      isDialableNumber(call.phone_number) ? (
                         <Link
                           className="fa-textlink"
                           to={`/controls?add=${encodeURIComponent(call.phone_number)}`}

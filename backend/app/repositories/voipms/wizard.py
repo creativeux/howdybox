@@ -18,6 +18,7 @@ calls keyed by an owned identifier are unchanged.
 
 import logging
 import re
+from collections.abc import Awaitable, Callable
 from typing import NoReturn
 
 from app.clients.voipms import VoipMsClient, VoipMsError, VoipMsIndeterminateError
@@ -26,6 +27,7 @@ from app.models.wizard import (
     DIDNotAvailableError,
     DIDOrderResult,
     E911Address,
+    E911AddressRejectedError,
     E911AddressType,
     E911NotActivatableError,
     InvalidCredentialsError,
@@ -39,6 +41,7 @@ from app.models.wizard import (
     SubAccountUsernameTakenError,
 )
 from app.repositories.protocols import (
+    E911WriteUnconfirmedError,
     NumberOrderUnconfirmedError,
     ProviderLookupError,
     ProviderWriteUnconfirmedError,
@@ -70,10 +73,48 @@ from app.repositories.voipms.write_reliability import (
 )
 from app.utils.phone import format_phone_number
 
-# getDIDsInfo statuses meaning "no such DID on this account" (a definite
-# absence, as opposed to a failed read).
 # e911Info's status for a number that has no 911 service (observed 2026-12-06).
 _E911_NOT_ENABLED = "e911_disable"
+
+# e911Validate statuses that mean "the provider examined this address and
+# refused it". BEST READING OF THE DOCS, not an observed list: the API
+# reference (docs/voipms/voipms-api-reference.md) does not enumerate
+# e911Validate's error statuses. It says only that ``invalid_*`` names a bad
+# parameter value and ``missing_*`` an absent one, and this code already took
+# ``no_provision`` to mean the address cannot be activated. So a refusal is
+# one of the exact statuses below, or an ``invalid_``/``missing_`` status
+# naming an address field. Everything else (``invalid_did``, rate limits,
+# maintenance, an unreadable answer, …) is a provider failure, never the
+# address's fault.
+_E911_REFUSAL_STATUSES = frozenset({"no_provision", "invalid_e911"})
+_E911_REFUSAL_PREFIXES = ("invalid_", "missing_")
+_E911_ADDRESS_FIELD_WORDS = (
+    "address",
+    "street",
+    "city",
+    "state",
+    "zip",
+    "province",
+    "country",
+    "full_name",
+    "fullname",
+)
+
+
+def _is_e911_address_refusal(exc: BaseException) -> bool:
+    """True when ``exc`` is the provider refusing the address itself."""
+    if not isinstance(exc, VoipMsError) or isinstance(exc, VoipMsIndeterminateError):
+        return False
+    status = exc.status.lower()
+    if status in _E911_REFUSAL_STATUSES:
+        return True
+    return status.startswith(_E911_REFUSAL_PREFIXES) and any(
+        word in status for word in _E911_ADDRESS_FIELD_WORDS
+    )
+
+
+# getDIDsInfo statuses meaning "no such DID on this account" (a definite
+# absence, as opposed to a failed read).
 _DID_ABSENT_STATUSES = frozenset({"no_did", "invalid_did"})
 # getSubAccounts status meaning "no sub-accounts on this account".
 # getSubAccounts answers an empty listing with an error status: ``no_account``
@@ -209,7 +250,9 @@ class VoipMsWizardProviderRepository(WizardProviderRepository):
         except Exception as exc:
             _translate(exc)
         if not raw.info:
-            return None
+            # A success with no address is not the provider saying there is
+            # none (it has its own status for that), so it settles nothing.
+            raise ProviderLookupError("upstream", "e911Info: success without info")
         info = raw.info[0]
         return E911Address(
             full_name=info.full_name,
@@ -221,6 +264,7 @@ class VoipMsWizardProviderRepository(WizardProviderRepository):
             state=info.state,
             zip_code=info.zip_code,
             country=info.country,
+            email=info.email,
         )
 
     async def list_e911_address_types(self) -> list[E911AddressType]:
@@ -399,17 +443,34 @@ class VoipMsWizardProviderRepository(WizardProviderRepository):
         try:
             await self._client.e911_validate(did=did, **addr)
         except Exception as exc:
+            if _is_e911_address_refusal(exc):
+                # Status only: the message could repeat the home address.
+                logger.info("VoIP.ms refused a 911 address (%s)", exc.status)
+                raise E911AddressRejectedError() from exc
             _translate(exc)
 
     async def provision_e911(self, *, did: str, **addr: str) -> None:
-        try:
-            await self._client.e911_provision(did=did, **addr)
-        except Exception as exc:
-            _translate(exc)
+        await self._write_e911("e911Provision", self._client.e911_provision, did, addr)
 
     async def update_e911(self, *, did: str, **addr: str) -> None:
+        await self._write_e911("e911Update", self._client.e911_update, did, addr)
+
+    async def _write_e911(
+        self,
+        operation: str,
+        write: Callable[..., Awaitable[object]],
+        did: str,
+        addr: dict[str, str],
+    ) -> None:
+        # Not retried: starting 911 service is billed, and the caller can
+        # read the address back to see what happened.
         try:
-            await self._client.e911_update(did=did, **addr)
+            await write(did=did, **addr)
+        except VoipMsIndeterminateError as exc:
+            logger.warning(
+                "VoIP.ms %s outcome indeterminate (%s)", operation, exc.reason
+            )
+            raise E911WriteUnconfirmedError() from exc
         except Exception as exc:
             _translate(exc)
 

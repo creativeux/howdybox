@@ -12,20 +12,51 @@ from sqlmodel import Session
 
 from app.models.wizard import (
     ConfigureE911Request,
+    E911Address,
     E911AddressRejectedError,
     E911NotActivatableError,
     E911ProvisioningError,
+    E911SaveUnconfirmedError,
     E911StatusResponse,
+    InvalidCredentialsError,
+    IpNotWhitelistedError,
     Phone,
     PhoneNotOwnedError,
 )
 from app.repositories.phone import PhoneRepository
 from app.repositories.protocols import (
+    E911WriteUnconfirmedError,
     ProviderLookupError,
     WizardProviderRepository,
 )
 
 logger = logging.getLogger(__name__)
+
+# Every way a provider call can fail without having said anything about the
+# address: it could not be reached or answered with an error, or it turned
+# away this server's credentials or network address. Routers answer all of
+# them with the same generic 502.
+E911_PROVIDER_FAILURES = (
+    ProviderLookupError,
+    InvalidCredentialsError,
+    IpNotWhitelistedError,
+)
+
+
+def _as_submitted(address: ConfigureE911Request) -> E911Address:
+    """The address the household sent, in the shape one on file is shown."""
+    return E911Address(
+        full_name=address.full_name,
+        street_number=address.street_number,
+        street_name=address.street_name,
+        address_number=address.address_number.strip(),
+        address_type=address.address_type,
+        city=address.city,
+        state=address.state,
+        zip_code=address.zip_code,
+        country=address.country,
+        email=str(address.email),
+    )
 
 
 class E911Service:
@@ -50,37 +81,57 @@ class E911Service:
         """Put ``address`` on file for the phone, replacing any that is there.
 
         The provider checks the address first; nothing changes when it says
-        no. The answer returned is read back from the provider afterwards, so
-        it is what is actually on file.
+        no (``E911AddressRejectedError``) or cannot be asked (one of
+        ``E911_PROVIDER_FAILURES``). A write the provider turned down is
+        ``E911ProvisioningError``; one whose outcome is unknown is
+        ``E911SaveUnconfirmedError``. Once the write has succeeded this
+        returns success: the address read back from the provider when that
+        works, the address as submitted when it does not.
         """
-        self._owned(did)
-        addr = address.provider_params()
+        phone = self._owned(did)
         try:
-            await self._provider.validate_e911(did=did, **addr)
-        except (E911NotActivatableError, ProviderLookupError) as exc:
-            # A provider that answered but said no is talking about the
-            # address; one that could not be reached is not.
-            if isinstance(exc, ProviderLookupError) and exc.kind != "upstream":
-                raise
+            await self._provider.validate_e911(did=did, **address.provider_params())
+        except E911AddressRejectedError:
+            raise
+        except E911NotActivatableError as exc:
             raise E911AddressRejectedError() from exc
 
-        existing = await self._provider.fetch_e911_address(did)
+        # A failure here propagates: nothing has been written yet.
+        replacing = await self._provider.fetch_e911_address(did) is not None
+        addr = address.provider_params(replacing=replacing)
         try:
-            if existing is None:
-                await self._provider.provision_e911(did=did, **addr)
-            else:
+            if replacing:
                 await self._provider.update_e911(did=did, **addr)
-        except (E911NotActivatableError, ProviderLookupError) as exc:
+            else:
+                await self._provider.provision_e911(did=did, **addr)
+        except E911WriteUnconfirmedError as exc:
             # Never log the address: it is a home address.
+            logger.warning("911 address was sent but the outcome is not known")
+            raise E911SaveUnconfirmedError() from exc
+        except (E911NotActivatableError, *E911_PROVIDER_FAILURES) as exc:
             logger.error(
                 "911 address passed the provider's check but was not saved (%s)",
                 type(exc).__name__,
             )
             raise E911ProvisioningError() from exc
-        return await self.get(did)
+
+        # The save worked; nothing after this may report it as failed.
+        if not phone.e911_configured:
+            self._phones.update(phone.id, e911_configured=True)
+            self._session.commit()
+        try:
+            return await self.get(did)
+        except E911_PROVIDER_FAILURES as exc:
+            logger.warning(
+                "911 address saved but could not be read back (%s)",
+                type(exc).__name__,
+            )
+            return E911StatusResponse(configured=True, address=_as_submitted(address))
 
     async def get(self, did: str) -> E911StatusResponse:
         phone = self._owned(did)
+        # A failed read raises and leaves the record alone: only the
+        # provider's outright "none on file" clears it.
         address = await self._provider.fetch_e911_address(did)
         configured = address is not None
         if phone.e911_configured != configured:

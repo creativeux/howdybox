@@ -6,15 +6,41 @@
  */
 
 export interface ConfigureE911Request {
+  /**
+   * @minLength 1
+   * @maxLength 100
+   */
   full_name: string;
+  /**
+   * @minLength 1
+   * @maxLength 20
+   */
   street_number: string;
+  /**
+   * @minLength 1
+   * @maxLength 100
+   */
   street_name: string;
+  /**
+   * @minLength 1
+   * @maxLength 60
+   */
   city: string;
+  /** @pattern ^[A-Za-z]{2}$ */
   state: string;
+  /** @pattern ^[0-9][0-9-]{2,9}$ */
   zip_code: string;
+  /** @maxLength 254 */
   email: string;
+  /**
+   * @minLength 1
+   * @maxLength 30
+   */
   address_type: string;
+  /** @maxLength 20 */
   address_number?: string;
+  /** @pattern ^[A-Za-z]{2}$ */
   country?: string;
+  /** @pattern ^[A-Za-z]{2}$ */
   language?: string;
 }

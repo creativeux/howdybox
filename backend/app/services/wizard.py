@@ -56,6 +56,7 @@ from app.providers.base import ProviderAccessUnavailableError, ProviderAdapter
 from app.repositories.phone import DidAlreadyRecordedError, PhoneRepository
 from app.repositories.protocols import (
     BalanceRepository,
+    E911WriteUnconfirmedError,
     ProviderLookupError,
     ProviderWriteUnconfirmedError,
     WizardProviderRepository,
@@ -949,7 +950,7 @@ class WizardService:
         # surface as E911ProvisioningError, not leak out as a 401/422.
         try:
             await provider.provision_e911(did=phone.did, **addr)
-        except _PROVIDER_FAILURES as exc:
+        except (*_PROVIDER_FAILURES, E911WriteUnconfirmedError) as exc:
             logger.error(
                 "E911 provision failed after successful validation "
                 "for DID %s. Address was validated but provisioning "

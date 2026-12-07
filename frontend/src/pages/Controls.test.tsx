@@ -292,6 +292,40 @@ describe("Controls: who can call", () => {
     expect(screen.getByLabelText("Name")).toHaveValue("");
   });
 
+  it("opens nothing for a caller with no usable number", () => {
+    renderControls("/controls?add=anonymous");
+    expect(screen.queryByLabelText("Phone number")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Add someone" }),
+    ).toBeInTheDocument();
+  });
+
+  it("opens nothing for a number too short to call", () => {
+    renderControls("/controls?add=5550190");
+    expect(screen.queryByLabelText("Phone number")).not.toBeInTheDocument();
+  });
+
+  it("forgets a caller to add when controls are not on for the phone", () => {
+    h.controls = { data: undefined, isError: true, isNotConfigured: true };
+    const tree = () => (
+      <MemoryRouter initialEntries={["/controls?add=3035550190"]}>
+        <Controls />
+      </MemoryRouter>
+    );
+    const { rerender } = render(tree());
+    expect(
+      screen.getByRole("heading", { name: "Turn on controls for this phone" }),
+    ).toBeInTheDocument();
+
+    // Controls are turned on later: the form must not spring open.
+    load();
+    rerender(tree());
+    expect(
+      screen.getByRole("button", { name: "Add someone" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("Phone number")).not.toBeInTheDocument();
+  });
+
   it("takes only digits from the address bar", () => {
     renderControls("/controls?add=%3Cb%3E303-555-0190");
     expect(screen.getByLabelText("Phone number")).toHaveValue("3035550190");

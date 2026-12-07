@@ -5,7 +5,11 @@ import pytest
 from cryptography.fernet import Fernet
 from sqlmodel import Session, SQLModel, create_engine
 
-from app.clients.voipms import VoipMsError
+from app.clients.voipms import (
+    IndeterminateReason,
+    VoipMsError,
+    VoipMsIndeterminateError,
+)
 from app.models.provider import Provider
 from app.models.wizard import (
     BillingType,
@@ -524,12 +528,19 @@ class TestContinueAccountStep:
 
 class TestConfigureE911:
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            VoipMsError(status="no_provision"),
+            VoipMsIndeterminateError(IndeterminateReason.TIMEOUT, "indeterminate", ""),
+        ],
+    )
     async def test_provision_status_failure_becomes_e911_provisioning_error(
-        self, session
+        self, session, failure
     ):
-        """A status-specific provision failure (e.g. no_provision) must surface
-        as E911ProvisioningError (502), not leak out as a 422 — validation has
-        already passed at this point."""
+        """A provision failure (a status such as no_provision, or an outcome
+        that is not known) must surface as E911ProvisioningError (502), not
+        leak out as a 422 or 503 — validation has already passed."""
 
         service = _make_service(session)
         await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.FULL)
@@ -543,9 +554,7 @@ class TestConfigureE911:
         session.commit()
 
         service._client.e911_validate = AsyncMock()  # validation passes
-        service._client.e911_provision = AsyncMock(
-            side_effect=VoipMsError(status="no_provision")
-        )
+        service._client.e911_provision = AsyncMock(side_effect=failure)
 
         addr = ConfigureE911Request(
             full_name="A B",
