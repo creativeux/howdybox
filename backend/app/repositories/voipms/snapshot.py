@@ -357,8 +357,7 @@ def _check_routing_config_drift(
         return None
     detail = (
         f"DID routing is '{actual_routing}' but parental controls "
-        f"expects '{expected}'. Configuration may have been "
-        f"modified outside HowdyBox."
+        f"expects '{expected}'. Re-apply the configuration to correct it."
     )
     if not allow_all and schedules and actual_routing.startswith("tc:"):
         # How this app routed such a number before it enforced the list
@@ -599,6 +598,24 @@ def _check_no_voicemail_configured(data: dict[str, Any]) -> AnomalyFlag | None:
             ),
         )
     return None
+
+
+def _busy_is_the_households_choice(
+    data: dict[str, Any], pc_context: dict[str, Any] | None
+) -> bool:
+    """A number on a busy signal is not a fault when that is where the
+    household sends callers who are not on its list: listed callers still
+    ring through their own filters. With no contacts nobody can ring, so
+    the alarm stands."""
+    if not pc_context or "_error" in pc_context or not pc_context.get("enabled"):
+        return False
+    routing = (data.get("did_config") or {}).get("routing", "")
+    return (
+        routing == "sys:busy"
+        and not pc_context.get("allow_all_callers", False)
+        and pc_context.get("after_hours_action") == "busy"
+        and bool(pc_context.get("contacts"))
+    )
 
 
 _ANOMALY_CHECKS = [
@@ -880,8 +897,13 @@ class SnapshotRepository:
         flags: list[AnomalyFlag] = []
         for check in _ANOMALY_CHECKS:
             flag = check(data)
-            if flag is not None:
-                flags.append(flag)
+            if flag is None:
+                continue
+            if flag.id == "routing_to_system" and _busy_is_the_households_choice(
+                data, parental_controls_context
+            ):
+                continue
+            flags.append(flag)
 
         # If PC context failed to load, flag it and skip PC checks
         if parental_controls_context and "_error" in parental_controls_context:

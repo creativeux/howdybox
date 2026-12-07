@@ -584,3 +584,35 @@ class TestSetAllowAllCallers:
             headers=CSRF_HEADERS,
         )
         assert resp.status_code == 502
+
+
+class TestHoursTheCarrierCannotTake:
+    """Turning controls back on, or switching who can call, rebuilds the
+    hours; hours the carrier cannot take answer 400 with the reason, not 500."""
+
+    @pytest.mark.parametrize(
+        ("method", "path", "body", "service_method"),
+        [
+            ("post", "/controls/enable", {}, "enable_controls"),
+            (
+                "put",
+                "/controls/allow-all",
+                {"allow_all_callers": True},
+                "set_allow_all_callers",
+            ),
+        ],
+    )
+    @patch("app.routers.parental_controls.ParentalControlsService")
+    def test_400_with_the_reason(self, mock_cls, method, path, body, service_method):
+        from app.services.parental_controls import ScheduleWrapsMidnightError
+
+        svc = _mock_service()
+        setattr(
+            svc, service_method, AsyncMock(side_effect=ScheduleWrapsMidnightError())
+        )
+        mock_cls.return_value = svc
+
+        resp = getattr(client, method)(f"{BASE}{path}", json=body, headers=CSRF_HEADERS)
+
+        assert resp.status_code == 400
+        assert "earlier end time" in resp.json()["detail"]

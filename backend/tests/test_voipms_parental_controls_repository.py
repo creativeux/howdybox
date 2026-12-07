@@ -367,3 +367,67 @@ class TestCommands:
         repo, client = _repo()
         await repo.close()
         client.close.assert_awaited_once()
+
+
+class TestRouteCallerIdFilter:
+    @pytest.mark.asyncio
+    async def test_changes_the_filter_in_place(self):
+        repo, client = _repo()
+        client.set_caller_id_filtering = AsyncMock(
+            return_value=VoipMsSetFilteringResponse(status="success", filtering="77")
+        )
+
+        result = await repo.route_caller_id_filter(
+            filtering_id="77",
+            callerid="5559876543",
+            did="5551234567",
+            routing="tc:9",
+            note="Grandma",
+        )
+
+        assert result == "77"
+        assert client.set_caller_id_filtering.await_args.kwargs["filtering"] == "77"
+        client.del_caller_id_filtering.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_a_filter_the_carrier_no_longer_has_is_made_again(self):
+        repo, client = _repo()
+        calls: list[str | None] = []
+
+        async def _set(**kwargs):
+            calls.append(kwargs.get("filtering"))
+            if kwargs.get("filtering"):
+                raise VoipMsError(status="invalid_filter")
+            return VoipMsSetFilteringResponse(status="success", filtering="88")
+
+        client.set_caller_id_filtering = AsyncMock(side_effect=_set)
+        client.get_caller_id_filtering = AsyncMock(
+            return_value=VoipMsCallerIDFilteringResponse(status="success", filtering=[])
+        )
+
+        result = await repo.route_caller_id_filter(
+            filtering_id="77",
+            callerid="5559876543",
+            did="5551234567",
+            routing="tc:9",
+            note="Grandma",
+        )
+
+        assert result == "88"
+        assert calls == ["77", None]
+
+    @pytest.mark.asyncio
+    async def test_other_failures_are_not_papered_over(self):
+        repo, client = _repo()
+        client.set_caller_id_filtering = AsyncMock(
+            side_effect=VoipMsError(status="api_error")
+        )
+
+        with pytest.raises(ProviderLookupError):
+            await repo.route_caller_id_filter(
+                filtering_id="77",
+                callerid="5559876543",
+                did="5551234567",
+                routing="tc:9",
+                note="Grandma",
+            )

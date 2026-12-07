@@ -1433,6 +1433,10 @@ class TestHoursSurviveOffAndOn:
             )
 
         async def _set_filter(*args, **kwargs):
+            if kwargs.get("filtering"):  # changed in place: same id
+                return VoipMsSetFilteringResponse(
+                    status="success", filtering=kwargs["filtering"]
+                )
             counter["f"] += 1
             return VoipMsSetFilteringResponse(
                 status="success", filtering=f"{500 + counter['f']}"
@@ -1590,3 +1594,62 @@ class TestHoursSurviveOffAndOn:
 
         session.expire_all()
         assert service._repo.get_controls(self.DID).allow_all_callers is False
+
+    @pytest.mark.asyncio
+    async def test_filters_are_changed_in_place_never_deleted(self, session):
+        """A filter is never deleted and recreated, so no caller (an
+        emergency contact above all) is ever without one, and a failure
+        part-way leaves this app holding ids the carrier still has."""
+        service = _make_service(session)
+        await self._household(service, allow_all=False)
+        ids = {
+            c.phone_number: c.provider_ref for c in service._repo.get_contacts(self.DID)
+        }
+
+        from app.models.parental_controls import AfterHoursAction
+
+        await service.set_after_hours_action(self.DID, AfterHoursAction.BUSY)
+        await service.disable_controls(self.DID)
+        await service.enable_controls(self.DID)
+        await service.remove_schedules(self.DID)
+
+        service._client.del_caller_id_filtering.assert_not_awaited()
+        assert {
+            c.phone_number: c.provider_ref for c in service._repo.get_contacts(self.DID)
+        } == ids
+
+    @pytest.mark.asyncio
+    async def test_a_failed_turn_off_keeps_filter_ids_the_carrier_has(self, session):
+        service = _make_service(session)
+        await self._household(service, allow_all=False)
+        ids = {
+            c.phone_number: c.provider_ref for c in service._repo.get_contacts(self.DID)
+        }
+        service._client.del_time_condition = AsyncMock(
+            side_effect=VoipMsError(status="api_error")
+        )
+
+        with pytest.raises(ProviderLookupError):
+            await service.disable_controls(self.DID)
+
+        session.expire_all()
+        assert service._repo.get_controls(self.DID).enabled is True
+        assert {
+            c.phone_number: c.provider_ref for c in service._repo.get_contacts(self.DID)
+        } == ids
+
+    @pytest.mark.asyncio
+    async def test_a_failed_turn_on_puts_the_number_back_on_the_phone(self, session):
+        service = _make_service(session)
+        await self._household(service, allow_all=False)
+        await service.disable_controls(self.DID)
+        service._client.set_time_condition = AsyncMock(
+            side_effect=VoipMsError(status="api_error")
+        )
+
+        with pytest.raises(ProviderLookupError):
+            await service.enable_controls(self.DID)
+
+        session.expire_all()
+        assert service._repo.get_controls(self.DID).enabled is False
+        assert self._number(service).startswith("account:")

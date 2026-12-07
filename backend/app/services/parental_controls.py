@@ -288,6 +288,22 @@ class ParentalControlsService:
                 did,
                 exc_info=True,
             )
+            if existing is not None:
+                # Turning back on failed, so this app still records controls
+                # as off. Put the number back where an "off" phone's goes, so
+                # what rings matches what the parent sees and a retry starts
+                # from a known state. Best effort: the original error is what
+                # the parent needs to see.
+                try:
+                    await self._provider.apply_did_routing(
+                        did, f"account:{account_username}"
+                    )
+                except Exception:
+                    logger.warning(
+                        "Could not restore routing for DID %s after a failed re-enable",
+                        did,
+                        exc_info=True,
+                    )
             raise
 
         return await self.get_status(did)
@@ -422,14 +438,34 @@ class ParentalControlsService:
         """
         for contact in self._repo.get_contacts(did):
             routing = self._contact_routing(did, controls, contact.emergency)
-            if contact.provider_ref:
-                await self._provider.delete_caller_id_filter(contact.provider_ref)
+            await self._push_contact_filter(did, contact, routing)
+
+    async def _push_contact_filter(
+        self, did: str, contact: AllowedContact, routing: str
+    ) -> None:
+        """Point one contact's filter at ``routing``.
+
+        An existing filter is changed in place and keeps its id. Deleting and
+        recreating it would leave the caller with no filter in between (so an
+        emergency contact could be turned away), and would leave this app
+        holding a dead id if a later step failed and the change rolled back.
+        """
+        if contact.provider_ref:
+            filtering_id = await self._provider.route_caller_id_filter(
+                filtering_id=contact.provider_ref,
+                callerid=contact.phone_number,
+                did=did,
+                routing=routing,
+                note=contact.display_name,
+            )
+        else:
             filtering_id = await self._provider.set_caller_id_filter(
                 callerid=contact.phone_number,
                 did=did,
                 routing=routing,
                 note=contact.display_name,
             )
+        if filtering_id != contact.provider_ref:
             self._repo.update_contact_filtering_id(contact.id, filtering_id)
 
     async def add_contact(
@@ -485,16 +521,10 @@ class ParentalControlsService:
         try:
             self._repo.update_contact_emergency(parsed_id, emergency)
 
-            # Re-push this contact's filter with the new routing.
-            if contact.provider_ref:
-                await self._provider.delete_caller_id_filter(contact.provider_ref)
-            filtering_id = await self._provider.set_caller_id_filter(
-                callerid=contact.phone_number,
-                did=did,
-                routing=self._contact_routing(did, controls, emergency),
-                note=contact.display_name,
+            # Re-point this contact's filter at its new routing.
+            await self._push_contact_filter(
+                did, contact, self._contact_routing(did, controls, emergency)
             )
-            self._repo.update_contact_filtering_id(parsed_id, filtering_id)
             self._session.commit()
         except Exception:
             self._session.rollback()
