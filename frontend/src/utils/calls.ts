@@ -26,7 +26,7 @@ export function callOutcome(call: CallRecord): string {
     // Say why nobody was reached when the carrier's record tells us.
     const where = call.sent_to_voicemail ? ", sent to voicemail" : "";
     if (call.reason === "phone_unreachable") {
-      return `Incoming · phone wasn't connected${where}`;
+      return `Incoming · couldn't reach the phone${where}`;
     }
     if (call.reason === "not_on_list") {
       return `Incoming · not on the list${where}`;

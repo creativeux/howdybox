@@ -18,7 +18,11 @@ class CallDisposition(StrEnum):
 class CallReason(StrEnum):
     """Why an incoming call did not ring through to a person, when known."""
 
-    # The phone (its adapter) was not connected when the call came in.
+    # The phone (its adapter) was not connected when the call came in. Not
+    # set from call records any more: VoIP.ms logged a call that rang the
+    # phone (the caller hung up while it rang) the same way as one that never
+    # reached the adapter (``Channel not available``, failover
+    # ``Unreachable``; seen 2026-12-07). Kept so the API's values stay stable.
     PHONE_UNREACHABLE = "phone_unreachable"
     # The call came outside the hours the phone is set to ring.
     AFTER_HOURS = "after_hours"

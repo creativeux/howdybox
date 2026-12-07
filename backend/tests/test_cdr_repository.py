@@ -240,9 +240,11 @@ _AFTER_HOURS = (
     ("log", "expected"),
     [
         (_HEADER + _IN_HOURS + _TO_PHONE + "Status is 'Answered'", (True, False, None)),
+        # Offered to the phone and failed over as "Unreachable": logged this
+        # way for a call that rang too, so no reason is given.
         (
             _HEADER + _IN_HOURS + _TO_PHONE + _UNREACHABLE + "Normal hangup",
-            (False, True, CallReason.PHONE_UNREACHABLE),
+            (False, True, None),
         ),
         (
             _HEADER + _AFTER_HOURS + "Routing to voicemail: 1\nNormal hangup",
@@ -307,7 +309,7 @@ def _bare_repo() -> VoipMsCdrRepository:
     return VoipMsCdrRepository.__new__(VoipMsCdrRepository)
 
 
-def test_incoming_record_carries_voicemail_and_reason():
+def test_incoming_record_carries_voicemail():
     record = _bare_repo()._to_record(
         _entry(
             disposition="NO ANSWER",
@@ -318,7 +320,7 @@ def test_incoming_record_carries_voicemail_and_reason():
     )
     assert record.disposition == CallDisposition.MISSED
     assert record.sent_to_voicemail is True
-    assert record.reason == CallReason.PHONE_UNREACHABLE
+    assert record.reason is None
 
 
 def test_a_call_voicemail_answered_counts_as_missed():

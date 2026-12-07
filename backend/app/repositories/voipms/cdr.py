@@ -151,11 +151,13 @@ def _read_routing(call_logs: str) -> tuple[bool, bool, CallReason | None]:
         return True, False, None
     offered_to_phone = any(line.startswith("Routing to sub-account") for line in lines)
     if offered_to_phone:
-        unreachable = any(
-            line.startswith("Failover due to 'Unreachable'") for line in lines
-        )
-        reason = CallReason.PHONE_UNREACHABLE if unreachable else None
-        return False, to_voicemail, reason
+        # It was offered to the phone and nobody picked up. The failover
+        # status cannot say why: a call that rang the phone until the caller
+        # hung up was logged ``Channel not available`` and failed over as
+        # ``Unreachable``, as for a phone that is offline (observed
+        # 2026-12-07). Whether the phone is connected comes from its
+        # registration.
+        return False, to_voicemail, None
     # Only the hours this app set count: a time condition someone made at the
     # provider says nothing about the household's ringing hours.
     ours = False

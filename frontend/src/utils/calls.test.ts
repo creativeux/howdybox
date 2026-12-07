@@ -77,12 +77,12 @@ describe("callOutcome with a reason", () => {
   const missed = (overrides: Partial<CallRecord>) =>
     callOutcome(makeCall({ disposition: "missed", ...overrides }));
 
-  it("says the phone wasn't connected", () => {
+  it("says the phone couldn't be reached", () => {
     expect(
       missed({ reason: "phone_unreachable", sent_to_voicemail: true }),
-    ).toBe("Incoming · phone wasn't connected, sent to voicemail");
+    ).toBe("Incoming · couldn't reach the phone, sent to voicemail");
     expect(missed({ reason: "phone_unreachable" })).toBe(
-      "Incoming · phone wasn't connected",
+      "Incoming · couldn't reach the phone",
     );
   });
 
