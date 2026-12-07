@@ -27,6 +27,12 @@ describe("safeReturnTo", () => {
     "/login?next=/calls",
     "/register",
     "/auth/callback?code=x",
+    "/\t/example.com",
+    "/\n/example.com",
+    "/\r\\example.com",
+    "/\t\\example.com",
+    "/login\t",
+    "/LOGIN/../login",
   ])("sends anything else Home: %s", (next) => {
     expect(safeReturnTo(next)).toBe("/");
   });

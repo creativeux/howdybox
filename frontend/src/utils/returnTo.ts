@@ -1,15 +1,22 @@
 const STORAGE_KEY = "howdybox.returnTo";
 
 /**
- * The page to go to after signing in: `next` if it is a path on this site,
- * otherwise Home. Anything that could leave the site ("//host", "/\\host",
- * "https://…") or loop back to sign-in is refused.
+ * The page to go to after signing in: `next` if it is a page on this site,
+ * otherwise Home. The value is parsed the way the browser will parse it
+ * (which drops tabs and newlines, and reads "\\" as "/"), so nothing that
+ * lands on another origin, or back on the sign-in pages, gets through.
  */
 export function safeReturnTo(next: string | null | undefined): string {
   if (!next || !next.startsWith("/")) return "/";
-  if (next.startsWith("//") || next.startsWith("/\\")) return "/";
-  if (/^\/(login|register|auth)(\/|\?|$)/.test(next)) return "/";
-  return next;
+  let url: URL;
+  try {
+    url = new URL(next, window.location.origin);
+  } catch {
+    return "/";
+  }
+  if (url.origin !== window.location.origin) return "/";
+  if (/^\/(login|register|auth)(\/|$)/.test(url.pathname)) return "/";
+  return url.pathname + url.search + url.hash;
 }
 
 /** The sign-in address that comes back to `path` afterwards. */
