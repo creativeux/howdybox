@@ -246,3 +246,53 @@ async def test_get_caller_id_filtering_no_filter_is_empty(client, monkeypatch):
     result = await client.get_caller_id_filtering(did="3035550101")
     assert result.status == "no_filter"
     assert result.filtering == []
+
+
+def _answer(client, monkeypatch, status):
+    """Every request gets a VoIP.ms error answer with this status."""
+    response = httpx.Response(
+        200,
+        json={"status": status},
+        request=httpx.Request("GET", "https://voip.ms/api/v1/rest.php"),
+    )
+
+    async def mock_get(*args, **kwargs):
+        return response
+
+    monkeypatch.setattr(client._http, "get", mock_get)
+
+
+@pytest.mark.asyncio
+async def test_listing_the_numbers_of_a_client_with_none_is_empty(client, monkeypatch):
+    _answer(client, monkeypatch, "no_did")
+    result = await client.get_dids_info(client="100001")
+    assert result.dids == []
+
+
+@pytest.mark.asyncio
+async def test_looking_up_a_number_that_is_not_there_still_says_so(client, monkeypatch):
+    _answer(client, monkeypatch, "no_did")
+    with pytest.raises(VoipMsError) as exc_info:
+        await client.get_dids_info(did="3035550142")
+    assert exc_info.value.status == "no_did"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["no_cdr", "no_subaccount"])
+async def test_calls_of_a_client_with_no_lines_or_calls_are_empty(
+    client, monkeypatch, status
+):
+    _answer(client, monkeypatch, status)
+    result = await client.get_reseller_cdr(
+        client="100001", date_from="2026-12-01", date_to="2026-12-07", timezone=0
+    )
+    assert result.cdr == []
+
+
+@pytest.mark.asyncio
+async def test_other_reseller_cdr_errors_still_raise(client, monkeypatch):
+    _answer(client, monkeypatch, "invalid_client")
+    with pytest.raises(VoipMsError):
+        await client.get_reseller_cdr(
+            client="100001", date_from="2026-12-01", date_to="2026-12-07", timezone=0
+        )

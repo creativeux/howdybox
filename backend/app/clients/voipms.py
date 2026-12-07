@@ -165,8 +165,13 @@ class VoipMsClient:
         try:
             data = await self._call("getResellerCDR", **params)
         except VoipMsError as exc:
-            if exc.status == "no_cdr":
-                return VoipMsCDRResponse(status="no_cdr", cdr=[])
+            # A reseller client with no sub-accounts yet (a household still
+            # in setup) has no calls either; VoIP.ms says so as
+            # ``no_subaccount`` (seen live 2026-12-07).
+            if exc.status in ("no_cdr", "no_subaccount") and not isinstance(
+                exc, VoipMsIndeterminateError
+            ):
+                return VoipMsCDRResponse(status=exc.status, cdr=[])
             raise
         return VoipMsCDRResponse(**data)
 
@@ -206,7 +211,20 @@ class VoipMsClient:
             params["client"] = client
         if did is not None:
             params["did"] = did
-        data = await self._call("getDIDsInfo", **params)
+        try:
+            data = await self._call("getDIDsInfo", **params)
+        except VoipMsError as exc:
+            # Listing every number (no ``did``): VoIP.ms answers an empty
+            # listing with ``no_did`` (a reseller client with no numbers yet,
+            # seen live 2026-12-07). A lookup of one number keeps the error,
+            # which callers read as "that number is not here".
+            if (
+                did is None
+                and exc.status == "no_did"
+                and not isinstance(exc, VoipMsIndeterminateError)
+            ):
+                return VoipMsDIDsInfoResponse(status="no_did", dids=[])
+            raise
         return VoipMsDIDsInfoResponse(**data)
 
     async def get_balance_advanced(self) -> VoipMsBalanceAdvancedResponse:
