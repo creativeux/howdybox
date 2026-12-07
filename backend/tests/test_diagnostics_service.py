@@ -235,3 +235,26 @@ async def test_close_delegates_to_repo():
     service, repo = _service(_line())
     await service.close()
     assert repo.closed is True
+
+
+@pytest.mark.asyncio
+async def test_filtered_only_detection_with_busy_for_unlisted_callers():
+    """Unlisted callers may get a busy signal instead of voicemail: still
+    'allowed contacts only', not 'calls not reaching the phone'."""
+    pc_repo = _mock_pc_repo(enabled=True, allow_all=False, contact_count=3)
+    line = _line(
+        did_routing=DIDRoutingInfo(
+            did="5551234567",
+            routing_target="sys:busy",
+            routing_mode=RoutingMode.UNREACHABLE,
+            routes_to_sub_account=False,
+        ),
+        sub_account=_sub_account(),
+    )
+    line = line.model_copy(update={"routing_target_kind": RoutingTargetKind.BUSY})
+    service, _ = _service(line, pc_repo)
+
+    result = await service.run_diagnostics(account="100000_VoIP")
+
+    assert result.did_routing is not None
+    assert result.did_routing.routing_mode == RoutingMode.FILTERED_ONLY

@@ -347,11 +347,24 @@ class FakeVoipMs:
         return VoipMsSetSubAccountResponse(status="success")
 
     async def set_caller_id_filtering(
-        self, callerid: str, did: str, routing: str, note: str = ""
+        self,
+        callerid: str,
+        did: str,
+        routing: str,
+        note: str = "",
+        filtering: str | None = None,
     ) -> VoipMsSetFilteringResponse:
         self._record(
             "setCallerIDFiltering", callerid=callerid, did=did, routing=routing
         )
+        if filtering is not None:
+            for i, f in enumerate(self.world.filters):
+                if f.filtering == filtering:
+                    self.world.filters[i] = f.model_copy(update={"routing": routing})
+                    return VoipMsSetFilteringResponse(
+                        status="success", filtering=filtering
+                    )
+            raise VoipMsError("invalid_filter")
         fid = self.world.next_id()
         self.world.filters.append(
             VoipMsCallerIDFilter(

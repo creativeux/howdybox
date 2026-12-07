@@ -85,6 +85,7 @@ class RoutingTargetKind(StrEnum):
     SUB_ACCOUNT = "sub_account"
     TIME_CONDITION = "time_condition"
     VOICEMAIL = "voicemail"
+    BUSY = "busy"
     OTHER = "other"
 
 

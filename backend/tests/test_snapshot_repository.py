@@ -601,3 +601,50 @@ def test_compute_anomalies_healthy_returns_empty(repo):
     # (may have "no_inbound_cdr" info if only 1 CDR entry — that's fine)
     critical = [a for a in anomalies if a.severity == AnomalySeverity.CRITICAL]
     assert len(critical) == 0
+
+
+def _busy_household(**overrides):
+    ctx = {
+        "enabled": True,
+        "sub_account_id": "100000_VoIP",
+        "voicemail_id": "1",
+        "allow_all_callers": False,
+        "after_hours_action": "busy",
+        "timezone": "America/New_York",
+        "contacts": [{"phone_number": "5559876543", "provider_ref": "77"}],
+        "schedules": [],
+    }
+    ctx.update(overrides)
+    return ctx
+
+
+def _on_busy(repo):
+    results = _healthy_api_results()
+    results["did_info"].dids[0].routing = "sys:busy"
+    snapshot_data, _ = repo.build_snapshot_data(**results)
+    return snapshot_data
+
+
+def test_busy_chosen_for_unlisted_callers_is_not_a_fault(repo):
+    ids = {a.id for a in repo.compute_anomalies(_on_busy(repo), _busy_household())}
+    assert "routing_to_system" not in ids
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"contacts": []},  # nobody can ring at all
+        {"allow_all_callers": True},  # everyone should ring
+        {"after_hours_action": "voicemail"},  # not what they chose
+        {"enabled": False},
+    ],
+)
+def test_busy_is_still_a_fault_otherwise(repo, overrides):
+    ctx = _busy_household(**overrides)
+    ids = {a.id for a in repo.compute_anomalies(_on_busy(repo), ctx)}
+    assert "routing_to_system" in ids
+
+
+def test_busy_with_no_household_settings_is_a_fault(repo):
+    ids = {a.id for a in repo.compute_anomalies(_on_busy(repo))}
+    assert "routing_to_system" in ids

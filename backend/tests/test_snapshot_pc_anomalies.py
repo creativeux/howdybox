@@ -86,6 +86,66 @@ class TestRoutingConfigDrift:
 
     def test_schedule_correct_tc_routing(self):
         ctx = _pc_context(
+            allow_all=True,
+            schedules=[
+                {
+                    "schedule_type": "weekday",
+                    "provider_ref": "10",
+                    "active_start": "08:00",
+                    "active_end": "20:00",
+                }
+            ],
+        )
+        data = _base_data()
+        data["did_config"]["routing"] = "tc:10"
+        assert _check_routing_config_drift(data, ctx) is None
+
+    def test_schedule_wrong_tc_routing(self):
+        ctx = _pc_context(
+            allow_all=True,
+            schedules=[
+                {
+                    "schedule_type": "weekday",
+                    "provider_ref": "10",
+                    "active_start": "08:00",
+                    "active_end": "20:00",
+                }
+            ],
+        )
+        data = _base_data()
+        data["did_config"]["routing"] = "tc:99"
+        flag = _check_routing_config_drift(data, ctx)
+        assert flag is not None
+        assert flag.id == "routing_config_drift"
+
+    def test_list_enforced_with_hours_expects_voicemail(self):
+        """The number is what an unlisted caller meets: voicemail, hours or not."""
+        ctx = _pc_context(
+            schedules=[
+                {
+                    "schedule_type": "weekday",
+                    "provider_ref": "10",
+                    "active_start": "08:00",
+                    "active_end": "20:00",
+                }
+            ]
+        )
+        data = _base_data()
+        data["did_config"]["routing"] = "vm:100"
+        assert _check_routing_config_drift(data, ctx) is None
+
+    def test_list_enforced_with_busy_chosen_expects_busy(self):
+        ctx = _pc_context()
+        ctx["after_hours_action"] = "busy"
+        data = _base_data()
+        data["did_config"]["routing"] = "sys:busy"
+        assert _check_routing_config_drift(data, ctx) is None
+        data["did_config"]["routing"] = "vm:100"
+        assert _check_routing_config_drift(data, ctx) is not None
+
+    def test_list_enforced_but_number_still_leads_to_the_hours(self):
+        """How the app routed such a number before: anyone rings during hours."""
+        ctx = _pc_context(
             schedules=[
                 {
                     "schedule_type": "weekday",
@@ -97,27 +157,15 @@ class TestRoutingConfigDrift:
         )
         data = _base_data()
         data["did_config"]["routing"] = "tc:10"
-        assert _check_routing_config_drift(data, ctx) is None
-
-    def test_schedule_wrong_tc_routing(self):
-        ctx = _pc_context(
-            schedules=[
-                {
-                    "schedule_type": "weekday",
-                    "provider_ref": "10",
-                    "active_start": "08:00",
-                    "active_end": "20:00",
-                }
-            ]
-        )
-        data = _base_data()
-        data["did_config"]["routing"] = "tc:99"
         flag = _check_routing_config_drift(data, ctx)
         assert flag is not None
         assert flag.id == "routing_config_drift"
+        assert flag.actionable is True
+        assert "anyone can ring it" in flag.detail
 
     def test_two_schedules_uses_weekday_tc(self):
         ctx = _pc_context(
+            allow_all=True,
             schedules=[
                 {
                     "schedule_type": "weekday",
@@ -131,7 +179,7 @@ class TestRoutingConfigDrift:
                     "active_start": "09:00",
                     "active_end": "21:00",
                 },
-            ]
+            ],
         )
         data = _base_data()
         data["did_config"]["routing"] = "tc:10"

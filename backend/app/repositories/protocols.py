@@ -239,6 +239,15 @@ class ParentalControlsProviderRepository(ABC):
         ...
 
     @abstractmethod
+    async def route_caller_id_filter(
+        self, *, filtering_id: str, callerid: str, did: str, routing: str, note: str
+    ) -> str:
+        """Point an existing CallerID filter somewhere else, in place, so the
+        caller is never without a filter. Returns the filter's id: the same
+        one, or a new one if the provider no longer had it."""
+        ...
+
+    @abstractmethod
     async def delete_caller_id_filter(self, filtering_id: str) -> None: ...
 
     @abstractmethod

@@ -327,14 +327,20 @@ class VoipMsClient:
         did: str,
         routing: str,
         note: str = "",
+        filtering: str | None = None,
     ) -> VoipMsSetFilteringResponse:
-        data = await self._call(
-            "setCallerIDFiltering",
-            callerid=callerid,
-            did=did,
-            routing=routing,
-            note=note,
-        )
+        """Create a filter, or with ``filtering`` change that one in place
+        (the API's ``filter`` parameter; an unknown id is ``invalid_filter``
+        and creates nothing, observed 2026-12-06)."""
+        params: dict[str, str] = {
+            "callerid": callerid,
+            "did": did,
+            "routing": routing,
+            "note": note,
+        }
+        if filtering is not None:
+            params["filter"] = filtering
+        data = await self._call("setCallerIDFiltering", **params)
         return VoipMsSetFilteringResponse(**data)
 
     async def del_caller_id_filtering(self, filtering: str) -> None:

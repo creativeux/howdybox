@@ -325,6 +325,34 @@ class VoipMsParentalControlsRepository(ParentalControlsProviderRepository):
         resp = await self._client.get_caller_id_filtering(did=did)
         return {f.filtering for f in resp.filtering if f.filtering}
 
+    async def route_caller_id_filter(
+        self, *, filtering_id: str, callerid: str, did: str, routing: str, note: str
+    ) -> str:
+        try:
+            # Setting the same routing twice is harmless, so an indeterminate
+            # outcome is simply tried again.
+            result = await retry_once_if_indeterminate(
+                "setCallerIDFiltering",
+                lambda: self._client.set_caller_id_filtering(
+                    callerid=callerid,
+                    did=did,
+                    routing=routing,
+                    note=note,
+                    filtering=filtering_id,
+                ),
+            )
+            return result.filtering or filtering_id
+        except VoipMsError as exc:
+            if exc.status != "invalid_filter":
+                _translate(exc)
+        except Exception as exc:
+            _translate(exc)
+        # The provider no longer has that filter (removed outside this app):
+        # nothing was changed, so make a new one.
+        return await self.set_caller_id_filter(
+            callerid=callerid, did=did, routing=routing, note=note
+        )
+
     async def delete_caller_id_filter(self, filtering_id: str) -> None:
         try:
             await retry_once_if_indeterminate(

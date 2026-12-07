@@ -39,6 +39,7 @@ from app.repositories.protocols import ProviderLookupError
 from app.services.line_directory import LineDirectoryService
 from app.services.parental_controls import (
     ParentalControlsService,
+    ScheduleWrapsMidnightError,
 )
 
 logger = logging.getLogger(__name__)
@@ -58,6 +59,10 @@ async def parental_controls_service(
     service = ParentalControlsService(session, provider.parental_controls(), account_id)
     try:
         yield service
+    except ScheduleWrapsMidnightError as exc:
+        # Any change that rebuilds the ringing hours can meet this (turning
+        # controls back on, switching who can call), not only saving hours.
+        raise HTTPException(400, detail=str(exc)) from exc
     except ProviderLookupError as exc:
         if exc.kind == "timeout":
             logger.warning(

@@ -92,21 +92,33 @@ def _weekday_params(
     return WEEKEND_START_SAT, WEEKEND_END_SUN
 
 
-def _no_schedule_routing(allow_all: bool, sub_id: str, vm_id: str) -> str:
-    """DID routing when no schedules are configured.
-
-    Routes to the sub-account if allow_all is True, otherwise to voicemail.
-    """
-    if allow_all:
-        return f"account:{sub_id}"
-    return f"vm:{vm_id}"
-
-
 def _nomatch_routing(action: AfterHoursAction, voicemail_id: str) -> str:
-    """Routing for calls outside active hours (time condition nomatch)."""
+    """Where a call goes that may not ring the phone: the household's choice
+    (voicemail or a busy signal). Used for calls outside the ringing hours
+    and for callers who are not on the list."""
     if action == AfterHoursAction.BUSY:
         return "sys:busy"
     return f"vm:{voicemail_id}"
+
+
+def _no_schedule_routing(controls: ParentalControls) -> str:
+    """The number's routing when there are no ringing hours."""
+    return _number_routing(controls, f"account:{controls.sub_account_id}")
+
+
+def _number_routing(controls: ParentalControls, open_routing: str) -> str:
+    """Where the number itself routes: where a caller goes who matches no
+    contact's filter.
+
+    With the list enforced that is the household's choice for calls that may
+    not ring (voicemail or busy), whatever the hour. Listed callers never get
+    here: their filters carry them to the phone or to the ringing hours. Only
+    when anyone may call does the number itself lead to ``open_routing`` (the
+    phone, or the ringing hours when there are some).
+    """
+    if controls.allow_all_callers:
+        return open_routing
+    return _nomatch_routing(controls.after_hours_action, controls.voicemail_id)
 
 
 # VoIP.ms truncates time-condition names to 15 characters, so the weekday /
@@ -234,9 +246,20 @@ class ParentalControlsService:
                 self._repo.update_enabled(did, enabled=True)
 
             # Push routing to VoIP.ms
-            allow_all = existing.allow_all_callers if existing else False
-            routing = _no_schedule_routing(allow_all, account_username, resolved_vm_id)
-            await self._provider.apply_did_routing(did, routing)
+            if existing is None:
+                # A new household starts with the list enforced and voicemail.
+                await self._provider.apply_did_routing(did, f"vm:{resolved_vm_id}")
+            else:
+                # Turning controls back on. Disabling deleted the time
+                # conditions at the provider and left every contact's filter
+                # pointing wherever it was, so rebuild the lot: the hours,
+                # the number's own routing and each filter. Without this the
+                # hours are not enforced and listed callers can be routed to
+                # a time condition that no longer exists.
+                controls = self._repo.get_controls(did)
+                if controls is None:  # just updated above; cannot happen
+                    raise NotConfiguredError(did)
+                await self._update_did_routing_for_schedules(did, controls)
 
             # Lock international — pass through existing config
             # (setSubAccount is a full replace, not partial update)
@@ -265,6 +288,22 @@ class ParentalControlsService:
                 did,
                 exc_info=True,
             )
+            if existing is not None:
+                # Turning back on failed, so this app still records controls
+                # as off. Put the number back where an "off" phone's goes, so
+                # what rings matches what the parent sees and a retry starts
+                # from a known state. Best effort: the original error is what
+                # the parent needs to see.
+                try:
+                    await self._provider.apply_did_routing(
+                        did, f"account:{account_username}"
+                    )
+                except Exception:
+                    logger.warning(
+                        "Could not restore routing for DID %s after a failed re-enable",
+                        did,
+                        exc_info=True,
+                    )
             raise
 
         return await self.get_status(did)
@@ -282,14 +321,23 @@ class ParentalControlsService:
                 did, f"account:{controls.sub_account_id}"
             )
 
-            # Delete time conditions from VoIP.ms
+            self._repo.update_enabled(did, enabled=False)
+
+            # Contacts' filters lead to the time conditions; point them at
+            # the phone before those are deleted, so a listed caller is never
+            # routed to one that is gone.
             schedules = self._repo.get_schedules(did)
+            if any(schedule.provider_ref for schedule in schedules):
+                disabled = self._repo.get_controls(did)
+                if disabled is None:  # read at the top; cannot happen
+                    raise NotConfiguredError(did)
+                await self._refresh_contact_filters(did, disabled)
+
+            # Delete time conditions from VoIP.ms
             for schedule in schedules:
                 if schedule.provider_ref:
                     await self._provider.delete_time_condition(schedule.provider_ref)
 
-            # Update DB after successful pushes
-            self._repo.update_enabled(did, enabled=False)
             self._session.commit()
         except Exception:
             self._session.rollback()
@@ -390,14 +438,34 @@ class ParentalControlsService:
         """
         for contact in self._repo.get_contacts(did):
             routing = self._contact_routing(did, controls, contact.emergency)
-            if contact.provider_ref:
-                await self._provider.delete_caller_id_filter(contact.provider_ref)
+            await self._push_contact_filter(did, contact, routing)
+
+    async def _push_contact_filter(
+        self, did: str, contact: AllowedContact, routing: str
+    ) -> None:
+        """Point one contact's filter at ``routing``.
+
+        An existing filter is changed in place and keeps its id. Deleting and
+        recreating it would leave the caller with no filter in between (so an
+        emergency contact could be turned away), and would leave this app
+        holding a dead id if a later step failed and the change rolled back.
+        """
+        if contact.provider_ref:
+            filtering_id = await self._provider.route_caller_id_filter(
+                filtering_id=contact.provider_ref,
+                callerid=contact.phone_number,
+                did=did,
+                routing=routing,
+                note=contact.display_name,
+            )
+        else:
             filtering_id = await self._provider.set_caller_id_filter(
                 callerid=contact.phone_number,
                 did=did,
                 routing=routing,
                 note=contact.display_name,
             )
+        if filtering_id != contact.provider_ref:
             self._repo.update_contact_filtering_id(contact.id, filtering_id)
 
     async def add_contact(
@@ -453,16 +521,10 @@ class ParentalControlsService:
         try:
             self._repo.update_contact_emergency(parsed_id, emergency)
 
-            # Re-push this contact's filter with the new routing.
-            if contact.provider_ref:
-                await self._provider.delete_caller_id_filter(contact.provider_ref)
-            filtering_id = await self._provider.set_caller_id_filter(
-                callerid=contact.phone_number,
-                did=did,
-                routing=self._contact_routing(did, controls, emergency),
-                note=contact.display_name,
+            # Re-point this contact's filter at its new routing.
+            await self._push_contact_filter(
+                did, contact, self._contact_routing(did, controls, emergency)
             )
-            self._repo.update_contact_filtering_id(parsed_id, filtering_id)
             self._session.commit()
         except Exception:
             self._session.rollback()
@@ -597,21 +659,25 @@ class ParentalControlsService:
             raise NotConfiguredError(did)
 
         try:
-            schedules = self._repo.get_schedules(did)
-            for schedule in schedules:
-                if schedule.provider_ref:
-                    await self._provider.delete_time_condition(schedule.provider_ref)
-
-            # Revert DID routing (respects allow_all_callers)
-            if controls.enabled:
-                routing = _no_schedule_routing(
-                    controls.allow_all_callers,
-                    controls.sub_account_id,
-                    controls.voicemail_id,
-                )
-                await self._provider.apply_did_routing(did, routing)
-
+            stale_refs = [
+                schedule.provider_ref
+                for schedule in self._repo.get_schedules(did)
+                if schedule.provider_ref
+            ]
             self._repo.remove_schedules(did)
+
+            # Point the number and every contact's filter away from the time
+            # conditions before deleting them, so no caller is ever routed
+            # to one that is gone. (When controls are off the number and the
+            # filters already lead to the phone.)
+            if controls.enabled:
+                routing = _no_schedule_routing(controls)
+                await self._provider.apply_did_routing(did, routing)
+                await self._refresh_contact_filters(did, controls)
+
+            for ref in stale_refs:
+                await self._provider.delete_time_condition(ref)
+
             self._session.commit()
         except Exception:
             self._session.rollback()
@@ -633,10 +699,10 @@ class ParentalControlsService:
         try:
             self._repo.update_after_hours_action(did, action)
 
-            # Re-push all TCs with new nomatch routing
-            schedules = self._repo.get_schedules(did)
-            if schedules and controls.enabled:
-                # Update controls object for routing helper
+            # The choice applies outside the ringing hours and to callers
+            # who are not on the list, so the number's own routing follows
+            # it too, with or without hours.
+            if controls.enabled:
                 controls.after_hours_action = action
                 await self._update_did_routing_for_schedules(did, controls)
 
@@ -691,15 +757,25 @@ class ParentalControlsService:
         try:
             self._repo.update_allow_all_callers(did, allow_all)
 
-            # Re-push DID routing only when enabled and no schedules
-            schedules = self._repo.get_schedules(did)
-            if controls.enabled and not schedules:
-                routing = _no_schedule_routing(
-                    allow_all,
-                    controls.sub_account_id,
-                    controls.voicemail_id,
-                )
-                await self._provider.apply_did_routing(did, routing)
+            # The number's own routing is what an unlisted caller meets, so it
+            # follows this setting with or without ringing hours. The hours
+            # themselves (and each contact's filter) are untouched.
+            if controls.enabled:
+                entry = self._entry_tc_routing(did)
+                if entry is None and self._repo.get_schedules(did):
+                    # Hours are set but their time condition is not known
+                    # (an earlier push did not finish). Never fall back to
+                    # the phone itself, which would ignore the hours:
+                    # rebuild them, which routes the number as well.
+                    current = self._repo.get_controls(did)
+                    if current is None:  # read at the top; cannot happen
+                        raise NotConfiguredError(did)
+                    await self._update_did_routing_for_schedules(did, current)
+                else:
+                    open_routing = entry or f"account:{controls.sub_account_id}"
+                    controls.allow_all_callers = allow_all
+                    routing = _number_routing(controls, open_routing)
+                    await self._provider.apply_did_routing(did, routing)
 
             self._session.commit()
         except Exception:
@@ -791,19 +867,22 @@ class ParentalControlsService:
     ) -> None:
         """Set DID routing based on active schedules.
 
-        Routing chain:
-        - No schedules: DID → sub-account (allow_all) or voicemail.
+        Routing chain when anyone may call (allow_all):
+        - No schedules: DID → sub-account.
         - One schedule: DID → TC (nomatch → after-hours action).
         - Two schedules: DID → weekday TC (nomatch → weekend TC,
           weekend nomatch → after-hours action).
+
+        When only listed callers may ring, the DID itself always routes to
+        voicemail: an unlisted caller never reaches the hours check. The time
+        conditions are still built, because each contact's filter enters them.
         """
         schedules = self._repo.get_schedules(did)
         vm_id = controls.voicemail_id
         sub_id = controls.sub_account_id
-        allow_all = controls.allow_all_callers
 
         if not schedules:
-            routing = _no_schedule_routing(allow_all, sub_id, vm_id)
+            routing = _no_schedule_routing(controls)
             await self._provider.apply_did_routing(did, routing)
             await self._refresh_contact_filters(did, controls)
             return
@@ -834,7 +913,9 @@ class ParentalControlsService:
                 weekdayend=wde,
             )
             self._repo.update_schedule_tc_id(sched.id, tc_id)
-            await self._provider.apply_did_routing(did, f"tc:{tc_id}")
+            await self._provider.apply_did_routing(
+                did, _number_routing(controls, f"tc:{tc_id}")
+            )
             await self._refresh_contact_filters(did, controls)
             return
 
@@ -891,7 +972,9 @@ class ParentalControlsService:
             self._repo.update_schedule_tc_id(weekday_sched.id, tc_id)
 
             # DID routes to weekday TC
-            await self._provider.apply_did_routing(did, f"tc:{tc_id}")
+            await self._provider.apply_did_routing(
+                did, _number_routing(controls, f"tc:{tc_id}")
+            )
             await self._refresh_contact_filters(did, controls)
         else:
             logger.error(

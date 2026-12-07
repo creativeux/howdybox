@@ -121,7 +121,8 @@ def test_snapshot_export_keys_unchanged_by_the_rename() -> None:
         ("account:100000_kid", RoutingTargetKind.SUB_ACCOUNT),
         ("tc:42", RoutingTargetKind.TIME_CONDITION),
         ("vm:101", RoutingTargetKind.VOICEMAIL),
-        ("sys:busy", RoutingTargetKind.OTHER),
+        ("sys:busy", RoutingTargetKind.BUSY),
+        ("sys:hangup", RoutingTargetKind.OTHER),
         ("", RoutingTargetKind.OTHER),
     ],
 )
