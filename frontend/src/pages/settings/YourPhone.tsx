@@ -21,7 +21,6 @@ import {
   useSaveE911Address,
 } from "../../hooks/usePhoneSettings";
 import { useAuth } from "../../hooks/useAuth";
-import { hoursTurnedDown } from "../../hooks/usePhoneSchedule";
 import { E911AddressForm } from "../../components/E911AddressForm";
 import type { E911Address } from "../../api/generated/models";
 import { useSelectedPhone } from "../../hooks/useSelectedPhone";
@@ -302,14 +301,7 @@ function Timezone({ did, timezone }: { did: string; timezone: string }) {
           className="hb-field-help"
           role={error ? "alert" : undefined}
         >
-          {error && hoursTurnedDown(error) ? (
-            <>
-              <Icon name="error" size={14} />
-              Your phone&apos;s hours don&apos;t fit that timezone yet: they end
-              too late or start too early there. Change them in{" "}
-              <Link to="/controls">Controls</Link> first.
-            </>
-          ) : error ? (
+          {error ? (
             <>
               <Icon name="error" size={14} />
               We couldn&apos;t change the timezone. Try again in a moment.

@@ -1,5 +1,5 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from "react";
-import { formatClock } from "../../utils/schedule";
+import { formatClock, formatRingEnd } from "../../utils/schedule";
 
 const DAY = 24 * 60;
 
@@ -8,15 +8,14 @@ export interface ScheduleBarProps {
   label: string;
   /** When the phone starts ringing, in minutes after midnight. */
   start: number;
-  /** When the phone stops ringing, in minutes after midnight. */
+  /**
+   * When the phone stops ringing, in minutes after midnight. At or before
+   * `start`, the hours run overnight and end the next day.
+   */
   end: number;
   onChange: (start: number, end: number) => void;
   /** Minutes each move snaps to. */
   step?: number;
-  /** The earliest `start` allowed. */
-  min?: number;
-  /** The latest `end` allowed. */
-  max?: number;
   disabled?: boolean;
 }
 
@@ -36,12 +35,19 @@ interface Drag {
 
 /**
  * The hours a phone rings, as a range on a day-long track. Each end is a
- * slider: drag it, or use the arrow keys (Page Up / Page Down move an hour).
+ * slider: drag it, or use the arrow keys (Page Up / Page Down move an hour,
+ * Home and End go to the ends of the day).
+ *
+ * Either end can be anywhere in the day. With the end before the start the
+ * hours run overnight ("7:00 PM to 7:00 AM the next morning"), and the track
+ * shows them as the evening and the morning parts. The two ends can never be
+ * the same time: a key that would land one on the other moves it a step
+ * further, past it, so the keys alone can turn day hours into night hours.
  *
  * A press picks the nearer knob. Where the knobs overlap, the later one in
  * the page would always win, so a press between their centres (or anywhere
  * on them once they are a single step apart) waits for the first movement:
- * left takes the start, right takes the end.
+ * left takes the knob on the left, right the one on the right.
  */
 export function ScheduleBar({
   label,
@@ -49,67 +55,76 @@ export function ScheduleBar({
   end,
   onChange,
   step = 15,
-  min = 0,
-  max = DAY - step,
   disabled = false,
 }: ScheduleBarProps) {
   const track = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
+  const max = DAY - step;
 
-  function move(knob: Knob, minutes: number) {
-    const snapped = Math.round(minutes / step) * step;
-    if (knob === "start") {
-      const next = Math.min(Math.max(snapped, min), end - step);
-      if (next !== start) onChange(next, end);
-    } else {
-      const next = Math.max(Math.min(snapped, max), start + step);
-      if (next !== end) onChange(start, next);
+  /**
+   * Moves a knob to `minutes`, snapped and kept within the day. Landing on
+   * the other knob does nothing, unless `skip` says which way to step past.
+   */
+  function move(knob: Knob, minutes: number, skip?: 1 | -1) {
+    const other = knob === "start" ? end : start;
+    let next = Math.min(Math.max(Math.round(minutes / step) * step, 0), max);
+    if (next === other) {
+      if (skip === undefined) return;
+      next += skip * step;
+      if (next < 0 || next > max) return;
     }
+    if (knob === "start" && next !== start) onChange(next, end);
+    if (knob === "end" && next !== end) onChange(start, next);
   }
 
   function onKeyDown(e: KeyboardEvent, knob: Knob) {
     const value = knob === "start" ? start : end;
-    const targets: Record<string, number> = {
-      ArrowRight: value + step,
-      ArrowUp: value + step,
-      ArrowLeft: value - step,
-      ArrowDown: value - step,
-      PageUp: value + 60,
-      PageDown: value - 60,
-      Home: min,
-      End: max,
+    const targets: Record<string, [number, 1 | -1]> = {
+      ArrowRight: [value + step, 1],
+      ArrowUp: [value + step, 1],
+      ArrowLeft: [value - step, -1],
+      ArrowDown: [value - step, -1],
+      PageUp: [value + 60, 1],
+      PageDown: [value - 60, -1],
+      Home: [0, 1],
+      End: [max, -1],
     };
     if (!(e.key in targets)) return;
     e.preventDefault();
-    move(knob, targets[e.key]);
+    const [to, skip] = targets[e.key];
+    move(knob, to, skip);
   }
 
   function grab(knob: Knob) {
     track.current?.querySelector<HTMLElement>(`[data-knob="${knob}"]`)?.focus();
   }
 
+  /** The knob further left on the track, and the one further right. */
+  const leftKnob: Knob = start <= end ? "start" : "end";
+  const rightKnob: Knob = leftKnob === "start" ? "end" : "start";
+
   function onPointerDown(e: PointerEvent<HTMLDivElement>) {
     if (disabled || !(e.target as Element).closest("[data-knob]")) return;
     const rect = e.currentTarget.getBoundingClientRect();
     if (rect.width === 0) return;
     const x = e.clientX - rect.left;
-    const startX = (start / DAY) * rect.width;
-    const endX = (end / DAY) * rect.width;
+    const leftX = (Math.min(start, end) / DAY) * rect.width;
+    const rightX = (Math.max(start, end) / DAY) * rect.width;
     let knob: Knob | null;
-    if (end - start <= step) {
-      // Each knob can only move away from the other: let the direction pick.
+    if (Math.abs(end - start) <= step) {
+      // A press on two knobs a step apart: let the direction pick.
       knob = null;
-    } else if (endX - startX >= KNOB_WIDTH) {
-      knob = x < (startX + endX) / 2 ? "start" : "end";
+    } else if (rightX - leftX >= KNOB_WIDTH) {
+      knob = x < (leftX + rightX) / 2 ? leftKnob : rightKnob;
     } else {
-      knob = x <= startX ? "start" : x >= endX ? "end" : null;
+      knob = x <= leftX ? leftKnob : x >= rightX ? rightKnob : null;
     }
     drag.current = { pointerId: e.pointerId, knob, startX: e.clientX };
     // Capture keeps the drag alive off the track; the press would otherwise
     // focus whichever knob is on top, so focus the chosen one instead.
     e.currentTarget.setPointerCapture?.(e.pointerId);
     e.preventDefault();
-    grab(knob ?? "end");
+    grab(knob ?? rightKnob);
   }
 
   function onPointerMove(e: PointerEvent<HTMLDivElement>) {
@@ -118,7 +133,7 @@ export function ScheduleBar({
     if (current.knob === null) {
       const travel = e.clientX - current.startX;
       if (Math.abs(travel) < SLOP) return;
-      current.knob = travel < 0 ? "start" : "end";
+      current.knob = travel < 0 ? leftKnob : rightKnob;
       grab(current.knob);
     }
     const rect = e.currentTarget.getBoundingClientRect();
@@ -131,8 +146,14 @@ export function ScheduleBar({
   }
 
   const percent = (minutes: number) => `${(minutes / DAY) * 100}%`;
+  // Overnight hours show as two parts: from the start to the end of the
+  // track, and from its beginning to the end (none when that is midnight).
+  const parts: [number, number][] =
+    start < end
+      ? [[start, end]]
+      : [[start, DAY], ...(end > 0 ? [[0, end] as [number, number]] : [])];
 
-  const knob = (which: Knob, value: number, name: string) => (
+  const knob = (which: Knob, value: number, name: string, text: string) => (
     <button
       type="button"
       className="hb-knob"
@@ -140,10 +161,10 @@ export function ScheduleBar({
       style={{ left: percent(value), touchAction: "none" }}
       role="slider"
       aria-label={`${label}: ${name}`}
-      aria-valuemin={which === "start" ? min : start + step}
-      aria-valuemax={which === "start" ? end - step : max}
+      aria-valuemin={0}
+      aria-valuemax={max}
       aria-valuenow={value}
-      aria-valuetext={formatClock(value)}
+      aria-valuetext={text}
       aria-orientation="horizontal"
       disabled={disabled}
       onKeyDown={(e) => onKeyDown(e, which)}
@@ -155,7 +176,7 @@ export function ScheduleBar({
       <div className="hb-sched-head">
         <b>{label}</b>
         <span className="hb-mono">
-          {formatClock(start)} – {formatClock(end)}
+          {formatClock(start)} – {formatRingEnd(start, end)}
         </span>
       </div>
       <div
@@ -167,12 +188,15 @@ export function ScheduleBar({
         onPointerCancel={onPointerEnd}
         onLostPointerCapture={onPointerEnd}
       >
-        <div
-          className="hb-sched-range"
-          style={{ left: percent(start), right: percent(DAY - end) }}
-        />
-        {knob("start", start, "phone starts ringing")}
-        {knob("end", end, "phone stops ringing")}
+        {parts.map(([from, to]) => (
+          <div
+            key={from}
+            className="hb-sched-range"
+            style={{ left: percent(from), right: percent(DAY - to) }}
+          />
+        ))}
+        {knob("start", start, "phone starts ringing", formatClock(start))}
+        {knob("end", end, "phone stops ringing", formatRingEnd(start, end))}
       </div>
       <div className="hb-sched-ticks" aria-hidden="true">
         <span>12a</span>

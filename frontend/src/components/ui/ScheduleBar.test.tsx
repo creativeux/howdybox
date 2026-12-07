@@ -32,7 +32,26 @@ describe("ScheduleBar", () => {
     expect(startKnob).toHaveAttribute("aria-valuetext", "7:00 AM");
     expect(startKnob).toHaveAttribute("aria-valuenow", "420");
     expect(endKnob).toHaveAttribute("aria-valuetext", "8:00 PM");
-    expect(endKnob).toHaveAttribute("aria-valuemin", "435");
+    // Either end can be anywhere in the day.
+    expect(endKnob).toHaveAttribute("aria-valuemin", "0");
+    expect(startKnob).toHaveAttribute("aria-valuemax", "1425");
+  });
+
+  it("describes hours that run overnight", () => {
+    const { endKnob } = setup(19 * 60, 7 * 60);
+    expect(
+      screen.getByText("7:00 PM – 7:00 AM the next morning"),
+    ).toBeInTheDocument();
+    expect(endKnob).toHaveAttribute(
+      "aria-valuetext",
+      "7:00 AM the next morning",
+    );
+  });
+
+  it("describes hours that end at midnight", () => {
+    const { endKnob } = setup(19 * 60, 0);
+    expect(screen.getByText("7:00 PM – midnight")).toBeInTheDocument();
+    expect(endKnob).toHaveAttribute("aria-valuetext", "midnight");
   });
 
   it("moves in 15-minute steps with arrows and an hour with Page keys", async () => {
@@ -49,39 +68,48 @@ describe("ScheduleBar", () => {
     expect(onChange).toHaveBeenLastCalledWith(420, 1425);
   });
 
-  it("keeps the start at or after the earliest allowed", async () => {
-    const onChange = vi.fn();
-    render(
-      <ScheduleBar
-        label="Weekdays"
-        start={75}
-        end={1200}
-        min={60}
-        onChange={onChange}
-      />,
-    );
-    const startKnob = screen.getByRole("slider", {
-      name: "Weekdays: phone starts ringing",
-    });
-    expect(startKnob).toHaveAttribute("aria-valuemin", "60");
-    startKnob.focus();
-    await userEvent.keyboard("{PageDown}");
-    expect(onChange).toHaveBeenLastCalledWith(60, 1200);
-    onChange.mockClear();
-    await userEvent.keyboard("{Home}");
-    expect(onChange).toHaveBeenLastCalledWith(60, 1200);
+  it("moves the end past the start with the keys, to run overnight", async () => {
+    const { onChange, endKnob } = setup(600, 615);
+    endKnob.focus();
+    // 10:00 AM is taken by the start, so the end steps on past it.
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(onChange).toHaveBeenLastCalledWith(600, 585);
   });
 
-  it("never lets the ends meet or cross", async () => {
-    const { onChange, startKnob, endKnob } = setup(600, 615);
+  it("moves the start past the end with the keys", async () => {
+    const { onChange, startKnob } = setup(600, 615);
     startKnob.focus();
     await userEvent.keyboard("{ArrowRight}");
+    expect(onChange).toHaveBeenLastCalledWith(630, 615);
+  });
+
+  it("goes to the ends of the day with Home and End, wrapping nothing", async () => {
+    const { onChange, startKnob, endKnob } = setup(19 * 60, 7 * 60);
+    startKnob.focus();
+    await userEvent.keyboard("{Home}");
+    expect(onChange).toHaveBeenLastCalledWith(0, 420);
+    await userEvent.keyboard("{End}");
+    expect(onChange).toHaveBeenLastCalledWith(1425, 420);
+    endKnob.focus();
+    await userEvent.keyboard("{Home}");
+    expect(onChange).toHaveBeenLastCalledWith(1140, 0);
+  });
+
+  it("never lets the ends meet", async () => {
+    // The start at the last step of the day, the end at the first.
+    const { onChange, startKnob, endKnob } = setup(1425, 0);
+    startKnob.focus();
+    await userEvent.keyboard("{ArrowRight}{End}");
     endKnob.focus();
     await userEvent.keyboard("{ArrowLeft}{Home}");
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("steps Home past an end already at midnight", async () => {
+    const { onChange, startKnob } = setup(60, 0);
     startKnob.focus();
-    await userEvent.keyboard("{End}");
-    expect(onChange).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Home}");
+    expect(onChange).toHaveBeenLastCalledWith(15, 0);
   });
 
   it("does not move while disabled", async () => {
@@ -188,6 +216,31 @@ describe("ScheduleBar", () => {
       drag(endKnob, 140, 150);
       expect(endKnob).toHaveAttribute("aria-valuetext", "12:30 PM");
       expect(startKnob).toHaveAttribute("aria-valuetext", "10:00 AM");
+    });
+
+    it("drags the end back past the start to run overnight", () => {
+      // 7:00 AM at 84px, 8:00 PM at 240px; 5:00 AM is at 60px.
+      const { startKnob, endKnob, drag } = setupDrag(420, 1200);
+      drag(endKnob, 240, 200, 120, 60);
+      expect(startKnob).toHaveAttribute("aria-valuetext", "7:00 AM");
+      expect(endKnob).toHaveAttribute(
+        "aria-valuetext",
+        "5:00 AM the next morning",
+      );
+      expect(
+        screen.getByText("7:00 AM – 5:00 AM the next morning"),
+      ).toBeInTheDocument();
+    });
+
+    it("picks the knob on the left when overnight knobs overlap", () => {
+      // Overnight 10:15 AM to 10:00 AM: the end is the left knob.
+      const { startKnob, endKnob, drag } = setupDrag(615, 600);
+      drag(endKnob, 121, 118, 96);
+      expect(endKnob).toHaveAttribute(
+        "aria-valuetext",
+        "8:00 AM the next morning",
+      );
+      expect(startKnob).toHaveAttribute("aria-valuetext", "10:15 AM");
     });
 
     it("ignores a press while disabled", () => {

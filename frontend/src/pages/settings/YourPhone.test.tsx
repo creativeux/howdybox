@@ -1,4 +1,3 @@
-import { ApiError } from "../../api/client";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
@@ -202,25 +201,6 @@ describe("YourPhone", () => {
       "We couldn't change the timezone. Try again in a moment.",
     );
     expect(screen.queryByText("boom")).not.toBeInTheDocument();
-  });
-
-  it("points to Controls when the hours don't fit the new timezone", async () => {
-    state.timezoneError = new ApiError(
-      400,
-      "Active hours that extend close to midnight aren't supported yet for " +
-        "this phone's timezone. Please choose an earlier end time.",
-    );
-    renderPhone();
-    await userEvent.click(
-      screen.getByRole("button", { name: "Change timezone" }),
-    );
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Your phone's hours don't fit that timezone yet",
-    );
-    expect(screen.getByRole("link", { name: "Controls" })).toHaveAttribute(
-      "href",
-      "/controls",
-    );
   });
 
   it("leaves the timezone out until it is known", () => {

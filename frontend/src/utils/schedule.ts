@@ -3,9 +3,12 @@
  * timezone. Mirrors the backend's `_is_in_active_window`
  * (backend/app/services/diagnostics.py): no schedules means it always rings,
  * a day type with no schedule does not ring that day, and a window whose
- * start is after its end runs across midnight, but only within days of its
- * own type: a weekday overnight window stops at Saturday 00:00, and a weekend
- * one is already active from Saturday 00:00 until its end.
+ * end is at or before its start runs overnight, into the next morning, and
+ * belongs to the day it started on: a weekday window that starts on Friday
+ * evening runs into Saturday morning, and Monday morning is the end of
+ * Sunday night (the weekend's hours). The server pushes the hours to the
+ * carrier the same way (`_tc_ranges` in
+ * backend/app/services/parental_controls.py).
  */
 
 export interface ScheduleWindow {
@@ -82,109 +85,27 @@ export function clockIn(
   };
 }
 
-/** The clock the phone's carrier applies ring hours on (US Eastern). */
-const CARRIER_ZONE = "America/New_York";
-const DAY_MINUTES = 24 * 60;
-
-/**
- * How far the carrier's clock is ahead of a timezone's, in minutes between
- * -12 and +12 hours: positive west of US Eastern, negative east of it.
- */
-function carrierAhead(timezone: string | undefined, now: Date): number {
-  const local = clockIn(timezone, now).minutes;
-  const carrier = clockIn(CARRIER_ZONE, now).minutes;
-  return (
-    ((((carrier - local) % DAY_MINUTES) + DAY_MINUTES + DAY_MINUTES / 2) %
-      DAY_MINUTES) -
-    DAY_MINUTES / 2
-  );
+/** Whether hours run overnight: they end at or before they start. */
+export function isOvernight(start: number, end: number): boolean {
+  return end <= start;
 }
 
 /**
- * The latest time ring hours can end in a timezone and still be saved, in
- * minutes after midnight. The server turns down hours that reach midnight on
- * the carrier's clock (`_tc_hours` in backend/app/services/
- * parental_controls.py), so west of US Eastern the day ends early: 8:45 PM
- * Pacific, for one. This is only that one bound, for choosing starting hours
- * the server will accept; the server remains the judge of any hours.
+ * When hours end, read as a time on their own: "8:00 PM" the same day,
+ * "midnight", "7:00 AM the next morning" or "6:00 PM the next day".
  */
-export function latestRingEnd(
-  timezone: string | undefined,
-  now: Date = new Date(),
-  step = 15,
-): number {
-  return DAY_MINUTES - step - Math.max(0, carrierAhead(timezone, now));
+export function formatRingEnd(start: number, end: number): string {
+  if (!isOvernight(start, end)) return formatClock(end);
+  if (end === 0) return "midnight";
+  return `${formatClock(end)} ${end < 12 * 60 ? "the next morning" : "the next day"}`;
 }
 
 /**
- * The mirror of `latestRingEnd`: the earliest time ring hours can start in a
- * timezone and still be saved, in minutes after midnight. East of US Eastern
- * the carrier's day starts late (1:00 AM in Halifax, 1:30 AM in St. John's):
- * hours that start before then begin on the carrier's day before, which the
- * server turns down the same way.
+ * Hours in words: "7:00 AM to 8:00 PM", "7:00 PM to 7:00 AM the next
+ * morning", "7:00 PM to midnight".
  */
-export function earliestRingStart(
-  timezone: string | undefined,
-  now: Date = new Date(),
-  step = 15,
-): number {
-  const behind = Math.max(0, -carrierAhead(timezone, now));
-  return Math.ceil(behind / step) * step;
-}
-
-/** Ring hours for one kind of day, in minutes after midnight. */
-export interface RingHours {
-  start: number;
-  end: number;
-}
-
-/**
- * Moves ring hours to fit what the server is known to accept in a timezone:
- * starting no earlier and ending no later than the carrier's day allows.
- * Used for the hours offered when none are saved, never for saved ones.
- */
-export function fitRingHours(
-  hours: RingHours,
-  timezone: string | undefined,
-  now: Date = new Date(),
-  step = 15,
-): RingHours {
-  const earliest = earliestRingStart(timezone, now, step);
-  const latest = latestRingEnd(timezone, now, step);
-  const start = Math.max(hours.start, earliest);
-  const end = Math.min(Math.max(hours.end, start + step), latest);
-  return { start: Math.min(start, end - step), end };
-}
-
-export type RingHoursFault = "starts_too_early" | "ends_too_late";
-
-/**
- * Which side of these hours the server is known to turn down in a timezone,
- * if either. Only one side can be at fault in any one timezone: the end west
- * of US Eastern, the start east of it.
- */
-export function ringHoursFault(
-  hours: RingHours,
-  timezone: string | undefined,
-  now: Date = new Date(),
-  step = 15,
-): RingHoursFault | null {
-  if (hours.start < earliestRingStart(timezone, now, step)) {
-    return "starts_too_early";
-  }
-  if (hours.end > latestRingEnd(timezone, now, step)) return "ends_too_late";
-  return null;
-}
-
-/**
- * The side that can be at fault in a timezone at all, for when the server
- * turns hours down that look fine from here.
- */
-export function ringHoursFaultSide(
-  timezone: string | undefined,
-  now: Date = new Date(),
-): RingHoursFault {
-  return carrierAhead(timezone, now) < 0 ? "starts_too_early" : "ends_too_late";
+export function formatRingHours(start: number, end: number): string {
+  return `${formatClock(start)} to ${formatRingEnd(start, end)}`;
 }
 
 interface Hours {
@@ -205,13 +126,39 @@ function windowsFor(
     }));
 }
 
-/** The backend's rule for one moment, given that day type's windows. */
-function isActive(windows: readonly Hours[], minutes: number): boolean {
-  return windows.some((w) =>
-    w.start <= w.end
-      ? w.start <= minutes && minutes < w.end
-      : minutes >= w.start || minutes < w.end,
+/**
+ * The backend's rule for one moment (`weekday` 0 is Sunday): today's hours,
+ * or the morning end of last night's, when last night's hours ran overnight.
+ * The night belongs to the day it started on.
+ */
+function isActive(
+  schedules: readonly ScheduleWindow[],
+  weekday: number,
+  minutes: number,
+): boolean {
+  const today = windowsFor(schedules, isWeekendDay(weekday));
+  const yesterday = windowsFor(schedules, isWeekendDay((weekday + 6) % 7));
+  return (
+    today.some((w) =>
+      isOvernight(w.start, w.end)
+        ? minutes >= w.start
+        : w.start <= minutes && minutes < w.end,
+    ) || yesterday.some((w) => isOvernight(w.start, w.end) && minutes < w.end)
   );
+}
+
+/** The moments in a day at which the rule's answer can change. */
+function changesOn(
+  schedules: readonly ScheduleWindow[],
+  weekday: number,
+): number[] {
+  const today = windowsFor(schedules, isWeekendDay(weekday));
+  const yesterday = windowsFor(schedules, isWeekendDay((weekday + 6) % 7));
+  return [
+    0,
+    ...today.flatMap((w) => [w.start, w.end]),
+    ...yesterday.map((w) => w.end),
+  ];
 }
 
 /** A day other than today, counted in calendar days in the phone's zone. */
@@ -245,23 +192,20 @@ export function ringStatus(
 ): RingStatus {
   if (schedules.length === 0) return { kind: "always" };
   const { minutes, weekday } = clockIn(timezone, now);
-  const active = isActive(
-    windowsFor(schedules, isWeekendDay(weekday)),
-    minutes,
-  );
+  const active = isActive(schedules, weekday, minutes);
   const kind = active ? "ringing" : "quiet";
 
   // Walk forward a calendar day at a time (never by 24 hours, which a
   // daylight-saving change makes a different day). Within a day the answer
-  // can only change at midnight or at a window's start or end.
+  // can only change at midnight, at a start or end of that day's hours, or
+  // at the morning end of the night before.
   for (let ahead = 0; ahead <= LOOK_AHEAD_DAYS; ahead++) {
     const day = (weekday + ahead) % 7;
-    const windows = windowsFor(schedules, isWeekendDay(day));
-    const moments = [0, ...windows.flatMap((w) => [w.start, w.end])]
+    const moments = changesOn(schedules, day)
       .filter((m) => ahead > 0 || m > minutes)
       .sort((a, b) => a - b);
     for (const moment of moments) {
-      if (isActive(windows, moment) === active) continue;
+      if (isActive(schedules, day, moment) === active) continue;
       return ahead === 0
         ? { kind, until: moment }
         : { kind, until: moment, day: { ahead, name: DAY_NAMES[day] } };
@@ -300,7 +244,10 @@ export function ringSentence(status: RingStatus): string {
   }
 }
 
-/** Today's hours for the rules summary: "Today, 7:00 AM to 8:00 PM". */
+/**
+ * Today's hours for the rules summary: "Today, 7:00 AM to 8:00 PM", or
+ * "Today, 7:00 PM to 7:00 AM the next morning" for hours that run overnight.
+ */
 export function todayHours(
   schedules: readonly ScheduleWindow[],
   timezone: string | undefined,
@@ -309,5 +256,5 @@ export function todayHours(
   if (schedules.length === 0) return "At any hour";
   const [today] = windowsFor(schedules, clockIn(timezone, now).isWeekend);
   if (!today) return "Not today";
-  return `Today, ${formatClock(today.start)} to ${formatClock(today.end)}`;
+  return `Today, ${formatRingHours(today.start, today.end)}`;
 }
