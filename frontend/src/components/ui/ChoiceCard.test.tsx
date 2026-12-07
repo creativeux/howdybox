@@ -49,4 +49,20 @@ describe("ChoiceGroup", () => {
     expect(onChange).toHaveBeenLastCalledWith("busy");
     expect(screen.getByRole("radio", { name: "Busy signal" })).toHaveFocus();
   });
+
+  it("can be reached by keyboard when no choice is made yet", async () => {
+    render(
+      <ChoiceGroup
+        label="What a caller hears after hours"
+        choices={CHOICES}
+        value={"" as "busy"}
+        onChange={() => {}}
+      />,
+    );
+    await userEvent.tab();
+    expect(screen.getByRole("radio", { name: /Voicemail/ })).toHaveFocus();
+    expect(screen.getByRole("radio", { name: /Voicemail/ })).not.toBeChecked();
+    await userEvent.tab();
+    expect(document.body).toHaveFocus();
+  });
 });

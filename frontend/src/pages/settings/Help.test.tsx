@@ -17,6 +17,7 @@ function healthy(): PhoneHealthResult {
     },
     ring: { kind: "ringing", until: 20 * 60 },
     controls: undefined,
+    rules: "none",
     connected: true,
     callsUnreachable: false,
     checkedAt: "2026-12-03T23:31:00Z",
@@ -122,6 +123,44 @@ describe("Help", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText("We can't tell yet if calls are reaching the phone."),
+    ).toBeInTheDocument();
+  });
+
+  it("does not say calls are reaching the phone when the route is not known", () => {
+    set({ connected: true, callsUnreachable: null });
+    renderHelp();
+    expect(screen.getByText("The adapter is connected.")).toBeInTheDocument();
+    expect(
+      screen.getByText("We can't tell yet if calls are reaching the phone."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("Calls are reaching the phone."),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/needs the adapter to be connected/),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not say the phone can ring when the hours could not be loaded", () => {
+    set({ ring: { kind: "unknown" }, rules: "failed" });
+    renderHelp();
+    expect(
+      screen.getByText("We can't tell yet if the phone can ring right now."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("The phone can ring right now."),
+    ).not.toBeInTheDocument();
+  });
+
+  it("names the day the quiet ends when it is not today", () => {
+    set({
+      ring: { kind: "quiet", until: 7 * 60, day: { ahead: 2, name: "Monday" } },
+    });
+    renderHelp();
+    expect(
+      screen.getByText(
+        "It's outside your set hours. Quiet until Monday 7:00 AM.",
+      ),
     ).toBeInTheDocument();
   });
 

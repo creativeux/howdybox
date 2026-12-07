@@ -20,6 +20,14 @@ class OAuthProvider(StrEnum):
     FACEBOOK = "facebook"
 
 
+class SignInMethod(StrEnum):
+    """A way a user can sign in: a password, or a linked provider."""
+
+    PASSWORD = "password"
+    GOOGLE = "google"
+    FACEBOOK = "facebook"
+
+
 class RegistrationPolicy(StrEnum):
     """Who may sign up (env ``REGISTRATION_POLICY``).
 
@@ -133,7 +141,7 @@ class UserResponse(BaseModel):
     account_name: str
     created_at: str
     # How this person can sign in: "password" and/or a sign-in provider.
-    sign_in_methods: list[str] = PydanticField(default_factory=list)
+    sign_in_methods: list[SignInMethod] = PydanticField(default_factory=list)
     # The household has at least one phone in service: one whose setup
     # finished, or a line that was already in service when it was found.
     setup_complete: bool = False

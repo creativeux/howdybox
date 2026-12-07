@@ -96,11 +96,22 @@ vi.mock("../../hooks/useRemediation", () => ({
 const adapter = vi.hoisted(() => ({
   data: undefined as Record<string, unknown> | undefined,
   asked: [] as boolean[],
+  notStored: false,
+  failed: false,
+  retry: vi.fn(),
+  forget: vi.fn(),
 }));
 vi.mock("../../hooks/usePhoneSettings", () => ({
   useAdapterSettings: (_did: string, enabled: boolean) => {
     adapter.asked.push(enabled);
-    return { data: enabled ? adapter.data : undefined, isLoading: false };
+    return {
+      data: enabled ? adapter.data : undefined,
+      isLoading: false,
+      notStored: adapter.notStored,
+      failed: adapter.failed,
+      retry: adapter.retry,
+      forget: adapter.forget,
+    };
   },
 }));
 
@@ -739,6 +750,10 @@ describe("Advanced", () => {
     beforeEach(() => {
       adapter.data = SETTINGS;
       adapter.asked = [];
+      adapter.notStored = false;
+      adapter.failed = false;
+      adapter.retry.mockReset();
+      adapter.forget.mockReset();
     });
 
     it("keeps the settings, and the password, hidden until asked for", async () => {
@@ -760,10 +775,30 @@ describe("Advanced", () => {
         screen.getByRole("button", { name: "Hide adapter settings" }),
       );
       expect(screen.queryByText("s3cret-line-pass")).not.toBeInTheDocument();
+      // Hidden is not enough: the password is dropped from memory too.
+      expect(adapter.forget).toHaveBeenCalledOnce();
+    });
+
+    it("does not blame setup when the settings fail to load", async () => {
+      adapter.data = undefined;
+      adapter.failed = true;
+      renderAdvanced();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Show adapter settings" }),
+      );
+      expect(
+        screen.getByText("We couldn't load the adapter settings."),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText("No adapter settings are stored for this phone."),
+      ).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(adapter.retry).toHaveBeenCalledOnce();
     });
 
     it("explains when a phone has no stored settings", async () => {
       adapter.data = undefined;
+      adapter.notStored = true;
       renderAdvanced();
       await userEvent.click(
         screen.getByRole("button", { name: "Show adapter settings" }),

@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import {
   ButtonLink,
   Icon,
@@ -8,6 +9,7 @@ import {
   StatusBadge,
 } from "../../components/ui";
 import { Link } from "react-router-dom";
+import { useAuth } from "../../hooks/useAuth";
 import { useEditionContext } from "../../hooks/useEditionContext";
 import { formatPhoneNumber } from "../../utils/phone";
 import type { WizardCompleteResponse } from "../../types/wizard";
@@ -16,6 +18,13 @@ export function CompletionStep({ result }: { result: WizardCompleteResponse }) {
   // The carrier's server is only meaningful to a household that holds its
   // own carrier account; elsewhere the carrier is not the household's concern.
   const { isDedicatedTenancy } = useEditionContext();
+  // Setup has just finished, so what was known about the household at sign-in
+  // ("no phone yet") is out of date. Without this, Home would still offer
+  // setup until the page was reloaded.
+  const { refreshUser } = useAuth();
+  useEffect(() => {
+    void refreshUser();
+  }, [refreshUser]);
   return (
     <>
       <div className="fa-celebrate">

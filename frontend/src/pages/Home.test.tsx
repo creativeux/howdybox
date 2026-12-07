@@ -133,6 +133,116 @@ describe("Home", () => {
     );
   });
 
+  it("asks for recent calls once, as days in the phone's timezone", async () => {
+    const fetchMock = stubHome();
+    renderApp(<Home />);
+    await screen.findByText(/No calls yet/);
+
+    const asked = fetchMock.mock.calls
+      .map(([url]) => new URL(String(url), "http://localhost"))
+      .filter((url) => url.pathname === "/api/calls");
+    expect(asked).toHaveLength(1);
+    expect(asked[0].searchParams.get("timezone")).toBe("America/Denver");
+    expect(asked[0].searchParams.get("did")).toBe("3035550142");
+  });
+
+  describe("the first call", () => {
+    const DAY = 86_400_000;
+    const callRequests = (fetchMock: ReturnType<typeof stubHome>) =>
+      fetchMock.mock.calls
+        .map(([url]) => new URL(String(url), "http://localhost"))
+        .filter((url) => url.pathname === "/api/calls");
+    const phone = (activatedDaysAgo: number) => [
+      {
+        did: "3035550142",
+        description: "Kitchen rotary",
+        activated_at: new Date(
+          Date.now() - activatedDaysAgo * DAY,
+        ).toISOString(),
+      },
+    ];
+
+    afterEach(() => window.localStorage.clear());
+
+    it("is looked for since setup while setup is recent", async () => {
+      const fetchMock = stubHome({
+        "/api/calls": {
+          calls: [
+            call("a", { date: new Date(Date.now() - DAY).toISOString() }),
+          ],
+          total: 1,
+          stats: {},
+        },
+      });
+      const phones = phone(3);
+      renderApp(<Home />, { phones });
+      expect(
+        await screen.findByText("The phone rang, and someone picked up."),
+      ).toBeInTheDocument();
+
+      const ranged = callRequests(fetchMock).filter((url) =>
+        url.searchParams.has("date_from"),
+      );
+      expect(ranged).toHaveLength(1);
+      expect(ranged[0].searchParams.get("date_from")).toBe(
+        phones[0].activated_at.slice(0, 10),
+      );
+    });
+
+    it("is not looked for on a phone set up long ago, so its whole history is never asked for", async () => {
+      const fetchMock = stubHome();
+      renderApp(<Home />, { phones: phone(200) });
+      await screen.findByText(/No calls yet/);
+
+      // Only the recent calls are asked for: no request reaches back to setup.
+      const requests = callRequests(fetchMock);
+      expect(requests).toHaveLength(1);
+      expect(requests[0].searchParams.has("date_from")).toBe(false);
+    });
+  });
+
+  it("still warns that nobody always rings through when the phone could not be checked, and says it could not", async () => {
+    stubHome({
+      "/api/diagnostics": { status: 502 },
+      "/controls": {
+        ...CONTROLS,
+        contacts: [CONTROLS.contacts[1]],
+        schedules: [
+          {
+            schedule_type: "weekday",
+            active_start: "00:00",
+            active_end: "23:59",
+          },
+        ],
+      },
+    });
+    renderApp(<Home />);
+    const status = (
+      await screen.findByText("No one is set to always ring through.")
+    ).closest("[role=status]") as HTMLElement;
+    expect(status).toHaveTextContent(
+      "We couldn't check the phone itself just now.",
+    );
+    expect(status).not.toHaveTextContent(/calls work/i);
+    expect(
+      screen.getByRole("link", { name: "Add an emergency contact" }),
+    ).toBeInTheDocument();
+  });
+
+  it("still mentions a low balance when the phone could not be checked", async () => {
+    stubHome({
+      "/api/diagnostics": { status: 502 },
+      "/api/balance": { current_balance: "4.12" },
+    });
+    renderApp(<Home />);
+    const status = (
+      await screen.findByText("Your phone carrier balance is running low.")
+    ).closest("[role=status]") as HTMLElement;
+    expect(status).toHaveTextContent(
+      "Calls stop when the balance reaches zero. We couldn't check the phone itself just now.",
+    );
+  });
+
   it("says so when there are no calls yet", async () => {
     stubHome();
     renderApp(<Home />);
@@ -265,6 +375,74 @@ describe("Home", () => {
     expect(
       screen.getByRole("link", { name: /Who can call/ }),
     ).toHaveTextContent("Anyone");
+  });
+
+  describe("when the phone could not be checked", () => {
+    const count = (fetchMock: ReturnType<typeof stubHome>, path: string) =>
+      fetchMock.mock.calls.filter(([url]) => String(url).includes(path)).length;
+
+    it.each([
+      ["the check fails", { status: 502 }],
+      [
+        "the adapter's state comes back unknown",
+        { ...CONNECTED, sip_registrations: [{ status: "unknown" }] },
+      ],
+      [
+        "no adapter is reported at all",
+        { ...CONNECTED, sip_registrations: [] },
+      ],
+      ["the route for calls is missing", { ...CONNECTED, did_routing: null }],
+    ])("does not say the phone is ready when %s", async (_label, reply) => {
+      stubHome({ "/api/diagnostics": reply });
+      renderApp(<Home />);
+
+      const status = (
+        await screen.findByText("We couldn't check your phone just now.")
+      ).closest("[role=status]");
+      expect(status).not.toBeNull();
+      expect(screen.queryByText(/Your phone is ready/)).not.toBeInTheDocument();
+      // Calm: a status, not an alert.
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("checks again on Try again", async () => {
+      const fetchMock = stubHome({ "/api/diagnostics": { status: 502 } });
+      renderApp(<Home />);
+      await screen.findByText("We couldn't check your phone just now.");
+
+      const before = count(fetchMock, "/api/diagnostics");
+      await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await vi.waitFor(() =>
+        expect(count(fetchMock, "/api/diagnostics")).toBeGreaterThan(before),
+      );
+    });
+
+    it("says the rules could not be loaded, not that there are none", async () => {
+      const fetchMock = stubHome({ "/controls": { status: 500 } });
+      renderApp(<Home />);
+
+      expect(
+        await screen.findByText("We couldn't load your rules just now."),
+      ).toBeInTheDocument();
+      expect(screen.queryByText("Anyone")).not.toBeInTheDocument();
+      expect(screen.queryByText("At any hour")).not.toBeInTheDocument();
+      expect(screen.queryByText("Rings at any hour")).not.toBeInTheDocument();
+      expect(
+        screen.getByText("We couldn't check the hours just now"),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/Your phone is ready/)).not.toBeInTheDocument();
+
+      const before = count(fetchMock, "/controls");
+      const rules = screen
+        .getByText("We couldn't load your rules just now.")
+        .closest("[role=status]") as HTMLElement;
+      await userEvent.click(
+        within(rules).getByRole("button", { name: "Try again" }),
+      );
+      await vi.waitFor(() =>
+        expect(count(fetchMock, "/controls")).toBeGreaterThan(before),
+      );
+    });
   });
 
   describe("before a phone is set up", () => {

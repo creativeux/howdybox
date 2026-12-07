@@ -9,6 +9,11 @@ export interface UseCallLogParams {
   dateTo?: string;
   disposition?: string;
   did?: string;
+  /**
+   * The phone's IANA timezone. When given, `dateFrom`, `dateTo` and the
+   * default range (the last week) are calendar days in that zone, not UTC.
+   */
+  timezone?: string;
 }
 
 export function useCallLog(params: UseCallLogParams = {}, enabled = true) {
@@ -17,6 +22,7 @@ export function useCallLog(params: UseCallLogParams = {}, enabled = true) {
   if (params.dateTo) searchParams.set("date_to", params.dateTo);
   if (params.disposition) searchParams.set("disposition", params.disposition);
   if (params.did) searchParams.set("did", params.did);
+  if (params.timezone) searchParams.set("timezone", params.timezone);
 
   const queryString = searchParams.toString();
 
@@ -27,6 +33,7 @@ export function useCallLog(params: UseCallLogParams = {}, enabled = true) {
       params.dateTo,
       params.disposition,
       params.did,
+      params.timezone,
     ],
     queryFn: () => apiFetch<CallLogResponse>(`/api/calls?${queryString}`),
     staleTime: 60_000,

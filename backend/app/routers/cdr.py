@@ -2,6 +2,7 @@ import logging
 import re
 import uuid
 from datetime import date
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session
@@ -30,19 +31,33 @@ def _validate_date(value: str, label: str) -> None:
         raise HTTPException(400, detail="Invalid date format. Use YYYY-MM-DD") from exc
 
 
+def _validate_timezone(value: str) -> None:
+    try:
+        ZoneInfo(value)
+    except (ZoneInfoNotFoundError, ValueError, OSError) as exc:
+        raise HTTPException(400, detail="Invalid timezone") from exc
+
+
 @router.get("/api/calls", response_model=CallLogResponse)
 async def get_calls(
     date_from: str | None = None,
     date_to: str | None = None,
     disposition: CallDisposition | None = None,
     did: str | None = None,
+    timezone: str | None = None,
     session: Session = Depends(get_session),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> CallLogResponse:
+    """The call log. ``date_from`` and ``date_to`` are inclusive days: days in
+    ``timezone`` (an IANA name, the phone's zone) when it is given, otherwise
+    the provider's days as before."""
     if date_from is not None:
         _validate_date(date_from, "date_from")
     if date_to is not None:
         _validate_date(date_to, "date_to")
+
+    if timezone is not None:
+        _validate_timezone(timezone)
 
     if date_from is not None and date_to is not None and date_from > date_to:
         raise HTTPException(400, detail="Start date must be before end date")
@@ -63,6 +78,7 @@ async def get_calls(
             disposition_filter=disposition,
             did=did,
             contact_names=contact_names,
+            timezone=timezone,
         )
     except CallLookupError as exc:
         if exc.kind == "timeout":

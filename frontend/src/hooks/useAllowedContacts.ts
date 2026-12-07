@@ -7,6 +7,7 @@ import type {
   TimezoneOption,
 } from "../types/parental-controls";
 import { contactsKey, controlsKey } from "./queryKeys";
+import { useSettledMutate } from "./useSettledMutate";
 
 export function useAllowedContacts(did: string) {
   return useQuery({
@@ -62,8 +63,10 @@ export function useSetContactEmergency(did: string) {
     },
   });
 
+  const setEmergency = useSettledMutate(mutation.mutateAsync);
+
   return {
-    setEmergency: mutation.mutate,
+    setEmergency,
     isPending: mutation.isPending,
     error: mutation.error,
     reset: mutation.reset,

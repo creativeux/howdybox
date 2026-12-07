@@ -15,7 +15,7 @@ import { useCallLog } from "../hooks/useCallLog";
 import { useHasPhone } from "../hooks/useHasPhone";
 import { useParentalControls } from "../hooks/useParentalControls";
 import { useSelectedPhone } from "../hooks/useSelectedPhone";
-import { callTime, groupCallsByDay } from "../utils/calls";
+import { callTime, dayKey, groupCallsByDay } from "../utils/calls";
 
 const PAGE_SIZE = 25;
 
@@ -33,10 +33,24 @@ const SHOW = [
   { value: "missed", label: "Missed" },
 ] as const;
 
-function isoDay(daysAgo: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() - daysAgo);
-  return d.toISOString().slice(0, 10);
+/** The browser's own timezone, for a phone that has none set. */
+function browserZone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A "YYYY-MM-DD" day moved by whole calendar days. */
+function shiftDay(day: string, days: number): string {
+  const [y, m, d] = day.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+
+/** The calendar day in a timezone, some days ago, as "YYYY-MM-DD". */
+function localDay(daysAgo: number, timezone: string | undefined): string {
+  return shiftDay(dayKey(new Date(), timezone), -daysAgo);
 }
 
 /** Every call in and out, newest first, grouped by day. */
@@ -44,22 +58,36 @@ export function Calls() {
   const hasPhone = useHasPhone();
   const { selectedDid } = useSelectedPhone();
   const controls = useParentalControls(selectedDid ?? "");
-  const timezone = controls.data?.timezone;
+  // The days a parent picks are days where the phone is, the same days the
+  // headings below are grouped by.
+  const timezone = controls.data?.timezone || browserZone();
 
   const [range, setRange] = useState<Range>("7");
-  const [customFrom, setCustomFrom] = useState(() => isoDay(7));
-  const [customTo, setCustomTo] = useState(() => isoDay(0));
+  // Unset until the parent picks: the defaults depend on the phone's zone,
+  // which is not known on the first render.
+  const [pickedFrom, setPickedFrom] = useState<string | null>(null);
+  const [pickedTo, setPickedTo] = useState<string | null>(null);
+  const customFrom = pickedFrom ?? localDay(7, timezone);
+  const customTo = pickedTo ?? localDay(0, timezone);
   const [show, setShow] = useState<Show>("all");
   const [visible, setVisible] = useState(PAGE_SIZE);
 
-  const dateFrom = range === "custom" ? customFrom : isoDay(Number(range));
-  const dateTo = range === "custom" ? customTo : isoDay(0);
-  const { data, isLoading, isError, refetch } = useCallLog({
-    dateFrom,
-    dateTo,
-    disposition: show === "missed" ? "missed" : undefined,
-    did: selectedDid,
-  });
+  const dateFrom =
+    range === "custom" ? customFrom : localDay(Number(range), timezone);
+  const dateTo = range === "custom" ? customTo : localDay(0, timezone);
+  // The zone goes with the dates, so the server keeps exactly those days
+  // where the phone is. Wait for the phone's zone so the first request is
+  // already the right one.
+  const { data, isLoading, isError, refetch } = useCallLog(
+    {
+      dateFrom,
+      dateTo,
+      disposition: show === "missed" ? "missed" : undefined,
+      did: selectedDid,
+      timezone,
+    },
+    !controls.isLoading,
+  );
 
   if (hasPhone === false) {
     return (
@@ -122,7 +150,7 @@ export function Calls() {
               value={customFrom}
               max={customTo}
               onChange={(e) => {
-                setCustomFrom(e.target.value);
+                setPickedFrom(e.target.value);
                 reset();
               }}
             />
@@ -132,7 +160,7 @@ export function Calls() {
               value={customTo}
               min={customFrom}
               onChange={(e) => {
-                setCustomTo(e.target.value);
+                setPickedTo(e.target.value);
                 reset();
               }}
             />
@@ -157,7 +185,7 @@ export function Calls() {
         >
           Your call history is safe. This is about the app, not the phone.
         </Notice>
-      ) : isLoading ? (
+      ) : isLoading || controls.isLoading ? (
         <p className="hb-muted" role="status">
           Loading calls…
         </p>

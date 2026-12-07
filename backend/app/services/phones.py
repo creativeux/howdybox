@@ -3,6 +3,7 @@ its adapter needs. Works from the household's own ``phone`` row only, so it
 never opens provider access."""
 
 import uuid
+from datetime import UTC, datetime
 
 from sqlmodel import Session
 
@@ -46,13 +47,21 @@ def e911_state(phone: Phone) -> bool | None:
     return None if phone.billing_type is None else False
 
 
+def _as_utc(moment: datetime | None) -> datetime | None:
+    """Stored times are UTC but come back without an offset; say so, or a
+    browser reads them as its own local time."""
+    if moment is None or moment.tzinfo is not None:
+        return moment
+    return moment.replace(tzinfo=UTC)
+
+
 def phone_option(phone: Phone, description: str) -> DIDOption:
     return DIDOption(
         did=phone.did,
         description=description,
         friendly_name=phone.friendly_name,
         e911_configured=e911_state(phone),
-        activated_at=phone.activated_at,
+        activated_at=_as_utc(phone.activated_at),
     )
 
 
@@ -68,11 +77,10 @@ class PhoneSettingsService:
             raise PhoneNotOwnedError(did)
         return phone
 
-    def rename(self, did: str, friendly_name: str) -> DIDOption:
+    def rename(self, did: str, friendly_name: str) -> None:
         phone = self._owned(did)
-        phone = self._phones.update(phone.id, friendly_name=friendly_name)
+        self._phones.update(phone.id, friendly_name=friendly_name)
         self._session.commit()
-        return phone_option(phone, description="")
 
     def adapter_settings(self, did: str) -> ATAConfigResponse:
         phone = self._owned(did)

@@ -6,7 +6,6 @@
  */
 import type {
   ATAConfigResponse,
-  DIDOption,
   HTTPValidationError,
   RenamePhoneRequest,
 } from "../models";
@@ -16,9 +15,9 @@ import { apiFetch } from "../../client";
 /**
  * @summary Rename Phone
  */
-export type renamePhoneApiV1PhonesDidPatchResponse200 = {
-  data: DIDOption;
-  status: 200;
+export type renamePhoneApiV1PhonesDidPatchResponse204 = {
+  data: void;
+  status: 204;
 };
 
 export type renamePhoneApiV1PhonesDidPatchResponse422 = {
@@ -27,7 +26,7 @@ export type renamePhoneApiV1PhonesDidPatchResponse422 = {
 };
 
 export type renamePhoneApiV1PhonesDidPatchResponseSuccess =
-  renamePhoneApiV1PhonesDidPatchResponse200 & {
+  renamePhoneApiV1PhonesDidPatchResponse204 & {
     headers: Headers;
   };
 export type renamePhoneApiV1PhonesDidPatchResponseError =

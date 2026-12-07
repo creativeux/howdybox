@@ -8,7 +8,8 @@ disposition filtering, stats, response assembly).
 import logging
 from collections import Counter
 from collections.abc import Mapping
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 from app.duration import format_duration
 from app.models.cdr import (
@@ -47,7 +48,11 @@ def compute_stats(
     incoming = sum(1 for c in calls if c.direction == CallDirection.INCOMING)
     outgoing = sum(1 for c in calls if c.direction == CallDirection.OUTGOING)
     missed = sum(1 for c in calls if c.disposition == CallDisposition.MISSED)
-    total_seconds = sum(c.duration_seconds for c in calls)
+    # Only an answered call is talk time. A missed call can still carry
+    # seconds (a caller leaving a voicemail), and those are not talking.
+    total_seconds = sum(
+        c.duration_seconds for c in calls if c.disposition == CallDisposition.ANSWERED
+    )
 
     counter: Counter[str] = Counter()
     for c in calls:
@@ -72,6 +77,17 @@ def compute_stats(
     )
 
 
+def _call_instant(call: CallRecord) -> datetime | None:
+    """The call's UTC instant, or ``None`` when its date could not be read."""
+    try:
+        parsed = datetime.fromisoformat(call.date)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
+
+
 class CDRService:
     def __init__(self, repo: CdrRepository) -> None:
         self._repo = repo
@@ -86,16 +102,44 @@ class CDRService:
         disposition_filter: CallDisposition | None = None,
         did: str | None = None,
         contact_names: Mapping[str, str] | None = None,
+        timezone: str | None = None,
     ) -> CallLogResponse:
-        today = date.today()
+        """The call log between two dates, inclusive.
+
+        ``timezone`` is an IANA zone name. When given, ``date_from`` and
+        ``date_to`` (and the default window) are calendar days in that zone.
+        """
+        # With a timezone the dates are calendar days in that zone (the phone's);
+        # without one they are the provider's days, as before.
+        zone = ZoneInfo(timezone) if timezone else None
+        today = datetime.now(zone).date() if zone else date.today()
         if date_from is None:
             date_from = (today - timedelta(days=_DEFAULT_LOOKBACK_DAYS)).isoformat()
         if date_to is None:
             date_to = today.isoformat()
 
-        calls = await self._repo.fetch_calls(
-            date_from=date_from, date_to=date_to, did=did
-        )
+        if zone is None:
+            calls = await self._repo.fetch_calls(
+                date_from=date_from, date_to=date_to, did=did
+            )
+        else:
+            first = date.fromisoformat(date_from)
+            last = date.fromisoformat(date_to)
+            # Call dates are UTC and a local day straddles two UTC days, so ask
+            # for a day more on each side and keep exactly the local days.
+            fetched = await self._repo.fetch_calls(
+                date_from=(first - timedelta(days=1)).isoformat(),
+                date_to=(last + timedelta(days=1)).isoformat(),
+                did=did,
+            )
+            start = datetime.combine(first, time.min, tzinfo=zone)
+            end = datetime.combine(last + timedelta(days=1), time.min, tzinfo=zone)
+            calls = []
+            for call in fetched:
+                instant = _call_instant(call)
+                # A date that cannot be read is kept rather than hidden.
+                if instant is None or start <= instant < end:
+                    calls.append(call)
         calls.sort(key=lambda c: c.date, reverse=True)
 
         if contact_names:

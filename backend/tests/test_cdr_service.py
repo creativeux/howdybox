@@ -1,3 +1,6 @@
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
 import pytest
 
 from app.models.cdr import CallDirection, CallDisposition, CallRecord
@@ -122,7 +125,104 @@ class TestGetCallLog:
         assert resp.calls[0].contact_name is None
 
 
+class TestLocalDays:
+    """Dates mean days in the caller's timezone when one is given."""
+
+    @pytest.mark.asyncio
+    async def test_a_single_denver_day_is_midnight_to_midnight_there(self):
+        # Denver is UTC-7 in December: Dec 1 runs 07:00Z Dec 1 to 07:00Z Dec 2.
+        repo = FakeCdrRepository(
+            [
+                _call(id="evening-before", date="2026-12-01T00:30:00Z"),
+                _call(id="just-before", date="2026-12-01T06:59:59Z"),
+                _call(id="first", date="2026-12-01T07:00:00Z"),
+                _call(id="late-evening", date="2026-12-02T06:59:59Z"),
+                _call(id="next-day", date="2026-12-02T07:00:00Z"),
+            ]
+        )
+        resp = await CDRService(repo).get_call_log(
+            date_from="2026-12-01",
+            date_to="2026-12-01",
+            timezone="America/Denver",
+        )
+        assert [c.id for c in resp.calls] == ["late-evening", "first"]
+        assert resp.total == 2
+        assert resp.stats.total_calls == 2
+
+    @pytest.mark.asyncio
+    async def test_asks_the_provider_for_a_day_more_on_each_side(self):
+        repo = FakeCdrRepository([])
+        await CDRService(repo).get_call_log(
+            date_from="2026-12-01",
+            date_to="2026-12-03",
+            timezone="America/Denver",
+        )
+        assert repo.fetch_kwargs["date_from"] == "2026-11-30"
+        assert repo.fetch_kwargs["date_to"] == "2026-12-04"
+
+    @pytest.mark.asyncio
+    async def test_a_zone_ahead_of_utc_keeps_its_own_day(self):
+        # Auckland is UTC+13 in December: Dec 1 starts at 11:00Z on Nov 30.
+        repo = FakeCdrRepository(
+            [
+                _call(id="before", date="2026-11-30T10:59:00Z"),
+                _call(id="morning", date="2026-11-30T11:00:00Z"),
+                _call(id="after", date="2026-12-01T11:00:00Z"),
+            ]
+        )
+        resp = await CDRService(repo).get_call_log(
+            date_from="2026-12-01",
+            date_to="2026-12-01",
+            timezone="Pacific/Auckland",
+        )
+        assert [c.id for c in resp.calls] == ["morning"]
+
+    @pytest.mark.asyncio
+    async def test_keeps_a_call_whose_date_cannot_be_read(self):
+        repo = FakeCdrRepository([_call(id="odd", date="not a date")])
+        resp = await CDRService(repo).get_call_log(
+            date_from="2026-12-01",
+            date_to="2026-12-01",
+            timezone="America/Denver",
+        )
+        assert [c.id for c in resp.calls] == ["odd"]
+
+    @pytest.mark.asyncio
+    async def test_the_default_window_ends_today_in_the_zone(self):
+        today = datetime.now(ZoneInfo("Pacific/Auckland")).date()
+        repo = FakeCdrRepository([])
+        await CDRService(repo).get_call_log(timezone="Pacific/Auckland")
+        assert repo.fetch_kwargs["date_to"] == (today + timedelta(days=1)).isoformat()
+        assert repo.fetch_kwargs["date_from"] == (today - timedelta(days=8)).isoformat()
+
+    @pytest.mark.asyncio
+    async def test_without_a_timezone_the_dates_pass_through_unchanged(self):
+        repo = FakeCdrRepository(
+            [_call(id="kept", date="2026-12-05T12:00:00Z")]  # outside the dates
+        )
+        resp = await CDRService(repo).get_call_log(
+            date_from="2026-12-01", date_to="2026-12-01"
+        )
+        assert repo.fetch_kwargs["date_from"] == "2026-12-01"
+        assert repo.fetch_kwargs["date_to"] == "2026-12-01"
+        assert [c.id for c in resp.calls] == ["kept"]
+
+
 class TestComputeStats:
+    def test_talk_time_counts_answered_calls_only(self):
+        calls = [
+            _call(id="1", duration_seconds=90),
+            # Voicemail picked up: the carrier reports seconds, nobody talked.
+            _call(id="2", disposition=CallDisposition.MISSED, duration_seconds=45),
+            _call(id="3", disposition=CallDisposition.BUSY, duration_seconds=3),
+            _call(id="4", disposition=CallDisposition.FAILED, duration_seconds=2),
+        ]
+        stats = compute_stats(calls)
+        assert stats.total_talk_seconds == 90
+        assert stats.total_talk_display == "1m 30s"
+        assert stats.missed_calls == 1
+        assert stats.total_calls == 4
+
     def test_totals(self):
         calls = [
             _call(id="1", direction=CallDirection.INCOMING),

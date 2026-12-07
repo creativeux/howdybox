@@ -40,6 +40,19 @@ export function AdapterSettings({ did }: { did: string }) {
     );
   }
 
+  if (!settings.data && !settings.notStored) {
+    return (
+      <Notice
+        tone="danger"
+        title="We couldn't load the adapter settings."
+        action={<Button onClick={settings.retry}>Try again</Button>}
+      >
+        Nothing is wrong with the phone itself. If this keeps happening, the
+        settings are also shown at the end of setup.
+      </Notice>
+    );
+  }
+
   if (!settings.data) {
     return (
       <Notice
@@ -69,7 +82,13 @@ export function AdapterSettings({ did }: { did: string }) {
           </div>
         ))}
       </List>
-      <Button block onClick={() => setShown(false)}>
+      <Button
+        block
+        onClick={() => {
+          setShown(false);
+          settings.forget();
+        }}
+      >
         Hide adapter settings
       </Button>
     </>

@@ -36,8 +36,155 @@ describe("phoneHealth", () => {
     expect(health.tone).toBe("success");
   });
 
-  it("treats a hidden balance and an unknown connection as fine", () => {
-    expect(kind({ balance: null, connected: null })).toBe("ready");
+  it("treats a hidden balance as fine", () => {
+    expect(kind({ balance: null })).toBe("ready");
+  });
+
+  it.each([
+    ["the adapter's state is not known", { connected: null }],
+    ["the route for calls is not known", { callsUnreachable: null }],
+  ] as const)("never says ready when %s", (_label, overrides) => {
+    const health = phoneHealth({ ...OK, ...overrides });
+    expect(health).toEqual({
+      kind: "unknown",
+      tone: "info",
+      title: "We couldn't check your phone just now.",
+      detail: "That doesn't mean anything is wrong with the phone.",
+      action: { label: "Try again" },
+    });
+    // Calm, not alarming: no pill in the header.
+    expect(needsAttention(health)).toBe(false);
+  });
+
+  it.each([
+    ["the adapter's state is not known", { connected: null }],
+    ["the route for calls is not known", { callsUnreachable: null }],
+  ] as const)(
+    "still raises what is known from the rules and the balance when %s",
+    (_label, unknown) => {
+      const contact = phoneHealth({
+        ...OK,
+        ...unknown,
+        missingEmergencyContact: true,
+      });
+      expect(contact.kind).toBe("no_emergency_contact");
+      expect(contact.action).toEqual({
+        label: "Add an emergency contact",
+        to: "/controls",
+      });
+      // The header pill stays up.
+      expect(needsAttention(contact)).toBe(true);
+
+      const low = phoneHealth({ ...OK, ...unknown, balance: "2.00" });
+      expect(low.kind).toBe("balance_low");
+      expect(needsAttention(low)).toBe(true);
+
+      const flagged = phoneHealth({ ...OK, ...unknown, balanceIsLow: true });
+      expect(flagged.kind).toBe("balance_low");
+    },
+  );
+
+  it("does not say calls work in a warning when the phone could not be checked, and says it could not", () => {
+    const contact = phoneHealth({
+      ...OK,
+      connected: null,
+      missingEmergencyContact: true,
+    });
+    expect(contact.detail).toBe(
+      "Outside your set hours, no one can reach the phone. We couldn't check the phone itself just now.",
+    );
+    const low = phoneHealth({ ...OK, callsUnreachable: null, balance: "2.00" });
+    expect(low.detail).toBe(
+      "Calls stop when the balance reaches zero. We couldn't check the phone itself just now.",
+    );
+    for (const health of [contact, low]) {
+      expect(health.detail).not.toMatch(/calls work/i);
+    }
+    // With the phone checked, the warnings keep saying what still works.
+    expect(
+      phoneHealth({ ...OK, missingEmergencyContact: true }).detail,
+    ).toMatch(/^Calls work during your set hours\./);
+    expect(phoneHealth({ ...OK, balance: "2.00" }).detail).toMatch(
+      /^Calls work for now\./,
+    );
+  });
+
+  describe("when only the rules failed to load and the phone was checked", () => {
+    const RULES_FAILED = { ring: { kind: "unknown" } } as const;
+
+    it("never says ready, and does not say the phone could not be checked", () => {
+      const health = phoneHealth({ ...OK, ...RULES_FAILED });
+      expect(health).toEqual({
+        kind: "unknown",
+        tone: "info",
+        title: "We couldn't check your phone's hours just now.",
+        detail: "That doesn't mean anything is wrong with the phone.",
+        action: { label: "Try again" },
+      });
+      expect(needsAttention(health)).toBe(false);
+    });
+
+    it("mentions a low balance without saying the phone could not be checked", () => {
+      for (const low of [{ balance: "2.00" }, { balanceIsLow: true }]) {
+        const health = phoneHealth({ ...OK, ...RULES_FAILED, ...low });
+        expect(health.kind).toBe("balance_low");
+        expect(health.detail).toBe("Calls stop when the balance reaches zero.");
+      }
+    });
+
+    it("gives no warning about an emergency contact from rules it does not have", () => {
+      const health = phoneHealth({
+        ...OK,
+        ...RULES_FAILED,
+        missingEmergencyContact: true,
+      });
+      expect(health.kind).toBe("unknown");
+      expect(health.title).not.toMatch(/ring through/i);
+      expect(needsAttention(health)).toBe(false);
+    });
+
+    it("still says the phone could not be checked when that is also true", () => {
+      expect(
+        phoneHealth({ ...OK, ...RULES_FAILED, connected: null }).title,
+      ).toBe("We couldn't check your phone just now.");
+      expect(
+        phoneHealth({
+          ...OK,
+          ...RULES_FAILED,
+          callsUnreachable: null,
+          balance: "2.00",
+        }).detail,
+      ).toBe(
+        "Calls stop when the balance reaches zero. We couldn't check the phone itself just now.",
+      );
+    });
+  });
+
+  it("puts what is known to be broken ahead of what is not known", () => {
+    expect(kind({ connected: null, balance: "0.00" })).toBe("balance_empty");
+    expect(kind({ connected: false, callsUnreachable: null })).toBe(
+      "not_connected",
+    );
+  });
+
+  it("says there is no phone rather than that one is ready", () => {
+    const health = phoneHealth({
+      ...OK,
+      hasPhone: false,
+      connected: null,
+      callsUnreachable: null,
+    });
+    expect(health.kind).toBe("no_phone");
+    expect(needsAttention(health)).toBe(false);
+  });
+
+  it("names the day the quiet ends when it is not today", () => {
+    expect(
+      phoneHealth({
+        ...OK,
+        ring: { kind: "quiet", until: 420, day: { ahead: 3, name: "Monday" } },
+      }).title,
+    ).toBe("Your phone is ready. It's quiet until Monday 7:00 AM.");
   });
 
   it.each([

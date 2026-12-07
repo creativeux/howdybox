@@ -251,6 +251,24 @@ _AFTER_HOURS = (
             + "Status is 'Answered'",
             (True, False, None),
         ),
+        # Hours someone set at the provider, not this app's: not "after hours".
+        (
+            _HEADER
+            + "Routing to Time condition: Holidays\n"
+            + "Time condition did not match\n"
+            + "Routing to voicemail: 1\nNormal hangup",
+            (False, True, None),
+        ),
+        # It rang and nobody picked up: voicemail, with no reason to give.
+        (
+            _HEADER
+            + _IN_HOURS
+            + _TO_PHONE
+            + "Status is 'No Answer'\n"
+            + "Failover due to 'No Answer' status\n"
+            + "Failover to Voicemail #\nNormal hangup",
+            (False, True, None),
+        ),
         # Straight to voicemail with nothing that says why: no guess.
         (_HEADER + "Routing to voicemail: 1\nNormal hangup", (False, True, None)),
         ("Call logs for UniqueID: 1700000000\nLog file is empty", (False, False, None)),
@@ -313,3 +331,23 @@ def test_outgoing_calls_ignore_the_narrative():
         CallDirection.OUTGOING,
     )
     assert (record.sent_to_voicemail, record.reason) == (False, None)
+
+
+@pytest.mark.parametrize("narrative", [None, [], {"lines": []}, 7])
+def test_a_missing_or_malformed_narrative_reads_as_empty(narrative):
+    """One odd record must not fail the whole call log."""
+    entry = VoipMsCDREntry(
+        date="2026-12-01 10:00:00",
+        callerid="3035550100",
+        destination="3035550142",
+        description="Inbound DID",
+        account="100000_kitchen",
+        disposition="ANSWERED",
+        duration="00:00:10",
+        seconds=10,
+        rate="0.01",
+        total="0.01",
+        uniqueid="1700000000",
+        call_logs=narrative,
+    )
+    assert entry.call_logs == ""

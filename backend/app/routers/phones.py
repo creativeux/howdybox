@@ -2,12 +2,11 @@
 
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Path
+from fastapi import APIRouter, Depends, HTTPException, Path, Response
 from sqlmodel import Session
 
 from app.db import get_session
 from app.dependencies import get_current_account_id
-from app.models.parental_controls import DIDOption
 from app.models.wizard import (
     ATAConfigResponse,
     PhoneSettingsNotAvailableError,
@@ -20,22 +19,25 @@ router = APIRouter(prefix="/api/v1/phones/{did}", tags=["phones"])
 _DID = Path(pattern=r"^\d{10,15}$")
 
 
-@router.patch("", response_model=DIDOption)
+@router.patch("", status_code=204)
 def rename_phone(
     body: RenamePhoneRequest,
     did: str = _DID,
     session: Session = Depends(get_session),
     account_id: uuid.UUID = Depends(get_current_account_id),
-) -> DIDOption:
-    return PhoneSettingsService(session, account_id).rename(did, body.friendly_name)
+) -> None:
+    PhoneSettingsService(session, account_id).rename(did, body.friendly_name)
 
 
 @router.get("/adapter-settings", response_model=ATAConfigResponse)
 def get_adapter_settings(
+    response: Response,
     did: str = _DID,
     session: Session = Depends(get_session),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> ATAConfigResponse:
+    # A credential: no browser or proxy cache may keep it.
+    response.headers["Cache-Control"] = "no-store"
     try:
         return PhoneSettingsService(session, account_id).adapter_settings(did)
     except PhoneSettingsNotAvailableError as exc:

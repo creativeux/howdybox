@@ -19,6 +19,7 @@ from app.models.user import (
     RegisterRequest,
     RegistrationClosedError,
     RegistrationPolicy,
+    SignInMethod,
     User,
     UserNotFoundError,
     UserResponse,
@@ -374,8 +375,10 @@ class AuthService:
             phone.status == PhoneStatus.ACTIVE or phone.billing_type is None
             for phone in self._phone_repo.get_by_account(membership.account_id)
         )
-        sign_in_methods = ["password"] if user.password_hash else []
-        sign_in_methods += [str(p) for p in self.repo.oauth_providers(user_id)]
+        sign_in_methods = [SignInMethod.PASSWORD] if user.password_hash else []
+        sign_in_methods += [
+            SignInMethod(provider) for provider in self.repo.oauth_providers(user_id)
+        ]
 
         return UserResponse(
             id=str(user.id),

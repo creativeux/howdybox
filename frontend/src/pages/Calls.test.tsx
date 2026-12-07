@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderApp, stubApi } from "../test/app";
@@ -92,9 +92,83 @@ describe("Calls", () => {
     const url = new URL(callUrls(fetchMock)[0], "http://localhost");
     expect(url.searchParams.get("did")).toBe("3035550142");
     expect(url.searchParams.get("disposition")).toBeNull();
+    // Seven days back to today, as days in the phone's own timezone.
+    expect(url.searchParams.get("timezone")).toBe("America/Denver");
     const from = new Date(url.searchParams.get("date_from")!);
     const to = new Date(url.searchParams.get("date_to")!);
     expect(Math.round((to.getTime() - from.getTime()) / 86_400_000)).toBe(7);
+    // Asked once, with the zone: not first without it.
+    expect(callUrls(fetchMock)).toHaveLength(1);
+  });
+
+  describe("days are days where the phone is", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("counts today from the phone's clock, not UTC", async () => {
+      // 6:30 PM on Dec 1 in Denver is already Dec 2 in UTC.
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-12-02T01:30:00Z"));
+      const fetchMock = stubCalls([
+        call("a", { date: "2026-12-02T01:00:00Z" }),
+      ]);
+      renderApp(<Calls />);
+      await screen.findByText("Incoming · answered");
+
+      const url = new URL(callUrls(fetchMock)[0], "http://localhost");
+      // Nov 24 to Dec 1 in Denver, sent as Denver days.
+      expect(url.searchParams.get("date_from")).toBe("2026-11-24");
+      expect(url.searchParams.get("date_to")).toBe("2026-12-01");
+      expect(url.searchParams.get("timezone")).toBe("America/Denver");
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Last 7 days" }),
+      );
+      await userEvent.click(
+        screen.getByRole("option", { name: "Choose dates" }),
+      );
+      expect(screen.getByLabelText("To")).toHaveValue("2026-12-01");
+      expect(screen.getByLabelText("From")).toHaveValue("2026-11-24");
+    });
+
+    it("asks the server for exactly the chosen local day, and shows what it sends", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-12-05T18:00:00Z"));
+      // Denver is UTC-7: Dec 1 there runs 07:00Z Dec 1 to 07:00Z Dec 2, so
+      // both of these are on Dec 1 though they are on two UTC days.
+      const fetchMock = stubCalls([
+        call("late", { date: "2026-12-02T06:59:00Z", contact_name: "Late" }),
+        call("early", { date: "2026-12-01T07:00:00Z", contact_name: "Early" }),
+      ]);
+      renderApp(<Calls />);
+      await screen.findByText("Late");
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Last 7 days" }),
+      );
+      await userEvent.click(
+        screen.getByRole("option", { name: "Choose dates" }),
+      );
+      fireEvent.change(screen.getByLabelText("To"), {
+        target: { value: "2026-12-01" },
+      });
+      fireEvent.change(screen.getByLabelText("From"), {
+        target: { value: "2026-12-01" },
+      });
+
+      // The day itself and the zone: the server keeps exactly that day.
+      await vi.waitFor(() => {
+        const last = new URL(callUrls(fetchMock).at(-1)!, "http://localhost");
+        expect(last.searchParams.get("date_from")).toBe("2026-12-01");
+        expect(last.searchParams.get("date_to")).toBe("2026-12-01");
+        expect(last.searchParams.get("timezone")).toBe("America/Denver");
+      });
+      expect(await screen.findByText("Late")).toBeInTheDocument();
+      expect(screen.getByText("Early")).toBeInTheDocument();
+      // One heading: both calls are on the same day where the phone is.
+      expect(screen.getAllByRole("heading", { level: 2 })).toHaveLength(1);
+    });
   });
 
   it("filters to missed calls", async () => {
@@ -123,6 +197,7 @@ describe("Calls", () => {
       const from = new Date(last.searchParams.get("date_from")!);
       const to = new Date(last.searchParams.get("date_to")!);
       expect(Math.round((to.getTime() - from.getTime()) / 86_400_000)).toBe(30);
+      expect(last.searchParams.get("timezone")).toBe("America/Denver");
     });
 
     expect(screen.queryByLabelText("From")).not.toBeInTheDocument();

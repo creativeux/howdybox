@@ -20,9 +20,26 @@ export interface ScheduleBarProps {
 
 type Knob = "start" | "end";
 
+/** Width of a knob in ds.css: closer than this, one knob covers the other. */
+const KNOB_WIDTH = 28;
+/** Pixels of travel that settle which of two overlapping knobs was meant. */
+const SLOP = 3;
+
+interface Drag {
+  pointerId: number;
+  /** Not known until the pointer moves, when the knobs overlap. */
+  knob: Knob | null;
+  startX: number;
+}
+
 /**
  * The hours a phone rings, as a range on a day-long track. Each end is a
  * slider: drag it, or use the arrow keys (Page Up / Page Down move an hour).
+ *
+ * A press picks the nearer knob. Where the knobs overlap, the later one in
+ * the page would always win, so a press between their centres (or anywhere
+ * on them once they are a single step apart) waits for the first movement:
+ * left takes the start, right takes the end.
  */
 export function ScheduleBar({
   label,
@@ -34,6 +51,7 @@ export function ScheduleBar({
   disabled = false,
 }: ScheduleBarProps) {
   const track = useRef<HTMLDivElement>(null);
+  const drag = useRef<Drag | null>(null);
 
   function move(knob: Knob, minutes: number) {
     const snapped = Math.round(minutes / step) * step;
@@ -63,11 +81,50 @@ export function ScheduleBar({
     move(knob, targets[e.key]);
   }
 
-  function onPointerMove(e: PointerEvent<HTMLButtonElement>, knob: Knob) {
-    if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
-    const rect = track.current?.getBoundingClientRect();
-    if (!rect || rect.width === 0) return;
-    move(knob, ((e.clientX - rect.left) / rect.width) * DAY);
+  function grab(knob: Knob) {
+    track.current?.querySelector<HTMLElement>(`[data-knob="${knob}"]`)?.focus();
+  }
+
+  function onPointerDown(e: PointerEvent<HTMLDivElement>) {
+    if (disabled || !(e.target as Element).closest("[data-knob]")) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width === 0) return;
+    const x = e.clientX - rect.left;
+    const startX = (start / DAY) * rect.width;
+    const endX = (end / DAY) * rect.width;
+    let knob: Knob | null;
+    if (end - start <= step) {
+      // Each knob can only move away from the other: let the direction pick.
+      knob = null;
+    } else if (endX - startX >= KNOB_WIDTH) {
+      knob = x < (startX + endX) / 2 ? "start" : "end";
+    } else {
+      knob = x <= startX ? "start" : x >= endX ? "end" : null;
+    }
+    drag.current = { pointerId: e.pointerId, knob, startX: e.clientX };
+    // Capture keeps the drag alive off the track; the press would otherwise
+    // focus whichever knob is on top, so focus the chosen one instead.
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    e.preventDefault();
+    grab(knob ?? "end");
+  }
+
+  function onPointerMove(e: PointerEvent<HTMLDivElement>) {
+    const current = drag.current;
+    if (!current || current.pointerId !== e.pointerId) return;
+    if (current.knob === null) {
+      const travel = e.clientX - current.startX;
+      if (Math.abs(travel) < SLOP) return;
+      current.knob = travel < 0 ? "start" : "end";
+      grab(current.knob);
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width === 0) return;
+    move(current.knob, ((e.clientX - rect.left) / rect.width) * DAY);
+  }
+
+  function onPointerEnd(e: PointerEvent<HTMLDivElement>) {
+    if (drag.current?.pointerId === e.pointerId) drag.current = null;
   }
 
   const percent = (minutes: number) => `${(minutes / DAY) * 100}%`;
@@ -76,6 +133,7 @@ export function ScheduleBar({
     <button
       type="button"
       className="hb-knob"
+      data-knob={which}
       style={{ left: percent(value), touchAction: "none" }}
       role="slider"
       aria-label={`${label}: ${name}`}
@@ -86,8 +144,6 @@ export function ScheduleBar({
       aria-orientation="horizontal"
       disabled={disabled}
       onKeyDown={(e) => onKeyDown(e, which)}
-      onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
-      onPointerMove={(e) => onPointerMove(e, which)}
     />
   );
 
@@ -99,7 +155,15 @@ export function ScheduleBar({
           {formatClock(start)} – {formatClock(end)}
         </span>
       </div>
-      <div className="hb-sched-track" ref={track}>
+      <div
+        className="hb-sched-track"
+        ref={track}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerEnd}
+        onPointerCancel={onPointerEnd}
+        onLostPointerCapture={onPointerEnd}
+      >
         <div
           className="hb-sched-range"
           style={{ left: percent(start), right: percent(DAY - end) }}

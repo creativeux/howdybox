@@ -11,7 +11,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EditionResponse } from "../api/generated/models";
 import { EDITION_TIMEOUT_MS } from "../hooks/useEdition";
 import { useEditionContext } from "../hooks/useEditionContext";
-import { EditionProvider, SELF_HOSTED_EDITION } from "./EditionContext";
+import {
+  EDITION_RETRY_MS,
+  EditionProvider,
+  SELF_HOSTED_EDITION,
+} from "./EditionContext";
 
 const managed: EditionResponse = {
   edition: "managed",
@@ -89,21 +93,72 @@ describe("EditionProvider", () => {
           json: () => Promise.reject(new SyntaxError("not json")),
         }),
     ],
-  ])("falls back to self-host defaults on %s", async (_label, makeFetch) => {
-    vi.stubGlobal("fetch", makeFetch());
+  ])(
+    "falls back to the self-host defaults on %s",
+    async (_label, makeFetch) => {
+      vi.stubGlobal("fetch", makeFetch());
+
+      const { result } = renderHook(() => useEditionContext(), { wrapper });
+
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      expect(result.current.isFallback).toBe(true);
+      // The documented standard: a self-hosted UI never depends on the endpoint.
+      expect(result.current.isDedicatedTenancy).toBe(true);
+      expect(result.current.edition).toEqual(SELF_HOSTED_EDITION);
+      expect(result.current.hasFeature("billing")).toBe(false);
+    },
+  );
+
+  it("stops being a fallback once a retry answers", async () => {
+    const selfHosted = {
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve(SELF_HOSTED_EDITION),
+    };
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValue(selfHosted);
+    vi.stubGlobal("fetch", fetchMock);
 
     const { result } = renderHook(() => useEditionContext(), { wrapper });
+    await waitFor(() => expect(result.current.isFallback).toBe(true));
 
-    await waitFor(() => expect(result.current.isLoading).toBe(false));
-    expect(result.current.isFallback).toBe(true);
-    expect(result.current.edition).toEqual({
-      edition: "self_hosted",
-      provisioning_strategy: "byo_credentials",
-      provider_tenancy: "dedicated",
-      features: [],
-    });
-    expect(result.current.isDedicatedTenancy).toBe(true);
-    expect(result.current.hasFeature("billing")).toBe(false);
+    act(() => result.current.retry());
+
+    await waitFor(() => expect(result.current.isFallback).toBe(false));
+    expect(result.current.edition).toEqual(SELF_HOSTED_EDITION);
+  });
+
+  it("asks again by itself after a failure", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchMock = vi
+        .fn()
+        .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+        .mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve(SELF_HOSTED_EDITION),
+        });
+      vi.stubGlobal("fetch", fetchMock);
+
+      const { result } = renderHook(() => useEditionContext(), { wrapper });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10);
+      });
+      expect(result.current.isFallback).toBe(true);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(EDITION_RETRY_MS + 10);
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(result.current.isFallback).toBe(false);
+      expect(result.current.isDedicatedTenancy).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("treats unlisted features as off (deny-by-default)", async () => {
@@ -131,7 +186,7 @@ describe("EditionProvider", () => {
     );
   });
 
-  it("falls back to self-host defaults when the request hangs", async () => {
+  it("fails closed when the request hangs", async () => {
     vi.useFakeTimers();
     try {
       // Never answers; rejects only when aborted (as fetch does).
@@ -156,7 +211,7 @@ describe("EditionProvider", () => {
       expect(result.current.isFallback).toBe(true);
       expect(result.current.edition).toEqual(SELF_HOSTED_EDITION);
       expect(result.current.isDedicatedTenancy).toBe(true);
-      expect(fetchMock).toHaveBeenCalledTimes(1); // no retry
+      expect(fetchMock).toHaveBeenCalledTimes(1); // no immediate retry
     } finally {
       vi.useRealTimers();
     }

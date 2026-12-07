@@ -512,6 +512,9 @@ export const getBalanceApiBalanceGet = async (
 };
 
 /**
+ * The call log. ``date_from`` and ``date_to`` are inclusive days: days in
+``timezone`` (an IANA name, the phone's zone) when it is given, otherwise
+the provider's days as before.
  * @summary Get Calls
  */
 export type getCallsApiCallsGetResponse200 = {

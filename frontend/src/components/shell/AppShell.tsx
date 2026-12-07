@@ -66,7 +66,7 @@ function AttentionPill() {
 
 function HomeLink() {
   return (
-    <Link to="/" style={{ display: "inline-flex" }}>
+    <Link to="/" className="fa-logolink">
       <Logo variant="mark" className="fa-logo-mark" />
       <Logo className="fa-logo-wide" />
     </Link>

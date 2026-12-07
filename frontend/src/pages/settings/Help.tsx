@@ -90,6 +90,14 @@ function CallsCheck({
       />
     );
   }
+  if (callsUnreachable === null) {
+    return (
+      <CheckLine
+        tone="neutral"
+        title="We can't tell yet if calls are reaching the phone."
+      />
+    );
+  }
   if (callsUnreachable) {
     return (
       <CheckLine
@@ -103,6 +111,15 @@ function CallsCheck({
 }
 
 function RingCheck({ ring }: Pick<PhoneHealthResult, "ring">) {
+  if (ring.kind === "unknown") {
+    return (
+      <CheckLine
+        tone="neutral"
+        title="We can't tell yet if the phone can ring right now."
+        detail="We couldn't load your hours just now."
+      />
+    );
+  }
   if (ring.kind === "quiet") {
     return (
       <CheckLine
@@ -126,7 +143,8 @@ function RingCheck({ ring }: Pick<PhoneHealthResult, "ring">) {
 
 /** Plain-words checks on the phone, and where to go when they are not enough. */
 export function Help({ supportPanel: SupportPanel }: HelpProps) {
-  const { isDedicatedTenancy } = useEditionContext();
+  const { isDedicatedTenancy, isLoading: isLoadingEdition } =
+    useEditionContext();
   const hasPhone = useHasPhone();
   const {
     health,
@@ -137,7 +155,7 @@ export function Help({ supportPanel: SupportPanel }: HelpProps) {
     checkedAt,
     isChecking,
     recheck,
-  } = usePhoneHealth();
+  } = usePhoneHealth({ live: true });
 
   const checkedTime = checkedAt
     ? clockTime(checkedAt, controls?.timezone)
@@ -202,7 +220,7 @@ export function Help({ supportPanel: SupportPanel }: HelpProps) {
         </List>
       )}
       <SectionLabel>More</SectionLabel>
-      {isDedicatedTenancy ? (
+      {isLoadingEdition ? null : isDedicatedTenancy ? (
         <>
           <List>
             <ListRow

@@ -39,6 +39,10 @@ export function ChoiceGroup<T extends string>({
     onChange(choices[next].value);
   }
 
+  // With no match the first option stays reachable by keyboard.
+  const chosen = choices.findIndex((choice) => choice.value === value);
+  const tabbable = Math.max(chosen, 0);
+
   return (
     <div className="hb-choices" role="radiogroup" aria-label={label}>
       {choices.map((choice, index) => {
@@ -53,7 +57,7 @@ export function ChoiceGroup<T extends string>({
             className="hb-choice"
             role="radio"
             aria-checked={checked}
-            tabIndex={checked ? 0 : -1}
+            tabIndex={index === tabbable ? 0 : -1}
             disabled={disabled}
             onClick={() => onChange(choice.value)}
             onKeyDown={(e) => onKeyDown(e, index)}

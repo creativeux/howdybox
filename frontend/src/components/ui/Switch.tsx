@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 
 export interface SwitchProps {
   label: string;
@@ -17,11 +17,16 @@ export function Switch({
   onChange,
   disabled = false,
 }: SwitchProps) {
+  const descriptionId = useId();
   return (
     <div className="hb-switchrow">
       <div>
         <b>{label}</b>
-        {description && <div className="fa-small">{description}</div>}
+        {description && (
+          <div id={descriptionId} className="fa-small">
+            {description}
+          </div>
+        )}
       </div>
       <span className="hb-switch-state" aria-hidden="true">
         {checked ? "On" : "Off"}
@@ -32,6 +37,7 @@ export function Switch({
         role="switch"
         aria-checked={checked}
         aria-label={label}
+        aria-describedby={description ? descriptionId : undefined}
         disabled={disabled}
         onClick={() => onChange(!checked)}
       />

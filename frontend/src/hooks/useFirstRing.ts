@@ -1,8 +1,11 @@
 import { useState } from "react";
-import { firstRing } from "../utils/firstRing";
+import { firstRing, isFreshSetup } from "../utils/firstRing";
 import { useCallLog } from "./useCallLog";
 
 const key = (did: string) => `howdybox:first-ring:${did}`;
+
+/** The calendar day (UTC) of an ISO time, as the call log takes it. */
+const day = (iso: string | null | undefined) => iso?.slice(0, 10) || undefined;
 
 function wasMarked(did: string): boolean {
   try {
@@ -22,8 +25,17 @@ export function useFirstRing(
   activatedAt: string | null | undefined,
 ) {
   const [marked, setMarked] = useState(() => wasMarked(did));
-  const eligible = !marked && !!activatedAt;
-  const { data } = useCallLog({ did }, eligible);
+  // Only a recent setup is asked about, so the range below is never more
+  // than the freshness window. An older phone on a browser that never put
+  // the card away would otherwise fetch its whole history on every visit,
+  // and past the carrier's limit on a range, fail each time.
+  const eligible = !marked && isFreshSetup(activatedAt);
+  // Ask for everything since setup. The default range is the last week, and
+  // on day ten that would crown a later call as the first.
+  const { data } = useCallLog(
+    { did, dateFrom: day(activatedAt), dateTo: day(new Date().toISOString()) },
+    eligible,
+  );
   const call = eligible ? firstRing(data?.calls, activatedAt) : null;
 
   const dismiss = () => {

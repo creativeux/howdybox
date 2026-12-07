@@ -124,6 +124,12 @@ def _map_disposition(raw: str) -> CallDisposition:
     return mapped
 
 
+_TIME_CONDITION_STEP = "Routing to Time condition:"
+_OUTSIDE_HOURS = "Time condition did not match"
+# Every time condition this app creates is named ``HB<kind>_<number>``.
+_OUR_TIME_CONDITIONS = "HB"
+
+
 def _read_routing(call_logs: str) -> tuple[bool, bool, CallReason | None]:
     """Read an incoming call's routing narrative.
 
@@ -149,12 +155,17 @@ def _read_routing(call_logs: str) -> tuple[bool, bool, CallReason | None]:
         )
         reason = CallReason.PHONE_UNREACHABLE if unreachable else None
         return False, to_voicemail, reason
-    verdicts = [
-        line
-        for line in lines
-        if line in ("Time condition matched", "Time condition did not match")
-    ]
-    if verdicts and verdicts[-1] == "Time condition did not match":
+    # Only the hours this app set count: a time condition someone made at the
+    # provider says nothing about the household's ringing hours.
+    ours = False
+    last_verdict = ""
+    for line in lines:
+        if line.startswith(_TIME_CONDITION_STEP):
+            name = line.removeprefix(_TIME_CONDITION_STEP).strip()
+            ours = name.startswith(_OUR_TIME_CONDITIONS)
+        elif ours and line in ("Time condition matched", _OUTSIDE_HOURS):
+            last_verdict = line
+    if last_verdict == _OUTSIDE_HOURS:
         return False, to_voicemail, CallReason.AFTER_HOURS
     return False, to_voicemail, None
 

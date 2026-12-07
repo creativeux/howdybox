@@ -1,4 +1,4 @@
-import { Fragment, useId, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { Avatar } from "../../components/ui/Avatar";
 import { Button } from "../../components/ui/Button";
 import { Card, SectionLabel } from "../../components/ui/Card";
@@ -113,6 +113,19 @@ export function WhoCanCall({
     null,
   );
 
+  // After a removal the row that had focus is gone, and so is the button the
+  // dialog would hand focus back to. Put it somewhere that still exists: the
+  // "Add someone" button, or the section's heading while the form is open.
+  const section = useRef<HTMLElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const [removals, setRemovals] = useState(0);
+  useEffect(() => {
+    if (removals === 0) return;
+    (
+      addButton.current ?? section.current?.querySelector<HTMLElement>("h2")
+    )?.focus();
+  }, [removals]);
+
   const contacts = data?.contacts ?? [];
   const emergencyCount = contacts.filter((c) => c.emergency).length;
 
@@ -123,6 +136,7 @@ export function WhoCanCall({
         setRemoving(null);
         setOpenId(null);
         setNote({ failed: false, text: `${name} was removed.` });
+        setRemovals((n) => n + 1);
       },
       onError: () => {
         setRemoving(null);
@@ -135,8 +149,8 @@ export function WhoCanCall({
   }
 
   return (
-    <section className={`fa-stack ${className ?? ""}`}>
-      <SectionLabel>Who can call</SectionLabel>
+    <section ref={section} className={`fa-stack ${className ?? ""}`}>
+      <SectionLabel tabIndex={-1}>Who can call</SectionLabel>
       {isError ? (
         <Notice
           tone="danger"
@@ -194,16 +208,18 @@ export function WhoCanCall({
           })}
         </List>
       )}
-      {note &&
-        (note.failed ? (
-          <p className="fa-small text-danger" role="alert">
-            {note.text}
-          </p>
-        ) : (
-          <p className="fa-small" role="status">
-            {note.text}
-          </p>
-        ))}
+      {/* Always in the page, so that a new message is read out. */}
+      <p
+        className={note && !note.failed ? "fa-small" : "sr-only"}
+        role="status"
+      >
+        {note && !note.failed ? note.text : ""}
+      </p>
+      {note?.failed && (
+        <p className="fa-small text-danger" role="alert">
+          {note.text}
+        </p>
+      )}
       {adding ? (
         <ContactForm
           did={did}
@@ -215,6 +231,7 @@ export function WhoCanCall({
         />
       ) : (
         <Button
+          ref={addButton}
           block
           onClick={() => {
             setNote(null);
