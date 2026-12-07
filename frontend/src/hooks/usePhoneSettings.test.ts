@@ -68,4 +68,39 @@ describe("useSaveE911Address", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
     expect((await saveAndFail()).outcomeUnknown).toBe(true);
   });
+
+  it("treats a 502 that is not the server's own answer as unknown", async () => {
+    // A proxy's error page: not JSON, so the server may have dropped
+    // part-way through the save.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 502,
+        json: () => Promise.reject(new SyntaxError("not json")),
+      }),
+    );
+    const save = await saveAndFail();
+    expect(save.outcomeUnknown).toBe(true);
+  });
+
+  it("turns a field-rule refusal into one plain sentence", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 422,
+        json: () =>
+          Promise.resolve({
+            detail: [
+              { loc: ["body", "state"], msg: "String should match pattern" },
+              { loc: ["body", "email"], msg: "value is not a valid email" },
+            ],
+          }),
+      }),
+    );
+    const save = await saveAndFail();
+    expect(save.outcomeUnknown).toBe(false);
+    expect(save.errorMessage).toBe("Check the state and the email.");
+  });
 });

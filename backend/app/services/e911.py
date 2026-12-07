@@ -86,7 +86,8 @@ class E911Service:
         ``E911ProvisioningError``; one whose outcome is unknown is
         ``E911SaveUnconfirmedError``. Once the write has succeeded this
         returns success: the address read back from the provider when that
-        works, the address as submitted when it does not.
+        works, the address as submitted when the read fails or does not show
+        an address yet.
         """
         phone = self._owned(did)
         try:
@@ -119,14 +120,24 @@ class E911Service:
         if not phone.e911_configured:
             self._phones.update(phone.id, e911_configured=True)
             self._session.commit()
+        # Read straight from the provider, not through ``get``: ``get`` takes
+        # "none on file" as the truth and clears the record, but right after
+        # a confirmed write "none" only means the provider has not caught up.
+        # Reporting it would invite a second, billed, first-time save.
         try:
-            return await self.get(did)
+            on_file = await self._provider.fetch_e911_address(did)
         except E911_PROVIDER_FAILURES as exc:
             logger.warning(
                 "911 address saved but could not be read back (%s)",
                 type(exc).__name__,
             )
-            return E911StatusResponse(configured=True, address=_as_submitted(address))
+            on_file = None
+        else:
+            if on_file is None:
+                logger.warning("911 address saved but not yet shown as on file")
+        return E911StatusResponse(
+            configured=True, address=on_file or _as_submitted(address)
+        )
 
     async def get(self, did: str) -> E911StatusResponse:
         phone = self._owned(did)

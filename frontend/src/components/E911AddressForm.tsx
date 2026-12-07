@@ -1,7 +1,14 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import type { E911AddressType } from "../api/generated/models";
 import { SelectField } from "../pages/wizard/parts";
-import { Button, Field } from "./ui";
+import {
+  e911FieldErrors,
+  EMAIL_PATTERN,
+  STATE_PATTERN,
+  ZIP_PATTERN,
+  type E911FormField,
+} from "../utils/e911Address";
+import { Button, Field, Notice } from "./ui";
 
 /**
  * What the form hands back: the shape the API takes for a 911 address. The
@@ -38,6 +45,10 @@ export interface E911AddressDefaults {
 interface E911AddressFormProps {
   addressTypes: E911AddressType[];
   loadingTypes?: boolean;
+  /** The kinds of unit could not be loaded. */
+  typesFailed?: boolean;
+  /** Ask for the kinds of unit again. */
+  onRetryTypes?: () => void;
   defaults?: E911AddressDefaults;
   busy?: boolean;
   submitLabel?: string;
@@ -54,6 +65,8 @@ interface E911AddressFormProps {
 export function E911AddressForm({
   addressTypes,
   loadingTypes = false,
+  typesFailed = false,
+  onRetryTypes,
   defaults = {},
   busy = false,
   submitLabel = "Save address",
@@ -63,7 +76,9 @@ export function E911AddressForm({
 }: E911AddressFormProps) {
   const [firstName, setFirstName] = useState(defaults.firstName ?? "");
   const [lastName, setLastName] = useState(defaults.lastName ?? "");
-  const [addressType, setAddressType] = useState("");
+  const [addressType, setAddressType] = useState<string | null>(null);
+  // Field messages appear once the form has been sent, then follow edits.
+  const [checked, setChecked] = useState(false);
   const [address, setAddress] = useState({
     street_number: defaults.street_number ?? "",
     street_name: defaults.street_name ?? "",
@@ -82,7 +97,17 @@ export function E911AddressForm({
           t.code.toLowerCase() === onFile || t.label.toLowerCase() === onFile,
       )?.code
     : undefined;
-  const selectedType = addressType || typeOnFile || addressTypes[0]?.code || "";
+  // Nothing is chosen for the person: a kind is preselected only when it is
+  // the one on file. "Choose…" otherwise.
+  const selectedType = addressType ?? typeOnFile ?? "";
+  const hasUnit = address.address_number.trim() !== "";
+
+  const errors: Partial<Record<E911FormField, string>> = checked
+    ? e911FieldErrors({ firstName, lastName, ...address })
+    : {};
+  if (checked && hasUnit && !loadingTypes && !typesFailed && !selectedType) {
+    errors.address_type = "Choose the kind of unit.";
+  }
 
   function update(field: keyof typeof address, value: string) {
     setAddress((prev) => ({ ...prev, [field]: value }));
@@ -90,11 +115,23 @@ export function E911AddressForm({
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    const { address_number, ...rest } = address;
-    const unit = address_number.trim();
+    setChecked(true);
+    const trimmed = Object.fromEntries(
+      Object.entries(address).map(([k, v]) => [k, v.trim()]),
+    ) as typeof address;
+    const problems = e911FieldErrors({
+      firstName,
+      lastName,
+      ...trimmed,
+    });
+    // With a unit, its kind must be known: never send a unit without one.
+    if (hasUnit && (loadingTypes || typesFailed || !selectedType)) return;
+    if (Object.keys(problems).length > 0) return;
+    const { address_number: unit, ...rest } = trimmed;
     onSubmit({
-      full_name: `${firstName} ${lastName}`,
+      full_name: `${firstName.trim()} ${lastName.trim()}`,
       ...rest,
+      state: rest.state.toUpperCase(),
       // The carrier's types are kinds of unit, so a house has neither.
       ...(unit ? { address_number: unit, address_type: selectedType } : {}),
       country: "US",
@@ -104,7 +141,8 @@ export function E911AddressForm({
   const pair = { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 };
 
   return (
-    <form onSubmit={handleSubmit} className="fa-stack">
+    // The fields carry their own messages, so the browser's are not used.
+    <form onSubmit={handleSubmit} className="fa-stack" noValidate>
       <div style={pair}>
         <Field
           label="First name"
@@ -112,6 +150,7 @@ export function E911AddressForm({
           autoComplete="given-name"
           value={firstName}
           onChange={(e) => setFirstName(e.target.value)}
+          error={errors.firstName}
           required
         />
         <Field
@@ -120,6 +159,7 @@ export function E911AddressForm({
           autoComplete="family-name"
           value={lastName}
           onChange={(e) => setLastName(e.target.value)}
+          error={errors.lastName}
           required
         />
       </div>
@@ -129,8 +169,10 @@ export function E911AddressForm({
         maxLength={254}
         type="email"
         autoComplete="email"
+        pattern={EMAIL_PATTERN}
         value={address.email}
         onChange={(e) => update("email", e.target.value)}
+        error={errors.email}
         required
       />
 
@@ -140,6 +182,7 @@ export function E911AddressForm({
           maxLength={20}
           value={address.street_number}
           onChange={(e) => update("street_number", e.target.value)}
+          error={errors.street_number}
           required
         />
         <Field
@@ -147,6 +190,7 @@ export function E911AddressForm({
           maxLength={100}
           value={address.street_name}
           onChange={(e) => update("street_name", e.target.value)}
+          error={errors.street_name}
           required
         />
       </div>
@@ -159,21 +203,40 @@ export function E911AddressForm({
         help="Leave blank for a house."
       />
 
-      {address.address_number.trim() && (
-        <SelectField
-          label="Kind of unit"
-          value={selectedType}
-          onChange={(e) => setAddressType(e.target.value)}
-          disabled={loadingTypes}
-          required
-        >
-          {addressTypes.map((t) => (
-            <option key={t.code} value={t.code}>
-              {t.label}
+      {hasUnit &&
+        (typesFailed ? (
+          <Notice
+            tone="danger"
+            title="We couldn't load the kinds of unit."
+            action={
+              onRetryTypes && <Button onClick={onRetryTypes}>Try again</Button>
+            }
+          >
+            An address with an apartment, suite or unit needs one before it can
+            be saved.
+          </Notice>
+        ) : (
+          <SelectField
+            label="Kind of unit"
+            value={selectedType}
+            onChange={(e) => setAddressType(e.target.value)}
+            disabled={loadingTypes}
+            aria-invalid={errors.address_type ? true : undefined}
+            help={
+              loadingTypes ? "Loading the kinds of unit…" : errors.address_type
+            }
+            required
+          >
+            <option value="" disabled>
+              Choose…
             </option>
-          ))}
-        </SelectField>
-      )}
+            {addressTypes.map((t) => (
+              <option key={t.code} value={t.code}>
+                {t.label}
+              </option>
+            ))}
+          </SelectField>
+        ))}
 
       <Field
         label="City"
@@ -181,6 +244,7 @@ export function E911AddressForm({
         autoComplete="address-level2"
         value={address.city}
         onChange={(e) => update("city", e.target.value)}
+        error={errors.city}
         required
       />
 
@@ -192,6 +256,8 @@ export function E911AddressForm({
           onChange={(e) => update("state", e.target.value)}
           required
           maxLength={2}
+          pattern={STATE_PATTERN}
+          error={errors.state}
           help="Two letters, such as CO."
         />
         <Field
@@ -200,15 +266,22 @@ export function E911AddressForm({
           inputMode="numeric"
           autoComplete="postal-code"
           maxLength={10}
+          pattern={ZIP_PATTERN}
           value={address.zip_code}
           onChange={(e) => update("zip_code", e.target.value)}
+          error={errors.zip_code}
           required
         />
       </div>
 
       {error}
 
-      <Button type="submit" variant="primary" block disabled={busy}>
+      <Button
+        type="submit"
+        variant="primary"
+        block
+        disabled={busy || (hasUnit && loadingTypes)}
+      >
         {busy ? "Saving…" : submitLabel}
       </Button>
       {onCancel && (

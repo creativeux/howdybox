@@ -83,34 +83,78 @@ _E911_NOT_ENABLED = "e911_disable"
 # parameter value and ``missing_*`` an absent one, and this code already took
 # ``no_provision`` to mean the address cannot be activated. So a refusal is
 # one of the exact statuses below, or an ``invalid_``/``missing_`` status
-# naming an address field. Everything else (``invalid_did``, rate limits,
-# maintenance, an unreadable answer, …) is a provider failure, never the
-# address's fault.
+# whose remaining underscore-separated tokens name a field of the address
+# form and none of the request's other parameters. Matching is on whole
+# tokens, never substrings: ``invalid_ip_address`` and
+# ``invalid_account_state`` are not about the address. Everything else
+# (``invalid_did``, rate limits, maintenance, an unreadable answer, …) is a
+# provider failure, never the address's fault.
 _E911_REFUSAL_STATUSES = frozenset({"no_provision", "invalid_e911"})
 _E911_REFUSAL_PREFIXES = ("invalid_", "missing_")
+# Each entry is one or more whole tokens, matched in order.
 _E911_ADDRESS_FIELD_WORDS = (
     "address",
+    "address_number",
+    "address_type",
     "street",
+    "street_number",
     "city",
     "state",
-    "zip",
     "province",
     "country",
+    "zip",
+    "zip_code",
+    "zipcode",
+    "postalcode",
+    "postal_code",
+    "name",
     "full_name",
     "fullname",
+    "number",
+    "type",
+    "email",
+    "language",
 )
+# A token that says the status is about the caller or the line, not the
+# address, whatever else it names.
+_E911_NOT_ADDRESS_TOKENS = frozenset(
+    {"ip", "account", "did", "api", "method", "credentials"}
+)
+_E911_ADDRESS_FIELD_TOKENS = tuple(
+    tuple(word.split("_")) for word in _E911_ADDRESS_FIELD_WORDS
+)
+# The provider's 911 methods. Their error messages are free text that can
+# repeat the home address or its contact email, so they are never logged.
+_E911_METHODS = frozenset({"e911Validate", "e911Provision", "e911Update", "e911Info"})
+
+
+def _has_tokens(tokens: list[str], word: tuple[str, ...]) -> bool:
+    """True when ``word``'s tokens appear in ``tokens``, adjacent and in order."""
+    size = len(word)
+    return any(
+        tuple(tokens[i : i + size]) == word for i in range(len(tokens) - size + 1)
+    )
+
+
+def _is_e911_refusal_status(status: str) -> bool:
+    """True when a provider status reads as a refusal of the address."""
+    status = status.lower()
+    if status in _E911_REFUSAL_STATUSES:
+        return True
+    prefix = next((p for p in _E911_REFUSAL_PREFIXES if status.startswith(p)), None)
+    if prefix is None:
+        return False
+    tokens = [token for token in status[len(prefix) :].split("_") if token]
+    if _E911_NOT_ADDRESS_TOKENS.intersection(tokens):
+        return False
+    return any(_has_tokens(tokens, word) for word in _E911_ADDRESS_FIELD_TOKENS)
 
 
 def _is_e911_address_refusal(exc: BaseException) -> bool:
     """True when ``exc`` is the provider refusing the address itself."""
     if not isinstance(exc, VoipMsError) or isinstance(exc, VoipMsIndeterminateError):
         return False
-    status = exc.status.lower()
-    if status in _E911_REFUSAL_STATUSES:
-        return True
-    return status.startswith(_E911_REFUSAL_PREFIXES) and any(
-        word in status for word in _E911_ADDRESS_FIELD_WORDS
-    )
+    return _is_e911_refusal_status(exc.status)
 
 
 # getDIDsInfo statuses meaning "no such DID on this account" (a definite
@@ -246,9 +290,9 @@ class VoipMsWizardProviderRepository(WizardProviderRepository):
             # The provider's answer for a number with no 911 service.
             if exc.status == _E911_NOT_ENABLED:
                 return None
-            _translate(exc)
+            _translate(exc, e911_method="e911Info")
         except Exception as exc:
-            _translate(exc)
+            _translate(exc, e911_method="e911Info")
         if not raw.info:
             # A success with no address is not the provider saying there is
             # none (it has its own status for that), so it settles nothing.
@@ -447,7 +491,7 @@ class VoipMsWizardProviderRepository(WizardProviderRepository):
                 # Status only: the message could repeat the home address.
                 logger.info("VoIP.ms refused a 911 address (%s)", exc.status)
                 raise E911AddressRejectedError() from exc
-            _translate(exc)
+            _translate(exc, e911_method="e911Validate")
 
     async def provision_e911(self, *, did: str, **addr: str) -> None:
         await self._write_e911("e911Provision", self._client.e911_provision, did, addr)
@@ -472,7 +516,7 @@ class VoipMsWizardProviderRepository(WizardProviderRepository):
             )
             raise E911WriteUnconfirmedError() from exc
         except Exception as exc:
-            _translate(exc)
+            _translate(exc, e911_method=operation)
 
     async def delete_sub_account(self, sub_account_id: str) -> None:
         try:
@@ -544,17 +588,26 @@ def _same_number(a: str, b: str) -> bool:
     return da[-10:] == db[-10:] if len(da) >= 10 and len(db) >= 10 else da == db
 
 
-def _translate(exc: BaseException) -> NoReturn:
+def _translate(exc: BaseException, *, e911_method: str = "") -> NoReturn:
     """Map a provider failure to the right domain error.
 
     Specific VoIP.ms statuses that drive distinct wizard responses become domain
     errors; everything else becomes ``ProviderLookupError``. Provider detail is
     logged server-side only (never surfaced to the client).
+
+    ``e911_method`` names the 911 method the caller was making. For those the
+    provider's message is never logged; a failure stamped with a 911 method by
+    the transport is treated the same way whoever the caller is.
     """
     raise_if_scope_rejected(exc)
     if isinstance(exc, VoipMsError):
         # Log detail server-side; the client only ever sees generic messages.
-        if exc.message:
+        method = e911_method or (exc.method if exc.method in _E911_METHODS else "")
+        if method:
+            # Method and status only: the message is free text that can
+            # repeat the home address or its contact email.
+            logger.error("VoIP.ms wizard error (%s: %s)", method, exc.status)
+        elif exc.message:
             logger.error("VoIP.ms wizard error (%s): %s", exc.status, exc.message)
         if exc.status == "invalid_credentials":
             raise InvalidCredentialsError() from exc
