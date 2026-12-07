@@ -87,6 +87,20 @@ const CARRIER_ZONE = "America/New_York";
 const DAY_MINUTES = 24 * 60;
 
 /**
+ * How far the carrier's clock is ahead of a timezone's, in minutes between
+ * -12 and +12 hours: positive west of US Eastern, negative east of it.
+ */
+function carrierAhead(timezone: string | undefined, now: Date): number {
+  const local = clockIn(timezone, now).minutes;
+  const carrier = clockIn(CARRIER_ZONE, now).minutes;
+  return (
+    ((((carrier - local) % DAY_MINUTES) + DAY_MINUTES + DAY_MINUTES / 2) %
+      DAY_MINUTES) -
+    DAY_MINUTES / 2
+  );
+}
+
+/**
  * The latest time ring hours can end in a timezone and still be saved, in
  * minutes after midnight. The server turns down hours that reach midnight on
  * the carrier's clock (`_tc_hours` in backend/app/services/
@@ -99,14 +113,78 @@ export function latestRingEnd(
   now: Date = new Date(),
   step = 15,
 ): number {
-  const local = clockIn(timezone, now).minutes;
-  const carrier = clockIn(CARRIER_ZONE, now).minutes;
-  // How far the carrier's clock is ahead, between -12 and +12 hours.
-  const ahead =
-    ((((carrier - local) % DAY_MINUTES) + DAY_MINUTES + DAY_MINUTES / 2) %
-      DAY_MINUTES) -
-    DAY_MINUTES / 2;
-  return DAY_MINUTES - step - Math.max(0, ahead);
+  return DAY_MINUTES - step - Math.max(0, carrierAhead(timezone, now));
+}
+
+/**
+ * The mirror of `latestRingEnd`: the earliest time ring hours can start in a
+ * timezone and still be saved, in minutes after midnight. East of US Eastern
+ * the carrier's day starts late (1:00 AM in Halifax, 1:30 AM in St. John's):
+ * hours that start before then begin on the carrier's day before, which the
+ * server turns down the same way.
+ */
+export function earliestRingStart(
+  timezone: string | undefined,
+  now: Date = new Date(),
+  step = 15,
+): number {
+  const behind = Math.max(0, -carrierAhead(timezone, now));
+  return Math.ceil(behind / step) * step;
+}
+
+/** Ring hours for one kind of day, in minutes after midnight. */
+export interface RingHours {
+  start: number;
+  end: number;
+}
+
+/**
+ * Moves ring hours to fit what the server is known to accept in a timezone:
+ * starting no earlier and ending no later than the carrier's day allows.
+ * Used for the hours offered when none are saved, never for saved ones.
+ */
+export function fitRingHours(
+  hours: RingHours,
+  timezone: string | undefined,
+  now: Date = new Date(),
+  step = 15,
+): RingHours {
+  const earliest = earliestRingStart(timezone, now, step);
+  const latest = latestRingEnd(timezone, now, step);
+  const start = Math.max(hours.start, earliest);
+  const end = Math.min(Math.max(hours.end, start + step), latest);
+  return { start: Math.min(start, end - step), end };
+}
+
+export type RingHoursFault = "starts_too_early" | "ends_too_late";
+
+/**
+ * Which side of these hours the server is known to turn down in a timezone,
+ * if either. Only one side can be at fault in any one timezone: the end west
+ * of US Eastern, the start east of it.
+ */
+export function ringHoursFault(
+  hours: RingHours,
+  timezone: string | undefined,
+  now: Date = new Date(),
+  step = 15,
+): RingHoursFault | null {
+  if (hours.start < earliestRingStart(timezone, now, step)) {
+    return "starts_too_early";
+  }
+  if (hours.end > latestRingEnd(timezone, now, step)) return "ends_too_late";
+  return null;
+}
+
+/**
+ * The side that can be at fault in a timezone at all, for when the server
+ * turns hours down that look fine from here.
+ */
+export function ringHoursFaultSide(
+  timezone: string | undefined,
+  now: Date = new Date(),
+): RingHoursFault {
+  return carrierAhead(timezone, now) < 0 ? "starts_too_early" : "ends_too_late";
 }
 
 interface Hours {
