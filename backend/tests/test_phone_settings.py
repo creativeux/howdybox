@@ -38,6 +38,24 @@ DID = "3035550142"
 OTHER_DID = "7205550164"
 
 
+@pytest.fixture(autouse=True)
+def _encryption(monkeypatch):
+    """A key of its own, so the file does not depend on a local .env."""
+    from cryptography.fernet import Fernet
+
+    from app.config import Settings
+
+    monkeypatch.setattr(
+        "app.encryption.settings",
+        Settings(encryption_key=Fernet.generate_key().decode(), testing=True),
+    )
+    import app.encryption as enc
+
+    enc._get_fernet.cache_clear()
+    yield
+    enc._get_fernet.cache_clear()
+
+
 @pytest.fixture
 def session():
     engine = create_engine(
