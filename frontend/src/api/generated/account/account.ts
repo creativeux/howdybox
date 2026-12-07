@@ -11,6 +11,7 @@ import type {
   InviteRequest,
   InviteResponse,
   MemberResponse,
+  ResetLinkResponse,
 } from "../models";
 
 import { apiFetch } from "../../client";
@@ -301,6 +302,58 @@ export const listMembersApiAccountMembersGet = async (
     },
   );
 };
+
+/**
+ * A one-time link that lets another member of this household choose a
+new password. Shown once; HowdyBox doesn't send it.
+ * @summary Create Password Reset Link
+ */
+export type createPasswordResetLinkApiAccountMembersTargetUserIdPasswordResetLinkPostResponse201 =
+  {
+    data: ResetLinkResponse;
+    status: 201;
+  };
+
+export type createPasswordResetLinkApiAccountMembersTargetUserIdPasswordResetLinkPostResponse422 =
+  {
+    data: HTTPValidationError;
+    status: 422;
+  };
+
+export type createPasswordResetLinkApiAccountMembersTargetUserIdPasswordResetLinkPostResponseSuccess =
+  createPasswordResetLinkApiAccountMembersTargetUserIdPasswordResetLinkPostResponse201 & {
+    headers: Headers;
+  };
+export type createPasswordResetLinkApiAccountMembersTargetUserIdPasswordResetLinkPostResponseError =
+  createPasswordResetLinkApiAccountMembersTargetUserIdPasswordResetLinkPostResponse422 & {
+    headers: Headers;
+  };
+
+export type createPasswordResetLinkApiAccountMembersTargetUserIdPasswordResetLinkPostResponse =
+
+    | createPasswordResetLinkApiAccountMembersTargetUserIdPasswordResetLinkPostResponseSuccess
+    | createPasswordResetLinkApiAccountMembersTargetUserIdPasswordResetLinkPostResponseError;
+
+export const getCreatePasswordResetLinkApiAccountMembersTargetUserIdPasswordResetLinkPostUrl =
+  (targetUserId: string) => {
+    return `/api/account/members/${targetUserId}/password-reset-link`;
+  };
+
+export const createPasswordResetLinkApiAccountMembersTargetUserIdPasswordResetLinkPost =
+  async (
+    targetUserId: string,
+    options?: RequestInit,
+  ): Promise<createPasswordResetLinkApiAccountMembersTargetUserIdPasswordResetLinkPostResponse> => {
+    return apiFetch<createPasswordResetLinkApiAccountMembersTargetUserIdPasswordResetLinkPostResponse>(
+      getCreatePasswordResetLinkApiAccountMembersTargetUserIdPasswordResetLinkPostUrl(
+        targetUserId,
+      ),
+      {
+        ...options,
+        method: "POST",
+      },
+    );
+  };
 
 /**
  * @summary Remove Member

@@ -4,6 +4,7 @@ import { Page } from "../../components/shell/AppShell";
 import { Avatar } from "../../components/ui/Avatar";
 import { Button } from "../../components/ui/Button";
 import { Card, SectionLabel } from "../../components/ui/Card";
+import { CopyButton } from "../../components/ui/CopyButton";
 import { Field } from "../../components/ui/Field";
 import { Icon } from "../../components/ui/Icon";
 import { List, ListRow } from "../../components/ui/ListRow";
@@ -15,8 +16,10 @@ import {
   useIncomingInvitations,
   useInviteMember,
   useInvitations,
+  useMakeResetLink,
   useMembers,
   type IncomingInvitation,
+  type Member,
 } from "../../hooks/useAccount";
 import { useAuth } from "../../hooks/useAuth";
 import { useEditionContext } from "../../hooks/useEditionContext";
@@ -29,6 +32,71 @@ function shortDate(iso: string): string | null {
     month: "short",
     day: "numeric",
   }).format(date);
+}
+
+const PROVIDER_NAMES: Record<string, string> = {
+  google: "Google",
+  facebook: "Facebook",
+};
+
+/** "signs in with Google" for a member with no password; nothing otherwise. */
+function providerOnlyNote(member: Member): string | null {
+  const methods = member.sign_in_methods ?? [];
+  if (methods.length === 0 || methods.includes("password")) return null;
+  const names = methods.map((m) => PROVIDER_NAMES[m] ?? m);
+  return `signs in with ${names.join(" or ")}`;
+}
+
+/** "Dec 8, 4:30 PM" from an ISO date; nothing if it can't be read. */
+function dateTime(iso: string): string | null {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(date);
+}
+
+/** A reset link just made: shown once, with a copy button. */
+function ResetLinkCard({
+  name,
+  url,
+  expiresAt,
+  onDone,
+}: {
+  name: string;
+  url: string;
+  expiresAt: string;
+  onDone: () => void;
+}) {
+  const until = dateTime(expiresAt);
+  return (
+    <Card style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <p>
+        <b>Password reset link for {name}</b>
+      </p>
+      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <code
+          className="hb-mono hb-grow"
+          style={{ wordBreak: "break-all", userSelect: "all" }}
+        >
+          {url}
+        </code>
+        <CopyButton value={url} label={`Copy the reset link for ${name}`} />
+      </div>
+      <p className="hb-muted">
+        Send it to {name} yourself; HowdyBox doesn&apos;t. It works once, for 24
+        hours{until ? ` (until ${until})` : ""}. Anyone with the link can set{" "}
+        {name}&apos;s password, so send it only to them. You won&apos;t see it
+        again.
+      </p>
+      <div>
+        <Button onClick={onDone}>Done</Button>
+      </div>
+    </Card>
+  );
 }
 
 function IncomingInvitationCard({
@@ -154,6 +222,7 @@ export function FamilySettings() {
   const [activeInvitationId, setActiveInvitationId] = useState<string | null>(
     null,
   );
+  const resetLink = useMakeResetLink();
 
   const pendingInvitations =
     invitations.data?.filter((i) => i.status === "pending") ?? [];
@@ -214,16 +283,57 @@ export function FamilySettings() {
         <List>
           {sortedMembers.map((m) => {
             const isYou = m.id === user?.id;
+            const providerOnly = providerOnlyNote(m);
+            const canReset =
+              !isYou && (m.sign_in_methods ?? []).includes("password");
+            const making = resetLink.isPending && resetLink.variables === m.id;
             return (
               <ListRow
                 key={m.id}
                 leading={<Avatar name={m.name} imageUrl={m.avatar_url} />}
                 title={m.name}
-                subtitle={isYou ? `${m.email} · you` : m.email}
+                subtitle={[m.email, isYou && "you", providerOnly]
+                  .filter(Boolean)
+                  .join(" · ")}
+                trailing={
+                  canReset ? (
+                    <Button
+                      variant="quiet"
+                      aria-label={`Make a password reset link for ${m.name || m.email}`}
+                      disabled={resetLink.isPending}
+                      onClick={() => resetLink.makeLink(m.id)}
+                    >
+                      {making ? "Making…" : "Reset link"}
+                    </Button>
+                  ) : undefined
+                }
               />
             );
           })}
         </List>
+      )}
+      {resetLink.error && (
+        <Notice tone="danger">
+          {resetLink.error.message ||
+            "We couldn't make the reset link. Try again."}
+        </Notice>
+      )}
+      {resetLink.link && (
+        <ResetLinkCard
+          name={
+            sortedMembers.find((m) => m.id === resetLink.variables)?.name ||
+            "them"
+          }
+          url={resetLink.link.url}
+          expiresAt={resetLink.link.expires_at}
+          onDone={resetLink.reset}
+        />
+      )}
+      {members.data && members.data.length > 1 && (
+        <p className="hb-muted">
+          If someone forgets their password, make them a reset link and they can
+          choose a new one.
+        </p>
       )}
 
       {pendingInvitations.length > 0 && (

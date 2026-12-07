@@ -1,15 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "../api/client";
+import type {
+  MemberResponse,
+  ResetLinkResponse,
+} from "../api/generated/models";
 
 // --- Types ---
 
-export interface Member {
-  id: string;
-  email: string;
-  name: string;
-  avatar_url: string;
-  joined_at: string;
-}
+/** A household member (the generated `MemberResponse`). */
+export type Member = MemberResponse;
 
 export interface InvitedBy {
   id: string;
@@ -170,5 +169,27 @@ export function useRemoveMember() {
     remove: mutation.mutate,
     isPending: mutation.isPending,
     error: mutation.error,
+  };
+}
+
+/**
+ * Make a one-time password reset link for another member of the household.
+ * The link is returned once; nothing else keeps it.
+ */
+export function useMakeResetLink() {
+  const mutation = useMutation<ResetLinkResponse, Error, string>({
+    mutationFn: (userId) =>
+      apiFetch<ResetLinkResponse>(
+        `/api/account/members/${userId}/password-reset-link`,
+        { method: "POST" },
+      ),
+  });
+  return {
+    makeLink: mutation.mutate,
+    link: mutation.data,
+    variables: mutation.variables,
+    isPending: mutation.isPending,
+    error: mutation.error,
+    reset: mutation.reset,
   };
 }

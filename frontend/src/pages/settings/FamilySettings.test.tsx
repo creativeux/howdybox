@@ -474,3 +474,111 @@ describe("FamilySettings: invite help text", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("FamilySettings: password reset links", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const withMethods = [
+    { ...members[0], sign_in_methods: ["password"] },
+    { ...members[1], sign_in_methods: ["password"] },
+    {
+      id: "user-3",
+      email: "gina@example.com",
+      name: "Gina",
+      avatar_url: "",
+      joined_at: "2026-03-01T00:00:00Z",
+      sign_in_methods: ["google"],
+    },
+  ];
+
+  function stubWithLink(status = 201) {
+    const base = stubFetch({ members: withMethods });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+        if (String(url).includes("/password-reset-link")) {
+          return Promise.resolve({
+            ok: status < 400,
+            status,
+            json: () =>
+              Promise.resolve(
+                status < 400
+                  ? {
+                      url: "https://app.example.com/reset-password#token=abc123",
+                      expires_at: "2026-12-08T16:30:00+00:00",
+                    }
+                  : { detail: "Member not found" },
+              ),
+          });
+        }
+        return base(url, init);
+      }),
+    );
+  }
+
+  it("offers a reset link only for other members who have a password", async () => {
+    stubWithLink();
+    renderFamily();
+    expect(
+      await screen.findByRole("button", {
+        name: "Make a password reset link for Bob",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", {
+        name: "Make a password reset link for Alice",
+      }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", {
+        name: "Make a password reset link for Gina",
+      }),
+    ).toBeNull();
+    expect(
+      screen.getByText("gina@example.com · signs in with Google"),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the link once with a copy button and how long it lasts", async () => {
+    const user = userEvent.setup();
+    stubWithLink();
+    renderFamily();
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Make a password reset link for Bob",
+      }),
+    );
+
+    expect(
+      await screen.findByText(
+        "https://app.example.com/reset-password#token=abc123",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Password reset link for Bob")).toBeInTheDocument();
+    expect(
+      screen.getByText(/It works once, for\s+24 hours/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Copy the reset link for Bob" }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    expect(
+      screen.queryByText("https://app.example.com/reset-password#token=abc123"),
+    ).toBeNull();
+  });
+
+  it("says when the link could not be made", async () => {
+    const user = userEvent.setup();
+    stubWithLink(404);
+    renderFamily();
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Make a password reset link for Bob",
+      }),
+    );
+    expect(await screen.findByText("Member not found")).toBeInTheDocument();
+  });
+});

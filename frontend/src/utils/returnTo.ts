@@ -4,7 +4,8 @@ const STORAGE_KEY = "howdybox.returnTo";
  * The page to go to after signing in: `next` if it is a page on this site,
  * otherwise Home. The value is parsed the way the browser will parse it
  * (which drops tabs and newlines, and reads "\\" as "/"), so nothing that
- * lands on another origin, or back on the sign-in pages, gets through.
+ * lands on another origin, or back on the sign-in and password-reset pages,
+ * gets through.
  */
 export function safeReturnTo(next: string | null | undefined): string {
   if (!next || !next.startsWith("/")) return "/";
@@ -15,7 +16,12 @@ export function safeReturnTo(next: string | null | undefined): string {
     return "/";
   }
   if (url.origin !== window.location.origin) return "/";
-  if (/^\/(login|register|auth)(\/|$)/.test(url.pathname)) return "/";
+  if (
+    /^\/(login|register|auth|forgot-password|reset-password)(\/|$)/.test(
+      url.pathname,
+    )
+  )
+    return "/";
   return url.pathname + url.search + url.hash;
 }
 

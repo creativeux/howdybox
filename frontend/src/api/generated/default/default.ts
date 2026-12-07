@@ -14,6 +14,7 @@ import type {
   CallLogResponse,
   CaptureSnapshotApiDiagnosticsSnapshotGetParams,
   CheckRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalStatusGetParams,
+  CompletePasswordResetRequest,
   ConfigureE911Request,
   ConnectAccountRequest,
   ContactListResponse,
@@ -26,6 +27,7 @@ import type {
   E911ConfigResponse,
   EnableControlsRequest,
   FixRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalPostParams,
+  ForgotPasswordRequest,
   GetAvailableNumbersApiV1WizardAvailableNumbersGetParams,
   GetCallsApiCallsGetParams,
   GetDiagnosticsApiDiagnosticsGetParams,
@@ -43,6 +45,8 @@ import type {
   RegistrationIntervalStatus,
   RegistrationStatusResponse,
   RemediationResult,
+  ResetTokenRequest,
+  ResetTokenResponse,
   ScheduleResponse,
   ServerIPResponse,
   ServersResponse,
@@ -319,6 +323,146 @@ export const exchangeTokenAuthTokenPost = async (
       method: "POST",
       headers: { "Content-Type": "application/json", ...options?.headers },
       body: JSON.stringify(tokenExchangeRequest),
+    },
+  );
+};
+
+/**
+ * Email a reset link. Always 202 when email is available, whether or not
+the address has an account: the work happens after the response.
+ * @summary Request Password Reset
+ */
+export type requestPasswordResetAuthPasswordResetRequestPostResponse202 = {
+  data: unknown;
+  status: 202;
+};
+
+export type requestPasswordResetAuthPasswordResetRequestPostResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type requestPasswordResetAuthPasswordResetRequestPostResponseSuccess =
+  requestPasswordResetAuthPasswordResetRequestPostResponse202 & {
+    headers: Headers;
+  };
+export type requestPasswordResetAuthPasswordResetRequestPostResponseError =
+  requestPasswordResetAuthPasswordResetRequestPostResponse422 & {
+    headers: Headers;
+  };
+
+export type requestPasswordResetAuthPasswordResetRequestPostResponse =
+  | requestPasswordResetAuthPasswordResetRequestPostResponseSuccess
+  | requestPasswordResetAuthPasswordResetRequestPostResponseError;
+
+export const getRequestPasswordResetAuthPasswordResetRequestPostUrl = () => {
+  return `/auth/password-reset/request`;
+};
+
+export const requestPasswordResetAuthPasswordResetRequestPost = async (
+  forgotPasswordRequest: ForgotPasswordRequest,
+  options?: RequestInit,
+): Promise<requestPasswordResetAuthPasswordResetRequestPostResponse> => {
+  return apiFetch<requestPasswordResetAuthPasswordResetRequestPostResponse>(
+    getRequestPasswordResetAuthPasswordResetRequestPostUrl(),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(forgotPasswordRequest),
+    },
+  );
+};
+
+/**
+ * Whose password a reset link resets. The token is in the body, never
+the path, so it stays out of access logs.
+ * @summary Check Password Reset
+ */
+export type checkPasswordResetAuthPasswordResetCheckPostResponse200 = {
+  data: ResetTokenResponse;
+  status: 200;
+};
+
+export type checkPasswordResetAuthPasswordResetCheckPostResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type checkPasswordResetAuthPasswordResetCheckPostResponseSuccess =
+  checkPasswordResetAuthPasswordResetCheckPostResponse200 & {
+    headers: Headers;
+  };
+export type checkPasswordResetAuthPasswordResetCheckPostResponseError =
+  checkPasswordResetAuthPasswordResetCheckPostResponse422 & {
+    headers: Headers;
+  };
+
+export type checkPasswordResetAuthPasswordResetCheckPostResponse =
+  | checkPasswordResetAuthPasswordResetCheckPostResponseSuccess
+  | checkPasswordResetAuthPasswordResetCheckPostResponseError;
+
+export const getCheckPasswordResetAuthPasswordResetCheckPostUrl = () => {
+  return `/auth/password-reset/check`;
+};
+
+export const checkPasswordResetAuthPasswordResetCheckPost = async (
+  resetTokenRequest: ResetTokenRequest,
+  options?: RequestInit,
+): Promise<checkPasswordResetAuthPasswordResetCheckPostResponse> => {
+  return apiFetch<checkPasswordResetAuthPasswordResetCheckPostResponse>(
+    getCheckPasswordResetAuthPasswordResetCheckPostUrl(),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(resetTokenRequest),
+    },
+  );
+};
+
+/**
+ * Set the new password and sign the person in.
+ * @summary Complete Password Reset
+ */
+export type completePasswordResetAuthPasswordResetCompletePostResponse200 = {
+  data: TokenResponse;
+  status: 200;
+};
+
+export type completePasswordResetAuthPasswordResetCompletePostResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type completePasswordResetAuthPasswordResetCompletePostResponseSuccess =
+  completePasswordResetAuthPasswordResetCompletePostResponse200 & {
+    headers: Headers;
+  };
+export type completePasswordResetAuthPasswordResetCompletePostResponseError =
+  completePasswordResetAuthPasswordResetCompletePostResponse422 & {
+    headers: Headers;
+  };
+
+export type completePasswordResetAuthPasswordResetCompletePostResponse =
+  | completePasswordResetAuthPasswordResetCompletePostResponseSuccess
+  | completePasswordResetAuthPasswordResetCompletePostResponseError;
+
+export const getCompletePasswordResetAuthPasswordResetCompletePostUrl = () => {
+  return `/auth/password-reset/complete`;
+};
+
+export const completePasswordResetAuthPasswordResetCompletePost = async (
+  completePasswordResetRequest: CompletePasswordResetRequest,
+  options?: RequestInit,
+): Promise<completePasswordResetAuthPasswordResetCompletePostResponse> => {
+  return apiFetch<completePasswordResetAuthPasswordResetCompletePostResponse>(
+    getCompletePasswordResetAuthPasswordResetCompletePostUrl(),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(completePasswordResetRequest),
     },
   );
 };
