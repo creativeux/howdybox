@@ -1,8 +1,8 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SaveNote } from "./SaveNote";
-import { useSavedSetting } from "./useSavedSetting";
+import { useLatestWrite, useSavedSetting } from "./useSavedSetting";
 
 type Options = { onSuccess: () => void; onError: () => void };
 
@@ -151,13 +151,97 @@ describe("a setting that saves as it changes", () => {
     expect(screen.getByText("Saved.")).toBeInTheDocument();
   });
 
-  it("still sends a waiting choice when the screen is left", async () => {
+  it("sends a waiting choice after the screen is left, once the save on its way has finished", async () => {
     const api = server();
     const { unmount } = render(<Setting saved={false} save={api.save} />);
     await userEvent.click(toggle()); // on, sent
     await userEvent.click(toggle()); // off, waiting
     unmount();
+    // Never two requests for the same setting at once.
+    expect(api.save).toHaveBeenCalledTimes(1);
+
+    api.succeed(0);
     expect(api.save).toHaveBeenCalledTimes(2);
     expect(api.requests[1].value).toBe(false);
+  });
+
+  it("still sends the waiting choice after the screen is left when the save on its way fails", async () => {
+    const api = server();
+    const { unmount } = render(<Setting saved={false} save={api.save} />);
+    await userEvent.click(toggle()); // on, sent
+    await userEvent.click(toggle()); // off, waiting
+    unmount();
+    api.fail(0);
+    expect(api.save).toHaveBeenCalledTimes(2);
+    expect(api.requests[1].value).toBe(false);
+  });
+});
+
+describe("a value held back for a moment (a slider)", () => {
+  function Slider({
+    save,
+  }: {
+    save: (value: number, options: Options) => void;
+  }) {
+    const { value, write } = useLatestWrite<number>(0, save);
+    return (
+      <>
+        <output>{value}</output>
+        <button type="button" onClick={() => write(value + 1, 600)}>
+          Later
+        </button>
+        <button type="button" onClick={() => write(value + 1)}>
+          Now
+        </button>
+      </>
+    );
+  }
+  function sliderServer() {
+    const requests: { value: number; options: Options }[] = [];
+    const save = vi.fn((value: number, options: Options) => {
+      requests.push({ value, options });
+    });
+    return { save, requests };
+  }
+  const press = (name: string) =>
+    fireEvent.click(screen.getByRole("button", { name }));
+  const wait = () => act(() => vi.advanceTimersByTime(600));
+
+  it("waits for the save on its way when the screen is left with a change held back", () => {
+    vi.useFakeTimers();
+    const api = sliderServer();
+    const { unmount } = render(<Slider save={api.save} />);
+    press("Now"); // 1, sent
+    press("Later"); // 2, held back
+    unmount();
+    expect(api.save).toHaveBeenCalledTimes(1);
+
+    act(() => api.requests[0].options.onSuccess());
+    expect(api.requests.map((r) => r.value)).toEqual([1, 2]);
+    wait();
+    expect(api.save).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends a held-back change at once when the screen is left with nothing on its way", () => {
+    vi.useFakeTimers();
+    const api = sliderServer();
+    const { unmount } = render(<Slider save={api.save} />);
+    press("Later");
+    unmount();
+    expect(api.requests.map((r) => r.value)).toEqual([1]);
+  });
+
+  it("drops a waiting change that a newer one replaces, so the older is never sent after it", () => {
+    vi.useFakeTimers();
+    const api = sliderServer();
+    render(<Slider save={api.save} />);
+    press("Now"); // A = 1, sent
+    press("Now"); // C = 2, waiting behind A
+    press("Later"); // D = 3, held back: replaces C
+    act(() => api.requests[0].options.onSuccess());
+    // C is not sent ahead of D.
+    expect(api.requests.map((r) => r.value)).toEqual([1]);
+    wait();
+    expect(api.requests.map((r) => r.value)).toEqual([1, 3]);
   });
 });

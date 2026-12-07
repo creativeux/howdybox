@@ -67,7 +67,8 @@ vi.mock("../hooks/useAllowedContacts", () => ({
     data: [{ id: "America/Denver", label: "Mountain Time" }],
   }),
 }));
-vi.mock("../hooks/usePhoneSchedule", () => ({
+vi.mock("../hooks/usePhoneSchedule", async (original) => ({
+  ...(await original<typeof import("../hooks/usePhoneSchedule")>()),
   useSetSchedules: () => ({ setSchedules: h.m.setSchedules }),
   useRemoveSchedules: () => ({ removeSchedules: h.m.removeSchedules }),
 }));
@@ -618,7 +619,8 @@ describe("Controls: when it rings", () => {
     expect(
       screen.getByText(/The phone rings at any hour\./),
     ).toBeInTheDocument();
-    expect(weekdayStart()).toBeDisabled();
+    // The hours can still be set, ready for turning them on again.
+    expect(weekdayStart()).toBeEnabled();
   });
 
   it("turns the hours back on with the hours last shown", async () => {
@@ -660,26 +662,17 @@ describe("Controls: when it rings", () => {
     expect(hoursSwitch()).toHaveAttribute("aria-checked", "true");
   });
 
-  it("says which hours it will start with when none were saved, and saves them only on confirm", async () => {
+  it("shows the hours it will start with when none were saved, and saves what is shown when turned on", async () => {
     load({ schedules: [] });
     renderControls();
     expect(hoursSwitch()).toHaveAttribute("aria-checked", "false");
-    await userEvent.click(hoursSwitch());
+    expect(weekdayStart()).toHaveAttribute("aria-valuetext", "7:00 AM");
+    expect(
+      screen.getByText(/Set the hours above, then turn this on to use them\./),
+    ).toBeInTheDocument();
     expect(h.m.setSchedules).not.toHaveBeenCalled();
-    expect(dialog()).toHaveTextContent("Start with these hours?");
-    expect(dialog()).toHaveTextContent("Weekdays, 7:00 AM to 8:00 PM.");
-    expect(dialog()).toHaveTextContent("Weekends, 8:00 AM to 9:00 PM.");
-
-    await userEvent.click(
-      within(dialog()).getByRole("button", { name: "Cancel" }),
-    );
-    expect(h.m.setSchedules).not.toHaveBeenCalled();
-    expect(hoursSwitch()).toHaveAttribute("aria-checked", "false");
 
     await userEvent.click(hoursSwitch());
-    await userEvent.click(
-      within(dialog()).getByRole("button", { name: "Use these hours" }),
-    );
     expect(hoursSwitch()).toHaveAttribute("aria-checked", "true");
     expect(h.m.setSchedules).toHaveBeenCalledWith(
       [

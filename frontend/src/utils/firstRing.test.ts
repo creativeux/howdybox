@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CallRecord } from "../hooks/useCallLog";
-import { firstRing } from "./firstRing";
+import { FRESH_DAYS, firstRing, isFreshSetup } from "./firstRing";
 
 const NOW = new Date("2026-03-10T12:00:00Z");
 const ACTIVATED = "2026-03-04T12:00:00Z";
@@ -44,5 +44,18 @@ describe("firstRing", () => {
     expect(firstRing(calls, null, NOW)).toBeNull();
     expect(firstRing(calls, "not a date", NOW)).toBeNull();
     expect(firstRing(undefined, ACTIVATED, NOW)).toBeNull();
+  });
+
+  it("uses one window for both asking and answering", () => {
+    const daysAgo = (days: number) =>
+      new Date(NOW.getTime() - days * 86_400_000).toISOString();
+    expect(isFreshSetup(daysAgo(FRESH_DAYS), NOW)).toBe(true);
+    expect(isFreshSetup(daysAgo(FRESH_DAYS + 1), NOW)).toBe(false);
+    expect(isFreshSetup(null, NOW)).toBe(false);
+    expect(isFreshSetup("not a date", NOW)).toBe(false);
+
+    const calls = [call("a", daysAgo(1))];
+    expect(firstRing(calls, daysAgo(FRESH_DAYS), NOW)?.id).toBe("a");
+    expect(firstRing(calls, daysAgo(FRESH_DAYS + 1), NOW)).toBeNull();
   });
 });

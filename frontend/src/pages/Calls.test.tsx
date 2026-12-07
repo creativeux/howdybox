@@ -92,11 +92,13 @@ describe("Calls", () => {
     const url = new URL(callUrls(fetchMock)[0], "http://localhost");
     expect(url.searchParams.get("did")).toBe("3035550142");
     expect(url.searchParams.get("disposition")).toBeNull();
-    // Seven days back to today where the phone is, plus a day on each side
-    // because the call log is asked for by UTC day.
+    // Seven days back to today, as days in the phone's own timezone.
+    expect(url.searchParams.get("timezone")).toBe("America/Denver");
     const from = new Date(url.searchParams.get("date_from")!);
     const to = new Date(url.searchParams.get("date_to")!);
-    expect(Math.round((to.getTime() - from.getTime()) / 86_400_000)).toBe(9);
+    expect(Math.round((to.getTime() - from.getTime()) / 86_400_000)).toBe(7);
+    // Asked once, with the zone: not first without it.
+    expect(callUrls(fetchMock)).toHaveLength(1);
   });
 
   describe("days are days where the phone is", () => {
@@ -115,9 +117,10 @@ describe("Calls", () => {
       await screen.findByText("Incoming · answered");
 
       const url = new URL(callUrls(fetchMock)[0], "http://localhost");
-      // Nov 24 to Dec 1 in Denver, widened by a day each way.
-      expect(url.searchParams.get("date_from")).toBe("2026-11-23");
-      expect(url.searchParams.get("date_to")).toBe("2026-12-02");
+      // Nov 24 to Dec 1 in Denver, sent as Denver days.
+      expect(url.searchParams.get("date_from")).toBe("2026-11-24");
+      expect(url.searchParams.get("date_to")).toBe("2026-12-01");
+      expect(url.searchParams.get("timezone")).toBe("America/Denver");
 
       await userEvent.click(
         screen.getByRole("button", { name: "Last 7 days" }),
@@ -129,21 +132,14 @@ describe("Calls", () => {
       expect(screen.getByLabelText("From")).toHaveValue("2026-11-24");
     });
 
-    it("shows exactly the chosen local day", async () => {
+    it("asks the server for exactly the chosen local day, and shows what it sends", async () => {
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(new Date("2026-12-05T18:00:00Z"));
-      // Denver is UTC-7: Dec 1 there runs 07:00Z Dec 1 to 07:00Z Dec 2.
+      // Denver is UTC-7: Dec 1 there runs 07:00Z Dec 1 to 07:00Z Dec 2, so
+      // both of these are on Dec 1 though they are on two UTC days.
       const fetchMock = stubCalls([
-        call("next-day", {
-          date: "2026-12-02T07:00:00Z",
-          contact_name: "Next day",
-        }),
         call("late", { date: "2026-12-02T06:59:00Z", contact_name: "Late" }),
         call("early", { date: "2026-12-01T07:00:00Z", contact_name: "Early" }),
-        call("before", {
-          date: "2026-12-01T00:30:00Z",
-          contact_name: "Evening before",
-        }),
       ]);
       renderApp(<Calls />);
       await screen.findByText("Late");
@@ -161,18 +157,16 @@ describe("Calls", () => {
         target: { value: "2026-12-01" },
       });
 
+      // The day itself and the zone: the server keeps exactly that day.
       await vi.waitFor(() => {
         const last = new URL(callUrls(fetchMock).at(-1)!, "http://localhost");
-        expect(last.searchParams.get("date_from")).toBe("2026-11-30");
-        expect(last.searchParams.get("date_to")).toBe("2026-12-02");
+        expect(last.searchParams.get("date_from")).toBe("2026-12-01");
+        expect(last.searchParams.get("date_to")).toBe("2026-12-01");
+        expect(last.searchParams.get("timezone")).toBe("America/Denver");
       });
-      await vi.waitFor(() => {
-        expect(screen.getByText("Late")).toBeInTheDocument();
-        expect(screen.queryByText("Next day")).not.toBeInTheDocument();
-      });
+      expect(await screen.findByText("Late")).toBeInTheDocument();
       expect(screen.getByText("Early")).toBeInTheDocument();
-      expect(screen.queryByText("Evening before")).not.toBeInTheDocument();
-      // One heading: every call shown is on the day that was picked.
+      // One heading: both calls are on the same day where the phone is.
       expect(screen.getAllByRole("heading", { level: 2 })).toHaveLength(1);
     });
   });
@@ -267,7 +261,8 @@ describe("Calls", () => {
       const last = new URL(callUrls(fetchMock).at(-1)!, "http://localhost");
       const from = new Date(last.searchParams.get("date_from")!);
       const to = new Date(last.searchParams.get("date_to")!);
-      expect(Math.round((to.getTime() - from.getTime()) / 86_400_000)).toBe(32);
+      expect(Math.round((to.getTime() - from.getTime()) / 86_400_000)).toBe(30);
+      expect(last.searchParams.get("timezone")).toBe("America/Denver");
     });
 
     expect(screen.queryByLabelText("From")).not.toBeInTheDocument();

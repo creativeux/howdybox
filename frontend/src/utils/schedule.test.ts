@@ -9,6 +9,7 @@ import {
   toTimeString,
   todayHours,
   type ScheduleWindow,
+  latestRingEnd,
 } from "./schedule";
 
 const TZ = "America/Denver";
@@ -257,5 +258,34 @@ describe("sentences", () => {
     );
     expect(todayHours([], TZ, denver(4, "10:00"))).toBe("At any hour");
     expect(todayHours([HOURS[0]], TZ, denver(7, "10:00"))).toBe("Not today");
+  });
+});
+
+describe("latestRingEnd", () => {
+  const winter = new Date("2026-01-15T18:00:00Z");
+  const summer = new Date("2026-07-15T18:00:00Z");
+  const clock = (minutes: number) =>
+    `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
+
+  it.each([
+    ["America/New_York", "23:45", "23:45"],
+    ["America/Chicago", "22:45", "22:45"],
+    ["America/Denver", "21:45", "21:45"],
+    // Arizona keeps one clock all year, so it drifts against Eastern.
+    ["America/Phoenix", "21:45", "20:45"],
+    ["America/Los_Angeles", "20:45", "20:45"],
+    ["America/Anchorage", "19:45", "19:45"],
+    ["Pacific/Honolulu", "18:45", "17:45"],
+  ])(
+    "ends the day before midnight Eastern in %s",
+    (zone, inWinter, inSummer) => {
+      expect(clock(latestRingEnd(zone, winter))).toBe(inWinter);
+      expect(clock(latestRingEnd(zone, summer))).toBe(inSummer);
+    },
+  );
+
+  it("is the whole day east of Eastern", () => {
+    expect(clock(latestRingEnd("America/Halifax", winter))).toBe("23:45");
+    expect(clock(latestRingEnd("Europe/London", summer))).toBe("23:45");
   });
 });
