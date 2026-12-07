@@ -16,11 +16,11 @@ export const SELF_HOSTED_EDITION: EditionResponse = {
 };
 
 export interface EditionContextValue {
-  /** The served edition, or `SELF_HOSTED_EDITION` while loading / on error. */
+  /** The served edition, or the provider's fallback while loading / on error. */
   edition: EditionResponse;
   /** True until the first response (or failure) arrives. */
   isLoading: boolean;
-  /** True when the endpoint failed and `edition` is the self-host fallback. */
+  /** True when the endpoint failed and `edition` is the provider's fallback. */
   isFallback: boolean;
   /** Ask for the edition again after a failure. */
   retry: () => void;

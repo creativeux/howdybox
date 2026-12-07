@@ -32,7 +32,11 @@ export function EditionProvider({
   fallback = SELF_HOSTED_EDITION,
 }: {
   children: ReactNode;
-  /** The edition to assume while loading and when the endpoint fails. */
+  /**
+   * The edition to assume while loading and when the endpoint fails. Pass a
+   * constant, not an object built during render: a new object on every
+   * render re-renders every consumer.
+   */
   fallback?: EditionResponse;
 }) {
   const { data, isLoading, isError, isFetching, refetch } = useEdition();
