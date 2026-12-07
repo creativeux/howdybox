@@ -301,7 +301,7 @@ describe("YourPhone", () => {
       expect(screen.getByLabelText("Apartment, suite or unit")).toHaveValue(
         "2B",
       );
-      expect(screen.getByLabelText("Address type")).toHaveValue("2");
+      expect(screen.getByLabelText("Kind of unit")).toHaveValue("2");
       expect(screen.getByLabelText("First name")).toHaveValue("Sam");
       expect(screen.getByLabelText("Last name")).toHaveValue("Rivera");
       // Changing an address is not a new charge.

@@ -32,11 +32,8 @@ export interface ConfigureE911Request {
   zip_code: string;
   /** @maxLength 254 */
   email: string;
-  /**
-   * @minLength 1
-   * @maxLength 30
-   */
-  address_type: string;
+  /** @maxLength 30 */
+  address_type?: string;
   /** @maxLength 20 */
   address_number?: string;
   /** @pattern ^[A-Za-z]{2}$ */

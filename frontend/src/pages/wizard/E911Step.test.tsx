@@ -7,8 +7,8 @@ import type { E911AddressType, E911ConfigResponse } from "../../types/wizard";
 import { E911Step } from "./E911Step";
 
 const mockAddressTypes: E911AddressType[] = [
-  { code: "1", label: "Residence" },
-  { code: "2", label: "Business" },
+  { code: "1", label: "Apartment" },
+  { code: "2", label: "Suite" },
 ];
 
 interface UseWizardE911Mock {
@@ -85,34 +85,42 @@ describe("E911Step", () => {
 
   it("renders all address fields", () => {
     renderE911Step();
-    expect(screen.getByLabelText("Address type")).toBeInTheDocument();
     expect(screen.getByLabelText("First name")).toBeInTheDocument();
     expect(screen.getByLabelText("Last name")).toBeInTheDocument();
     expect(screen.getByLabelText("Email")).toBeInTheDocument();
     expect(screen.getByLabelText("Street number")).toBeInTheDocument();
     expect(screen.getByLabelText("Street name")).toBeInTheDocument();
+    expect(
+      screen.getByLabelText("Apartment, suite or unit"),
+    ).toBeInTheDocument();
     expect(screen.getByLabelText("City")).toBeInTheDocument();
     expect(screen.getByLabelText("State")).toBeInTheDocument();
     expect(screen.getByLabelText("ZIP")).toBeInTheDocument();
   });
 
-  it("renders address type options from the hook", () => {
+  it("asks for the kind of unit only when there is a unit", async () => {
+    const user = userEvent.setup();
     renderE911Step();
+    expect(screen.queryByLabelText("Kind of unit")).not.toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("Apartment, suite or unit"), "2B");
+
+    expect(screen.getByLabelText("Kind of unit")).toBeInTheDocument();
     expect(
-      screen.getByRole("option", { name: "Residence" }),
+      screen.getByRole("option", { name: "Apartment" }),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole("option", { name: "Business" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Suite" })).toBeInTheDocument();
   });
 
-  it("disables the address type select while loading", () => {
+  it("disables the kind of unit while the kinds are loading", async () => {
+    const user = userEvent.setup();
     e911Mock.isLoadingAddressTypes = true;
     renderE911Step();
-    expect(screen.getByLabelText("Address type")).toBeDisabled();
+    await user.type(screen.getByLabelText("Apartment, suite or unit"), "2B");
+    expect(screen.getByLabelText("Kind of unit")).toBeDisabled();
   });
 
-  it("submits the configured address with combined full name", async () => {
+  it("files a house with no unit and no kind of unit", async () => {
     const user = userEvent.setup();
     renderE911Step();
 
@@ -122,7 +130,6 @@ describe("E911Step", () => {
     expect(e911Mock.resetConfig).toHaveBeenCalled();
     expect(e911Mock.configureE911).toHaveBeenCalledWith({
       full_name: "John Doe",
-      address_type: "1",
       street_number: "123",
       street_name: "Main St",
       city: "Anytown",
@@ -133,16 +140,17 @@ describe("E911Step", () => {
     });
   });
 
-  it("submits the selected address type", async () => {
+  it("submits the unit and the chosen kind of unit", async () => {
     const user = userEvent.setup();
     renderE911Step();
 
-    await user.selectOptions(screen.getByLabelText("Address type"), "2");
     await fillAddressForm(user);
+    await user.type(screen.getByLabelText("Apartment, suite or unit"), "2B");
+    await user.selectOptions(screen.getByLabelText("Kind of unit"), "2");
     await user.click(screen.getByRole("button", { name: "Save address" }));
 
     expect(e911Mock.configureE911).toHaveBeenCalledWith(
-      expect.objectContaining({ address_type: "2" }),
+      expect.objectContaining({ address_number: "2B", address_type: "2" }),
     );
   });
 
