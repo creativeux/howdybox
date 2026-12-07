@@ -3,9 +3,12 @@ from datetime import UTC, datetime
 from enum import StrEnum
 
 from pydantic import BaseModel, EmailStr
+from pydantic import Field as PydanticField
 from sqlalchemy import UniqueConstraint
 from sqlmodel import Field, SQLModel
 from sqlmodel.sql.sqltypes import AutoString
+
+from app.models.user import SignInMethod
 
 # --- Enums ---
 
@@ -85,6 +88,9 @@ class MemberResponse(BaseModel):
     name: str
     avatar_url: str
     joined_at: str
+    # How this member signs in: "password" and/or a sign-in provider. Only a
+    # member with a password can be given a reset link.
+    sign_in_methods: list[SignInMethod] = PydanticField(default_factory=list)
 
 
 class IncomingInvitationItem(BaseModel):

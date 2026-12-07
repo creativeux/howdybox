@@ -20,6 +20,7 @@ from sqlmodel import SQLModel, create_engine
 from app.models import (  # noqa: F401
     account,
     parental_controls,
+    password_reset,
     provider,
     snapshot,
     user,

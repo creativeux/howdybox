@@ -2,6 +2,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlmodel import Session
+from starlette.requests import Request
 
 from app.db import get_session
 from app.dependencies import get_current_account_id, get_current_user_id
@@ -22,7 +23,15 @@ from app.models.account import (
     SelfRemoveError,
     TooManyInvitationsError,
 )
+from app.models.password_reset import (
+    NoPasswordToResetError,
+    ResetLinkResponse,
+    SelfResetLinkError,
+)
+from app.models.user import PasswordAuthDisabledError
+from app.rate_limit import limiter
 from app.services.account_service import AccountService
+from app.services.password_reset import PasswordResetService
 
 router = APIRouter(prefix="/api/account", tags=["account"])
 
@@ -195,7 +204,7 @@ def list_members(
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> list[MemberResponse]:
     svc = AccountService(session)
-    members = svc.get_members(account_id)
+    members = svc.get_members_with_sign_in(account_id)
     return [
         MemberResponse(
             id=str(user.id),
@@ -203,9 +212,52 @@ def list_members(
             name=user.name,
             avatar_url=user.avatar_url or "",
             joined_at=membership.joined_at.isoformat(),
+            sign_in_methods=methods,
         )
-        for membership, user in members
+        for membership, user, methods in members
     ]
+
+
+@router.post(
+    "/members/{target_user_id}/password-reset-link",
+    response_model=ResetLinkResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+@limiter.limit("10/minute")
+def create_password_reset_link(
+    request: Request,
+    target_user_id: uuid.UUID,
+    session: Session = Depends(get_session),
+    user_id: uuid.UUID = Depends(get_current_user_id),  # noqa: B008
+    account_id: uuid.UUID = Depends(get_current_account_id),
+) -> ResetLinkResponse:
+    """A one-time link that lets another member of this household choose a
+    new password. Shown once; HowdyBox doesn't send it."""
+    try:
+        link = PasswordResetService(session).create_member_link(
+            account_id, user_id, target_user_id
+        )
+    except SelfResetLinkError as exc:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            detail="You can't make a reset link for yourself",
+        ) from exc
+    except MemberNotFoundError as exc:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            detail="Member not found",
+        ) from exc
+    except NoPasswordToResetError as exc:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            detail="This member signs in with Google or Facebook, not a password",
+        ) from exc
+    except PasswordAuthDisabledError as exc:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            detail="Password authentication is disabled",
+        ) from exc
+    return ResetLinkResponse(url=link.url, expires_at=link.expires_at.isoformat())
 
 
 @router.delete(

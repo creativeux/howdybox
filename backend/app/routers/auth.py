@@ -4,7 +4,7 @@ import uuid
 import httpx
 import jwt as pyjwt
 from authlib.integrations.base_client.errors import OAuthError
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from sqlmodel import Session
 from starlette.requests import Request
@@ -20,6 +20,14 @@ from app.cookie import (
 from app.db import get_session
 from app.dependencies import get_current_user_id
 from app.jwt import decode_access_token
+from app.models.password_reset import (
+    CompletePasswordResetRequest,
+    EmailResetUnavailableError,
+    ForgotPasswordRequest,
+    InvalidResetTokenError,
+    ResetTokenRequest,
+    ResetTokenResponse,
+)
 from app.models.user import (
     AuthConfigResponse,
     EmailAlreadyRegisteredError,
@@ -28,6 +36,7 @@ from app.models.user import (
     InvalidRefreshTokenError,
     LoginRequest,
     OAuthProvider,
+    PasswordAuthDisabledError,
     RegisterRequest,
     RegistrationClosedError,
     TokenExchangeRequest,
@@ -39,6 +48,11 @@ from app.models.user import (
 from app.oauth import oauth
 from app.rate_limit import limiter
 from app.services.auth import AuthService
+from app.services.password_reset import (
+    PasswordResetService,
+    email_reset_available,
+    send_email_reset_detached,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -144,6 +158,7 @@ def auth_config(session: Session = Depends(get_session)) -> AuthConfigResponse:
         password_auth_enabled=settings.password_auth_enabled,
         oauth_providers=providers,
         registration_open=AuthService(session).registration_open(),
+        password_reset_email=email_reset_available(),
     )
 
 
@@ -216,6 +231,63 @@ def exchange_token(
             400, detail="Invalid or expired authorization code"
         ) from exc
 
+    return session_response(user.id, refresh_raw)
+
+
+# --- Password reset ---
+
+_INVALID_RESET_LINK = "This reset link doesn't work. It may have expired or been used."
+
+
+@router.post("/password-reset/request", status_code=202)
+@limiter.limit("5/minute;20/hour")
+def request_password_reset(
+    request: Request,
+    body: ForgotPasswordRequest,
+    background_tasks: BackgroundTasks,
+) -> Response:
+    """Email a reset link. Always 202 when email is available, whether or not
+    the address has an account: the work happens after the response."""
+    if not settings.password_auth_enabled:
+        raise HTTPException(403, detail="Password authentication is disabled")
+    if not email_reset_available():
+        raise HTTPException(404, detail=str(EmailResetUnavailableError()))
+    background_tasks.add_task(send_email_reset_detached, str(body.email))
+    return Response(status_code=202)
+
+
+@router.post("/password-reset/check", response_model=ResetTokenResponse)
+@limiter.limit("10/minute")
+def check_password_reset(
+    request: Request,
+    body: ResetTokenRequest,
+    session: Session = Depends(get_session),
+) -> ResetTokenResponse:
+    """Whose password a reset link resets. The token is in the body, never
+    the path, so it stays out of access logs."""
+    try:
+        email = PasswordResetService(session).check_token(body.token)
+    except InvalidResetTokenError as exc:
+        raise HTTPException(400, detail=_INVALID_RESET_LINK) from exc
+    return ResetTokenResponse(email=email)
+
+
+@router.post("/password-reset/complete", response_model=TokenResponse)
+@limiter.limit("5/minute")
+def complete_password_reset(
+    request: Request,
+    body: CompletePasswordResetRequest,
+    session: Session = Depends(get_session),
+) -> JSONResponse:
+    """Set the new password and sign the person in."""
+    try:
+        user, refresh_raw = PasswordResetService(session).complete_reset(
+            body.token, body.password
+        )
+    except PasswordAuthDisabledError as exc:
+        raise HTTPException(403, detail="Password authentication is disabled") from exc
+    except InvalidResetTokenError as exc:
+        raise HTTPException(400, detail=_INVALID_RESET_LINK) from exc
     return session_response(user.id, refresh_raw)
 
 

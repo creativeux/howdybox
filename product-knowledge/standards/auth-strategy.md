@@ -1,7 +1,7 @@
 ---
 scope: [backend, frontend, api]
 severity: must
-keywords: [auth, jwt, oauth, cookie, refresh, token, login, session, password, rate-limit, session_response, register_member]
+keywords: [auth, jwt, oauth, cookie, refresh, token, login, session, password, rate-limit, session_response, register_member, password-reset, smtp, email]
 ---
 # Authentication Strategy
 
@@ -60,12 +60,27 @@ Gated by `password_auth_enabled` setting (403 if disabled).
 ### Token Refresh
 - `POST /auth/refresh` — reads refresh cookie, rotates token pair, returns new cookies
 
+### Password Reset
+One-time links to choose a new password; only for people who have a password (`sign_in_methods` includes `password`).
+
+- **Email** — `POST /auth/password-reset/request {email}` → always `202`, empty body, whatever the address. The lookup, token and send run in a background task after the response (`send_email_reset_detached`), so the answer and its timing say nothing about the address. A person who signs in only with Google/Facebook is emailed how they sign in instead of a link. `404` when no email sender is available (`GET /auth/config` → `password_reset_email: false`); `403` when password auth is off. Link lifetime **1 hour**.
+- **Member link** — `POST /api/account/members/{user_id}/password-reset-link` → `201 {url, expires_at}`: another member of the same household, never yourself (`400`), never outside the household (`404`), `409` for a provider-only member. Shown once; HowdyBox doesn't send it. Lifetime **24 hours** (it is handed over in person or by message, so it gets a day).
+- **Extension seam** — `PasswordResetService.issue_link(account_id, user_id, *, source=EXTENSION, issued_by_user_id=None, ttl=24h)` makes the same link for an extension acting for a household (e.g. an operator console). Flushes only; the caller commits. Take `account_id` from your own authorised context.
+- **Use** — the public page `/reset-password#token=…` (token in the fragment, so it never reaches a server log or a Referer) calls `POST /auth/password-reset/check {token}` → `{email}` (for the password manager's username field), then `POST /auth/password-reset/complete {token, password}` (registration's password rules) → session via `session_response`. Invalid, used and expired links get one generic `400`.
+- **Tokens** — `secrets.token_urlsafe(32)`; only the SHA-256 hash is stored (`password_reset_token`). Consumed atomically (`UPDATE … WHERE used_at IS NULL AND expires_at > now RETURNING`). Using one ends every other outstanding token for the person and revokes all their refresh tokens; access tokens already issued live out their 60 minutes (CD-009, CD-023). Leaving or being removed from a household ends the links made for and by that person. Used/expired rows are deleted whenever a new link is made.
+- **Email sender** — `app.email`: an extension's `register_email_sender(sender)` wins; else SMTP (`app.clients.smtp`) when `SMTP_HOST` and `SMTP_FROM` are set; else none. Off by default. A sender never logs the recipient, content or credentials and raises `EmailDeliveryError`.
+
 ## Security Controls
 
 ### Rate Limiting
 - `/auth/login`: 5 requests/minute per IP (slowapi, in-memory)
 - `/auth/register`: 5 requests/minute per IP
 - `/auth/token`: 10 requests/minute per IP
+- `/auth/password-reset/request`: 5/minute and 20/hour per IP, plus 3 emails/hour per address (`password_reset_email_limit`, silent: the answer doesn't change)
+- `/auth/password-reset/check`: 10/minute; `/auth/password-reset/complete`: 5/minute per IP
+- `/api/account/members/{id}/password-reset-link`: 10/minute per IP
+
+A `422` on any `/auth/` path omits each error's `input`, so a rejected password, token or address is never echoed back.
 
 ### Auth Code Exchange (TOCTOU-safe)
 Auth codes are consumed atomically via `UPDATE ... WHERE used = false AND expires_at > now RETURNING *`. No separate read-then-write.
@@ -103,7 +118,12 @@ All email comparisons use `email.strip().lower()` applied at the repository laye
 | `app/auth_session.py` | `session_response` — the session body + cookies every session-issuing route returns |
 | `app/dependencies.py` | `get_current_user_id` dependency |
 | `app/oauth.py` | authlib OAuth client setup |
-| `app/rate_limit.py` | slowapi limiter instance |
+| `app/rate_limit.py` | slowapi limiter instance; `KeyedRateLimit` for body values (per-address reset limit) |
+| `app/email.py` | Email-sender seam (`register_email_sender`, `active_email_sender`) |
+| `app/clients/smtp.py` | SMTP sender built from `SMTP_*` settings |
+| `app/models/password_reset.py` | `PasswordResetToken`, TTLs, reset request/response models |
+| `app/repositories/password_reset.py` | Token storage (hash only), atomic consume, invalidation |
+| `app/services/password_reset.py` | Email reset, member links, extension seam, completing a reset |
 | `app/models/user.py` | `User`, `AuthCode`, `RefreshToken`, `OAuthAccount` models |
 | `app/repositories/user.py` | DB operations, email normalization, atomic auth code consumption |
 | `app/services/auth.py` | Business logic orchestration |
