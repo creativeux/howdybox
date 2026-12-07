@@ -297,8 +297,11 @@ time-condition id, a mailbox, or any future equivalent.
   deny-by-default: unlisted = off.
 - Frontend: components read `useEditionContext()` (never `useEdition` or
   `useQuery`); `EditionProvider` is mounted above the router. If the endpoint
-  fails, the self-host defaults apply (`SELF_HOSTED_EDITION`), so a self-host
-  UI never depends on it.
+  fails, the provider's `fallback` applies and the request is retried. The
+  default fallback is `SELF_HOSTED_EDITION`, so a self-host UI never depends
+  on the endpoint; a shell for another kind of deployment passes its own
+  fallback (e.g. shared tenancy), so a failed request never shows its
+  households dedicated-only surfaces.
 - UI that only makes sense with a dedicated provider account (the
   whole-account snapshot, provider-portal instructions) is gated on
   `isDedicatedTenancy` — the typed `provider_tenancy`, never the strategy
