@@ -946,7 +946,13 @@ class TestWeekdayWeekendTCChaining:
         # voicemail; the chain above is what contacts' filters enter.
         final_routing = service._client.set_did_routing.await_args.kwargs["routing"]
         assert final_routing == "vm:101"
-        assert last_wd_id
+        assert last_wd_id and last_wd_id != last_we_id
+
+        # Once anyone may call, the number enters the weekday condition (the
+        # head of the chain), never the weekend one.
+        await service.set_allow_all_callers("5551234567", True)
+        final_routing = service._client.set_did_routing.await_args.kwargs["routing"]
+        assert final_routing == f"tc:{last_wd_id}"
         # The re-created weekday TC is deleted immediately before being re-set
         # (del-before-set — VoIP.ms has no update, only create/delete).
         assert order[-2:] == ["del", "set"]
@@ -1379,3 +1385,169 @@ class TestSetTimezone:
         service = _make_service(session)
         zones = service.get_supported_timezones()
         assert any(z.id == "America/Denver" for z in zones)
+
+
+class TestHoursSurviveOffAndOn:
+    """Turning controls off deletes the time conditions; everything that led
+    to them has to be re-pointed, and rebuilt when controls come back."""
+
+    DID = "5551234567"
+
+    async def _household(self, service, *, allow_all: bool):
+        from app.models.parental_controls import ScheduleInput
+
+        client = service._client
+        client.get_dids_info = AsyncMock(return_value=_mock_dids_info())
+        client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
+        client.set_did_routing = AsyncMock()
+        client.set_sub_account = AsyncMock()
+        client.del_time_condition = AsyncMock()
+        client.del_caller_id_filtering = AsyncMock()
+        counter = {"tc": 0, "f": 0}
+
+        async def _set_tc(*args, **kwargs):
+            counter["tc"] += 1
+            return VoipMsSetTimeConditionResponse(
+                status="success", timecondition=f"{900 + counter['tc']}"
+            )
+
+        async def _set_filter(*args, **kwargs):
+            counter["f"] += 1
+            return VoipMsSetFilteringResponse(
+                status="success", filtering=f"{500 + counter['f']}"
+            )
+
+        client.set_time_condition = AsyncMock(side_effect=_set_tc)
+        client.set_caller_id_filtering = AsyncMock(side_effect=_set_filter)
+
+        await service.enable_controls(self.DID, voicemail_id="101")
+        if allow_all:
+            await service.set_allow_all_callers(self.DID, True)
+        await service.add_contact(self.DID, "5559876543", "Grandma")
+        await service.add_contact(self.DID, "5559870000", "Mum", emergency=True)
+        await service.set_schedules(
+            self.DID,
+            [
+                ScheduleInput(
+                    schedule_type="weekday", active_start="08:00", active_end="20:00"
+                )
+            ],
+        )
+
+    @staticmethod
+    def _number(service) -> str:
+        return service._client.set_did_routing.await_args.kwargs["routing"]
+
+    @staticmethod
+    def _filters(service) -> dict[str, str]:
+        """Latest routing pushed for each caller's filter."""
+        latest: dict[str, str] = {}
+        for call in service._client.set_caller_id_filtering.await_args_list:
+            latest[call.kwargs["callerid"]] = call.kwargs["routing"]
+        return latest
+
+    def _entry(self, service) -> str:
+        return f"tc:{service._repo.get_schedules(self.DID)[0].provider_ref}"
+
+    @pytest.mark.asyncio
+    async def test_listed_and_emergency_callers_with_the_list_and_hours(self, session):
+        service = _make_service(session)
+        await self._household(service, allow_all=False)
+
+        assert self._number(service) == "vm:101"
+        filters = self._filters(service)
+        assert filters["5559876543"] == self._entry(service)
+        assert filters["5559870000"].startswith("account:")
+
+    @pytest.mark.asyncio
+    async def test_turning_off_points_contacts_at_the_phone(self, session):
+        service = _make_service(session)
+        await self._household(service, allow_all=False)
+
+        await service.disable_controls(self.DID)
+
+        assert self._number(service).startswith("account:")
+        assert all(r.startswith("account:") for r in self._filters(service).values())
+
+    @pytest.mark.asyncio
+    async def test_turning_back_on_rebuilds_the_hours(self, session):
+        service = _make_service(session)
+        await self._household(service, allow_all=False)
+        before = self._entry(service)
+        await service.disable_controls(self.DID)
+
+        await service.enable_controls(self.DID)
+
+        after = self._entry(service)
+        assert after != before  # a new time condition, not the deleted one
+        assert self._number(service) == "vm:101"
+        filters = self._filters(service)
+        assert filters["5559876543"] == after
+        assert filters["5559870000"].startswith("account:")
+
+    @pytest.mark.asyncio
+    async def test_turning_back_on_keeps_hours_when_anyone_may_call(self, session):
+        service = _make_service(session)
+        await self._household(service, allow_all=True)
+        await service.disable_controls(self.DID)
+
+        await service.enable_controls(self.DID)
+
+        # Not straight to the phone, which would ignore the hours.
+        assert self._number(service) == self._entry(service)
+
+    @pytest.mark.asyncio
+    async def test_removing_hours_points_listed_callers_at_the_phone(self, session):
+        service = _make_service(session)
+        await self._household(service, allow_all=False)
+        order: list[str] = []
+        client = service._client
+        refilter = client.set_caller_id_filtering.side_effect
+
+        async def _filter(*args, **kwargs):
+            order.append("filter")
+            return await refilter(*args, **kwargs)
+
+        async def _del_tc(*args, **kwargs):
+            order.append("delete hours")
+
+        client.set_caller_id_filtering = AsyncMock(side_effect=_filter)
+        client.del_time_condition = AsyncMock(side_effect=_del_tc)
+
+        await service.remove_schedules(self.DID)
+
+        assert self._number(service) == "vm:101"
+        assert all(r.startswith("account:") for r in self._filters(service).values())
+        # Nothing is left pointing at the hours when they are deleted.
+        assert order.index("delete hours") > max(
+            i for i, step in enumerate(order) if step == "filter"
+        )
+
+    @pytest.mark.asyncio
+    async def test_switching_to_anyone_never_skips_hours_it_cannot_find(self, session):
+        """Hours on record but their time condition unknown: rebuild, never
+        fall back to ringing the phone at any hour."""
+        service = _make_service(session)
+        await self._household(service, allow_all=False)
+        for schedule in service._repo.get_schedules(self.DID):
+            schedule.provider_ref = ""
+        session.commit()
+
+        await service.set_allow_all_callers(self.DID, True)
+
+        assert self._number(service) == self._entry(service)
+        assert self._number(service) != "tc:"
+
+    @pytest.mark.asyncio
+    async def test_a_failed_switch_with_hours_changes_nothing_here(self, session):
+        service = _make_service(session)
+        await self._household(service, allow_all=False)
+        service._client.set_did_routing = AsyncMock(
+            side_effect=VoipMsError(status="api_error")
+        )
+
+        with pytest.raises(ProviderLookupError):
+            await service.set_allow_all_callers(self.DID, True)
+
+        session.expire_all()
+        assert service._repo.get_controls(self.DID).allow_all_callers is False

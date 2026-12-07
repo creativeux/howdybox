@@ -335,57 +335,45 @@ def _check_routing_config_drift(
     allow_all = pc_context.get("allow_all_callers", False)
     schedules = pc_context.get("schedules", [])
 
-    if schedules:
-        # Expect TC routing — find the weekday TC or the only TC
-        weekday = [s for s in schedules if s.get("schedule_type") == "weekday"]
-        if weekday:
-            expected_tc_id = weekday[0].get("provider_ref", "")
-        else:
-            expected_tc_id = schedules[0].get("provider_ref", "")
-        if expected_tc_id and actual_routing != f"tc:{expected_tc_id}":
-            return AnomalyFlag(
-                id="routing_config_drift",
-                section="Parental Controls",
-                severity=AnomalySeverity.WARNING,
-                title="Routing Configuration Drift",
-                detail=(
-                    f"DID routing is '{actual_routing}' but parental controls "
-                    f"expects 'tc:{expected_tc_id}'. Configuration may have been "
-                    f"modified outside HowdyBox."
-                ),
-                actionable=True,
-            )
-    elif allow_all:
-        expected = f"account:{sub_id}"
-        if actual_routing != expected:
-            return AnomalyFlag(
-                id="routing_config_drift",
-                section="Parental Controls",
-                severity=AnomalySeverity.WARNING,
-                title="Routing Configuration Drift",
-                detail=(
-                    f"DID routing is '{actual_routing}' but parental controls "
-                    f"expects '{expected}'. Configuration may have been "
-                    f"modified outside HowdyBox."
-                ),
-                actionable=True,
-            )
-    else:
+    # The number's own routing is what a caller meets when no contact's filter
+    # matches. With the list enforced that is voicemail, with or without
+    # ringing hours; only when anyone may call does it lead to the hours (the
+    # weekday time condition, or the only one) or straight to the phone.
+    if not allow_all:
         expected = f"vm:{vm_id}"
-        if actual_routing != expected:
-            return AnomalyFlag(
-                id="routing_config_drift",
-                section="Parental Controls",
-                severity=AnomalySeverity.WARNING,
-                title="Routing Configuration Drift",
-                detail=(
-                    f"DID routing is '{actual_routing}' but parental controls "
-                    f"expects '{expected}'. Configuration may have been "
-                    f"modified outside HowdyBox."
-                ),
-                actionable=True,
-            )
-    return None
+    elif schedules:
+        weekday = [s for s in schedules if s.get("schedule_type") == "weekday"]
+        entry = weekday[0] if weekday else schedules[0]
+        expected_tc_id = entry.get("provider_ref", "")
+        if not expected_tc_id:
+            return None
+        expected = f"tc:{expected_tc_id}"
+    else:
+        expected = f"account:{sub_id}"
+
+    if actual_routing == expected:
+        return None
+    detail = (
+        f"DID routing is '{actual_routing}' but parental controls "
+        f"expects '{expected}'. Configuration may have been "
+        f"modified outside HowdyBox."
+    )
+    if not allow_all and schedules and actual_routing.startswith("tc:"):
+        # How this app routed such a number before it enforced the list
+        # during ringing hours. Re-pushing the configuration corrects it.
+        detail = (
+            "Only listed callers should ring this phone, but its number still "
+            "leads to the ringing hours, so anyone can ring it during those "
+            "hours. Re-apply the configuration to correct it."
+        )
+    return AnomalyFlag(
+        id="routing_config_drift",
+        section="Parental Controls",
+        severity=AnomalySeverity.WARNING,
+        title="Routing Configuration Drift",
+        detail=detail,
+        actionable=True,
+    )
 
 
 def _check_missing_filtering_rules(

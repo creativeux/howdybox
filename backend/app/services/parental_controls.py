@@ -244,9 +244,20 @@ class ParentalControlsService:
                 self._repo.update_enabled(did, enabled=True)
 
             # Push routing to VoIP.ms
-            allow_all = existing.allow_all_callers if existing else False
-            routing = _no_schedule_routing(allow_all, account_username, resolved_vm_id)
-            await self._provider.apply_did_routing(did, routing)
+            if existing is None:
+                routing = _no_schedule_routing(False, account_username, resolved_vm_id)
+                await self._provider.apply_did_routing(did, routing)
+            else:
+                # Turning controls back on. Disabling deleted the time
+                # conditions at the provider and left every contact's filter
+                # pointing wherever it was, so rebuild the lot: the hours,
+                # the number's own routing and each filter. Without this the
+                # hours are not enforced and listed callers can be routed to
+                # a time condition that no longer exists.
+                controls = self._repo.get_controls(did)
+                if controls is None:  # just updated above; cannot happen
+                    raise NotConfiguredError(did)
+                await self._update_did_routing_for_schedules(did, controls)
 
             # Lock international — pass through existing config
             # (setSubAccount is a full replace, not partial update)
@@ -292,14 +303,23 @@ class ParentalControlsService:
                 did, f"account:{controls.sub_account_id}"
             )
 
-            # Delete time conditions from VoIP.ms
+            self._repo.update_enabled(did, enabled=False)
+
+            # Contacts' filters lead to the time conditions; point them at
+            # the phone before those are deleted, so a listed caller is never
+            # routed to one that is gone.
             schedules = self._repo.get_schedules(did)
+            if any(schedule.provider_ref for schedule in schedules):
+                disabled = self._repo.get_controls(did)
+                if disabled is None:  # read at the top; cannot happen
+                    raise NotConfiguredError(did)
+                await self._refresh_contact_filters(did, disabled)
+
+            # Delete time conditions from VoIP.ms
             for schedule in schedules:
                 if schedule.provider_ref:
                     await self._provider.delete_time_condition(schedule.provider_ref)
 
-            # Update DB after successful pushes
-            self._repo.update_enabled(did, enabled=False)
             self._session.commit()
         except Exception:
             self._session.rollback()
@@ -607,12 +627,17 @@ class ParentalControlsService:
             raise NotConfiguredError(did)
 
         try:
-            schedules = self._repo.get_schedules(did)
-            for schedule in schedules:
-                if schedule.provider_ref:
-                    await self._provider.delete_time_condition(schedule.provider_ref)
+            stale_refs = [
+                schedule.provider_ref
+                for schedule in self._repo.get_schedules(did)
+                if schedule.provider_ref
+            ]
+            self._repo.remove_schedules(did)
 
-            # Revert DID routing (respects allow_all_callers)
+            # Point the number and every contact's filter away from the time
+            # conditions before deleting them, so no caller is ever routed
+            # to one that is gone. (When controls are off the number and the
+            # filters already lead to the phone.)
             if controls.enabled:
                 routing = _no_schedule_routing(
                     controls.allow_all_callers,
@@ -620,8 +645,11 @@ class ParentalControlsService:
                     controls.voicemail_id,
                 )
                 await self._provider.apply_did_routing(did, routing)
+                await self._refresh_contact_filters(did, controls)
 
-            self._repo.remove_schedules(did)
+            for ref in stale_refs:
+                await self._provider.delete_time_condition(ref)
+
             self._session.commit()
         except Exception:
             self._session.rollback()
@@ -705,13 +733,22 @@ class ParentalControlsService:
             # follows this setting with or without ringing hours. The hours
             # themselves (and each contact's filter) are untouched.
             if controls.enabled:
-                open_routing = (
-                    self._entry_tc_routing(did) or f"account:{controls.sub_account_id}"
-                )
-                routing = _number_routing(
-                    allow_all, open_routing, controls.voicemail_id
-                )
-                await self._provider.apply_did_routing(did, routing)
+                entry = self._entry_tc_routing(did)
+                if entry is None and self._repo.get_schedules(did):
+                    # Hours are set but their time condition is not known
+                    # (an earlier push did not finish). Never fall back to
+                    # the phone itself, which would ignore the hours:
+                    # rebuild them, which routes the number as well.
+                    current = self._repo.get_controls(did)
+                    if current is None:  # read at the top; cannot happen
+                        raise NotConfiguredError(did)
+                    await self._update_did_routing_for_schedules(did, current)
+                else:
+                    open_routing = entry or f"account:{controls.sub_account_id}"
+                    routing = _number_routing(
+                        allow_all, open_routing, controls.voicemail_id
+                    )
+                    await self._provider.apply_did_routing(did, routing)
 
             self._session.commit()
         except Exception:
