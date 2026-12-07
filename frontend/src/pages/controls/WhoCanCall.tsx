@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Avatar } from "../../components/ui/Avatar";
 import { Button } from "../../components/ui/Button";
 import { Card, SectionLabel } from "../../components/ui/Card";
@@ -107,7 +108,15 @@ export function WhoCanCall({
   const panelId = useId();
 
   const [openId, setOpenId] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
+  // Arriving from a call ("Add to who can call") opens the form with that
+  // caller's number filled in. Digits only: it comes from the address bar.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const numberToAdd = (searchParams.get("add") ?? "").replace(/\D/g, "");
+  const [adding, setAdding] = useState(numberToAdd !== "");
+  const doneAdding = () => {
+    setAdding(false);
+    if (searchParams.has("add")) setSearchParams({}, { replace: true });
+  };
   const [removing, setRemoving] = useState<ContactResponse | null>(null);
   const [note, setNote] = useState<{ failed: boolean; text: string } | null>(
     null,
@@ -223,9 +232,10 @@ export function WhoCanCall({
       {adding ? (
         <ContactForm
           did={did}
-          onCancel={() => setAdding(false)}
+          initialPhone={numberToAdd}
+          onCancel={doneAdding}
           onAdded={(name) => {
-            setAdding(false);
+            doneAdding();
             setNote({ failed: false, text: `${name} was added.` });
           }}
         />

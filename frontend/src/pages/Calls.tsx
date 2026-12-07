@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { CallRow } from "../components/CallRow";
 import { SetupPrompt } from "../components/SetupPrompt";
 import { Page } from "../components/shell/AppShell";
@@ -20,7 +21,7 @@ import { callTime, dayKey, groupCallsByDay } from "../utils/calls";
 const PAGE_SIZE = 25;
 
 type Range = "7" | "30" | "custom";
-type Show = "all" | "missed";
+type Show = "all" | "missed" | "not_on_list";
 
 const RANGES: { value: Range; label: string }[] = [
   { value: "7", label: "Last 7 days" },
@@ -31,6 +32,7 @@ const RANGES: { value: Range; label: string }[] = [
 const SHOW = [
   { value: "all", label: "All" },
   { value: "missed", label: "Missed" },
+  { value: "not_on_list", label: "Not on the list" },
 ] as const;
 
 /** The browser's own timezone, for a phone that has none set. */
@@ -84,6 +86,7 @@ export function Calls() {
       dateFrom: shiftDay(dateFrom, -1),
       dateTo: shiftDay(dateTo, 1),
       disposition: show === "missed" ? "missed" : undefined,
+      reason: show === "not_on_list" ? "not_on_list" : undefined,
       did: selectedDid,
     },
     !controls.isLoading,
@@ -217,6 +220,18 @@ export function Calls() {
                     key={call.id}
                     call={call}
                     when={callTime(call.date, timezone)}
+                    action={
+                      // Someone the phone turned away, who isn't a contact
+                      // yet: one tap to let them through next time.
+                      call.reason === "not_on_list" && !call.contact_name ? (
+                        <Link
+                          className="fa-textlink"
+                          to={`/controls?add=${encodeURIComponent(call.phone_number)}`}
+                        >
+                          Add to who can call
+                        </Link>
+                      ) : undefined
+                    }
                   />
                 ))}
               </List>

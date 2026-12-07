@@ -25,6 +25,7 @@ from app.models.wizard import (
     AvailableNumber,
     DIDNotAvailableError,
     DIDOrderResult,
+    E911Address,
     E911AddressType,
     E911NotActivatableError,
     InvalidCredentialsError,
@@ -71,6 +72,8 @@ from app.utils.phone import format_phone_number
 
 # getDIDsInfo statuses meaning "no such DID on this account" (a definite
 # absence, as opposed to a failed read).
+# e911Info's status for a number that has no 911 service (observed 2026-12-06).
+_E911_NOT_ENABLED = "e911_disable"
 _DID_ABSENT_STATUSES = frozenset({"no_did", "invalid_did"})
 # getSubAccounts status meaning "no sub-accounts on this account".
 # getSubAccounts answers an empty listing with an error status: ``no_account``
@@ -194,6 +197,31 @@ class VoipMsWizardProviderRepository(WizardProviderRepository):
         except Exception as exc:
             _translate(exc)
         return self._to_registration_status(raw)
+
+    async def fetch_e911_address(self, did: str) -> E911Address | None:
+        try:
+            raw = await self._client.e911_info(did)
+        except VoipMsError as exc:
+            # The provider's answer for a number with no 911 service.
+            if exc.status == _E911_NOT_ENABLED:
+                return None
+            _translate(exc)
+        except Exception as exc:
+            _translate(exc)
+        if not raw.info:
+            return None
+        info = raw.info[0]
+        return E911Address(
+            full_name=info.full_name,
+            street_number=info.street_number,
+            street_name=info.street_name,
+            address_number=info.address_number,
+            address_type=info.address_type,
+            city=info.city,
+            state=info.state,
+            zip_code=info.zip_code,
+            country=info.country,
+        )
 
     async def list_e911_address_types(self) -> list[E911AddressType]:
         try:
@@ -376,6 +404,12 @@ class VoipMsWizardProviderRepository(WizardProviderRepository):
     async def provision_e911(self, *, did: str, **addr: str) -> None:
         try:
             await self._client.e911_provision(did=did, **addr)
+        except Exception as exc:
+            _translate(exc)
+
+    async def update_e911(self, *, did: str, **addr: str) -> None:
+        try:
+            await self._client.e911_update(did=did, **addr)
         except Exception as exc:
             _translate(exc)
 

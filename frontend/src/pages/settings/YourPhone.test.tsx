@@ -40,7 +40,35 @@ vi.mock("../../hooks/useParentalControls", () => ({
   }),
 }));
 const rename = vi.fn();
+const e911 = vi.hoisted(() => ({
+  data: undefined as
+    | { configured: boolean; address: Record<string, string> | null }
+    | undefined,
+  isLoading: false,
+  refetch: vi.fn(),
+}));
+vi.mock("../../hooks/useAuth", async () => {
+  const { testAuth } = await import("../../test/auth");
+  return { useAuth: () => testAuth() };
+});
+const saveAddress = vi.hoisted(() => ({
+  mutate: vi.fn(),
+  isPending: false,
+  isError: false,
+  error: null as Error | null,
+}));
 vi.mock("../../hooks/usePhoneSettings", () => ({
+  useE911Address: () => e911,
+  useE911AddressTypes: () => ({
+    data: {
+      address_types: [
+        { code: "1", label: "House" },
+        { code: "2", label: "Apartment" },
+      ],
+    },
+    isLoading: false,
+  }),
+  useSaveE911Address: () => saveAddress,
   useRenamePhone: (did: string) => ({
     rename: (name: string, options?: { onSuccess?: () => void }) =>
       rename(did, name, options),
@@ -58,6 +86,18 @@ vi.mock("../../hooks/useAllowedContacts", () => ({
   }),
 }));
 
+const ADDRESS = {
+  full_name: "Sam Rivera",
+  street_number: "100",
+  street_name: "Example St",
+  address_number: "2B",
+  address_type: "Apartment",
+  city: "Denver",
+  state: "CO",
+  zip_code: "80202",
+  country: "US",
+};
+
 function renderPhone() {
   render(
     <MemoryRouter>
@@ -70,6 +110,12 @@ describe("YourPhone", () => {
   beforeEach(() => {
     setTimezone.mockReset();
     rename.mockReset();
+    e911.refetch.mockReset();
+    saveAddress.mutate.mockReset();
+    saveAddress.isError = false;
+    saveAddress.error = null;
+    e911.isLoading = false;
+    e911.data = { configured: true, address: ADDRESS };
     state.renameError = false;
     state.dids = [{ did: "3035550142", description: "Kitchen rotary" }];
     state.phonesLoading = false;
@@ -204,24 +250,125 @@ describe("YourPhone", () => {
   });
 
   describe("911 address", () => {
-    it("says an address is on file", () => {
-      state.dids = [{ ...state.dids[0], e911_configured: true }];
+    it("shows the address on file", () => {
       renderPhone();
-      expect(screen.getByText("An address is on file")).toBeInTheDocument();
-      expect(screen.getByText("Set up")).toBeInTheDocument();
+      expect(
+        screen.getByText("100 Example St, Apartment 2B"),
+      ).toBeInTheDocument();
+      expect(screen.getByText("Denver, CO 80202")).toBeInTheDocument();
+      expect(screen.getByText("On file")).toBeInTheDocument();
     });
 
-    it("says when there is none and what that means", () => {
-      state.dids = [{ ...state.dids[0], e911_configured: false }];
+    it("shows an address with no unit plainly", () => {
+      e911.data = {
+        configured: true,
+        address: { ...ADDRESS, address_number: "", address_type: "House" },
+      };
       renderPhone();
-      expect(screen.getByText("No address on file")).toBeInTheDocument();
+      expect(screen.getByText("100 Example St")).toBeInTheDocument();
+    });
+
+    it("warns when there is none and says what that means", () => {
+      e911.data = { configured: false, address: null };
+      renderPhone();
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "No 911 address is on file.",
+      );
       expect(screen.getByText(/may not connect/)).toBeInTheDocument();
     });
 
-    it("says nothing when it is not known", () => {
-      state.dids = [{ ...state.dids[0], e911_configured: null }];
+    it("does not call a failed check a missing address", async () => {
+      e911.data = undefined;
       renderPhone();
-      expect(screen.queryByText("911 address")).not.toBeInTheDocument();
+      expect(
+        screen.getByText("We couldn't check the 911 address just now."),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText("No 911 address is on file."),
+      ).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(e911.refetch).toHaveBeenCalledOnce();
+    });
+
+    it("opens the address on file for changing, unit and type included", async () => {
+      renderPhone();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Change address" }),
+      );
+      expect(screen.getByLabelText("Street name")).toHaveValue("Example St");
+      expect(screen.getByLabelText("Apartment, suite or unit")).toHaveValue(
+        "2B",
+      );
+      expect(screen.getByLabelText("Address type")).toHaveValue("2");
+      expect(screen.getByLabelText("First name")).toHaveValue("Sam");
+      expect(screen.getByLabelText("Last name")).toHaveValue("Rivera");
+      // Changing an address is not a new charge.
+      expect(screen.queryByText(/\$1\.50/)).not.toBeInTheDocument();
+    });
+
+    it("saves a changed address and keeps the unit", async () => {
+      renderPhone();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Change address" }),
+      );
+      const street = screen.getByLabelText("Street number");
+      await userEvent.clear(street);
+      await userEvent.type(street, "200");
+      await userEvent.click(
+        screen.getByRole("button", { name: "Save address" }),
+      );
+      expect(saveAddress.mutate).toHaveBeenCalledOnce();
+      expect(saveAddress.mutate.mock.calls[0][0]).toMatchObject({
+        full_name: "Sam Rivera",
+        street_number: "200",
+        street_name: "Example St",
+        address_number: "2B",
+        address_type: "2",
+        zip_code: "80202",
+      });
+    });
+
+    it("offers to add an address when there is none, and states the cost", async () => {
+      e911.data = { configured: false, address: null };
+      renderPhone();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Add an address" }),
+      );
+      expect(screen.getByText(/\$1\.50 to set up/)).toBeInTheDocument();
+      expect(screen.getByLabelText("Street name")).toHaveValue("");
+    });
+
+    it("says the old address stands when a change is refused", async () => {
+      saveAddress.isError = true;
+      saveAddress.error = new Error(
+        "That address wasn't accepted as a 911 location. Check it and try again.",
+      );
+      renderPhone();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Change address" }),
+      );
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        /wasn't accepted as a 911 location.*already on file is unchanged/,
+      );
+    });
+
+    it("leaves without saving on Cancel", async () => {
+      renderPhone();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Change address" }),
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(saveAddress.mutate).not.toHaveBeenCalled();
+      expect(screen.getByText("On file")).toBeInTheDocument();
+    });
+
+    it("says it is checking while the address loads", () => {
+      e911.data = undefined;
+      e911.isLoading = true;
+      renderPhone();
+      expect(
+        screen.getByText("Checking the address on file…"),
+      ).toBeInTheDocument();
     });
   });
 });

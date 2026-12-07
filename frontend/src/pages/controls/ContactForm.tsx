@@ -9,17 +9,20 @@ import { useAddContact } from "../../hooks/useAllowedContacts";
 /** Adds one person to the list of who can call. */
 export function ContactForm({
   did,
+  initialPhone = "",
   onAdded,
   onCancel,
 }: {
   did: string;
+  /** A number to start with, e.g. a caller picked from the call list. */
+  initialPhone?: string;
   /** Called with the person's name once they are saved. */
   onAdded: (name: string) => void;
   onCancel: () => void;
 }) {
   const { addContact, isPending } = useAddContact(did);
   const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
+  const [phone, setPhone] = useState(initialPhone);
   const [emergency, setEmergency] = useState(false);
   const [checked, setChecked] = useState(false);
   const [failedFor, setFailedFor] = useState<string | null>(null);

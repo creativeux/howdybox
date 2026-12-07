@@ -28,6 +28,9 @@ export function callOutcome(call: CallRecord): string {
     if (call.reason === "phone_unreachable") {
       return `Incoming · phone wasn't connected${where}`;
     }
+    if (call.reason === "not_on_list") {
+      return `Incoming · not on the list${where}`;
+    }
     if (call.reason === "after_hours") {
       return `Incoming · after hours${where}`;
     }

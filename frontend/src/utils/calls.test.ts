@@ -93,6 +93,12 @@ describe("callOutcome with a reason", () => {
     expect(missed({ reason: "after_hours" })).toBe("Incoming · after hours");
   });
 
+  it("says the caller is not on the list", () => {
+    expect(missed({ reason: "not_on_list", sent_to_voicemail: true })).toBe(
+      "Incoming · not on the list, sent to voicemail",
+    );
+  });
+
   it("says voicemail took it when that is all that is known", () => {
     expect(missed({ sent_to_voicemail: true })).toBe(
       "Incoming · sent to voicemail",

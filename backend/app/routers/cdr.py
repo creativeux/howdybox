@@ -9,7 +9,7 @@ from sqlmodel import Session
 
 from app.db import get_session
 from app.dependencies import get_current_account_id, get_provider
-from app.models.cdr import CallDisposition, CallLogResponse
+from app.models.cdr import CallDisposition, CallLogResponse, CallReason
 from app.providers.base import ProviderAccessUnavailableError
 from app.repositories.protocols import CallLookupError
 from app.services.cdr import CDRService
@@ -43,6 +43,7 @@ async def get_calls(
     date_from: str | None = None,
     date_to: str | None = None,
     disposition: CallDisposition | None = None,
+    reason: CallReason | None = None,
     did: str | None = None,
     timezone: str | None = None,
     session: Session = Depends(get_session),
@@ -76,6 +77,7 @@ async def get_calls(
             date_from=date_from,
             date_to=date_to,
             disposition_filter=disposition,
+            reason_filter=reason,
             did=did,
             contact_names=contact_names,
             timezone=timezone,

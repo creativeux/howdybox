@@ -3,7 +3,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from app.models.cdr import CallDirection, CallDisposition, CallRecord
+from app.models.cdr import CallDirection, CallDisposition, CallReason, CallRecord
 from app.repositories.protocols import CdrRepository
 from app.services.cdr import CDRService, compute_stats
 
@@ -68,6 +68,29 @@ class TestGetCallLog:
             date_from="d", date_to="d", did="3035550101"
         )
         assert repo.fetch_kwargs["did"] == "3035550101"
+
+    @pytest.mark.asyncio
+    async def test_reason_filter_keeps_only_calls_with_that_reason(self):
+        repo = FakeCdrRepository(
+            [
+                _call(id="a", disposition=CallDisposition.ANSWERED),
+                _call(
+                    id="n",
+                    disposition=CallDisposition.MISSED,
+                    reason=CallReason.NOT_ON_LIST,
+                ),
+                _call(
+                    id="h",
+                    disposition=CallDisposition.MISSED,
+                    reason=CallReason.AFTER_HOURS,
+                ),
+            ]
+        )
+        resp = await CDRService(repo).get_call_log(
+            date_from="d", date_to="d", reason_filter=CallReason.NOT_ON_LIST
+        )
+        assert [c.id for c in resp.calls] == ["n"]
+        assert resp.stats.total_calls == 3
 
     @pytest.mark.asyncio
     async def test_disposition_filter_applies_to_calls_not_stats(self):

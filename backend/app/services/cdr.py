@@ -16,6 +16,7 @@ from app.models.cdr import (
     CallDirection,
     CallDisposition,
     CallLogResponse,
+    CallReason,
     CallRecord,
     CallStats,
     TopCaller,
@@ -101,6 +102,7 @@ class CDRService:
         date_to: str | None = None,
         disposition_filter: CallDisposition | None = None,
         did: str | None = None,
+        reason_filter: CallReason | None = None,
         contact_names: Mapping[str, str] | None = None,
         timezone: str | None = None,
     ) -> CallLogResponse:
@@ -152,5 +154,7 @@ class CDRService:
             filtered = [c for c in calls if c.disposition == disposition_filter]
         else:
             filtered = calls
+        if reason_filter is not None:
+            filtered = [c for c in filtered if c.reason == reason_filter]
 
         return CallLogResponse(calls=filtered, total=len(filtered), stats=stats)

@@ -1,6 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiFetch } from "../api/client";
-import type { ATAConfigResponse } from "../api/generated/models";
+import type {
+  ATAConfigResponse,
+  E911AddressTypesResponse,
+  E911StatusResponse,
+} from "../api/generated/models";
+import type { E911AddressInput } from "../components/E911AddressForm";
 
 /** Give a phone a name of the household's own. Blank clears it. */
 export function useRenamePhone(did: string) {
@@ -49,4 +54,44 @@ export function useAdapterSettings(did: string | undefined, enabled: boolean) {
     /** Drop the password from memory. A paused query would keep it. */
     forget: () => queryClient.removeQueries({ queryKey }),
   };
+}
+
+/**
+ * The phone's 911 address, read from the carrier. Not kept after the screen
+ * closes: it is a home address.
+ */
+export function useE911Address(did: string | undefined) {
+  return useQuery({
+    queryKey: ["phones", did, "e911"],
+    queryFn: () => apiFetch<E911StatusResponse>(`/api/v1/phones/${did}/e911`),
+    enabled: !!did,
+    retry: false,
+    gcTime: 0,
+  });
+}
+
+/** The kinds of address the carrier accepts (house, apartment, …). */
+export function useE911AddressTypes(enabled: boolean) {
+  return useQuery({
+    queryKey: ["wizard", "e911-address-types"],
+    queryFn: () =>
+      apiFetch<E911AddressTypesResponse>("/api/v1/wizard/e911-address-types"),
+    enabled,
+  });
+}
+
+/** Set or replace the phone's 911 address. */
+export function useSaveE911Address(did: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (address: E911AddressInput) =>
+      apiFetch<E911StatusResponse>(`/api/v1/phones/${did}/e911`, {
+        method: "PUT",
+        body: JSON.stringify(address),
+      }),
+    onSuccess: (status) => {
+      queryClient.setQueryData(["phones", did, "e911"], status);
+      void queryClient.invalidateQueries({ queryKey: ["account", "dids"] });
+    },
+  });
 }

@@ -191,6 +191,49 @@ describe("Calls", () => {
     expect(screen.getByRole("radio", { name: "Missed" })).toBeChecked();
   });
 
+  it("filters to callers who were not on the list, and offers to add them", async () => {
+    const fetchMock = stubCalls([
+      call("n", {
+        contact_name: null,
+        phone_number: "3035550190",
+        disposition: "missed",
+        duration_seconds: 0,
+        reason: "not_on_list",
+        sent_to_voicemail: true,
+      }),
+    ]);
+    renderApp(<Calls />);
+    await userEvent.click(
+      await screen.findByRole("radio", { name: "Not on the list" }),
+    );
+    await vi.waitFor(() =>
+      expect(
+        callUrls(fetchMock).some((url) => url.includes("reason=not_on_list")),
+      ).toBe(true),
+    );
+    expect(
+      screen.getByText("Incoming · not on the list, sent to voicemail"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Add to who can call" }),
+    ).toHaveAttribute("href", "/controls?add=3035550190");
+  });
+
+  it("does not offer to add someone who is already a contact", async () => {
+    stubCalls([
+      call("n", {
+        contact_name: "Grandma",
+        disposition: "missed",
+        reason: "not_on_list",
+      }),
+    ]);
+    renderApp(<Calls />);
+    await screen.findByText("Grandma");
+    expect(
+      screen.queryByRole("link", { name: "Add to who can call" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("widens to thirty days, or to chosen dates", async () => {
     const fetchMock = stubCalls([call("a")]);
     renderApp(<Calls />);

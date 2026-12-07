@@ -125,6 +125,7 @@ def _map_disposition(raw: str) -> CallDisposition:
 
 
 _TIME_CONDITION_STEP = "Routing to Time condition:"
+_CONTACT_FILTER_STEP = "Caller ID custom filtering applied"
 _OUTSIDE_HOURS = "Time condition did not match"
 # Every time condition this app creates is named ``HB<kind>_<number>``.
 _OUR_TIME_CONDITIONS = "HB"
@@ -158,15 +159,24 @@ def _read_routing(call_logs: str) -> tuple[bool, bool, CallReason | None]:
     # Only the hours this app set count: a time condition someone made at the
     # provider says nothing about the household's ringing hours.
     ours = False
+    timed = False
     last_verdict = ""
     for line in lines:
         if line.startswith(_TIME_CONDITION_STEP):
+            timed = True
             name = line.removeprefix(_TIME_CONDITION_STEP).strip()
             ours = name.startswith(_OUR_TIME_CONDITIONS)
         elif ours and line in ("Time condition matched", _OUTSIDE_HOURS):
             last_verdict = line
     if last_verdict == _OUTSIDE_HOURS:
         return False, to_voicemail, CallReason.AFTER_HOURS
+    # Sent straight to voicemail: no contact's filter matched the caller and
+    # no hours were consulted. That is how this app routes a number when only
+    # listed callers may ring. INFERRED from the routing this app sets up; no
+    # such call had been observed when this was written (2026-12-06).
+    filtered = any(line.startswith(_CONTACT_FILTER_STEP) for line in lines)
+    if to_voicemail and not timed and not filtered:
+        return False, True, CallReason.NOT_ON_LIST
     return False, to_voicemail, None
 
 

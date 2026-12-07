@@ -22,6 +22,7 @@ from app.models.remediation import MaxExpiryOutcome
 from app.models.wizard import (
     AvailableNumber,
     DIDOrderResult,
+    E911Address,
     E911AddressType,
     LocationOption,
     ProvisionedDID,
@@ -307,6 +308,11 @@ class WizardProviderRepository(ABC):
     async def list_e911_address_types(self) -> list[E911AddressType]: ...
 
     @abstractmethod
+    async def fetch_e911_address(self, did: str) -> E911Address | None:
+        """The 911 address on file for ``did``; ``None`` when there is none."""
+        ...
+
+    @abstractmethod
     async def order_did(
         self,
         *,
@@ -350,6 +356,11 @@ class WizardProviderRepository(ABC):
 
     @abstractmethod
     async def provision_e911(self, *, did: str, **addr: str) -> None: ...
+
+    @abstractmethod
+    async def update_e911(self, *, did: str, **addr: str) -> None:
+        """Replace the 911 address of a number that already has one."""
+        ...
 
     @abstractmethod
     async def delete_sub_account(self, sub_account_id: str) -> None: ...

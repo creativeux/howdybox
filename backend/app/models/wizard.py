@@ -162,8 +162,18 @@ class ConfigureE911Request(BaseModel):
     zip_code: str
     email: str
     address_type: str
+    # Apartment, suite or unit number; empty when the address has none.
+    address_number: str = ""
     country: str = "US"
     language: str = "EN"
+
+    def provider_params(self) -> dict[str, str]:
+        """The address as provider parameters. An empty unit is left out
+        rather than sent blank."""
+        params = self.model_dump()
+        if not params["address_number"].strip():
+            del params["address_number"]
+        return params
 
 
 class SkipE911Request(BaseModel):
@@ -298,6 +308,29 @@ class E911AddressTypesResponse(BaseModel):
     address_types: list[E911AddressType]
 
 
+class E911Address(BaseModel):
+    """The 911 address on file for a phone, as the provider holds it. It is
+    read from the provider when asked for and never stored here."""
+
+    full_name: str
+    street_number: str
+    street_name: str
+    # Apartment, suite or unit; empty when the address has none.
+    address_number: str = ""
+    address_type: str = ""
+    city: str
+    state: str
+    zip_code: str
+    country: str = ""
+
+
+class E911StatusResponse(BaseModel):
+    """Whether a phone has a 911 address, and the address when it does."""
+
+    configured: bool
+    address: E911Address | None = None
+
+
 class E911ConfigResponse(BaseModel):
     configured: bool
     did: str
@@ -414,6 +447,10 @@ class DIDOrderResult(BaseModel):
     """
 
     read_back: ProvisionedDID | None = None
+
+
+class E911AddressRejectedError(Exception):
+    """The provider did not accept the address as a 911 location (→ 422)."""
 
 
 class E911ProvisioningError(Exception):

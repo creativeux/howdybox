@@ -939,7 +939,7 @@ class WizardService:
         phone = self._get_phone(ws)
         provider = self._provider_for(account_id)
 
-        addr = address.model_dump()
+        addr = address.provider_params()
 
         # Validate address with VoIP.ms
         await provider.validate_e911(did=phone.did, **addr)

@@ -128,9 +128,9 @@ function load(
   };
 }
 
-function renderControls() {
+function renderControls(at = "/controls") {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[at]}>
       <Controls />
     </MemoryRouter>,
   );
@@ -284,6 +284,17 @@ describe("Controls: who can call", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(refetch).toHaveBeenCalled();
+  });
+
+  it("opens the add form with a caller's number when arriving from a call", () => {
+    renderControls("/controls?add=3035550190");
+    expect(screen.getByLabelText("Phone number")).toHaveValue("3035550190");
+    expect(screen.getByLabelText("Name")).toHaveValue("");
+  });
+
+  it("takes only digits from the address bar", () => {
+    renderControls("/controls?add=%3Cb%3E303-555-0190");
+    expect(screen.getByLabelText("Phone number")).toHaveValue("3035550190");
   });
 
   it("adds someone", async () => {

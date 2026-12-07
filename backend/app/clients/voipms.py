@@ -549,6 +549,12 @@ class VoipMsClient:
         data = await self._call("e911Provision", did=did, **address_params)
         return VoipMsE911ProvisionResponse(**data)
 
+    async def e911_update(
+        self, did: str, **address_params: str
+    ) -> VoipMsE911ProvisionResponse:
+        data = await self._call("e911Update", did=did, **address_params)
+        return VoipMsE911ProvisionResponse(**data)
+
     async def e911_info(self, did: str) -> VoipMsE911InfoResponse:
         data = await self._call("e911Info", did=did)
         return VoipMsE911InfoResponse(**data)

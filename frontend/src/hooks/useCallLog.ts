@@ -8,6 +8,7 @@ export interface UseCallLogParams {
   dateFrom?: string;
   dateTo?: string;
   disposition?: string;
+  reason?: string;
   did?: string;
 }
 
@@ -16,6 +17,7 @@ export function useCallLog(params: UseCallLogParams = {}, enabled = true) {
   if (params.dateFrom) searchParams.set("date_from", params.dateFrom);
   if (params.dateTo) searchParams.set("date_to", params.dateTo);
   if (params.disposition) searchParams.set("disposition", params.disposition);
+  if (params.reason) searchParams.set("reason", params.reason);
   if (params.did) searchParams.set("did", params.did);
 
   const queryString = searchParams.toString();
@@ -26,6 +28,7 @@ export function useCallLog(params: UseCallLogParams = {}, enabled = true) {
       params.dateFrom,
       params.dateTo,
       params.disposition,
+      params.reason,
       params.did,
     ],
     queryFn: () => apiFetch<CallLogResponse>(`/api/calls?${queryString}`),

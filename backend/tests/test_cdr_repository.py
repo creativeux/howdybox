@@ -269,8 +269,19 @@ _AFTER_HOURS = (
             + "Failover to Voicemail #\nNormal hangup",
             (False, True, None),
         ),
-        # Straight to voicemail with nothing that says why: no guess.
-        (_HEADER + "Routing to voicemail: 1\nNormal hangup", (False, True, None)),
+        # Straight to voicemail, no contact matched, no hours consulted: the
+        # caller is not on the list (inferred format; see _read_routing).
+        (
+            _HEADER + "Routing to voicemail: 1\nNormal hangup",
+            (False, True, CallReason.NOT_ON_LIST),
+        ),
+        # A listed caller sent to voicemail some other way: no guess.
+        (
+            _HEADER
+            + "Caller ID custom filtering applied for: 3035550100\n"
+            + "Routing to voicemail: 1\nNormal hangup",
+            (False, True, None),
+        ),
         ("Call logs for UniqueID: 1700000000\nLog file is empty", (False, False, None)),
         ("something this code has never seen", (False, False, None)),
     ],

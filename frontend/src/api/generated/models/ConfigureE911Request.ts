@@ -14,6 +14,7 @@ export interface ConfigureE911Request {
   zip_code: string;
   email: string;
   address_type: string;
+  address_number?: string;
   country?: string;
   language?: string;
 }

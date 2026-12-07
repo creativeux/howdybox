@@ -535,6 +535,10 @@ class FakeVoipMs:
         self._record("e911Provision", did=did)
         return VoipMsE911ProvisionResponse(status="success")
 
+    async def e911_update(self, did: str, **addr: str) -> VoipMsE911ProvisionResponse:
+        self._record("e911Update", did=did)
+        return VoipMsE911ProvisionResponse(status="success")
+
     async def e911_info(self, did: str) -> VoipMsE911InfoResponse:
         self._record("e911Info", did=did)
         return VoipMsE911InfoResponse(status="success")
