@@ -106,6 +106,7 @@ class CDRService:
         contact_names: Mapping[str, str] | None = None,
         timezone: str | None = None,
         caller_list_enforced: bool = False,
+        line: str | None = None,
     ) -> CallLogResponse:
         """The call log between two dates, inclusive.
 
@@ -127,7 +128,7 @@ class CDRService:
 
         if zone is None:
             calls = await self._repo.fetch_calls(
-                date_from=date_from, date_to=date_to, did=did
+                date_from=date_from, date_to=date_to, did=did, line=line
             )
         else:
             first = date.fromisoformat(date_from)
@@ -138,6 +139,7 @@ class CDRService:
                 date_from=(first - timedelta(days=1)).isoformat(),
                 date_to=(last + timedelta(days=1)).isoformat(),
                 did=did,
+                line=line,
             )
             start = datetime.combine(first, time.min, tzinfo=zone)
             end = datetime.combine(last + timedelta(days=1), time.min, tzinfo=zone)

@@ -57,6 +57,13 @@ export function useWizard() {
       apiFetch<WizardCompleteResponse>("/api/v1/wizard/complete", {
         method: "POST",
       }),
+    // The household now has a phone: anything cached before that (the phone
+    // list, its health, the balance) is out of date. The wizard's own data
+    // stays, since the done screen still shows it.
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        predicate: (query) => query.queryKey[0] !== "wizard",
+      }),
   });
 
   const cancelMutation = useMutation({

@@ -29,12 +29,19 @@ export function ContactForm({
 
   const cleanName = name.trim();
   const cleanPhone = phone.trim();
+  // Ten digits at least: the area code and number. Anything shorter is no
+  // number a caller can ring from, and the carrier would take it anyway.
+  const phoneError = !cleanPhone
+    ? "Enter a phone number, with its area code."
+    : cleanPhone.replace(/\D/g, "").length < 10
+      ? "That number looks too short. Include the area code."
+      : undefined;
 
   function submit(e: FormEvent) {
     e.preventDefault();
     setChecked(true);
     setFailedFor(null);
-    if (!cleanName || !cleanPhone) return;
+    if (!cleanName || phoneError) return;
     addContact(
       { display_name: cleanName, phone_number: cleanPhone, emergency },
       {
@@ -67,11 +74,7 @@ export function ContactForm({
           autoComplete="off"
           onChange={(e) => setPhone(e.target.value)}
           help="Include the area code."
-          error={
-            checked && !cleanPhone
-              ? "Enter a phone number, with its area code."
-              : undefined
-          }
+          error={checked ? phoneError : undefined}
         />
         <Switch
           label="Always rings"

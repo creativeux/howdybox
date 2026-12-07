@@ -78,6 +78,10 @@ export function Calls() {
   const dateFrom =
     range === "custom" ? customFrom : localDay(Number(range), timezone);
   const dateTo = range === "custom" ? customTo : localDay(0, timezone);
+  // A typed date gets past the pickers' min and max, and a cleared one is
+  // empty: say so here rather than ask the server for no days at all.
+  const badRange =
+    range === "custom" && (!customFrom || !customTo || customFrom > customTo);
   // The zone goes with the dates, so the server keeps exactly those days
   // where the phone is. Wait for the phone's zone so the first request is
   // already the right one.
@@ -90,7 +94,7 @@ export function Calls() {
       did: selectedDid,
       timezone,
     },
-    !controls.isLoading,
+    !controls.isLoading && !badRange,
   );
 
   if (hasPhone === false) {
@@ -181,7 +185,11 @@ export function Calls() {
         />
       </div>
 
-      {isError ? (
+      {badRange ? (
+        <Notice tone="warning" title="Check the dates.">
+          Choose a start date on or before the end date.
+        </Notice>
+      ) : isError ? (
         <Notice
           tone="danger"
           title="We couldn't load the calls."

@@ -148,6 +148,19 @@ class TestFetchCalls:
         assert client.get_cdr.call_args_list[1].kwargs["account"] == "100000_SUB"
 
     @pytest.mark.asyncio
+    async def test_the_recorded_line_scopes_outgoing_without_reading_routing(self):
+        # With the caller list on the number routes to voicemail or busy and
+        # names no line; the one setup recorded is used as it is.
+        repo, client = _repo(incoming=[], outgoing=[])
+        resolve = AsyncMock(return_value=None)
+        with patch("app.repositories.voipms.cdr.resolve_did_to_sub_account", resolve):
+            await repo.fetch_calls(
+                date_from="d", date_to="d", did="3035550101", line="100000_kitchen"
+            )
+        resolve.assert_not_awaited()
+        assert client.get_cdr.call_args_list[1].kwargs["account"] == "100000_kitchen"
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize(
         "exc,kind",
         [

@@ -77,6 +77,22 @@ def _adopted_phone(session: Session, did: str = DID, account=TEST_ACCOUNT_ID) ->
 # --- service ---
 
 
+def test_known_line_is_the_line_setup_recorded(session):
+    _wizard_phone(session)
+    phones = PhoneSettingsService(session, TEST_ACCOUNT_ID)
+    assert phones.known_line(DID) == "100000_kitchen"
+
+
+def test_known_line_is_none_for_an_adopted_phone(session):
+    _adopted_phone(session)
+    assert PhoneSettingsService(session, TEST_ACCOUNT_ID).known_line(DID) is None
+
+
+def test_known_line_is_none_for_another_households_phone(session):
+    _wizard_phone(session)
+    assert PhoneSettingsService(session, OTHER_ACCOUNT).known_line(DID) is None
+
+
 def test_rename_stores_the_name(session):
     _wizard_phone(session)
     PhoneSettingsService(session, TEST_ACCOUNT_ID).rename(DID, "Playroom")

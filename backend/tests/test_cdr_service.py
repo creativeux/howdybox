@@ -32,8 +32,15 @@ class FakeCdrRepository(CdrRepository):
         self.closed = False
         self.fetch_kwargs: dict[str, str | None] = {}
 
-    async def fetch_calls(self, *, date_from, date_to, did) -> list[CallRecord]:
-        self.fetch_kwargs = {"date_from": date_from, "date_to": date_to, "did": did}
+    async def fetch_calls(
+        self, *, date_from, date_to, did, line=None
+    ) -> list[CallRecord]:
+        self.fetch_kwargs = {
+            "date_from": date_from,
+            "date_to": date_to,
+            "did": did,
+            "line": line,
+        }
         return list(self.calls)
 
     async def close(self) -> None:
@@ -68,6 +75,14 @@ class TestGetCallLog:
             date_from="d", date_to="d", did="3035550101"
         )
         assert repo.fetch_kwargs["did"] == "3035550101"
+
+    @pytest.mark.asyncio
+    async def test_passes_the_line_through(self):
+        repo = FakeCdrRepository([])
+        await CDRService(repo).get_call_log(
+            date_from="d", date_to="d", did="3035550101", line="100000_kitchen"
+        )
+        assert repo.fetch_kwargs["line"] == "100000_kitchen"
 
     @pytest.mark.asyncio
     async def test_reason_filter_keeps_only_calls_with_that_reason(self):

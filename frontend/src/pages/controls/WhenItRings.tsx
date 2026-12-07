@@ -14,7 +14,9 @@ import type {
   ScheduleResponse,
 } from "../../types/parental-controls";
 import {
+  earliestRingStart,
   fitRingHours,
+  latestRingEnd,
   parseTime,
   ringHoursFault,
   ringHoursFaultSide,
@@ -319,6 +321,16 @@ export function WhenItRings({
         ? "weekend"
         : "weekday"
       : null;
+  // The knobs stop where the carrier's day does in this timezone, so hours it
+  // would turn down can't be chosen. Hours already further out (saved before
+  // a clock change moved the limit) stay where they are and can only come in.
+  const now = new Date();
+  const earliest = earliestRingStart(timezone, now, STEP);
+  const latest = latestRingEnd(timezone, now, STEP);
+  const limits = (type: DayType) => ({
+    min: Math.min(earliest, hours[type].start),
+    max: Math.max(latest, hours[type].end),
+  });
   const zone =
     zones?.find((z) => z.id === timezone)?.label ??
     timezone.replaceAll("_", " ");
@@ -331,6 +343,7 @@ export function WhenItRings({
         start={hours.weekday.start}
         end={hours.weekday.end}
         step={STEP}
+        {...limits("weekday")}
         onChange={(start, end) => changeHours("weekday", start, end)}
       />
       <ScheduleBar
@@ -338,6 +351,7 @@ export function WhenItRings({
         start={hours.weekend.start}
         end={hours.weekend.end}
         step={STEP}
+        {...limits("weekend")}
         onChange={(start, end) => changeHours("weekend", start, end)}
       />
       <SaveNote

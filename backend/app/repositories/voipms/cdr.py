@@ -212,12 +212,21 @@ class VoipMsCdrRepository(CdrRepository):
             await self._client.close()
 
     async def fetch_calls(
-        self, *, date_from: str, date_to: str, did: str | None
+        self,
+        *,
+        date_from: str,
+        date_to: str,
+        did: str | None,
+        line: str | None = None,
     ) -> list[CallRecord]:
-        # Resolve the HowdyBox line (DID) to its VoIP.ms sub-account for outgoing
-        # filtering. Incoming calls aren't tied to a sub-account in VoIP.ms, so
-        # they're fetched whole and filtered by destination below.
-        account = await resolve_did_to_sub_account(self._access, did) if did else None
+        # The DID's VoIP.ms sub-account, for outgoing filtering: the one
+        # HowdyBox recorded, else worked out from the routing (which names none
+        # while the number routes to voicemail or busy). Incoming calls aren't
+        # tied to a sub-account in VoIP.ms, so they're fetched whole and
+        # filtered by destination below.
+        account = line
+        if account is None and did:
+            account = await resolve_did_to_sub_account(self._access, did)
 
         # Always request timezone=0 so the source zone is fixed and known; the
         # value is then normalized to true UTC (see _cdr_datetime_to_utc).

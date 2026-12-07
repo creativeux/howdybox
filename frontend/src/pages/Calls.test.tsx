@@ -272,6 +272,31 @@ describe("Calls", () => {
     expect(screen.getByLabelText("To")).toBeInTheDocument();
   });
 
+  it("asks for a start date on or before the end date, without asking the server", async () => {
+    const fetchMock = stubCalls([call("a")]);
+    renderApp(<Calls />);
+    await screen.findByText("Incoming · answered");
+
+    await userEvent.click(screen.getByRole("button", { name: "Last 7 days" }));
+    await userEvent.click(screen.getByRole("option", { name: "Choose dates" }));
+    fireEvent.change(screen.getByLabelText("From"), {
+      target: { value: "2026-12-06" },
+    });
+    await vi.waitFor(() =>
+      expect(callUrls(fetchMock).at(-1)).toContain("date_from=2026-12-06"),
+    );
+    const asked = callUrls(fetchMock).length;
+    fireEvent.change(screen.getByLabelText("To"), {
+      target: { value: "2026-12-01" },
+    });
+
+    expect(await screen.findByText("Check the dates.")).toBeInTheDocument();
+    expect(
+      screen.queryByText("We couldn't load the calls."),
+    ).not.toBeInTheDocument();
+    expect(callUrls(fetchMock)).toHaveLength(asked);
+  });
+
   it("shows calls a page at a time", async () => {
     stubCalls(Array.from({ length: 30 }, (_, i) => call(`c${i}`)));
     renderApp(<Calls />);
