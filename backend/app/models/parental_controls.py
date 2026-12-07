@@ -155,10 +155,18 @@ for _model in (AllowedContact, PhoneSchedule):
 
 
 class DIDOption(BaseModel):
-    """A DID available in the VoIP.ms account."""
+    """A phone number the household can manage."""
 
     did: str
+    # The provider's own note for the number.
     description: str
+    # The name the household gave the phone; empty until it gives one.
+    friendly_name: str = ""
+    # Whether a 911 address is on file. ``None`` when this app cannot tell
+    # (a line that was not set up here).
+    e911_configured: bool | None = None
+    # When setup finished; ``None`` for a line that was not set up here.
+    activated_at: datetime | None = None
 
 
 class ProviderLine(BaseModel):

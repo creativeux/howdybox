@@ -33,7 +33,7 @@ function CarrierAccount() {
   const current = balance.data?.current_balance;
   const amount = current === undefined ? NaN : Number(current);
   const isEmpty = amount <= 0;
-  const isLow = !isEmpty && amount < LOW_BALANCE;
+  const isLow = !isEmpty && (balance.data?.is_low ?? amount < LOW_BALANCE);
 
   return (
     <>

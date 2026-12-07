@@ -22,6 +22,17 @@ export function callOutcome(call: CallRecord): string {
     busy: "busy",
     failed: "didn't connect",
   }[call.disposition];
+  if (incoming && call.disposition !== "answered") {
+    // Say why nobody was reached when the carrier's record tells us.
+    const where = call.sent_to_voicemail ? ", sent to voicemail" : "";
+    if (call.reason === "phone_unreachable") {
+      return `Incoming · phone wasn't connected${where}`;
+    }
+    if (call.reason === "after_hours") {
+      return `Incoming · after hours${where}`;
+    }
+    if (call.sent_to_voicemail) return "Incoming · sent to voicemail";
+  }
   return `${incoming ? "Incoming" : "Outgoing"} · ${outcome}`;
 }
 
@@ -103,6 +114,18 @@ export function callWhen(
 ): string {
   const day = callDay(dateStr, timezone, now);
   return day === "Today" ? callTime(dateStr, timezone) : day;
+}
+
+/** For a sentence: "at 4:12 PM today", "yesterday", "on Monday, Mar 2". */
+export function callWhenPhrase(
+  dateStr: string,
+  timezone: string | undefined,
+  now: Date = new Date(),
+): string {
+  const day = callDay(dateStr, timezone, now);
+  if (day === "Today") return `at ${callTime(dateStr, timezone)} today`;
+  if (day === "Yesterday") return "yesterday";
+  return `on ${day}`;
 }
 
 /** Calls grouped by calendar day, keeping their order. */

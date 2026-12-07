@@ -11,7 +11,7 @@ export interface UseCallLogParams {
   did?: string;
 }
 
-export function useCallLog(params: UseCallLogParams = {}) {
+export function useCallLog(params: UseCallLogParams = {}, enabled = true) {
   const searchParams = new URLSearchParams();
   if (params.dateFrom) searchParams.set("date_from", params.dateFrom);
   if (params.dateTo) searchParams.set("date_to", params.dateTo);
@@ -30,5 +30,6 @@ export function useCallLog(params: UseCallLogParams = {}) {
     ],
     queryFn: () => apiFetch<CallLogResponse>(`/api/calls?${queryString}`),
     staleTime: 60_000,
+    enabled,
   });
 }

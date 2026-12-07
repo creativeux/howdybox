@@ -310,6 +310,8 @@ class TestCompleteWizard:
         result = await service.complete_wizard(USER_ID, ACCOUNT_ID)
         assert result.status == PhoneStatus.ACTIVE
         assert result.did == "3035551234"
+        # The moment setup finished is recorded on the phone.
+        assert service._phone_repo.get_by_id(phone.id).activated_at is not None
 
     @pytest.mark.asyncio
     async def test_no_session_raises(self, session):

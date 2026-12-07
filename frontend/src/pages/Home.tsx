@@ -11,9 +11,11 @@ import { IconDisc, List, ListRow } from "../components/ui/ListRow";
 import { PhoneNumber } from "../components/ui/PhoneNumber";
 import { useCallLog } from "../hooks/useCallLog";
 import { useHasPhone } from "../hooks/useHasPhone";
+import { useFirstRing } from "../hooks/useFirstRing";
 import { usePhoneHealth } from "../hooks/usePhoneHealth";
 import { useSelectedPhone } from "../hooks/useSelectedPhone";
-import { callWhen } from "../utils/calls";
+import { callWhen, callWhenPhrase, callerDisplay } from "../utils/calls";
+import { formatPhoneNumber, phoneName } from "../utils/phone";
 import type { PhoneHealth } from "../utils/phoneHealth";
 import { whoCanCall } from "../utils/rules";
 import { ringSentence, todayHours, type RingStatus } from "../utils/schedule";
@@ -74,6 +76,42 @@ function RecentCalls({ did, timezone }: { did: string; timezone?: string }) {
   );
 }
 
+/** Marks the phone's first answered call, once. */
+function FirstRing({
+  did,
+  activatedAt,
+  timezone,
+}: {
+  did: string;
+  activatedAt: string | null | undefined;
+  timezone?: string;
+}) {
+  const { call, dismiss } = useFirstRing(did, activatedAt);
+  if (!call) return null;
+  const who = callerDisplay(call) ?? formatPhoneNumber(call.phone_number);
+  return (
+    <Card>
+      <div className="fa-line" style={{ alignItems: "flex-start" }}>
+        <IconDisc>
+          <Icon name="bell" />
+        </IconDisc>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <h2 className="fa-h2">The phone rang, and someone picked up.</h2>
+          <p className="hb-muted" style={{ marginTop: 4 }}>
+            {who} called {callWhenPhrase(call.date, timezone)}. That was this
+            phone&apos;s first call.
+          </p>
+        </div>
+      </div>
+      <div style={{ marginTop: 12 }}>
+        <Button block onClick={dismiss}>
+          Got it
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
 /** Whether the phone works, the phone itself, and what it has been up to. */
 export function Home() {
   const hasPhone = useHasPhone();
@@ -124,9 +162,17 @@ export function Home() {
         }
       />
       {phone && (
+        <FirstRing
+          key={phone.did}
+          did={phone.did}
+          activatedAt={phone.activated_at}
+          timezone={controls?.timezone}
+        />
+      )}
+      {phone && (
         <div className="fa-home">
           <Card className="fa-home-phone">
-            <h1 className="fa-h1">{phone.description || "Your phone"}</h1>
+            <h1 className="fa-h1">{phoneName(phone)}</h1>
             <div style={{ marginTop: 4 }}>
               <PhoneNumber value={phone.did} copyable />
             </div>

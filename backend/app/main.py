@@ -42,6 +42,7 @@ from app.routers import (
     health,
     meta,
     parental_controls,
+    phones,
     wizard,
 )
 from app.services.edition import describe_edition
@@ -219,6 +220,7 @@ def create_app(extensions: Sequence[HowdyBoxExtension] = ()) -> FastAPI:
     app.include_router(diagnostics.router)
     app.include_router(parental_controls.router)
     app.include_router(parental_controls.account_router)
+    app.include_router(phones.router)
     app.include_router(wizard.router)
 
     for ext in enabled:

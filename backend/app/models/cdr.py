@@ -15,6 +15,15 @@ class CallDisposition(StrEnum):
     FAILED = "failed"
 
 
+class CallReason(StrEnum):
+    """Why an incoming call did not ring through to a person, when known."""
+
+    # The phone (its adapter) was not connected when the call came in.
+    PHONE_UNREACHABLE = "phone_unreachable"
+    # The call came outside the hours the phone is set to ring.
+    AFTER_HOURS = "after_hours"
+
+
 # --- Domain models (Repository/Service layer) ---
 
 
@@ -32,6 +41,10 @@ class CallRecord(BaseModel):
     disposition: CallDisposition
     duration_seconds: int
     duration_display: str  # e.g., "2m 34s"
+    # Incoming only: the call was handed to voicemail instead of a person.
+    sent_to_voicemail: bool = False
+    # Incoming only: why nobody was reached, when the provider's record says.
+    reason: CallReason | None = None
 
 
 class TopCaller(BaseModel):

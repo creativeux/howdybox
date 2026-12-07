@@ -132,6 +132,27 @@ class UserResponse(BaseModel):
     account_id: str
     account_name: str
     created_at: str
+    # How this person can sign in: "password" and/or a sign-in provider.
+    sign_in_methods: list[str] = PydanticField(default_factory=list)
+    # The household has at least one phone in service: one whose setup
+    # finished, or a line that was already in service when it was found.
+    setup_complete: bool = False
+
+
+class UpdateProfileRequest(BaseModel):
+    """The parts of a profile its owner may change. Email is not one: changing
+    it needs a verification step this app does not have."""
+
+    name: str = PydanticField(min_length=1, max_length=100)
+
+    @field_validator("name")
+    @classmethod
+    def _trim(cls, value: str) -> str:
+        trimmed = " ".join(value.split())
+        if not trimmed:
+            msg = "Name cannot be blank"
+            raise ValueError(msg)
+        return trimmed
 
 
 class LoginRequest(BaseModel):

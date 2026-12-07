@@ -1,5 +1,5 @@
 import { useSelectedPhone } from "../../hooks/useSelectedPhone";
-import { formatPhoneNumber } from "../../utils/phone";
+import { formatPhoneNumber, phoneName } from "../../utils/phone";
 import { Icon } from "../ui/Icon";
 import { IconDisc } from "../ui/ListRow";
 import { Menu } from "../ui/Menu";
@@ -13,8 +13,10 @@ export function PhoneSwitcher() {
   const { dids, selectedDid, setSelectedDid } = useSelectedPhone();
   if (dids.length < 2) return null;
 
-  const nameOf = (did: { did: string; description: string }) =>
-    did.description || formatPhoneNumber(did.did);
+  const isNamed = (did: { friendly_name?: string; description: string }) =>
+    Boolean(did.friendly_name || did.description);
+  const nameOf = (did: (typeof dids)[number]) =>
+    isNamed(did) ? phoneName(did) : formatPhoneNumber(did.did);
   const selected = dids.find((d) => d.did === selectedDid) ?? dids[0];
 
   return (
@@ -49,7 +51,7 @@ export function PhoneSwitcher() {
               </IconDisc>
               <span style={{ flex: 1, minWidth: 0 }}>
                 <span style={{ display: "block" }}>{nameOf(did)}</span>
-                {did.description && (
+                {isNamed(did) && (
                   <span className="hb-mono fa-small">
                     {formatPhoneNumber(did.did)}
                   </span>

@@ -11,7 +11,7 @@ import { useAuth } from "../hooks/useAuth";
 import { useEditionContext } from "../hooks/useEditionContext";
 import { usePhoneHealth } from "../hooks/usePhoneHealth";
 import { useSelectedPhone } from "../hooks/useSelectedPhone";
-import { formatPhoneNumber } from "../utils/phone";
+import { formatPhoneNumber, phoneName } from "../utils/phone";
 import { needsAttention } from "../utils/phoneHealth";
 
 function plural(count: number, one: string, many: string): string {
@@ -42,7 +42,7 @@ export function Settings() {
   const phone = dids.find((d) => d.did === selectedDid);
   const phoneSummary: ReactNode = phone ? (
     <>
-      {phone.description ? `${phone.description}, ` : ""}
+      {phone.friendly_name || phone.description ? `${phoneName(phone)}, ` : ""}
       <span className="hb-mono">{formatPhoneNumber(phone.did)}</span>
     </>
   ) : phonesLoading ? undefined : (

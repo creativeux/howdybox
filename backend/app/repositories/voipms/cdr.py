@@ -24,7 +24,7 @@ from app.clients.voipms import (
     is_provider_timeout,
 )
 from app.duration import format_duration
-from app.models.cdr import CallDirection, CallDisposition, CallRecord
+from app.models.cdr import CallDirection, CallDisposition, CallReason, CallRecord
 from app.repositories.protocols import CallLookupError, CdrRepository
 from app.repositories.voipms.errors import raise_if_scope_rejected
 from app.repositories.voipms.models.cdr import VoipMsCDREntry, VoipMsCDRResponse
@@ -122,6 +122,41 @@ def _map_disposition(raw: str) -> CallDisposition:
         logger.warning("Unknown CDR disposition '%s', defaulting to FAILED", raw)
         return CallDisposition.FAILED
     return mapped
+
+
+def _read_routing(call_logs: str) -> tuple[bool, bool, CallReason | None]:
+    """Read an incoming call's routing narrative.
+
+    Returns ``(picked_up, sent_to_voicemail, reason)``. The narrative is one
+    step per line, e.g. ``Routing to sub-account: …``, ``Status is
+    'Answered'``, ``Failover due to 'Unreachable' status``, ``Time condition
+    did not match``, ``Routing to voicemail: …`` (observed 2026-12-06). Lines
+    it does not recognize are ignored, so an unfamiliar narrative yields no
+    reason rather than a wrong one.
+    """
+    lines = [line.strip() for line in call_logs.splitlines()]
+    picked_up = "Status is 'Answered'" in lines
+    to_voicemail = any(
+        line.startswith(("Routing to voicemail", "Failover to Voicemail"))
+        for line in lines
+    )
+    if picked_up:
+        return True, False, None
+    offered_to_phone = any(line.startswith("Routing to sub-account") for line in lines)
+    if offered_to_phone:
+        unreachable = any(
+            line.startswith("Failover due to 'Unreachable'") for line in lines
+        )
+        reason = CallReason.PHONE_UNREACHABLE if unreachable else None
+        return False, to_voicemail, reason
+    verdicts = [
+        line
+        for line in lines
+        if line in ("Time condition matched", "Time condition did not match")
+    ]
+    if verdicts and verdicts[-1] == "Time condition did not match":
+        return False, to_voicemail, CallReason.AFTER_HOURS
+    return False, to_voicemail, None
 
 
 def _classify_error(exc: BaseException) -> CallLookupError | None:
@@ -240,6 +275,19 @@ class VoipMsCdrRepository(CdrRepository):
             if direction == CallDirection.INCOMING
             else entry.destination
         )
+        disposition = _map_disposition(entry.disposition)
+        sent_to_voicemail = False
+        reason: CallReason | None = None
+        if direction == CallDirection.INCOMING and entry.call_logs:
+            picked_up, sent_to_voicemail, reason = _read_routing(entry.call_logs)
+            # The provider counts a call voicemail took as answered. Nobody
+            # picked up, so for the household it was missed.
+            if (
+                disposition == CallDisposition.ANSWERED
+                and sent_to_voicemail
+                and not picked_up
+            ):
+                disposition = CallDisposition.MISSED
         return CallRecord(
             id=entry.uniqueid,
             date=_cdr_datetime_to_utc(entry.date),
@@ -247,7 +295,9 @@ class VoipMsCdrRepository(CdrRepository):
             phone_number=phone_number,
             caller_id=entry.callerid.strip(),
             contact_name=None,
-            disposition=_map_disposition(entry.disposition),
+            disposition=disposition,
             duration_seconds=seconds,
             duration_display=format_duration(seconds),
+            sent_to_voicemail=sent_to_voicemail,
+            reason=reason,
         )

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EditionResponse } from "../../api/generated/models";
@@ -90,6 +91,17 @@ vi.mock("../../hooks/useRemediation", () => ({
     reset: mockFixReset,
     ...fixState,
   }),
+}));
+
+const adapter = vi.hoisted(() => ({
+  data: undefined as Record<string, unknown> | undefined,
+  asked: [] as boolean[],
+}));
+vi.mock("../../hooks/usePhoneSettings", () => ({
+  useAdapterSettings: (_did: string, enabled: boolean) => {
+    adapter.asked.push(enabled);
+    return { data: enabled ? adapter.data : undefined, isLoading: false };
+  },
 }));
 
 vi.mock("../../hooks/useHealth", () => ({
@@ -708,6 +720,56 @@ describe("Advanced", () => {
       expect(mockStart).not.toHaveBeenCalled();
       expect(
         screen.getByRole("button", { name: "Run a full diagnostic" }),
+      ).toBeInTheDocument();
+    });
+  });
+
+  describe("adapter settings", () => {
+    const SETTINGS = {
+      primary_sip_server: "denver1.example.net",
+      sip_user_id: "100000_kitchen",
+      authenticate_id: "100000_kitchen",
+      authenticate_password: "s3cret-line-pass",
+      nat_traversal: "Keep-Alive",
+      stun_server: "stun.example.net",
+      use_random_sip_port: true,
+      use_random_rtp_port: true,
+    };
+
+    beforeEach(() => {
+      adapter.data = SETTINGS;
+      adapter.asked = [];
+    });
+
+    it("keeps the settings, and the password, hidden until asked for", async () => {
+      renderAdvanced();
+      expect(screen.queryByText("s3cret-line-pass")).not.toBeInTheDocument();
+      expect(adapter.asked.every((asked) => asked === false)).toBe(true);
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Show adapter settings" }),
+      );
+      expect(screen.getByText("Primary SIP Server")).toBeInTheDocument();
+      expect(screen.getByText("denver1.example.net")).toBeInTheDocument();
+      expect(screen.getByText("s3cret-line-pass")).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Copy Authenticate Password" }),
+      ).toBeInTheDocument();
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Hide adapter settings" }),
+      );
+      expect(screen.queryByText("s3cret-line-pass")).not.toBeInTheDocument();
+    });
+
+    it("explains when a phone has no stored settings", async () => {
+      adapter.data = undefined;
+      renderAdvanced();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Show adapter settings" }),
+      );
+      expect(
+        screen.getByText("No adapter settings are stored for this phone."),
       ).toBeInTheDocument();
     });
   });

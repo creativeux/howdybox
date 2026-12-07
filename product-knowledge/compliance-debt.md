@@ -181,3 +181,12 @@ Tracks architectural decisions that defer compliance requirements. Each entry mu
 - **Affects**: COPPA (verifiable parental consent, access to children's data), SOC 2 (access control), NIST (IA family)
 - **Remediation**: The email-verification spec (deferred by the invitation onboarding seams spec): a single-use, time-limited token sent to the invited address and required before the membership is created.
 - **Priority**: P1 before any `invitation_only` deployment that onboards households the operator does not know; P2 for a single-family self-host
+
+## CD-022: Adapter settings (including the line password) can be read again after setup
+- **Status**: Open (accepted)
+- **Phase**: Family app redesign, PR 3 (`GET /api/v1/phones/{did}/adapter-settings`); logged 2026-12-06
+- **What**: A household member can read the values the phone's adapter needs, including the line (SIP) password, at any time. Before this, the password was shown only during setup. It is decrypted per request, returned only for a phone the caller's household owns (404 otherwise), and never logged.
+- **Why**: A household that resets or replaces its adapter needs the values again; without this the only path is running setup a second time.
+- **Affects**: SOC 2 (access control, credential handling), NIST (IA family). Every member of the household can read it; there are no roles.
+- **Remediation**: Record each read in the access audit trail (CD-003) once it exists; consider restricting to an owner role if roles are added; consider rotating the line password on demand instead of redisplaying it.
+- **Priority**: P3 for a single-family self-host; P2 before a managed launch

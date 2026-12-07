@@ -11,6 +11,7 @@ import { useHasPhone } from "../../hooks/useHasPhone";
 import { useSelectedPhone } from "../../hooks/useSelectedPhone";
 import { useSnapshot } from "../../hooks/useSnapshot";
 import { useSnapshotReport, useSnapshots } from "../../hooks/useSnapshots";
+import { AdapterSettings } from "./advanced/AdapterSettings";
 import { CaptureProgress } from "./advanced/CaptureProgress";
 import { formatDay, formatTime, latest } from "./advanced/format";
 import { History } from "./advanced/History";
@@ -181,6 +182,13 @@ export function Advanced() {
             <SectionLabel>System status</SectionLabel>
             <SystemStatus />
           </section>
+
+          {selectedDid && (
+            <section className="fa-stack">
+              <SectionLabel>Adapter settings</SectionLabel>
+              <AdapterSettings key={selectedDid} did={selectedDid} />
+            </section>
+          )}
 
           <section className="fa-stack">
             <SectionLabel>Setup</SectionLabel>

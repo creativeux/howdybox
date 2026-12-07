@@ -58,6 +58,8 @@ export interface PhoneHealthInputs {
   missingEmergencyContact: boolean;
   /** Carrier balance as the API gives it; `null` when hidden or unknown. */
   balance: string | null;
+  /** The server's own "low" verdict; absent from an older server. */
+  balanceIsLow?: boolean;
   ring: RingStatus;
 }
 
@@ -124,7 +126,7 @@ export function phoneHealth(inputs: PhoneHealthInputs): PhoneHealth {
       action: { label: "Add an emergency contact", to: "/controls" },
     };
   }
-  if (balance < LOW_BALANCE) {
+  if (inputs.balanceIsLow ?? balance < LOW_BALANCE) {
     return {
       kind: "balance_low",
       tone: "warning",

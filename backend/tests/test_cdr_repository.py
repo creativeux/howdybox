@@ -4,9 +4,13 @@ import httpx
 import pytest
 
 from app.clients.voipms import VoipMsClient, VoipMsError
-from app.models.cdr import CallDirection, CallDisposition
+from app.models.cdr import CallDirection, CallDisposition, CallReason
 from app.repositories.protocols import CallLookupError, CdrRepository
-from app.repositories.voipms.cdr import VoipMsCdrRepository, _cdr_datetime_to_utc
+from app.repositories.voipms.cdr import (
+    VoipMsCdrRepository,
+    _cdr_datetime_to_utc,
+    _read_routing,
+)
 from app.repositories.voipms.models.cdr import VoipMsCDREntry, VoipMsCDRResponse
 from app.repositories.voipms.scope import VoipMsAccess
 
@@ -192,3 +196,120 @@ class TestContractEnforcement:
 
         with pytest.raises(TypeError, match="abstract"):
             BrokenCdrRepository()
+
+
+# --- routing narrative (call_logs) ---
+
+_HEADER = "Call logs for UniqueID: 1700000000\nDoing a CNAM lookup\n"
+_IN_HOURS = (
+    "Routing to Time condition: HBwd_3035550142\n"
+    "Time condition criteria matched\n"
+    "Time condition matched\n"
+)
+_TO_PHONE = "Routing to sub-account: 100000_rotary\n"
+_UNREACHABLE = (
+    "Status is 'Channel not available'\n"
+    "Failover due to 'Unreachable' status\n"
+    "Failover to Voicemail 1\n"
+    "Routing to voicemail: 1\n"
+)
+_AFTER_HOURS = (
+    "Routing to Time condition: HBwd_3035550142\n"
+    "Time condition criteria did not match\n"
+    "Time condition did not match\n"
+    "Routing to Time condition: HBwe_3035550142\n"
+    "Time condition criteria did not match\n"
+    "Time condition did not match\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("log", "expected"),
+    [
+        (_HEADER + _IN_HOURS + _TO_PHONE + "Status is 'Answered'", (True, False, None)),
+        (
+            _HEADER + _IN_HOURS + _TO_PHONE + _UNREACHABLE + "Normal hangup",
+            (False, True, CallReason.PHONE_UNREACHABLE),
+        ),
+        (
+            _HEADER + _AFTER_HOURS + "Routing to voicemail: 1\nNormal hangup",
+            (False, True, CallReason.AFTER_HOURS),
+        ),
+        # After hours with a busy signal instead of voicemail.
+        (
+            _HEADER + _AFTER_HOURS + "Normal hangup",
+            (False, False, CallReason.AFTER_HOURS),
+        ),
+        # Weekday hours missed, weekend hours matched: it rang.
+        (
+            _HEADER
+            + "Routing to Time condition: HBwd_3035550142\n"
+            + "Time condition did not match\n"
+            + "Routing to Time condition: HBwe_3035550142\n"
+            + "Time condition matched\n"
+            + _TO_PHONE
+            + "Status is 'Answered'",
+            (True, False, None),
+        ),
+        # Straight to voicemail with nothing that says why: no guess.
+        (_HEADER + "Routing to voicemail: 1\nNormal hangup", (False, True, None)),
+        ("Call logs for UniqueID: 1700000000\nLog file is empty", (False, False, None)),
+        ("something this code has never seen", (False, False, None)),
+    ],
+)
+def test_read_routing(log, expected):
+    assert _read_routing(log) == expected
+
+
+def _bare_repo() -> VoipMsCdrRepository:
+    return VoipMsCdrRepository.__new__(VoipMsCdrRepository)
+
+
+def test_incoming_record_carries_voicemail_and_reason():
+    record = _bare_repo()._to_record(
+        _entry(
+            disposition="NO ANSWER",
+            seconds=0,
+            call_logs=_HEADER + _IN_HOURS + _TO_PHONE + _UNREACHABLE,
+        ),
+        CallDirection.INCOMING,
+    )
+    assert record.disposition == CallDisposition.MISSED
+    assert record.sent_to_voicemail is True
+    assert record.reason == CallReason.PHONE_UNREACHABLE
+
+
+def test_a_call_voicemail_answered_counts_as_missed():
+    record = _bare_repo()._to_record(
+        _entry(
+            disposition="ANSWERED",
+            seconds=31,
+            call_logs=_HEADER + _TO_PHONE + _UNREACHABLE + "Normal hangup",
+        ),
+        CallDirection.INCOMING,
+    )
+    assert record.disposition == CallDisposition.MISSED
+    assert record.sent_to_voicemail is True
+
+
+def test_a_call_someone_picked_up_stays_answered():
+    record = _bare_repo()._to_record(
+        _entry(call_logs=_HEADER + _TO_PHONE + "Status is 'Answered'"),
+        CallDirection.INCOMING,
+    )
+    assert record.disposition == CallDisposition.ANSWERED
+    assert (record.sent_to_voicemail, record.reason) == (False, None)
+
+
+def test_record_without_a_narrative_is_unchanged():
+    record = _bare_repo()._to_record(_entry(), CallDirection.INCOMING)
+    assert record.disposition == CallDisposition.ANSWERED
+    assert (record.sent_to_voicemail, record.reason) == (False, None)
+
+
+def test_outgoing_calls_ignore_the_narrative():
+    record = _bare_repo()._to_record(
+        _entry(call_logs=_HEADER + _AFTER_HOURS + "Routing to voicemail: 1"),
+        CallDirection.OUTGOING,
+    )
+    assert (record.sent_to_voicemail, record.reason) == (False, None)

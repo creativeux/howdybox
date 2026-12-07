@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatPhoneNumber } from "./phone";
+import { formatPhoneNumber, phoneName } from "./phone";
 
 describe("formatPhoneNumber", () => {
   it("formats 10-digit number", () => {
@@ -40,5 +40,17 @@ describe("formatPhoneNumber", () => {
     expect(formatPhoneNumber('"+13035550199" <3035550199>')).toBe(
       "(303) 555-0199",
     );
+  });
+});
+
+describe("phoneName", () => {
+  it("prefers the household's name, then the carrier's note, then a default", () => {
+    expect(
+      phoneName({ friendly_name: "Playroom", description: "DENVER, CO" }),
+    ).toBe("Playroom");
+    expect(phoneName({ friendly_name: "", description: "DENVER, CO" })).toBe(
+      "DENVER, CO",
+    );
+    expect(phoneName({ description: "" })).toBe("Your phone");
   });
 });

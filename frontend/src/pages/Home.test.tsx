@@ -298,6 +298,28 @@ describe("Home", () => {
       expect(screen.queryByText("Recent calls")).not.toBeInTheDocument();
     });
 
+    it("keeps asking for setup while a bought number is not yet in service", async () => {
+      stubHome({ "/wizard/status": { status: 404 } });
+      renderApp(<Home />, {
+        auth: {
+          user: {
+            id: "1",
+            email: "sam@example.com",
+            name: "Sam Rivera",
+            avatar_url: "",
+            role: "owner",
+            has_provider_connection: true,
+            has_voipms_credentials: true,
+            setup_complete: false,
+          },
+        },
+      });
+      expect(
+        await screen.findByRole("link", { name: "Start setup" }),
+      ).toBeInTheDocument();
+      expect(screen.queryByText("Recent calls")).not.toBeInTheDocument();
+    });
+
     it("shows where setup stands when it is under way", async () => {
       stubHome({
         "/wizard/status": {
