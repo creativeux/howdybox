@@ -26,6 +26,7 @@ from app.providers.base import SnapshotCaptureError
 from app.repositories.protocols import ProviderLookupError
 from app.services.diagnostics import DiagnosticsService
 from app.services.parental_controls import ParentalControlsService
+from app.services.phones import PhoneSettingsService
 from app.services.remediation import RemediationService
 from app.services.snapshot import SnapshotService
 
@@ -45,6 +46,10 @@ async def get_diagnostics(
         raise HTTPException(400, detail="Account parameter cannot be empty")
     if account is not None:
         require_owned_sub_account(session, account, account_id)
+    elif did:
+        # The line setup recorded: the number's routing names none while the
+        # caller list sends unknown callers to voicemail or busy.
+        account = PhoneSettingsService(session, account_id).known_line(did)
 
     provider = get_provider(session, account_id, did)
     service = DiagnosticsService(
@@ -75,6 +80,9 @@ async def capture_snapshot(
         raise HTTPException(400, detail="DID parameter cannot be empty")
     if account is not None:
         require_owned_sub_account(session, account, account_id)
+    elif did:
+        # As for the quick check: the routing may name no line.
+        account = PhoneSettingsService(session, account_id).known_line(did)
 
     provider = get_provider(session, account_id, did)
     try:

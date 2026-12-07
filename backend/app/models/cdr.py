@@ -22,6 +22,7 @@ class CallReason(StrEnum):
     PHONE_UNREACHABLE = "phone_unreachable"
     # The call came outside the hours the phone is set to ring.
     AFTER_HOURS = "after_hours"
+    NOT_ON_LIST = "not_on_list"
 
 
 # --- Domain models (Repository/Service layer) ---

@@ -2,7 +2,7 @@ import uuid
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, EmailStr, field_validator
 from pydantic import Field as PydanticField
 from sqlalchemy import JSON, Column
 from sqlmodel import Field, SQLModel
@@ -154,16 +154,44 @@ class CreateSubAccountRequest(BaseModel):
 
 
 class ConfigureE911Request(BaseModel):
-    full_name: str
-    street_number: str
-    street_name: str
-    city: str
-    state: str
-    zip_code: str
-    email: str
-    address_type: str
-    country: str = "US"
-    language: str = "EN"
+    full_name: str = PydanticField(min_length=1, max_length=100)
+    street_number: str = PydanticField(min_length=1, max_length=20)
+    street_name: str = PydanticField(min_length=1, max_length=100)
+    city: str = PydanticField(min_length=1, max_length=60)
+    state: str = PydanticField(pattern=r"^[A-Za-z]{2}$")
+    zip_code: str = PydanticField(pattern=r"^[0-9][0-9-]{2,9}$")
+    email: EmailStr = PydanticField(max_length=254)
+    # The kind of unit (apartment, suite, building...). The provider's types
+    # are all unit types, so a house has none: empty unless there is a unit.
+    address_type: str = PydanticField(default="", max_length=30)
+    # Apartment, suite or unit number; empty when the address has none.
+    address_number: str = PydanticField(default="", max_length=20)
+    country: str = PydanticField(default="US", pattern=r"^[A-Za-z]{2}$")
+    language: str = PydanticField(default="EN", pattern=r"^[A-Za-z]{2}$")
+
+    def provider_params(self, *, replacing: bool = False) -> dict[str, str]:
+        """The address as provider parameters.
+
+        An address with no unit number has no unit type either: a house is
+        not filed as an apartment. Both are left out when the address is the
+        phone's first, and sent as empty strings when ``replacing`` an address
+        already on file, so a unit on file is cleared rather than kept.
+
+        Checked against the provider on 2026-12-06: validation and an update
+        both accept an address with no unit type, and the update leaves the
+        type on file blank. Clearing a unit *number* this way was accepted
+        but not observed (the test address had none).
+        """
+        params: dict[str, str] = {k: str(v) for k, v in self.model_dump().items()}
+        if not params["address_number"].strip():
+            for field in ("address_number", "address_type"):
+                if replacing:
+                    params[field] = ""
+                else:
+                    del params[field]
+        elif not params["address_type"].strip():
+            del params["address_type"]
+        return params
 
 
 class SkipE911Request(BaseModel):
@@ -298,6 +326,32 @@ class E911AddressTypesResponse(BaseModel):
     address_types: list[E911AddressType]
 
 
+class E911Address(BaseModel):
+    """The 911 address on file for a phone, as the provider holds it. It is
+    read from the provider when asked for and never stored here."""
+
+    full_name: str
+    street_number: str
+    street_name: str
+    # Apartment, suite or unit; empty when the address has none.
+    address_number: str = ""
+    address_type: str = ""
+    city: str
+    state: str
+    zip_code: str
+    country: str = ""
+    # The contact email the household gave with the address. Returned only to
+    # the household that owns the phone, so a change does not replace it.
+    email: str = ""
+
+
+class E911StatusResponse(BaseModel):
+    """Whether a phone has a 911 address, and the address when it does."""
+
+    configured: bool
+    address: E911Address | None = None
+
+
 class E911ConfigResponse(BaseModel):
     configured: bool
     did: str
@@ -414,6 +468,16 @@ class DIDOrderResult(BaseModel):
     """
 
     read_back: ProvisionedDID | None = None
+
+
+class E911AddressRejectedError(E911NotActivatableError):
+    """The provider looked at the address and did not accept it as a 911
+    location (→ 422). Never raised for a provider that failed to answer."""
+
+
+class E911SaveUnconfirmedError(Exception):
+    """A 911 address was sent to the provider but whether it was saved is not
+    known (→ 504). The address on file may be the old one or the new one."""
 
 
 class E911ProvisioningError(Exception):

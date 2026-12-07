@@ -180,6 +180,31 @@ class TestGetCallsErrors:
 
 
 class TestContactNameWiring:
+    @pytest.fixture(autouse=True)
+    def _no_recorded_line(self):
+        # The router asks for the line setup recorded; the client here has no
+        # database behind it.
+        with patch("app.routers.cdr.PhoneSettingsService") as phones:
+            phones.return_value.known_line.return_value = None
+            self.phones = phones
+            yield
+
+    @patch("app.routers.cdr.ContactDirectoryService")
+    @patch("app.routers.cdr.CDRService")
+    def test_the_recorded_line_is_passed_on(self, mock_cls, mock_directory_cls):
+        mock_service = AsyncMock()
+        mock_service.get_call_log = AsyncMock(return_value=_empty_response())
+        mock_cls.return_value = mock_service
+        mock_directory_cls.return_value.contact_name_map.return_value = {}
+        self.phones.return_value.known_line.return_value = "100000_kitchen"
+
+        response = client.get("/api/calls", params={"did": "5551234567"})
+
+        assert response.status_code == 200
+        self.phones.return_value.known_line.assert_called_once_with("5551234567")
+        _, kwargs = mock_service.get_call_log.call_args
+        assert kwargs["line"] == "100000_kitchen"
+
     @patch("app.routers.cdr.ContactDirectoryService")
     @patch("app.routers.cdr.CDRService")
     def test_contact_name_map_passed_when_did_present(self, mock_cls, mock_repo_cls):
@@ -199,6 +224,26 @@ class TestContactNameWiring:
         _, kwargs = mock_service.get_call_log.call_args
         assert kwargs["contact_names"] == {"5559876543": "Grandma"}
 
+    @pytest.mark.parametrize("enforced", [True, False])
+    @patch("app.routers.cdr.ContactDirectoryService")
+    @patch("app.routers.cdr.CDRService")
+    def test_whether_the_list_is_enforced_is_passed_on(
+        self, mock_cls, mock_directory_cls, enforced
+    ):
+        mock_service = AsyncMock()
+        mock_service.get_call_log = AsyncMock(return_value=_empty_response())
+        mock_cls.return_value = mock_service
+        directory = mock_directory_cls.return_value
+        directory.contact_name_map.return_value = {}
+        directory.caller_list_enforced.return_value = enforced
+
+        response = client.get("/api/calls", params={"did": "5551234567"})
+
+        assert response.status_code == 200
+        directory.caller_list_enforced.assert_called_once_with("5551234567")
+        _, kwargs = mock_service.get_call_log.call_args
+        assert kwargs["caller_list_enforced"] is enforced
+
     @patch("app.routers.cdr.ContactDirectoryService")
     @patch("app.routers.cdr.CDRService")
     def test_no_contact_lookup_without_did(self, mock_cls, mock_repo_cls):
@@ -212,3 +257,4 @@ class TestContactNameWiring:
         mock_repo_cls.assert_not_called()
         _, kwargs = mock_service.get_call_log.call_args
         assert kwargs["contact_names"] == {}
+        assert kwargs["caller_list_enforced"] is False

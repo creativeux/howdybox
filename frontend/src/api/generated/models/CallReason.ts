@@ -13,4 +13,5 @@ export type CallReason = (typeof CallReason)[keyof typeof CallReason];
 export const CallReason = {
   phone_unreachable: "phone_unreachable",
   after_hours: "after_hours",
+  not_on_list: "not_on_list",
 } as const;

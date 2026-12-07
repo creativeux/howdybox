@@ -6,6 +6,7 @@ import { Card, SectionLabel } from "../../components/ui/Card";
 import { Field } from "../../components/ui/Field";
 import { Icon } from "../../components/ui/Icon";
 import { List } from "../../components/ui/ListRow";
+import { Notice } from "../../components/ui/Notice";
 import { PhoneNumber } from "../../components/ui/PhoneNumber";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { useSupportedTimezones } from "../../hooks/useAllowedContacts";
@@ -13,8 +14,178 @@ import {
   useParentalControls,
   useSetTimezone,
 } from "../../hooks/useParentalControls";
-import { useRenamePhone } from "../../hooks/usePhoneSettings";
+import {
+  useE911Address,
+  useE911AddressTypes,
+  useRenamePhone,
+  useSaveE911Address,
+} from "../../hooks/usePhoneSettings";
+import { useAuth } from "../../hooks/useAuth";
+import { hoursTurnedDown } from "../../hooks/usePhoneSchedule";
+import { E911AddressForm } from "../../components/E911AddressForm";
+import type { E911Address } from "../../api/generated/models";
 import { useSelectedPhone } from "../../hooks/useSelectedPhone";
+
+/** The address emergency services are sent to, as the carrier holds it. */
+function Address911({ did }: { did: string }) {
+  const e911 = useE911Address(did);
+  const [editing, setEditing] = useState(false);
+  // Set when the person asks to look again after a save whose outcome is
+  // unknown: until that answer arrives, what is shown is not current.
+  const [rechecking, setRechecking] = useState(false);
+
+  if (e911.isLoading || (rechecking && e911.isFetching)) {
+    return (
+      <Card>
+        <p className="hb-muted" role="status">
+          Checking the address on file…
+        </p>
+      </Card>
+    );
+  }
+  // A failed check is shown as such even if an older answer is held: it is
+  // never presented as the address on file now.
+  if (e911.isError || !e911.data) {
+    return (
+      <Notice
+        tone="external"
+        title="We couldn't check the 911 address just now."
+        action={<Button onClick={() => void e911.refetch()}>Try again</Button>}
+      >
+        This is about reaching your phone carrier, not about the address itself.
+      </Notice>
+    );
+  }
+  const { address } = e911.data;
+  if (editing) {
+    return (
+      <Address911Editor
+        did={did}
+        current={address ?? null}
+        onDone={() => setEditing(false)}
+        onCheck={() => {
+          setEditing(false);
+          setRechecking(true);
+          void e911.refetch();
+        }}
+      />
+    );
+  }
+  if (!address) {
+    return (
+      <Notice
+        tone="danger"
+        title="No 911 address is on file."
+        action={
+          <Button variant="primary" onClick={() => setEditing(true)}>
+            Add an address
+          </Button>
+        }
+      >
+        911 calls from this phone may not connect, and the carrier may charge
+        for each attempt.
+      </Notice>
+    );
+  }
+  const unit = [address.address_type, address.address_number]
+    .filter(Boolean)
+    .join(" ");
+  return (
+    <List>
+      <div className="fa-kv">
+        <address style={{ fontStyle: "normal", minWidth: 0 }}>
+          <b style={{ display: "block" }}>
+            {address.street_number} {address.street_name}
+            {address.address_number && unit ? `, ${unit}` : ""}
+          </b>
+          <span style={{ display: "block" }}>
+            {address.city}, {address.state} {address.zip_code}
+          </span>
+          <span className="fa-small">
+            Emergency services are sent here if the phone calls 911.
+          </span>
+        </address>
+        <StatusBadge tone="success">On file</StatusBadge>
+      </div>
+      <div className="fa-kv">
+        <Button onClick={() => setEditing(true)}>Change address</Button>
+      </div>
+    </List>
+  );
+}
+
+function Address911Editor({
+  did,
+  current,
+  onDone,
+  onCheck,
+}: {
+  did: string;
+  current: E911Address | null;
+  onDone: () => void;
+  /** Leave the form and read the address on file again. */
+  onCheck: () => void;
+}) {
+  const { user } = useAuth();
+  const types = useE911AddressTypes(true);
+  const save = useSaveE911Address(did);
+  const [first = "", ...rest] = (current?.full_name ?? user?.name ?? "")
+    .trim()
+    .split(/\s+/);
+
+  return (
+    <Card>
+      <p className="hb-muted" style={{ marginBottom: 16 }}>
+        Use the home where the phone is plugged in. A P.O. box won&apos;t work.{" "}
+        {!current &&
+          "Your phone carrier charges for 911 service: $1.50 to set up, then $1.50 a month."}
+      </p>
+      <E911AddressForm
+        addressTypes={types.data?.address_types ?? []}
+        loadingTypes={types.isLoading}
+        typesFailed={types.isError}
+        onRetryTypes={() => void types.refetch()}
+        defaults={{
+          firstName: first,
+          lastName: rest.join(" "),
+          // The contact email given with the address; the signed-in
+          // person's only when there is none on file.
+          email: current?.email || user?.email || "",
+          addressType: current?.address_type,
+          street_number: current?.street_number,
+          street_name: current?.street_name,
+          address_number: current?.address_number,
+          city: current?.city,
+          state: current?.state,
+          zip_code: current?.zip_code,
+        }}
+        busy={save.isPending}
+        onCancel={onDone}
+        onSubmit={(address) => save.mutate(address, { onSuccess: onDone })}
+        error={
+          save.isError &&
+          (save.outcomeUnknown ? (
+            <Notice
+              tone="danger"
+              title="We don't know if this address was saved"
+              action={
+                <Button onClick={onCheck}>Check the address on file</Button>
+              }
+            >
+              The save may or may not have gone through. Check the address on
+              file before trying again.
+            </Notice>
+          ) : (
+            <Notice tone="danger" title="We couldn't save this address">
+              {save.errorMessage}{" "}
+              {current && "The address already on file is unchanged."}
+            </Notice>
+          ))
+        }
+      />
+    </Card>
+  );
+}
 
 /** The household's own name for the phone, saved when the field is left. */
 function PhoneNameField({
@@ -130,7 +301,14 @@ function Timezone({ did, timezone }: { did: string; timezone: string }) {
           className="hb-field-help"
           role={error ? "alert" : undefined}
         >
-          {error ? (
+          {error && hoursTurnedDown(error) ? (
+            <>
+              <Icon name="error" size={14} />
+              Your phone&apos;s hours don&apos;t fit that timezone yet: they end
+              too late or start too early there. Change them in{" "}
+              <Link to="/controls">Controls</Link> first.
+            </>
+          ) : error ? (
             <>
               <Icon name="error" size={14} />
               We couldn&apos;t change the timezone. Try again in a moment.
@@ -184,32 +362,8 @@ export function YourPhone() {
               <PhoneNumber value={phone.did} copyable />
             </div>
           </Card>
-          {typeof phone.e911_configured === "boolean" && (
-            <>
-              <SectionLabel>911 address</SectionLabel>
-              <List>
-                <div className="fa-kv">
-                  <span>
-                    <b style={{ display: "block" }}>
-                      {phone.e911_configured
-                        ? "An address is on file"
-                        : "No address on file"}
-                    </b>
-                    <span className="fa-small">
-                      {phone.e911_configured
-                        ? "Emergency services are sent here if the phone calls 911."
-                        : "911 calls from this phone may not connect, and the carrier may charge for each attempt."}
-                    </span>
-                  </span>
-                  <StatusBadge
-                    tone={phone.e911_configured ? "success" : "danger"}
-                  >
-                    {phone.e911_configured ? "Set up" : "Not set up"}
-                  </StatusBadge>
-                </div>
-              </List>
-            </>
-          )}
+          <SectionLabel>911 address</SectionLabel>
+          <Address911 key={phone.did} did={phone.did} />
           {controls.data && (
             <>
               <SectionLabel>Timezone</SectionLabel>

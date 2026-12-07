@@ -22,6 +22,7 @@ from app.models.remediation import MaxExpiryOutcome
 from app.models.wizard import (
     AvailableNumber,
     DIDOrderResult,
+    E911Address,
     E911AddressType,
     LocationOption,
     ProvisionedDID,
@@ -69,6 +70,12 @@ class ProviderWriteUnconfirmedError(Exception):
         super().__init__("provider write unconfirmed")
 
 
+class E911WriteUnconfirmedError(ProviderWriteUnconfirmedError):
+    """A 911 address write whose outcome is unknown: the address on file may
+    be the old one or the new one. Never retried by the repository (starting
+    911 service is billed)."""
+
+
 class NumberOrderUnconfirmedError(ProviderWriteUnconfirmedError):
     """A number order whose outcome could not be confirmed. Distinct so the
     response can tell the user that retrying is safe (the order is checked
@@ -89,12 +96,19 @@ class CdrRepository(ABC):
 
     @abstractmethod
     async def fetch_calls(
-        self, *, date_from: str, date_to: str, did: str | None
+        self,
+        *,
+        date_from: str,
+        date_to: str,
+        did: str | None,
+        line: str | None = None,
     ) -> list[CallRecord]:
         """Return all calls for ``did`` (or the whole account if ``None``) in
         ``[date_from, date_to]``, merged and normalized to UTC. Unsorted and
-        unfiltered by disposition — those are HowdyBox concerns. Raises
-        ``CallLookupError`` on source failure."""
+        unfiltered by disposition — those are HowdyBox concerns. ``line`` is
+        the provider line ``did`` belongs to, when HowdyBox knows it; without
+        it the implementation works it out. Raises ``CallLookupError`` on
+        source failure."""
         ...
 
     @abstractmethod
@@ -316,6 +330,15 @@ class WizardProviderRepository(ABC):
     async def list_e911_address_types(self) -> list[E911AddressType]: ...
 
     @abstractmethod
+    async def fetch_e911_address(self, did: str) -> E911Address | None:
+        """The 911 address on file for ``did``.
+
+        ``None`` only when the provider says outright that the number has no
+        911 service. An answer that does not settle it (a failure, or a
+        success carrying no address) raises ``ProviderLookupError``."""
+        ...
+
+    @abstractmethod
     async def order_did(
         self,
         *,
@@ -355,10 +378,30 @@ class WizardProviderRepository(ABC):
     async def configure_sub_account(self, **params: str) -> None: ...
 
     @abstractmethod
-    async def validate_e911(self, *, did: str, **addr: str) -> None: ...
+    async def validate_e911(self, *, did: str, **addr: str) -> None:
+        """Ask the provider whether the address can be a 911 location.
+
+        Raises ``E911AddressRejectedError`` only when the provider examined
+        the address and refused it. Every other failure (the provider did
+        not answer, answered with an error about something else, or could
+        not be reached) is a ``ProviderLookupError`` or a credential error."""
+        ...
 
     @abstractmethod
-    async def provision_e911(self, *, did: str, **addr: str) -> None: ...
+    async def provision_e911(self, *, did: str, **addr: str) -> None:
+        """Start 911 service for a number at the address.
+
+        Raises ``E911WriteUnconfirmedError`` when the request was sent and
+        its outcome is unknown; any other error means it was not applied."""
+        ...
+
+    @abstractmethod
+    async def update_e911(self, *, did: str, **addr: str) -> None:
+        """Replace the 911 address of a number that already has one.
+
+        Raises ``E911WriteUnconfirmedError`` when the request was sent and
+        its outcome is unknown; any other error means it was not applied."""
+        ...
 
     @abstractmethod
     async def delete_sub_account(self, sub_account_id: str) -> None: ...

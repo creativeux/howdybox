@@ -109,5 +109,24 @@ class VoipMsE911ProvisionResponse(BaseModel):
     status: str
 
 
+class VoipMsE911Info(BaseModel):
+    """One address record from e911Info (shape observed 2026-12-06)."""
+
+    did: str = ""
+    full_name: str = ""
+    street_number: str = ""
+    street_name: str = ""
+    address_type: str = ""
+    address_number: str = ""
+    city: str = ""
+    state: str = ""
+    zip_code: str = ""
+    country: str = ""
+    language: str = ""
+    email: str = ""
+    other_info: str = ""
+
+
 class VoipMsE911InfoResponse(BaseModel):
     status: str
+    info: list[VoipMsE911Info] = []

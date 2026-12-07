@@ -16,6 +16,7 @@ from app.models.cdr import (
     CallDirection,
     CallDisposition,
     CallLogResponse,
+    CallReason,
     CallRecord,
     CallStats,
     TopCaller,
@@ -101,13 +102,20 @@ class CDRService:
         date_to: str | None = None,
         disposition_filter: CallDisposition | None = None,
         did: str | None = None,
+        reason_filter: CallReason | None = None,
         contact_names: Mapping[str, str] | None = None,
         timezone: str | None = None,
+        caller_list_enforced: bool = False,
+        line: str | None = None,
     ) -> CallLogResponse:
         """The call log between two dates, inclusive.
 
         ``timezone`` is an IANA zone name. When given, ``date_from`` and
         ``date_to`` (and the default window) are calendar days in that zone.
+
+        ``caller_list_enforced`` says the phone (``did``) rings only for its
+        listed callers. A call is reported as ``not_on_list`` only then, and
+        only when its caller is not one of ``contact_names``.
         """
         # With a timezone the dates are calendar days in that zone (the phone's);
         # without one they are the provider's days, as before.
@@ -120,7 +128,7 @@ class CDRService:
 
         if zone is None:
             calls = await self._repo.fetch_calls(
-                date_from=date_from, date_to=date_to, did=did
+                date_from=date_from, date_to=date_to, did=did, line=line
             )
         else:
             first = date.fromisoformat(date_from)
@@ -131,6 +139,7 @@ class CDRService:
                 date_from=(first - timedelta(days=1)).isoformat(),
                 date_to=(last + timedelta(days=1)).isoformat(),
                 did=did,
+                line=line,
             )
             start = datetime.combine(first, time.min, tzinfo=zone)
             end = datetime.combine(last + timedelta(days=1), time.min, tzinfo=zone)
@@ -146,11 +155,27 @@ class CDRService:
             for call in calls:
                 call.contact_name = _match_name(call.phone_number, contact_names)
 
+        # The repository reports what the routing log looks like; whether the
+        # caller really was kept out by the list is decided here. Without an
+        # enforced list, or for a caller who is on it, the log's look is
+        # explained by something else (controls off, a missing filter), so
+        # no reason is given. This judges by the list as it is now, not as
+        # it was when the call came in.
+        for call in calls:
+            if call.reason == CallReason.NOT_ON_LIST and not (
+                caller_list_enforced
+                and did
+                and _match_name(call.phone_number, contact_names) is None
+            ):
+                call.reason = None
+
         stats = compute_stats(calls, contact_names=contact_names)
 
         if disposition_filter is not None:
             filtered = [c for c in calls if c.disposition == disposition_filter]
         else:
             filtered = calls
+        if reason_filter is not None:
+            filtered = [c for c in filtered if c.reason == reason_filter]
 
         return CallLogResponse(calls=filtered, total=len(filtered), stats=stats)

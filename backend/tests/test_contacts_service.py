@@ -33,3 +33,23 @@ def test_contact_name_map_empty_when_no_contacts(session):
         "3035550142"
     )
     assert names == {}
+
+
+def test_caller_list_is_enforced_only_when_controls_are_on_and_restrict(session):
+    from app.repositories.parental_controls import ParentalControlsRepository
+
+    did = "3035550142"
+    directory = ContactDirectoryService(session, TEST_ACCOUNT_ID)
+    assert directory.caller_list_enforced(did) is False  # never set up
+
+    repo = ParentalControlsRepository(session, TEST_ACCOUNT_ID)
+    repo.create_controls(did, "100001", "101")
+    session.commit()
+    assert directory.caller_list_enforced(did) is True
+
+    repo.update_allow_all_callers(did, True)
+    assert directory.caller_list_enforced(did) is False
+
+    repo.update_allow_all_callers(did, False)
+    repo.update_enabled(did, False)
+    assert directory.caller_list_enforced(did) is False

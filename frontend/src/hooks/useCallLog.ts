@@ -8,6 +8,7 @@ export interface UseCallLogParams {
   dateFrom?: string;
   dateTo?: string;
   disposition?: string;
+  reason?: string;
   did?: string;
   /**
    * The phone's IANA timezone. When given, `dateFrom`, `dateTo` and the
@@ -21,6 +22,7 @@ export function useCallLog(params: UseCallLogParams = {}, enabled = true) {
   if (params.dateFrom) searchParams.set("date_from", params.dateFrom);
   if (params.dateTo) searchParams.set("date_to", params.dateTo);
   if (params.disposition) searchParams.set("disposition", params.disposition);
+  if (params.reason) searchParams.set("reason", params.reason);
   if (params.did) searchParams.set("did", params.did);
   if (params.timezone) searchParams.set("timezone", params.timezone);
 
@@ -32,6 +34,7 @@ export function useCallLog(params: UseCallLogParams = {}, enabled = true) {
       params.dateFrom,
       params.dateTo,
       params.disposition,
+      params.reason,
       params.did,
       params.timezone,
     ],

@@ -580,7 +580,7 @@ describe("saying what was wrong with hours the server turned down", () => {
     );
   });
 
-  it("names the bar for a change made while the hours are on", () => {
+  it("stops the start knob where the carrier's day begins, sending nothing", () => {
     vi.useFakeTimers();
     const saved: ScheduleResponse[] = [
       SAVED[0],
@@ -592,16 +592,15 @@ describe("saying what was wrong with hours the server turned down", () => {
     ];
     render(ui("3035550156", saved, "America/Halifax"));
     const weekendStart = slider("Weekends: phone starts ringing");
-    fireEvent.keyDown(weekendStart, { key: "ArrowLeft" }); // 12:45 AM
+    expect(weekendStart).toHaveAttribute("aria-valuemin", "60");
+    fireEvent.keyDown(weekendStart, { key: "ArrowLeft" });
+    fireEvent.keyDown(weekendStart, { key: "Home" });
     wait();
-    fail(0, tooLate());
     expect(weekendStart).toHaveAttribute("aria-valuetext", "1:00 AM");
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Weekend hours start too early for this phone's carrier, so they're back to how they were. Choose a later start time.",
-    );
+    expect(h.requests).toHaveLength(0);
   });
 
-  it("names the bar that ends too late for a change made while the hours are on", () => {
+  it("stops the end knob where the carrier's day ends, sending nothing", () => {
     vi.useFakeTimers();
     const saved: ScheduleResponse[] = [
       SAVED[0],
@@ -612,11 +611,29 @@ describe("saying what was wrong with hours the server turned down", () => {
       },
     ];
     render(ui("3035550157", saved, "America/Los_Angeles"));
-    fireEvent.keyDown(weekendEnd(), { key: "ArrowRight" }); // 9:00 PM
+    // 9 PM Pacific is midnight Eastern, which the carrier turns down.
+    fireEvent.keyDown(weekendEnd(), { key: "ArrowRight" });
+    fireEvent.keyDown(weekendEnd(), { key: "End" });
     wait();
-    fail(0, tooLate());
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Weekend hours end too late for this phone's carrier, so they're back to how they were. Choose an earlier end time.",
-    );
+    expect(weekendEnd()).toHaveAttribute("aria-valuetext", "8:45 PM");
+    expect(h.requests).toHaveLength(0);
+  });
+
+  it("leaves saved hours beyond the limit where they are, and lets them come in", () => {
+    vi.useFakeTimers();
+    const saved: ScheduleResponse[] = [
+      SAVED[0],
+      {
+        schedule_type: "weekend",
+        active_start: "10:00:00",
+        active_end: "21:30:00",
+      },
+    ];
+    render(ui("3035550158", saved, "America/Los_Angeles"));
+    expect(weekendEnd()).toHaveAttribute("aria-valuetext", "9:30 PM");
+    fireEvent.keyDown(weekendEnd(), { key: "ArrowRight" });
+    expect(weekendEnd()).toHaveAttribute("aria-valuetext", "9:30 PM");
+    fireEvent.keyDown(weekendEnd(), { key: "ArrowLeft" });
+    expect(weekendEnd()).toHaveAttribute("aria-valuetext", "9:15 PM");
   });
 });

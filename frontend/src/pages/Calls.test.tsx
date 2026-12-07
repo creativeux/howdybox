@@ -185,6 +185,71 @@ describe("Calls", () => {
     expect(screen.getByRole("radio", { name: "Missed" })).toBeChecked();
   });
 
+  it("filters to callers who were not on the list, and offers to add them", async () => {
+    const fetchMock = stubCalls([
+      call("n", {
+        contact_name: null,
+        phone_number: "3035550190",
+        disposition: "missed",
+        duration_seconds: 0,
+        reason: "not_on_list",
+        sent_to_voicemail: true,
+      }),
+    ]);
+    renderApp(<Calls />);
+    await userEvent.click(
+      await screen.findByRole("radio", { name: "Not on the list" }),
+    );
+    await vi.waitFor(() =>
+      expect(
+        callUrls(fetchMock).some((url) => url.includes("reason=not_on_list")),
+      ).toBe(true),
+    );
+    expect(
+      screen.getByText("Incoming · not on the list, sent to voicemail"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Add to who can call" }),
+    ).toHaveAttribute("href", "/controls?add=3035550190");
+  });
+
+  it("does not offer to add a caller who hid their number", async () => {
+    stubCalls([
+      call("n", {
+        contact_name: null,
+        phone_number: "anonymous",
+        disposition: "missed",
+        reason: "not_on_list",
+      }),
+      call("s", {
+        contact_name: null,
+        phone_number: "5550190",
+        disposition: "missed",
+        reason: "not_on_list",
+      }),
+    ]);
+    renderApp(<Calls />);
+    expect(await screen.findAllByText(/not on the list/)).not.toHaveLength(0);
+    expect(
+      screen.queryByRole("link", { name: "Add to who can call" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not offer to add someone who is already a contact", async () => {
+    stubCalls([
+      call("n", {
+        contact_name: "Grandma",
+        disposition: "missed",
+        reason: "not_on_list",
+      }),
+    ]);
+    renderApp(<Calls />);
+    await screen.findByText("Grandma");
+    expect(
+      screen.queryByRole("link", { name: "Add to who can call" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("widens to thirty days, or to chosen dates", async () => {
     const fetchMock = stubCalls([call("a")]);
     renderApp(<Calls />);
@@ -205,6 +270,31 @@ describe("Calls", () => {
     await userEvent.click(screen.getByRole("option", { name: "Choose dates" }));
     expect(screen.getByLabelText("From")).toBeInTheDocument();
     expect(screen.getByLabelText("To")).toBeInTheDocument();
+  });
+
+  it("asks for a start date on or before the end date, without asking the server", async () => {
+    const fetchMock = stubCalls([call("a")]);
+    renderApp(<Calls />);
+    await screen.findByText("Incoming · answered");
+
+    await userEvent.click(screen.getByRole("button", { name: "Last 7 days" }));
+    await userEvent.click(screen.getByRole("option", { name: "Choose dates" }));
+    fireEvent.change(screen.getByLabelText("From"), {
+      target: { value: "2026-12-06" },
+    });
+    await vi.waitFor(() =>
+      expect(callUrls(fetchMock).at(-1)).toContain("date_from=2026-12-06"),
+    );
+    const asked = callUrls(fetchMock).length;
+    fireEvent.change(screen.getByLabelText("To"), {
+      target: { value: "2026-12-01" },
+    });
+
+    expect(await screen.findByText("Check the dates.")).toBeInTheDocument();
+    expect(
+      screen.queryByText("We couldn't load the calls."),
+    ).not.toBeInTheDocument();
+    expect(callUrls(fetchMock)).toHaveLength(asked);
   });
 
   it("shows calls a page at a time", async () => {

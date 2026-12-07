@@ -54,6 +54,7 @@ from app.repositories.voipms.models.wizard import (
     VoipMsCreateSubAccountResponse,
     VoipMsE911AddressType,
     VoipMsE911AddressTypesResponse,
+    VoipMsE911Info,
     VoipMsE911InfoResponse,
     VoipMsE911ProvisionResponse,
     VoipMsE911ValidateResponse,
@@ -113,6 +114,8 @@ class VoipMsWorld:
     time_conditions: list[VoipMsTimeCondition] = field(default_factory=list)
     filters: list[VoipMsCallerIDFilter] = field(default_factory=list)
     cdrs: list[Cdr] = field(default_factory=list)
+    # The 911 address on file per number, as the fields it was sent with.
+    e911: dict[str, dict[str, str]] = field(default_factory=dict)
     balances: dict[str, str] = field(default_factory=dict)
     operator_balance: str = "999.00"
     calls: list[Call] = field(default_factory=list)
@@ -546,8 +549,25 @@ class FakeVoipMs:
         self, did: str, **addr: str
     ) -> VoipMsE911ProvisionResponse:
         self._record("e911Provision", did=did)
+        self.world.e911[did] = dict(addr)
+        return VoipMsE911ProvisionResponse(status="success")
+
+    async def e911_update(self, did: str, **addr: str) -> VoipMsE911ProvisionResponse:
+        self._record("e911Update", did=did)
+        if did not in self.world.e911:
+            raise VoipMsError("e911_disable")
+        # A field that is sent replaces the one on file (a blank one clears
+        # it); a field left out is kept. ASSUMED of the real API, not observed.
+        self.world.e911[did] = {**self.world.e911[did], **addr}
         return VoipMsE911ProvisionResponse(status="success")
 
     async def e911_info(self, did: str) -> VoipMsE911InfoResponse:
         self._record("e911Info", did=did)
-        return VoipMsE911InfoResponse(status="success")
+        on_file = self.world.e911.get(did)
+        if on_file is None:
+            # The real API's answer for a number with no 911 service.
+            raise VoipMsError("e911_disable")
+        fields = {k: v for k, v in on_file.items() if k in VoipMsE911Info.model_fields}
+        return VoipMsE911InfoResponse(
+            status="success", info=[VoipMsE911Info(**{**fields, "did": did})]
+        )

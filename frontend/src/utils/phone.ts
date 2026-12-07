@@ -35,3 +35,11 @@ export function formatPhoneNumber(raw: string): string {
   // Pass through anything else as-is
   return raw;
 }
+
+/**
+ * Whether a caller's number is one that can be saved as a contact. A blocked
+ * or anonymous caller has no number, or only a fragment of one.
+ */
+export function isDialableNumber(raw: string | null | undefined): boolean {
+  return (raw ?? "").replace(/\D/g, "").length >= 10;
+}

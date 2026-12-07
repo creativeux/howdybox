@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { CallRow } from "../components/CallRow";
 import { SetupPrompt } from "../components/SetupPrompt";
 import { Page } from "../components/shell/AppShell";
@@ -16,11 +17,12 @@ import { useHasPhone } from "../hooks/useHasPhone";
 import { useParentalControls } from "../hooks/useParentalControls";
 import { useSelectedPhone } from "../hooks/useSelectedPhone";
 import { callTime, dayKey, groupCallsByDay } from "../utils/calls";
+import { isDialableNumber } from "../utils/phone";
 
 const PAGE_SIZE = 25;
 
 type Range = "7" | "30" | "custom";
-type Show = "all" | "missed";
+type Show = "all" | "missed" | "not_on_list";
 
 const RANGES: { value: Range; label: string }[] = [
   { value: "7", label: "Last 7 days" },
@@ -31,6 +33,7 @@ const RANGES: { value: Range; label: string }[] = [
 const SHOW = [
   { value: "all", label: "All" },
   { value: "missed", label: "Missed" },
+  { value: "not_on_list", label: "Not on the list" },
 ] as const;
 
 /** The browser's own timezone, for a phone that has none set. */
@@ -75,6 +78,10 @@ export function Calls() {
   const dateFrom =
     range === "custom" ? customFrom : localDay(Number(range), timezone);
   const dateTo = range === "custom" ? customTo : localDay(0, timezone);
+  // A typed date gets past the pickers' min and max, and a cleared one is
+  // empty: say so here rather than ask the server for no days at all.
+  const badRange =
+    range === "custom" && (!customFrom || !customTo || customFrom > customTo);
   // The zone goes with the dates, so the server keeps exactly those days
   // where the phone is. Wait for the phone's zone so the first request is
   // already the right one.
@@ -83,10 +90,11 @@ export function Calls() {
       dateFrom,
       dateTo,
       disposition: show === "missed" ? "missed" : undefined,
+      reason: show === "not_on_list" ? "not_on_list" : undefined,
       did: selectedDid,
       timezone,
     },
-    !controls.isLoading,
+    !controls.isLoading && !badRange,
   );
 
   if (hasPhone === false) {
@@ -177,7 +185,11 @@ export function Calls() {
         />
       </div>
 
-      {isError ? (
+      {badRange ? (
+        <Notice tone="warning" title="Check the dates.">
+          Choose a start date on or before the end date.
+        </Notice>
+      ) : isError ? (
         <Notice
           tone="danger"
           title="We couldn't load the calls."
@@ -211,6 +223,21 @@ export function Calls() {
                     key={call.id}
                     call={call}
                     when={callTime(call.date, timezone)}
+                    action={
+                      // Someone the phone turned away, who isn't a contact
+                      // yet: one tap to let them through next time. A caller
+                      // who hid their number has nothing to add.
+                      call.reason === "not_on_list" &&
+                      !call.contact_name &&
+                      isDialableNumber(call.phone_number) ? (
+                        <Link
+                          className="fa-textlink"
+                          to={`/controls?add=${encodeURIComponent(call.phone_number)}`}
+                        >
+                          Add to who can call
+                        </Link>
+                      ) : undefined
+                    }
                   />
                 ))}
               </List>

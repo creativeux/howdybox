@@ -148,6 +148,19 @@ class TestFetchCalls:
         assert client.get_cdr.call_args_list[1].kwargs["account"] == "100000_SUB"
 
     @pytest.mark.asyncio
+    async def test_the_recorded_line_scopes_outgoing_without_reading_routing(self):
+        # With the caller list on the number routes to voicemail or busy and
+        # names no line; the one setup recorded is used as it is.
+        repo, client = _repo(incoming=[], outgoing=[])
+        resolve = AsyncMock(return_value=None)
+        with patch("app.repositories.voipms.cdr.resolve_did_to_sub_account", resolve):
+            await repo.fetch_calls(
+                date_from="d", date_to="d", did="3035550101", line="100000_kitchen"
+            )
+        resolve.assert_not_awaited()
+        assert client.get_cdr.call_args_list[1].kwargs["account"] == "100000_kitchen"
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize(
         "exc,kind",
         [
@@ -269,8 +282,19 @@ _AFTER_HOURS = (
             + "Failover to Voicemail #\nNormal hangup",
             (False, True, None),
         ),
-        # Straight to voicemail with nothing that says why: no guess.
-        (_HEADER + "Routing to voicemail: 1\nNormal hangup", (False, True, None)),
+        # Straight to voicemail, no contact matched, no hours consulted: the
+        # caller is not on the list (inferred format; see _read_routing).
+        (
+            _HEADER + "Routing to voicemail: 1\nNormal hangup",
+            (False, True, CallReason.NOT_ON_LIST),
+        ),
+        # A listed caller sent to voicemail some other way: no guess.
+        (
+            _HEADER
+            + "Caller ID custom filtering applied for: 3035550100\n"
+            + "Routing to voicemail: 1\nNormal hangup",
+            (False, True, None),
+        ),
         ("Call logs for UniqueID: 1700000000\nLog file is empty", (False, False, None)),
         ("something this code has never seen", (False, False, None)),
     ],

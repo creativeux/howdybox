@@ -49,6 +49,29 @@ describe("ScheduleBar", () => {
     expect(onChange).toHaveBeenLastCalledWith(420, 1425);
   });
 
+  it("keeps the start at or after the earliest allowed", async () => {
+    const onChange = vi.fn();
+    render(
+      <ScheduleBar
+        label="Weekdays"
+        start={75}
+        end={1200}
+        min={60}
+        onChange={onChange}
+      />,
+    );
+    const startKnob = screen.getByRole("slider", {
+      name: "Weekdays: phone starts ringing",
+    });
+    expect(startKnob).toHaveAttribute("aria-valuemin", "60");
+    startKnob.focus();
+    await userEvent.keyboard("{PageDown}");
+    expect(onChange).toHaveBeenLastCalledWith(60, 1200);
+    onChange.mockClear();
+    await userEvent.keyboard("{Home}");
+    expect(onChange).toHaveBeenLastCalledWith(60, 1200);
+  });
+
   it("never lets the ends meet or cross", async () => {
     const { onChange, startKnob, endKnob } = setup(600, 615);
     startKnob.focus();

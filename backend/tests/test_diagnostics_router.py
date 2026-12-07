@@ -62,6 +62,41 @@ class TestGetDiagnosticsSuccess:
         )
 
 
+class TestRecordedLine:
+    """With the caller list on, the number routes to voicemail or busy and
+    names no line: the line setup recorded is checked instead."""
+
+    @patch("app.routers.diagnostics.PhoneSettingsService")
+    @patch("app.routers.diagnostics.DiagnosticsService")
+    def test_the_recorded_line_is_checked(self, mock_cls, phones):
+        mock_service = AsyncMock()
+        mock_service.run_diagnostics = AsyncMock(return_value=_ok_response())
+        mock_cls.return_value = mock_service
+        phones.return_value.known_line.return_value = "100000_kitchen"
+
+        response = client.get("/api/diagnostics", params={"did": "3035550142"})
+
+        assert response.status_code == 200
+        phones.return_value.known_line.assert_called_once_with("3035550142")
+        mock_service.run_diagnostics.assert_awaited_once_with(
+            account="100000_kitchen", did="3035550142"
+        )
+
+    @patch("app.routers.diagnostics.PhoneSettingsService")
+    @patch("app.routers.diagnostics.DiagnosticsService")
+    def test_without_a_recorded_line_the_routing_decides(self, mock_cls, phones):
+        mock_service = AsyncMock()
+        mock_service.run_diagnostics = AsyncMock(return_value=_ok_response())
+        mock_cls.return_value = mock_service
+        phones.return_value.known_line.return_value = None
+
+        client.get("/api/diagnostics", params={"did": "3035550142"})
+
+        mock_service.run_diagnostics.assert_awaited_once_with(
+            account=None, did="3035550142"
+        )
+
+
 class TestGetDiagnosticsValidation:
     def test_empty_account_param(self):
         response = client.get("/api/diagnostics", params={"account": "  "})

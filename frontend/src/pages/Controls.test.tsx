@@ -129,9 +129,9 @@ function load(
   };
 }
 
-function renderControls() {
+function renderControls(at = "/controls") {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[at]}>
       <Controls />
     </MemoryRouter>,
   );
@@ -287,6 +287,51 @@ describe("Controls: who can call", () => {
     expect(refetch).toHaveBeenCalled();
   });
 
+  it("opens the add form with a caller's number when arriving from a call", () => {
+    renderControls("/controls?add=3035550190");
+    expect(screen.getByLabelText("Phone number")).toHaveValue("3035550190");
+    expect(screen.getByLabelText("Name")).toHaveValue("");
+  });
+
+  it("opens nothing for a caller with no usable number", () => {
+    renderControls("/controls?add=anonymous");
+    expect(screen.queryByLabelText("Phone number")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Add someone" }),
+    ).toBeInTheDocument();
+  });
+
+  it("opens nothing for a number too short to call", () => {
+    renderControls("/controls?add=5550190");
+    expect(screen.queryByLabelText("Phone number")).not.toBeInTheDocument();
+  });
+
+  it("forgets a caller to add when controls are not on for the phone", () => {
+    h.controls = { data: undefined, isError: true, isNotConfigured: true };
+    const tree = () => (
+      <MemoryRouter initialEntries={["/controls?add=3035550190"]}>
+        <Controls />
+      </MemoryRouter>
+    );
+    const { rerender } = render(tree());
+    expect(
+      screen.getByRole("heading", { name: "Turn on controls for this phone" }),
+    ).toBeInTheDocument();
+
+    // Controls are turned on later: the form must not spring open.
+    load();
+    rerender(tree());
+    expect(
+      screen.getByRole("button", { name: "Add someone" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("Phone number")).not.toBeInTheDocument();
+  });
+
+  it("takes only digits from the address bar", () => {
+    renderControls("/controls?add=%3Cb%3E303-555-0190");
+    expect(screen.getByLabelText("Phone number")).toHaveValue("3035550190");
+  });
+
   it("adds someone", async () => {
     renderControls();
     await userEvent.click(screen.getByRole("button", { name: "Add someone" }));
@@ -318,12 +363,24 @@ describe("Controls: who can call", () => {
     ).toBeInTheDocument();
   });
 
+  it("asks for the area code when the number is too short", async () => {
+    renderControls();
+    await userEvent.click(screen.getByRole("button", { name: "Add someone" }));
+    await userEvent.type(screen.getByLabelText("Name"), "Theo");
+    await userEvent.type(screen.getByLabelText("Phone number"), "555-0177");
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(h.m.addContact).not.toHaveBeenCalled();
+    expect(
+      screen.getByText("That number looks too short. Include the area code."),
+    ).toBeInTheDocument();
+  });
+
   it("keeps the form open and says what to check when adding fails", async () => {
     fail("addContact");
     renderControls();
     await userEvent.click(screen.getByRole("button", { name: "Add someone" }));
     await userEvent.type(screen.getByLabelText("Name"), "Theo");
-    await userEvent.type(screen.getByLabelText("Phone number"), "12");
+    await userEvent.type(screen.getByLabelText("Phone number"), "3035550177");
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
     expect(screen.getByText("We couldn't add Theo.")).toBeInTheDocument();
     expect(screen.getByLabelText("Name")).toHaveValue("Theo");

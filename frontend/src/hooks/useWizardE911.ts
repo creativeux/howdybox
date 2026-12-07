@@ -5,19 +5,9 @@ import type {
   E911ConfigResponse,
   WizardStatus,
 } from "../types/wizard";
+import type { E911AddressInput } from "../components/E911AddressForm";
+import { e911FailureMessage } from "./usePhoneSettings";
 import { WIZARD_STATUS_KEY } from "./useWizard";
-
-interface E911Address {
-  full_name: string;
-  street_number: string;
-  street_name: string;
-  city: string;
-  state: string;
-  zip_code: string;
-  email: string;
-  address_type: string;
-  country: string;
-}
 
 export function useWizardE911() {
   const queryClient = useQueryClient();
@@ -29,7 +19,7 @@ export function useWizardE911() {
   });
 
   const configureMutation = useMutation({
-    mutationFn: (address: E911Address) =>
+    mutationFn: (address: E911AddressInput) =>
       apiFetch<E911ConfigResponse>("/api/v1/wizard/configure-e911", {
         method: "POST",
         body: JSON.stringify(address),
@@ -53,10 +43,16 @@ export function useWizardE911() {
   return {
     addressTypes: addressTypesQuery.data?.address_types ?? [],
     isLoadingAddressTypes: addressTypesQuery.isLoading,
+    addressTypesFailed: addressTypesQuery.isError,
+    retryAddressTypes: () => void addressTypesQuery.refetch(),
     configureE911: configureMutation.mutateAsync,
     isConfiguring: configureMutation.isPending,
     configResult: configureMutation.data,
     configError: configureMutation.error,
+    /** What to tell the person about a failed save. */
+    configErrorMessage: configureMutation.isError
+      ? e911FailureMessage(configureMutation.error)
+      : "",
     resetConfig: configureMutation.reset,
     skipE911: skipMutation.mutateAsync,
     isSkipping: skipMutation.isPending,

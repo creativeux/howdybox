@@ -1170,6 +1170,12 @@ Functions for managing SMS and MMS are integrated into the DID functions above. 
 | `e911Update` | Update e911 information |
 | `e911Validate` | Validate e911 info to start subscription |
 
+Observed behaviour (verified against the live API, 2026-12-06):
+
+- `e911Info` returns `{status: "success", info: [{did, full_name, street_number, street_name, address_type, address_number, city, state, zip_code, country, language, email, other_info}]}` for a number with an address, and the error status `e911_disable` for one without. There is no validation status in the response.
+- `e911AddressTypes` returns unit types by name (`Apartment`, `Building`, `Suite`, `Unit`, …); `value` and `description` are the same word, and `e911Info` reports the type by that word. `address_number` is the unit number. There is no type for a house: `e911Validate` and `e911Update` accept an address with no `address_type` (omitted or blank), and the update leaves the type on file blank (observed 2026-12-06). A blank `address_number` is accepted too.
+- `e911Update` accepts the same address fields as `e911Provision` (`full_name`, `street_number`, `street_name`, `address_type`, `city`, `state`, `zip_code`, `country`, `language`, `email`) and answers `{status: "success"}`. Re-saving an unchanged address is accepted.
+
 **Important:** Without E911 configured, dialing 911 results in a busy signal. VoIP.ms charges **$75 per 911 attempt** without E911 enabled. E911 costs $1.50 setup + $1.50/month.
 
 ---

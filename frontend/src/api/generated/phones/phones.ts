@@ -6,6 +6,8 @@
  */
 import type {
   ATAConfigResponse,
+  ConfigureE911Request,
+  E911StatusResponse,
   HTTPValidationError,
   RenamePhoneRequest,
 } from "../models";
@@ -99,6 +101,97 @@ export const getAdapterSettingsApiV1PhonesDidAdapterSettingsGet = async (
     {
       ...options,
       method: "GET",
+    },
+  );
+};
+
+/**
+ * Whether the phone has a 911 address, and the address if so.
+ * @summary Get E911
+ */
+export type getE911ApiV1PhonesDidE911GetResponse200 = {
+  data: E911StatusResponse;
+  status: 200;
+};
+
+export type getE911ApiV1PhonesDidE911GetResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type getE911ApiV1PhonesDidE911GetResponseSuccess =
+  getE911ApiV1PhonesDidE911GetResponse200 & {
+    headers: Headers;
+  };
+export type getE911ApiV1PhonesDidE911GetResponseError =
+  getE911ApiV1PhonesDidE911GetResponse422 & {
+    headers: Headers;
+  };
+
+export type getE911ApiV1PhonesDidE911GetResponse =
+  | getE911ApiV1PhonesDidE911GetResponseSuccess
+  | getE911ApiV1PhonesDidE911GetResponseError;
+
+export const getGetE911ApiV1PhonesDidE911GetUrl = (did: string) => {
+  return `/api/v1/phones/${did}/e911`;
+};
+
+export const getE911ApiV1PhonesDidE911Get = async (
+  did: string,
+  options?: RequestInit,
+): Promise<getE911ApiV1PhonesDidE911GetResponse> => {
+  return apiFetch<getE911ApiV1PhonesDidE911GetResponse>(
+    getGetE911ApiV1PhonesDidE911GetUrl(did),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+/**
+ * Set or replace the phone's 911 address.
+ * @summary Set E911
+ */
+export type setE911ApiV1PhonesDidE911PutResponse200 = {
+  data: E911StatusResponse;
+  status: 200;
+};
+
+export type setE911ApiV1PhonesDidE911PutResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type setE911ApiV1PhonesDidE911PutResponseSuccess =
+  setE911ApiV1PhonesDidE911PutResponse200 & {
+    headers: Headers;
+  };
+export type setE911ApiV1PhonesDidE911PutResponseError =
+  setE911ApiV1PhonesDidE911PutResponse422 & {
+    headers: Headers;
+  };
+
+export type setE911ApiV1PhonesDidE911PutResponse =
+  | setE911ApiV1PhonesDidE911PutResponseSuccess
+  | setE911ApiV1PhonesDidE911PutResponseError;
+
+export const getSetE911ApiV1PhonesDidE911PutUrl = (did: string) => {
+  return `/api/v1/phones/${did}/e911`;
+};
+
+export const setE911ApiV1PhonesDidE911Put = async (
+  did: string,
+  configureE911Request: ConfigureE911Request,
+  options?: RequestInit,
+): Promise<setE911ApiV1PhonesDidE911PutResponse> => {
+  return apiFetch<setE911ApiV1PhonesDidE911PutResponse>(
+    getSetE911ApiV1PhonesDidE911PutUrl(did),
+    {
+      ...options,
+      method: "PUT",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(configureE911Request),
     },
   );
 };

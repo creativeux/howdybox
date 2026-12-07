@@ -129,4 +129,30 @@ describe("useWizard", () => {
     );
     expect(cancelCall).toBeDefined();
   });
+
+  it("refreshes the household's data, not the wizard's, on completion", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve(mockStatus),
+      }),
+    );
+    queryClient.setQueryData(["account", "dids"], []);
+    queryClient.setQueryData(["wizard", "registration"], { registered: true });
+
+    const { result } = renderHook(() => useWizard(), { wrapper });
+    await waitFor(() => expect(result.current.status).toBeDefined());
+
+    await act(async () => {
+      await result.current.completeWizard();
+    });
+
+    expect(queryClient.getQueryState(["account", "dids"])?.isInvalidated).toBe(
+      true,
+    );
+    expect(
+      queryClient.getQueryState(["wizard", "registration"])?.isInvalidated,
+    ).toBe(false);
+  });
 });

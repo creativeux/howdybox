@@ -13,6 +13,8 @@ export interface ScheduleBarProps {
   onChange: (start: number, end: number) => void;
   /** Minutes each move snaps to. */
   step?: number;
+  /** The earliest `start` allowed. */
+  min?: number;
   /** The latest `end` allowed. */
   max?: number;
   disabled?: boolean;
@@ -47,6 +49,7 @@ export function ScheduleBar({
   end,
   onChange,
   step = 15,
+  min = 0,
   max = DAY - step,
   disabled = false,
 }: ScheduleBarProps) {
@@ -56,7 +59,7 @@ export function ScheduleBar({
   function move(knob: Knob, minutes: number) {
     const snapped = Math.round(minutes / step) * step;
     if (knob === "start") {
-      const next = Math.min(Math.max(snapped, 0), end - step);
+      const next = Math.min(Math.max(snapped, min), end - step);
       if (next !== start) onChange(next, end);
     } else {
       const next = Math.max(Math.min(snapped, max), start + step);
@@ -73,7 +76,7 @@ export function ScheduleBar({
       ArrowDown: value - step,
       PageUp: value + 60,
       PageDown: value - 60,
-      Home: 0,
+      Home: min,
       End: max,
     };
     if (!(e.key in targets)) return;
@@ -137,7 +140,7 @@ export function ScheduleBar({
       style={{ left: percent(value), touchAction: "none" }}
       role="slider"
       aria-label={`${label}: ${name}`}
-      aria-valuemin={which === "start" ? 0 : start + step}
+      aria-valuemin={which === "start" ? min : start + step}
       aria-valuemax={which === "start" ? end - step : max}
       aria-valuenow={value}
       aria-valuetext={formatClock(value)}

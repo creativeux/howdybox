@@ -5,11 +5,13 @@
  * OpenAPI spec version: 1.4.1
  */
 import type { CallDisposition } from "./CallDisposition";
+import type { CallReason } from "./CallReason";
 
 export type GetCallsApiCallsGetParams = {
   date_from?: string | null;
   date_to?: string | null;
   disposition?: CallDisposition | null;
+  reason?: CallReason | null;
   did?: string | null;
   timezone?: string | null;
 };

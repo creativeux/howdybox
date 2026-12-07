@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { CallRecord } from "../hooks/useCallLog";
 import { callDuration, callOutcome, callerDisplay } from "../utils/calls";
 import { formatPhoneNumber } from "../utils/phone";
@@ -16,10 +17,12 @@ export interface CallRowProps {
   call: CallRecord;
   /** When the call happened, already worded: "4:12 PM" or "Yesterday". */
   when: string;
+  /** Something to do about this call, shown under how it ended. */
+  action?: ReactNode;
 }
 
 /** One call: who, which way, how it ended, when and for how long. */
-export function CallRow({ call, when }: CallRowProps) {
+export function CallRow({ call, when, action }: CallRowProps) {
   const name = callerDisplay(call);
   const missed = call.disposition === "missed" && call.direction === "incoming";
   return (
@@ -36,7 +39,16 @@ export function CallRow({ call, when }: CallRowProps) {
           </span>
         )
       }
-      subtitle={callOutcome(call)}
+      subtitle={
+        action ? (
+          <>
+            {callOutcome(call)}
+            <span style={{ display: "block" }}>{action}</span>
+          </>
+        ) : (
+          callOutcome(call)
+        )
+      }
       trailing={
         <span style={{ textAlign: "right" }}>
           <span className="hb-mono" style={{ display: "block" }}>
