@@ -50,7 +50,7 @@ export function WelcomeStep({ status }: { status: WizardStatus }) {
         <button
           type="button"
           onClick={() => setSelectedPath("full")}
-          className={`hb-card rounded-2xl border-[1.5px] p-6 text-left transition-all ${
+          className={`legacy-card rounded-2xl border-[1.5px] p-6 text-left transition-all ${
             selectedPath === "full"
               ? "border-[#c27d0e] bg-[#fdfcf9] shadow-md"
               : "border-[#e0d8ca] bg-[#fdfcf9] hover:border-[#c9bfaf]"
@@ -68,7 +68,7 @@ export function WelcomeStep({ status }: { status: WizardStatus }) {
         <button
           type="button"
           onClick={() => setSelectedPath("has_hardware")}
-          className={`hb-card rounded-2xl border-[1.5px] p-6 text-left transition-all ${
+          className={`legacy-card rounded-2xl border-[1.5px] p-6 text-left transition-all ${
             selectedPath === "has_hardware"
               ? "border-[#c27d0e] bg-[#fdfcf9] shadow-md"
               : "border-[#e0d8ca] bg-[#fdfcf9] hover:border-[#c9bfaf]"
@@ -84,7 +84,7 @@ export function WelcomeStep({ status }: { status: WizardStatus }) {
         </button>
       </div>
 
-      <div className="hb-card overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9]">
+      <div className="legacy-card overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9]">
         <div className="h-1 bg-[#c27d0e]" />
         <div className="p-6">
           <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#8c7e6e]">

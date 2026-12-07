@@ -99,7 +99,7 @@ export function SetupWizard({
               <button
                 type="button"
                 onClick={() => setSelectedPath("full")}
-                className={`hb-card rounded-2xl border-[1.5px] p-6 text-left transition-all ${
+                className={`legacy-card rounded-2xl border-[1.5px] p-6 text-left transition-all ${
                   selectedPath === "full"
                     ? "border-[#c27d0e] bg-[#fdfcf9] shadow-md"
                     : "border-[#e0d8ca] bg-[#fdfcf9] hover:border-[#c9bfaf]"
@@ -117,7 +117,7 @@ export function SetupWizard({
               <button
                 type="button"
                 onClick={() => setSelectedPath("has_hardware")}
-                className={`hb-card rounded-2xl border-[1.5px] p-6 text-left transition-all ${
+                className={`legacy-card rounded-2xl border-[1.5px] p-6 text-left transition-all ${
                   selectedPath === "has_hardware"
                     ? "border-[#c27d0e] bg-[#fdfcf9] shadow-md"
                     : "border-[#e0d8ca] bg-[#fdfcf9] hover:border-[#c9bfaf]"

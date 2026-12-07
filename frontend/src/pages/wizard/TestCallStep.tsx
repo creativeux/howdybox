@@ -91,7 +91,7 @@ export function TestCallStep({
   return (
     <div className="space-y-6">
       {/* Registration status */}
-      <div className="hb-card overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9]">
+      <div className="legacy-card overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9]">
         <div className="h-1 bg-[#c27d0e]" />
         <div className="p-6">
           <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#8c7e6e]">
@@ -172,7 +172,7 @@ export function TestCallStep({
 
       {/* Test steps */}
       {registrationStatus?.registered && (
-        <div className="hb-card overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9]">
+        <div className="legacy-card overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9]">
           <div className="h-1 bg-[#c27d0e]" />
           <div className="divide-y divide-[#e0d8ca] p-6">
             {/* Test 1: Dial tone */}
@@ -278,7 +278,7 @@ export function TestCallStep({
       {/* All passed */}
       {allPassed && (
         <div className="space-y-4">
-          <div className="hb-card overflow-hidden rounded-2xl border-[1.5px] border-[#a8d5b8] bg-[#f0faf3]">
+          <div className="legacy-card overflow-hidden rounded-2xl border-[1.5px] border-[#a8d5b8] bg-[#f0faf3]">
             <div className="h-1 bg-[#2d7a4f]" />
             <div className="p-6 text-center">
               <p className="mb-1 text-3xl">🎉</p>

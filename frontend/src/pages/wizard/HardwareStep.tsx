@@ -40,7 +40,7 @@ export function HardwareStep() {
 
   return (
     <div className="space-y-6">
-      <div className="hb-card overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9]">
+      <div className="legacy-card overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9]">
         <div className="h-1 bg-[#c27d0e]" />
         <div className="divide-y divide-[#e0d8ca]">
           {SECTIONS.map((section, i) => (

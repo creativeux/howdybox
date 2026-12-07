@@ -52,7 +52,7 @@ export function LoginPage() {
     <div className="flex min-h-screen items-center justify-center bg-[#f5f2ec]">
       <div className="w-full max-w-sm rounded-2xl bg-white p-8 shadow-lg">
         <div className="mb-6 flex flex-col items-center gap-3">
-          <img src="/howdybox.png" alt="HowdyBox" className="h-12 w-12" />
+          <img src="/dial-cherry.svg" alt="HowdyBox" className="h-12 w-12" />
           <h1 className="text-xl font-bold text-gray-900">
             Sign in to HowdyBox
           </h1>

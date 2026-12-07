@@ -1,0 +1,135 @@
+/* Family app shell and the pieces the design system does not have yet:
+   header, bottom navigation, desktop navigation, phone switcher, menu,
+   settings row, attention pill, problem block, check line, key-value row.
+   Component classes (.hb-*) are in ds.css. */
+
+.fa {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 22px;
+  -webkit-font-smoothing: antialiased;
+  position: relative;
+}
+.fa a { color: var(--primary); text-underline-offset: 2px; }
+.fa b { font-weight: 600; }
+.fa-h1 { font-family: var(--font-display); font-size: 24px; line-height: 30px; font-weight: 600; letter-spacing: -0.01em; }
+.fa-h1-lg { font-family: var(--font-display); font-size: 32px; line-height: 38px; font-weight: 600; letter-spacing: -0.015em; }
+.fa-h2 { font-size: 16px; line-height: 22px; font-weight: 600; }
+.fa-lead { font-size: 17px; line-height: 26px; }
+.fa-small { font-size: 13px; line-height: 18px; color: var(--ink-muted); }
+.fa .hb-field { min-width: 0; }
+.fa .hb-card.hb-list { padding: 0; }
+.fa .hb-btn { text-decoration: none; }
+.fa a.hb-btn-primary { color: var(--on-primary); }
+.fa a.hb-btn-secondary { color: var(--ink); }
+.fa-block { width: 100%; }
+.hb-dialog ul { list-style: disc; }
+.hb-tab[aria-checked="true"] { background: var(--surface); border-color: var(--border-strong); color: var(--ink); font-weight: 600; }
+.hb-switch:disabled, .hb-knob:disabled, .hb-choice:disabled { cursor: not-allowed; opacity: 0.6; }
+
+/* App header (phone: mark, optional phone switcher, avatar) */
+.fa-top { display: flex; align-items: center; gap: var(--space-3); min-height: 56px; padding: var(--space-2) var(--space-6); }
+.fa-top .fa-grow { flex: 1; min-width: 0; }
+.fa-wordmark { display: inline-flex; align-items: center; font-family: var(--font-display); font-size: 24px; line-height: 30px; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
+.fa-wordmark svg { margin: 0 1px; }
+.fa-mark { display: inline-flex; }
+.fa-avatarbtn { flex: none; width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; background: transparent; cursor: pointer; border-radius: var(--radius-full); }
+.fa-avatarbtn:focus-visible, .fa-tab:focus-visible, .fa-switcher:focus-visible, .fa-navlink:focus-visible, .fa-menu a:focus-visible, .fa-menu button:focus-visible, .fa-rowlink:focus-visible, .fa-attn:focus-visible, .fa-back:focus-visible, .hb-tab:focus-visible { outline: var(--focus-width) solid var(--focus); outline-offset: var(--focus-width); }
+.fa-menu a:focus-visible, .fa-menu button:focus-visible, .fa-rowlink:focus-visible { outline-offset: calc(var(--focus-width) * -1); }
+.fa-attn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 var(--space-3); border-radius: var(--radius-full); border: 1px solid var(--warning-border); background: var(--warning-tint); color: var(--warning); font-size: 13px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.fa a.fa-attn { color: var(--warning); }
+.fa-attn-danger, .fa a.fa-attn-danger { border-color: var(--danger-border); background: var(--danger-tint); color: var(--danger); }
+
+/* Page body and the bottom navigation bar on a phone */
+.fa-main { flex: 1; display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-2) var(--space-6) var(--space-6); min-width: 0; }
+.fa-tabbar { position: sticky; bottom: 0; z-index: 1; display: flex; border-top: 1px solid var(--border); background: var(--surface); padding: 6px var(--space-3) calc(10px + env(safe-area-inset-bottom)); }
+.fa-tab, .fa a.fa-tab { flex: 1; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: var(--radius-md); color: var(--ink-muted); font-size: 12px; line-height: 16px; font-weight: 500; text-decoration: none; }
+.fa-tab[aria-current="page"], .fa a.fa-tab[aria-current="page"] { color: var(--primary); font-weight: 700; background: var(--primary-tint); }
+
+/* Desktop header navigation */
+.fa-nav { display: none; gap: var(--space-1); margin-left: var(--space-6); }
+.fa-navlink, .fa a.fa-navlink { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 44px; padding: 0 var(--space-4); border-radius: var(--radius-md); color: var(--ink-muted); font-weight: 500; text-decoration: none; }
+.fa-navlink[aria-current="page"], .fa a.fa-navlink[aria-current="page"] { color: var(--primary); font-weight: 700; background: var(--primary-tint); }
+.fa-cols { display: flex; flex-wrap: wrap; gap: var(--space-5); align-items: flex-start; }
+.fa-col { flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-4); }
+.fa-top .fa-logo-wide { display: none; }
+
+@media (min-width: 768px) {
+  .fa-top { padding: var(--space-3) var(--space-10); border-bottom: 1px solid var(--border); background: var(--surface); }
+  .fa-nav { display: flex; }
+  .fa-tabbar { display: none; }
+  .fa-top .fa-logo-wide { display: inline-flex; }
+  .fa-top .fa-logo-mark { display: none; }
+  .fa-main { width: 100%; max-width: 1040px; margin: 0 auto; gap: var(--space-5); padding: var(--space-4) var(--space-10) var(--space-12); }
+  .fa-main-narrow { max-width: 640px; }
+}
+
+/* Phone switcher */
+.fa-switcher { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 44px; max-width: 100%; min-width: 0; padding: 0 var(--space-3); border: var(--border-width) solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+.fa-switcher span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Menu (avatar menu, switcher list) */
+.fa-scrim { position: fixed; inset: 0; z-index: 30; background: rgba(44, 35, 22, 0.32); }
+.fa-menu-anchor { position: relative; min-width: 0; }
+.fa-menu-anchor > [aria-expanded="true"] { position: relative; z-index: 31; }
+.fa-menu { position: absolute; z-index: 31; top: calc(100% + var(--space-1)); min-width: 280px; max-width: calc(100vw - var(--space-8)); background: var(--surface); border: var(--border-width) solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-raised); overflow: hidden; }
+.fa-menu-end { right: 0; }
+.fa-menu-start { left: 0; }
+.fa-menu .hb-mono { white-space: nowrap; }
+/* On a phone a menu hangs from the header, not from its button. */
+@media (max-width: 767px) {
+  .fa-top { position: relative; }
+  .fa-top .fa-menu-anchor { position: static; }
+  .fa-top .fa-menu { top: 100%; left: var(--space-6); right: var(--space-6); min-width: 0; max-width: none; }
+  .fa-top .fa-menu-end { left: auto; right: var(--space-4); width: 280px; max-width: calc(100vw - var(--space-8)); }
+}
+.fa-menu-head { padding: var(--space-4); border-bottom: 1px solid var(--border); }
+.fa-menu a, .fa-menu button { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: var(--row-comfortable); padding: var(--space-2) var(--space-4); border: 0; border-top: 1px solid var(--border); background: transparent; color: var(--ink); font: inherit; font-weight: 600; text-align: left; text-decoration: none; cursor: pointer; }
+.fa .fa-menu a { color: var(--ink); }
+.fa-menu a:hover, .fa-menu button:hover { background: var(--surface-hover); }
+.fa-menu-head + a, .fa-menu-head + button, .fa-menu > a:first-child, .fa-menu > button:first-child { border-top: 0; }
+
+/* Settings row, section label, back link */
+.fa-rowlink, .fa a.fa-rowlink { color: var(--ink); text-decoration: none; cursor: pointer; }
+.fa-rowlink:hover { background: var(--surface-hover); }
+.fa-sec { margin-top: var(--space-2); }
+.fa-back, .fa a.fa-back { display: inline-flex; align-self: flex-start; align-items: center; gap: 4px; min-height: 44px; color: var(--primary); font-weight: 600; text-decoration: none; }
+.fa-back .hb-icon { transform: rotate(180deg); }
+
+/* Health line used as a problem block: sentence, what still works, one action */
+.fa .hb-health { padding: var(--space-3) var(--space-4); }
+.fa .hb-health.fa-problem { flex-direction: column; align-items: stretch; gap: var(--space-3); padding: var(--space-4); }
+.fa-problem > div { display: flex; gap: var(--space-3); align-items: flex-start; }
+.fa .hb-health-warning { border-color: var(--warning-border); }
+.fa .hb-health-external { border-color: var(--external-border); }
+.hb-health-info .hb-health-dot { background: var(--info-tint); color: var(--info); border-color: var(--info-border); }
+
+/* Check line (Check my phone) and finding */
+.fa-check { display: flex; gap: var(--space-3); align-items: flex-start; padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border); }
+.fa-check:first-child { border-top: 0; }
+.fa-check .hb-health-dot { width: 28px; height: 28px; margin-top: 1px; }
+.fa-check-danger .hb-health-dot { background: var(--danger); color: var(--on-danger); border-color: var(--danger); }
+.fa-check-warning .hb-health-dot { background: var(--warning-tint); color: var(--warning); border-color: var(--warning-border); }
+.fa-check-info .hb-health-dot { background: var(--info-tint); color: var(--info); border-color: var(--info-border); }
+.fa-check-neutral .hb-health-dot { background: var(--surface); color: var(--ink-muted); border-color: var(--border-strong); }
+.fa-check .fa-grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.fa-step { padding: var(--space-3); border-radius: var(--radius-md); background: var(--surface-sunken); }
+.fa-placeholder { border-style: dashed; box-shadow: none; background: transparent; color: var(--ink-muted); }
+.fa .hb-tabs.fa-seg { padding: 4px; }
+.fa .fa-seg .hb-tab { height: 36px; font-size: 14px; }
+.fa-kv { display: flex; justify-content: space-between; gap: var(--space-3); align-items: center; min-height: 44px; padding: var(--space-2) var(--space-4); border-top: 1px solid var(--border); }
+.fa-kv:first-child { border-top: 0; }
+.fa-celebrate { text-align: center; padding: var(--space-12) var(--space-6); }
+
+/* Dialog placement over a scrim */
+.fa-dialog-layer { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: var(--space-4); background: rgba(44, 35, 22, 0.32); }
+
+@media (prefers-reduced-motion: reduce) {
+  .fa *, .fa *::before, .fa *::after { transition: none !important; animation: none !important; }
+}

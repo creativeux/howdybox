@@ -6,8 +6,9 @@
  * adds this package's path to Tailwind's `@source` scan, imports
  * `howdybox-frontend/index.css`, and owns only its shell (router, signup,
  * its own provisioning step, extra pages). It mounts the same providers as
- * `App.tsx`: `QueryClientProvider` > `EditionProvider` > router >
- * `AuthProvider` > (`PhoneProvider` inside the authenticated area).
+ * `App.tsx` (`QueryClientProvider` > `EditionProvider` > router >
+ * `AuthProvider`) and renders `FamilyApp` behind `ProtectedRoute` for the
+ * signed-in area, passing its own pieces through `slots`.
  *
  * The OSS app does not import this file, so `pnpm build` output for
  * self-hosters is unchanged. Exports here are the public surface; anything
@@ -56,13 +57,16 @@ export * from "./hooks/useWizardSubAccount";
 // --- Layout and shared components -------------------------------------------
 export * from "./components/CallRow";
 export * from "./components/DiagnosticsCard";
-export * from "./components/NavBar";
-export * from "./components/NavIcons";
-export * from "./components/PhoneSwitcher";
 export * from "./components/ProtectedRoute";
 export * from "./components/RecentCallsCard";
 export * from "./components/SetupRequired";
-export * from "./components/UserMenu";
+
+// --- The signed-in app, its shell and the design-system primitives ----------
+export * from "./FamilyApp";
+export * from "./components/shell/AppShell";
+export * from "./components/shell/PhoneSwitcher";
+export * from "./components/shell/TabBar";
+export * from "./components/ui";
 
 // --- Pages -------------------------------------------------------------------
 export * from "./pages/AuthCallbackPage";
@@ -73,6 +77,7 @@ export * from "./pages/Family";
 export * from "./pages/LoginPage";
 export * from "./pages/ParentalControls";
 export * from "./pages/RegisterPage";
+export * from "./pages/Settings";
 export * from "./pages/SetupWizard";
 
 // --- Setup-wizard steps (a managed app swaps the account step) --------------

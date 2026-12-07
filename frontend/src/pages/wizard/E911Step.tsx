@@ -49,7 +49,7 @@ export function E911Step() {
 
   if (configResult?.configured) {
     return (
-      <div className="hb-card overflow-hidden rounded-2xl border-[1.5px] border-[#a8d5b8] bg-[#f0faf3]">
+      <div className="legacy-card overflow-hidden rounded-2xl border-[1.5px] border-[#a8d5b8] bg-[#f0faf3]">
         <div className="h-1 bg-[#2d7a4f]" />
         <div className="p-6">
           <div className="mb-2 flex items-center gap-2">
@@ -78,7 +78,7 @@ export function E911Step() {
 
   return (
     <div className="space-y-6">
-      <div className="hb-card overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9]">
+      <div className="legacy-card overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9]">
         <div className="h-1 bg-[#c27d0e]" />
         <div className="p-6">
           <h3 className="mb-2 text-sm font-bold text-[#2c2316]">
