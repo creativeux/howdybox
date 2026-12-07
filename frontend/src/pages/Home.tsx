@@ -1,0 +1,172 @@
+import { Link } from "react-router-dom";
+import { CallRow } from "../components/CallRow";
+import { SetupPrompt } from "../components/SetupPrompt";
+import { Page } from "../components/shell/AppShell";
+import { Button, ButtonLink } from "../components/ui/Button";
+import { Card, SectionLabel } from "../components/ui/Card";
+import { HealthLine } from "../components/ui/HealthLine";
+import { Icon } from "../components/ui/Icon";
+import type { IconName } from "../components/ui/icons";
+import { IconDisc, List, ListRow } from "../components/ui/ListRow";
+import { PhoneNumber } from "../components/ui/PhoneNumber";
+import { useCallLog } from "../hooks/useCallLog";
+import { useHasPhone } from "../hooks/useHasPhone";
+import { usePhoneHealth } from "../hooks/usePhoneHealth";
+import { useSelectedPhone } from "../hooks/useSelectedPhone";
+import { callWhen } from "../utils/calls";
+import type { PhoneHealth } from "../utils/phoneHealth";
+import { whoCanCall } from "../utils/rules";
+import { ringSentence, todayHours, type RingStatus } from "../utils/schedule";
+
+const RECENT_CALLS = 5;
+
+function ringLine(
+  health: PhoneHealth,
+  ring: RingStatus,
+): { icon: IconName; text: string } {
+  if (health.kind === "not_connected") {
+    return {
+      icon: "blocked",
+      text: "Not ringing until the phone is connected",
+    };
+  }
+  return {
+    icon: ring.kind === "quiet" ? "schedule" : "bell",
+    text: ringSentence(ring),
+  };
+}
+
+function RecentCalls({ did, timezone }: { did: string; timezone?: string }) {
+  const { data, isLoading, isError } = useCallLog({ did });
+  const calls = data?.calls.slice(0, RECENT_CALLS) ?? [];
+  return (
+    <section className="fa-stack fa-home-calls">
+      <SectionLabel>Recent calls</SectionLabel>
+      {isError ? (
+        <Card>
+          <p className="hb-muted">We couldn&apos;t load the calls just now.</p>
+        </Card>
+      ) : isLoading ? (
+        <Card>
+          <p className="hb-muted">Loading calls…</p>
+        </Card>
+      ) : calls.length === 0 ? (
+        <Card>
+          <p className="hb-muted">
+            No calls yet. The bells are ready when they are.
+          </p>
+        </Card>
+      ) : (
+        <List>
+          {calls.map((call) => (
+            <CallRow
+              key={call.id}
+              call={call}
+              when={callWhen(call.date, timezone)}
+            />
+          ))}
+        </List>
+      )}
+      <Link className="fa-textlink" to="/calls">
+        See all calls
+      </Link>
+    </section>
+  );
+}
+
+/** Whether the phone works, the phone itself, and what it has been up to. */
+export function Home() {
+  const hasPhone = useHasPhone();
+  const { dids, selectedDid } = useSelectedPhone();
+  const { health, ring, controls, isChecking, recheck } = usePhoneHealth();
+
+  if (hasPhone === false) {
+    return (
+      <Page narrow>
+        {health.kind === "server_unreachable" && (
+          <HealthLine
+            tone={health.tone}
+            title={health.title}
+            detail={health.detail}
+            action={
+              <Button variant="primary" block onClick={recheck}>
+                Try again
+              </Button>
+            }
+          />
+        )}
+        <SetupPrompt />
+      </Page>
+    );
+  }
+
+  const phone = dids.find((d) => d.did === selectedDid);
+  const line = ringLine(health, ring);
+  const hoursOn = controls?.enabled ? controls.schedules : [];
+
+  return (
+    <Page>
+      <HealthLine
+        tone={health.tone}
+        title={health.title}
+        detail={health.detail}
+        action={
+          health.action &&
+          (health.action.to ? (
+            <ButtonLink to={health.action.to} variant="primary" block>
+              {health.action.label}
+            </ButtonLink>
+          ) : (
+            <Button variant="primary" block onClick={recheck}>
+              {health.action.label}
+            </Button>
+          ))
+        }
+      />
+      {phone && (
+        <div className="fa-home">
+          <Card className="fa-home-phone">
+            <h1 className="fa-h1">{phone.description || "Your phone"}</h1>
+            <div style={{ marginTop: 4 }}>
+              <PhoneNumber value={phone.did} copyable />
+            </div>
+            <p className="fa-line" style={{ marginTop: 8 }}>
+              <Icon name={line.icon} />
+              <span>{line.text}</span>
+            </p>
+          </Card>
+          <RecentCalls did={phone.did} timezone={controls?.timezone} />
+          <section className="fa-stack fa-home-rules">
+            <SectionLabel>Your rules</SectionLabel>
+            <List>
+              <ListRow
+                to="/controls"
+                leading={
+                  <IconDisc>
+                    <Icon name="contact" />
+                  </IconDisc>
+                }
+                title="Who can call"
+                subtitle={isChecking ? "Checking…" : whoCanCall(controls)}
+              />
+              <ListRow
+                to="/controls"
+                leading={
+                  <IconDisc>
+                    <Icon name="schedule" />
+                  </IconDisc>
+                }
+                title="When it rings"
+                subtitle={
+                  isChecking
+                    ? "Checking…"
+                    : todayHours(hoursOn, controls?.timezone)
+                }
+              />
+            </List>
+          </section>
+        </div>
+      )}
+    </Page>
+  );
+}

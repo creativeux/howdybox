@@ -231,7 +231,7 @@ describe("Avatar", () => {
 describe("PhoneNumber", () => {
   it("formats the number and offers a copy button only when asked", () => {
     const { rerender } = render(<PhoneNumber value="3035550142" />);
-    expect(screen.getByText("+1 (303) 555-0142")).toBeInTheDocument();
+    expect(screen.getByText("(303) 555-0142")).toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
     rerender(<PhoneNumber value="3035550142" copyable />);
     expect(

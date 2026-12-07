@@ -58,6 +58,15 @@
 .fa-navlink[aria-current="page"], .fa a.fa-navlink[aria-current="page"] { color: var(--primary); font-weight: 700; background: var(--primary-tint); }
 .fa-cols { display: flex; flex-wrap: wrap; gap: var(--space-5); align-items: flex-start; }
 .fa-col { flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; gap: var(--space-4); }
+/* Home: phone card, recent calls, rules. One column on a phone; at desktop
+   widths calls sit beside the card and the rules. */
+.fa-home { display: grid; gap: var(--space-4); grid-template-areas: "phone" "calls" "rules"; }
+.fa-home-phone { grid-area: phone; }
+.fa-home-calls { grid-area: calls; }
+.fa-home-rules { grid-area: rules; }
+.fa-stack { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.fa-line { display: flex; gap: var(--space-2); align-items: center; }
+.fa-textlink, .fa a.fa-textlink { display: inline-flex; align-self: flex-start; align-items: center; min-height: 44px; font-weight: 600; }
 .fa-top .fa-logo-wide { display: none; }
 
 @media (min-width: 768px) {
@@ -68,6 +77,7 @@
   .fa-top .fa-logo-mark { display: none; }
   .fa-main { width: 100%; max-width: 1040px; margin: 0 auto; gap: var(--space-5); padding: var(--space-4) var(--space-10) var(--space-12); }
   .fa-main-narrow { max-width: 640px; }
+  .fa-home { gap: var(--space-5); grid-template-columns: 1fr 1fr; grid-template-areas: "phone calls" "rules calls"; grid-template-rows: auto 1fr; align-items: start; }
 }
 
 /* Phone switcher */
@@ -132,4 +142,11 @@
 
 @media (prefers-reduced-motion: reduce) {
   .fa *, .fa *::before, .fa *::after { transition: none !important; animation: none !important; }
+}
+
+/* A phone number never breaks across lines; on a very narrow phone it is
+   set smaller so it fits beside its copy button. */
+.hb-number-value { white-space: nowrap; }
+@media (max-width: 350px) {
+  .hb-number-value { font-size: 18px; }
 }

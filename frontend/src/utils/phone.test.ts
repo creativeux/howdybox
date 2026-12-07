@@ -3,15 +3,15 @@ import { formatPhoneNumber } from "./phone";
 
 describe("formatPhoneNumber", () => {
   it("formats 10-digit number", () => {
-    expect(formatPhoneNumber("5551234567")).toBe("+1 (555) 123-4567");
+    expect(formatPhoneNumber("5551234567")).toBe("(555) 123-4567");
   });
 
   it("formats 11-digit number starting with 1", () => {
-    expect(formatPhoneNumber("15551234567")).toBe("+1 (555) 123-4567");
+    expect(formatPhoneNumber("15551234567")).toBe("(555) 123-4567");
   });
 
   it("strips non-digit characters before formatting", () => {
-    expect(formatPhoneNumber("(555) 123-4567")).toBe("+1 (555) 123-4567");
+    expect(formatPhoneNumber("(555) 123-4567")).toBe("(555) 123-4567");
   });
 
   it("passes through international numbers", () => {
@@ -32,13 +32,13 @@ describe("formatPhoneNumber", () => {
 
   it("formats a SIP caller id, using the bracketed number", () => {
     expect(formatPhoneNumber('"WIRELESS CALLER" <3035550199>')).toBe(
-      "+1 (303) 555-0199",
+      "(303) 555-0199",
     );
   });
 
   it("formats a SIP caller id even when the display name has digits", () => {
     expect(formatPhoneNumber('"+13035550199" <3035550199>')).toBe(
-      "+1 (303) 555-0199",
+      "(303) 555-0199",
     );
   });
 });

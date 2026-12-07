@@ -24,7 +24,7 @@ const mockNumbers = {
   numbers: [
     {
       did: "3035551234",
-      display_number: "+1 (303) 555-1234",
+      display_number: "(303) 555-1234",
       rate_center: "DENVER",
       per_minute_monthly: "0.85",
       per_minute_rate: "0.01",
@@ -35,7 +35,7 @@ const mockNumbers = {
     },
     {
       did: "3035555678",
-      display_number: "+1 (303) 555-5678",
+      display_number: "(303) 555-5678",
       rate_center: "DENVER",
       per_minute_monthly: "0.85",
       per_minute_rate: "0.01",
@@ -93,12 +93,9 @@ describe("NumberStep", () => {
     });
     await user.selectOptions(screen.getByLabelText("State"), "CO");
     await waitFor(() => {
-      expect(screen.getByLabelText("City / Rate Center")).toBeInTheDocument();
+      expect(screen.getByLabelText("City or area")).toBeInTheDocument();
     });
-    await user.selectOptions(
-      screen.getByLabelText("City / Rate Center"),
-      "DENVER",
-    );
+    await user.selectOptions(screen.getByLabelText("City or area"), "DENVER");
   }
 
   function purchaseCall() {
@@ -110,10 +107,8 @@ describe("NumberStep", () => {
 
   it("renders country toggle with US selected", () => {
     renderNumberStep();
-    expect(
-      screen.getByRole("button", { name: "United States" }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Canada" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "United States" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Canada" })).toBeInTheDocument();
   });
 
   it("renders state selector label", () => {
@@ -140,7 +135,7 @@ describe("NumberStep", () => {
     await user.selectOptions(screen.getByLabelText("State"), "CO");
 
     await waitFor(() => {
-      expect(screen.getByLabelText("City / Rate Center")).toBeInTheDocument();
+      expect(screen.getByLabelText("City or area")).toBeInTheDocument();
     });
   });
 
@@ -148,7 +143,7 @@ describe("NumberStep", () => {
     const user = userEvent.setup();
     renderNumberStep();
 
-    await user.click(screen.getByRole("button", { name: "Canada" }));
+    await user.click(screen.getByRole("radio", { name: "Canada" }));
 
     expect(screen.getByLabelText("Province")).toBeInTheDocument();
   });
@@ -158,8 +153,8 @@ describe("NumberStep", () => {
     renderNumberStep();
     await pickRateCenter(user);
 
-    expect(await screen.findByText("+1 (303) 555-1234")).toBeInTheDocument();
-    expect(screen.getByText("+1 (303) 555-5678")).toBeInTheDocument();
+    expect(await screen.findByText("(303) 555-1234")).toBeInTheDocument();
+    expect(screen.getByText("(303) 555-5678")).toBeInTheDocument();
   });
 
   it("filters the number list by typed digits", async () => {
@@ -167,13 +162,10 @@ describe("NumberStep", () => {
     renderNumberStep();
     await pickRateCenter(user);
 
-    await user.type(
-      await screen.findByPlaceholderText("Filter by number..."),
-      "1234",
-    );
+    await user.type(await screen.findByLabelText("Filter by number"), "1234");
 
-    expect(screen.getByText("+1 (303) 555-1234")).toBeInTheDocument();
-    expect(screen.queryByText("+1 (303) 555-5678")).not.toBeInTheDocument();
+    expect(screen.getByText("(303) 555-1234")).toBeInTheDocument();
+    expect(screen.queryByText("(303) 555-5678")).not.toBeInTheDocument();
   });
 
   it("opens the detail view when a number is selected", async () => {
@@ -181,11 +173,11 @@ describe("NumberStep", () => {
     renderNumberStep();
     await pickRateCenter(user);
 
-    await user.click(await screen.findByText("+1 (303) 555-1234"));
+    await user.click(await screen.findByText("(303) 555-1234"));
 
-    expect(screen.getByLabelText("Phone Name (optional)")).toBeInTheDocument();
+    expect(screen.getByLabelText("Phone name (optional)")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Get This Number" }),
+      screen.getByRole("button", { name: "Get this number" }),
     ).toBeInTheDocument();
   });
 
@@ -194,16 +186,14 @@ describe("NumberStep", () => {
     renderNumberStep();
     await pickRateCenter(user);
 
-    await user.click(await screen.findByText("+1 (303) 555-1234"));
+    await user.click(await screen.findByText("(303) 555-1234"));
     await user.click(
       screen.getByRole("button", { name: "Choose a different number" }),
     );
 
+    expect(screen.getByLabelText("Filter by number")).toBeInTheDocument();
     expect(
-      screen.getByPlaceholderText("Filter by number..."),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Get This Number" }),
+      screen.queryByRole("button", { name: "Get this number" }),
     ).not.toBeInTheDocument();
   });
 
@@ -212,13 +202,13 @@ describe("NumberStep", () => {
     renderNumberStep();
     await pickRateCenter(user);
 
-    await user.click(await screen.findByText("+1 (303) 555-1234"));
+    await user.click(await screen.findByText("(303) 555-1234"));
     await user.type(
-      screen.getByLabelText("Phone Name (optional)"),
+      screen.getByLabelText("Phone name (optional)"),
       "Kitchen Rotary",
     );
-    await user.click(screen.getByRole("button", { name: /Flat Rate/ }));
-    await user.click(screen.getByRole("button", { name: "Get This Number" }));
+    await user.click(screen.getByRole("radio", { name: /Flat rate/ }));
+    await user.click(screen.getByRole("button", { name: "Get this number" }));
 
     await waitFor(() => expect(purchaseCall()).toBeDefined());
     const [, init] = purchaseCall()!;
@@ -235,7 +225,7 @@ describe("NumberStep", () => {
     renderNumberStep();
     await pickRateCenter(user);
 
-    await user.click(await screen.findByText("+1 (303) 555-1234"));
+    await user.click(await screen.findByText("(303) 555-1234"));
 
     // Fail only the purchase request, routed by URL so an unrelated background
     // refetch can't accidentally consume a one-shot mock.
@@ -254,7 +244,7 @@ describe("NumberStep", () => {
       });
     });
 
-    await user.click(screen.getByRole("button", { name: "Get This Number" }));
+    await user.click(screen.getByRole("button", { name: "Get this number" }));
 
     expect(
       await screen.findByText("Number no longer available"),

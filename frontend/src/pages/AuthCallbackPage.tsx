@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { exchangeCodeForToken } from "../api/auth";
 import { ApiError } from "../api/client";
+import { Notice } from "../components/ui";
+import { SignedOutLayout } from "./SignedOutLayout";
 
 export function AuthCallbackPage() {
   const [searchParams] = useSearchParams();
@@ -28,33 +30,36 @@ export function AuthCallbackPage() {
         const message =
           err instanceof ApiError
             ? err.message
-            : "Authentication failed. Please check your connection and try again.";
+            : "Sign-in didn't finish. Check your connection and try again.";
         setError(message);
       });
   }, [searchParams, navigate]);
 
   if (error) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#f5f2ec]">
-        <div className="w-full max-w-sm rounded-2xl bg-white p-8 text-center shadow-lg">
-          <p className="mb-4 text-red-600">{error}</p>
-          <a
-            href="/login"
-            className="text-sm font-medium text-blue-600 hover:underline"
-          >
-            Back to login
-          </a>
-        </div>
-      </div>
+      <SignedOutLayout>
+        <h1 className="fa-h1">We couldn&apos;t sign you in</h1>
+        <Notice tone="danger">{error}</Notice>
+        <p style={{ textAlign: "center" }}>
+          <a href="/login">Back to sign in</a>
+        </p>
+      </SignedOutLayout>
     );
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#f5f2ec]">
-      <div className="text-center">
-        <div className="mb-3 h-8 w-8 animate-spin rounded-full border-2 border-gray-300 border-t-gray-900 mx-auto" />
-        <p className="text-sm text-gray-600">Signing in...</p>
+    <SignedOutLayout>
+      <div
+        role="status"
+        className="fa-line"
+        style={{ justifyContent: "center" }}
+      >
+        <span
+          aria-hidden="true"
+          className="h-5 w-5 animate-spin rounded-full border-2 border-border border-t-primary"
+        />
+        Signing in…
       </div>
-    </div>
+    </SignedOutLayout>
   );
 }

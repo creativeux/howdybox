@@ -73,7 +73,7 @@ describe("TestCallStep", () => {
 
   it("shows registration status section", () => {
     renderTestCallStep();
-    expect(screen.getByText("Phone Registration")).toBeInTheDocument();
+    expect(screen.getByText("Your phone is connected")).toBeInTheDocument();
   });
 
   it("calls startPolling on mount", () => {
@@ -84,7 +84,7 @@ describe("TestCallStep", () => {
   it("shows connected status when registered", () => {
     renderTestCallStep();
     expect(
-      screen.getByText(/Connected to atlanta1\.voip\.ms/),
+      screen.getByText(/Carrier server: atlanta1\.voip\.ms/),
     ).toBeInTheDocument();
   });
 
@@ -115,11 +115,11 @@ describe("TestCallStep", () => {
     await user.click(noButtons[0]);
 
     expect(
-      screen.getByText(/Check that your phone is connected/),
+      screen.getByText(/Check that your phone is plugged into/),
     ).toBeInTheDocument();
   });
 
-  it("shows celebration and Complete Setup when all tests pass", async () => {
+  it("shows celebration and Finish setup when all tests pass", async () => {
     const user = userEvent.setup();
     renderTestCallStep();
 
@@ -135,9 +135,9 @@ describe("TestCallStep", () => {
     const yesButtons3 = screen.getAllByRole("button", { name: "Yes" });
     await user.click(yesButtons3[2]);
 
-    expect(screen.getByText("Your phone is ready!")).toBeInTheDocument();
+    expect(screen.getByText("Your phone is ready")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Complete Setup" }),
+      screen.getByRole("button", { name: "Finish setup" }),
     ).toBeInTheDocument();
   });
 
@@ -152,14 +152,21 @@ describe("TestCallStep", () => {
     renderTestCallStep({}, { provider_tenancy: "dedicated" });
     await answerNoToIncoming();
     expect(
-      screen.getByText(/check DID routing in VoIP\.ms/),
+      screen.getByText(/routing in VoIP\.ms \(DID routing\)/),
     ).toBeInTheDocument();
+  });
+
+  it("does not name the carrier's server under shared tenancy", () => {
+    renderTestCallStep({}, { provider_tenancy: "shared" });
+    expect(screen.getByText("Your phone is connected")).toBeInTheDocument();
+    expect(screen.queryByText(/Carrier server/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/voip\.ms/i)).not.toBeInTheDocument();
   });
 
   it("never sends the user to a provider portal under shared tenancy", async () => {
     renderTestCallStep({}, { provider_tenancy: "shared" });
     await answerNoToIncoming();
-    expect(screen.getByText(/verify the yellow wire/)).toBeInTheDocument();
+    expect(screen.getByText(/check that the yellow wire/)).toBeInTheDocument();
     expect(screen.queryByText(/DID routing/)).not.toBeInTheDocument();
   });
 });

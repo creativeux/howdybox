@@ -70,7 +70,7 @@ describe("ExternalProvisioningStep", () => {
     renderStep();
     await flush();
 
-    expect(screen.getByText(/provisioned automatically/)).toBeInTheDocument();
+    expect(screen.getByText(/continue on its own/)).toBeInTheDocument();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(screen.queryByText(/VoIP\.ms/)).not.toBeInTheDocument();
   });
@@ -93,7 +93,7 @@ describe("ExternalProvisioningStep", () => {
 
     await advance(WIZARD_STATUS_POLL_MS);
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(screen.getByText(/provisioned automatically/)).toBeInTheDocument();
+    expect(screen.getByText(/continue on its own/)).toBeInTheDocument();
 
     await advance(WIZARD_STATUS_POLL_MS);
     expect(fetchMock).toHaveBeenCalledTimes(3);

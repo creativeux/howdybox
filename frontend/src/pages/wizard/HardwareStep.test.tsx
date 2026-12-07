@@ -48,13 +48,13 @@ describe("HardwareStep", () => {
 
   it("renders all five section headers", () => {
     renderHardwareStep();
-    expect(screen.getByText("1. Equipment Overview")).toBeInTheDocument();
-    expect(screen.getByText("2. Network Setup")).toBeInTheDocument();
-    expect(screen.getByText("3. Phone Connection")).toBeInTheDocument();
+    expect(screen.getByText("1. Equipment overview")).toBeInTheDocument();
+    expect(screen.getByText("2. Network setup")).toBeInTheDocument();
+    expect(screen.getByText("3. Phone connection")).toBeInTheDocument();
     expect(
-      screen.getByText("4. Wiring Guide (Rotary Phones)"),
+      screen.getByText("4. Wiring guide (rotary phones)"),
     ).toBeInTheDocument();
-    expect(screen.getByText("5. Power On")).toBeInTheDocument();
+    expect(screen.getByText("5. Power on")).toBeInTheDocument();
   });
 
   it("shows the first section content open by default", () => {
@@ -73,7 +73,7 @@ describe("HardwareStep", () => {
     const user = userEvent.setup();
     renderHardwareStep();
 
-    await user.click(screen.getByText("2. Network Setup"));
+    await user.click(screen.getByText("2. Network setup"));
 
     expect(
       screen.getByText(/Connect the HT801 to your router/),
@@ -85,7 +85,7 @@ describe("HardwareStep", () => {
     renderHardwareStep();
 
     expect(screen.getByText(/You'll need:/)).toBeInTheDocument();
-    await user.click(screen.getByText("1. Equipment Overview"));
+    await user.click(screen.getByText("1. Equipment overview"));
 
     expect(screen.queryByText(/You'll need:/)).not.toBeInTheDocument();
   });

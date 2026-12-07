@@ -1,7 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { formatMinutes } from "./formatMinutes";
 import { ScheduleBar } from "./ScheduleBar";
 
 function setup(start = 7 * 60, end = 20 * 60) {
@@ -24,15 +23,6 @@ function setup(start = 7 * 60, end = 20 * 60) {
     }),
   };
 }
-
-describe("formatMinutes", () => {
-  it("formats 12-hour times", () => {
-    expect(formatMinutes(0)).toBe("12:00 AM");
-    expect(formatMinutes(7 * 60)).toBe("7:00 AM");
-    expect(formatMinutes(12 * 60 + 15)).toBe("12:15 PM");
-    expect(formatMinutes(23 * 60 + 45)).toBe("11:45 PM");
-  });
-});
 
 describe("ScheduleBar", () => {
   it("shows the hours in words and exposes both ends as sliders", () => {

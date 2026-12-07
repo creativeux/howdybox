@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { useAuth } from "../../hooks/useAuth";
+import { usePhoneHealth } from "../../hooks/usePhoneHealth";
+import { needsAttention } from "../../utils/phoneHealth";
 import { Avatar } from "../ui/Avatar";
 import { ButtonLink } from "../ui/Button";
 import { Icon } from "../ui/Icon";
@@ -42,6 +44,23 @@ function AccountMenu() {
         </>
       )}
     </Menu>
+  );
+}
+
+/**
+ * Says from any screen that the phone needs attention, and leads to Home,
+ * where the problem and its one action are. Home itself does not need it.
+ */
+function AttentionPill() {
+  const { pathname } = useLocation();
+  const { health } = usePhoneHealth();
+  if (pathname === "/" || !needsAttention(health)) return null;
+  const danger = health.tone === "danger";
+  return (
+    <Link className={danger ? "fa-attn fa-attn-danger" : "fa-attn"} to="/">
+      <Icon name={danger ? "error" : "alert"} size={16} />
+      Needs a look
+    </Link>
   );
 }
 
@@ -91,6 +110,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
         <PhoneSwitcher />
         <span className="fa-grow" />
+        <AttentionPill />
         <AccountMenu />
       </header>
       {children}

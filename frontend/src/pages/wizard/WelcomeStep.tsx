@@ -1,25 +1,108 @@
 import { useState } from "react";
+import {
+  Button,
+  Card,
+  ChoiceGroup,
+  Notice,
+  SectionLabel,
+  type Choice,
+} from "../../components/ui";
 import { useWizard } from "../../hooks/useWizard";
-import type { WizardPath, WizardStatus } from "../../types/wizard";
+import type { WizardPath, WizardStatus, WizardStep } from "../../types/wizard";
+import { getStepsForPath } from "../../utils/wizard";
 
-const FULL_CHECKLIST = [
-  "Connect your VoIP.ms account",
-  "Set up the hardware (ATA + phone)",
-  "Choose a phone number",
-  "Create a phone account",
-  "Configure the ATA device",
-  "Set up E911 (emergency services)",
-  "Make a test call",
+const PATHS: readonly Choice<WizardPath>[] = [
+  {
+    value: "full",
+    title: "Starting from scratch",
+    description:
+      "I need help connecting the adapter and the phone, and everything else.",
+  },
+  {
+    value: "has_hardware",
+    title: "I already have the hardware",
+    description: "My adapter is connected. I just need the phone service.",
+  },
 ];
 
-const HAS_HARDWARE_CHECKLIST = [
-  "Connect your VoIP.ms account",
-  "Choose a phone number",
-  "Create a phone account",
-  "Configure the ATA device",
-  "Set up E911 (emergency services)",
-  "Make a test call",
-];
+/** What each step asks of the household, in the order setup takes them. */
+const STEP_TASKS: Partial<Record<WizardStep, string>> = {
+  account_connection: "Connect your phone service",
+  hardware_guide: "Connect the adapter and the phone",
+  sub_account: "Create a phone line",
+  did_purchase: "Choose a phone number",
+  ata_config: "Enter the settings in the adapter",
+  e911_setup: "Add your 911 address",
+  test_call: "Make a test call",
+};
+
+export interface PathChoiceProps {
+  path: WizardPath;
+  onPathChange: (path: WizardPath) => void;
+  /** How many phones the household already has. */
+  existingPhones?: number;
+  onBegin: () => void;
+  isStarting: boolean;
+}
+
+/** The first screen of setup: what the household has, and what comes next. */
+export function PathChoice({
+  path,
+  onPathChange,
+  existingPhones = 0,
+  onBegin,
+  isStarting,
+}: PathChoiceProps) {
+  const tasks = getStepsForPath(path)
+    .map((step) => STEP_TASKS[step])
+    .filter((task): task is string => !!task);
+
+  return (
+    <>
+      <h1 className="fa-h1-lg">What do you have so far?</h1>
+      <p className="fa-lead">
+        We&apos;ll walk you through setup one step at a time. Tell us where
+        you&apos;re starting so we only show the steps you need.
+      </p>
+
+      {existingPhones > 0 && (
+        <Notice>
+          You have {existingPhones} phone{existingPhones > 1 ? "s" : ""} set up.
+          This will add another.
+        </Notice>
+      )}
+
+      <ChoiceGroup
+        label="What do you have so far?"
+        choices={PATHS}
+        value={path}
+        onChange={onPathChange}
+        disabled={isStarting}
+      />
+
+      <SectionLabel>What we&apos;ll do</SectionLabel>
+      <Card>
+        <ol
+          style={{
+            margin: 0,
+            paddingLeft: 20,
+            listStyle: "decimal",
+            display: "grid",
+            gap: 8,
+          }}
+        >
+          {tasks.map((task) => (
+            <li key={task}>{task}</li>
+          ))}
+        </ol>
+      </Card>
+
+      <Button variant="primary" block onClick={onBegin} disabled={isStarting}>
+        {isStarting ? "Starting…" : "Begin setup"}
+      </Button>
+    </>
+  );
+}
 
 export function WelcomeStep({ status }: { status: WizardStatus }) {
   const { startWizard, isStarting } = useWizard();
@@ -27,91 +110,13 @@ export function WelcomeStep({ status }: { status: WizardStatus }) {
     status.path ?? "full",
   );
 
-  const checklist =
-    selectedPath === "full" ? FULL_CHECKLIST : HAS_HARDWARE_CHECKLIST;
-
-  async function handleBegin() {
-    await startWizard(selectedPath);
-  }
-
   return (
-    <div className="space-y-6">
-      {status.existing_phones.length > 0 && (
-        <div className="rounded-2xl border-[1.5px] border-[#d4c5a0] bg-[#faf6eb] px-5 py-4">
-          <p className="text-sm font-medium text-[#8c6d1f]">
-            You have {status.existing_phones.length} phone
-            {status.existing_phones.length > 1 ? "s" : ""} set up. This wizard
-            will add another.
-          </p>
-        </div>
-      )}
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <button
-          type="button"
-          onClick={() => setSelectedPath("full")}
-          className={`legacy-card rounded-2xl border-[1.5px] p-6 text-left transition-all ${
-            selectedPath === "full"
-              ? "border-[#c27d0e] bg-[#fdfcf9] shadow-md"
-              : "border-[#e0d8ca] bg-[#fdfcf9] hover:border-[#c9bfaf]"
-          }`}
-        >
-          <div className="mb-2 text-2xl">📦</div>
-          <h3 className="text-sm font-bold text-[#2c2316]">
-            Starting from scratch
-          </h3>
-          <p className="mt-1 text-xs text-[#8c7e6e]">
-            I need help setting up the hardware and everything else
-          </p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setSelectedPath("has_hardware")}
-          className={`legacy-card rounded-2xl border-[1.5px] p-6 text-left transition-all ${
-            selectedPath === "has_hardware"
-              ? "border-[#c27d0e] bg-[#fdfcf9] shadow-md"
-              : "border-[#e0d8ca] bg-[#fdfcf9] hover:border-[#c9bfaf]"
-          }`}
-        >
-          <div className="mb-2 text-2xl">🔌</div>
-          <h3 className="text-sm font-bold text-[#2c2316]">
-            I already have the hardware
-          </h3>
-          <p className="mt-1 text-xs text-[#8c7e6e]">
-            My ATA is connected — I just need to set up the phone service
-          </p>
-        </button>
-      </div>
-
-      <div className="legacy-card overflow-hidden rounded-2xl border-[1.5px] border-[#e0d8ca] bg-[#fdfcf9]">
-        <div className="h-1 bg-[#c27d0e]" />
-        <div className="p-6">
-          <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#8c7e6e]">
-            What we&apos;ll do
-          </h3>
-          <ul className="space-y-2">
-            {checklist.map((item) => (
-              <li
-                key={item}
-                className="flex items-center gap-2 text-sm text-[#2c2316]"
-              >
-                <div className="h-1.5 w-1.5 rounded-full bg-[#c27d0e]" />
-                {item}
-              </li>
-            ))}
-          </ul>
-        </div>
-      </div>
-
-      <button
-        type="button"
-        onClick={handleBegin}
-        disabled={isStarting}
-        className="w-full rounded-lg bg-[#c27d0e] px-5 py-3 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#a96b0c] active:scale-[0.97] disabled:opacity-50"
-      >
-        {isStarting ? "Starting..." : "Begin Setup"}
-      </button>
-    </div>
+    <PathChoice
+      path={selectedPath}
+      onPathChange={setSelectedPath}
+      existingPhones={status.existing_phones.length}
+      onBegin={() => startWizard(selectedPath)}
+      isStarting={isStarting}
+    />
   );
 }

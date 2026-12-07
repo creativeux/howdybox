@@ -73,10 +73,10 @@ describe("SubAccountStep", () => {
 
   it("renders the phone name and POP server inputs", () => {
     renderSubAccountStep();
-    expect(screen.getByLabelText("Phone Name (optional)")).toBeInTheDocument();
-    expect(screen.getByLabelText("POP Server")).toBeInTheDocument();
+    expect(screen.getByLabelText("Phone name (optional)")).toBeInTheDocument();
+    expect(screen.getByLabelText("Carrier server")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Create Phone Account" }),
+      screen.getByRole("button", { name: "Create phone line" }),
     ).toBeInTheDocument();
   });
 
@@ -84,7 +84,7 @@ describe("SubAccountStep", () => {
     renderSubAccountStep();
     expect(
       screen.getByRole("option", {
-        name: "Atlanta (atlanta1.voip.ms) — Recommended",
+        name: "Atlanta (atlanta1.voip.ms) (recommended)",
       }),
     ).toBeInTheDocument();
     expect(
@@ -94,14 +94,14 @@ describe("SubAccountStep", () => {
 
   it("defaults the select to the default server", () => {
     renderSubAccountStep();
-    const select = screen.getByLabelText("POP Server") as HTMLSelectElement;
+    const select = screen.getByLabelText("Carrier server") as HTMLSelectElement;
     expect(select.value).toBe("atlanta1.voip.ms");
   });
 
   it("disables the POP server select while servers are loading", () => {
     subAccountMock.isLoadingServers = true;
     renderSubAccountStep();
-    expect(screen.getByLabelText("POP Server")).toBeDisabled();
+    expect(screen.getByLabelText("Carrier server")).toBeDisabled();
   });
 
   it("creates a sub-account with the entered name and selected server", async () => {
@@ -109,16 +109,14 @@ describe("SubAccountStep", () => {
     renderSubAccountStep();
 
     await user.type(
-      screen.getByLabelText("Phone Name (optional)"),
+      screen.getByLabelText("Phone name (optional)"),
       "kids-phone",
     );
     await user.selectOptions(
-      screen.getByLabelText("POP Server"),
+      screen.getByLabelText("Carrier server"),
       "seattle1.voip.ms",
     );
-    await user.click(
-      screen.getByRole("button", { name: "Create Phone Account" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Create phone line" }));
 
     expect(subAccountMock.resetCreate).toHaveBeenCalled();
     expect(subAccountMock.createSubAccount).toHaveBeenCalledWith({
@@ -131,9 +129,7 @@ describe("SubAccountStep", () => {
     const user = userEvent.setup();
     renderSubAccountStep();
 
-    await user.click(
-      screen.getByRole("button", { name: "Create Phone Account" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Create phone line" }));
 
     expect(subAccountMock.createSubAccount).toHaveBeenCalledWith({
       username: undefined,
@@ -141,10 +137,10 @@ describe("SubAccountStep", () => {
     });
   });
 
-  it("shows Creating... and disables the button while creating", () => {
+  it("shows Creating… and disables the button while creating", () => {
     subAccountMock.isCreating = true;
     renderSubAccountStep();
-    const button = screen.getByRole("button", { name: "Creating..." });
+    const button = screen.getByRole("button", { name: "Creating…" });
     expect(button).toBeInTheDocument();
     expect(button).toBeDisabled();
   });
@@ -164,11 +160,11 @@ describe("SubAccountStep", () => {
     };
     renderSubAccountStep();
 
-    expect(screen.getByText("Phone Account Created")).toBeInTheDocument();
-    expect(screen.getByText("SIP Username")).toBeInTheDocument();
+    expect(screen.getByText("Your phone line is ready")).toBeInTheDocument();
+    expect(screen.getByText("Line username")).toBeInTheDocument();
     expect(screen.getAllByText("100000_kids").length).toBeGreaterThan(0);
     expect(screen.getByText("s3cr3tpass")).toBeInTheDocument();
-    expect(screen.getByText("POP Server")).toBeInTheDocument();
+    expect(screen.getByText("Carrier server")).toBeInTheDocument();
     expect(screen.getByText(/Save this password/)).toBeInTheDocument();
   });
 
@@ -181,7 +177,7 @@ describe("SubAccountStep", () => {
     };
     renderSubAccountStep();
     expect(
-      screen.queryByRole("button", { name: "Create Phone Account" }),
+      screen.queryByRole("button", { name: "Create phone line" }),
     ).not.toBeInTheDocument();
   });
 });

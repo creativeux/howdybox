@@ -2,37 +2,51 @@ import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import type { WizardCompleteResponse } from "../../types/wizard";
+import type { EditionResponse } from "../../api/generated/models";
+import { TestEditionProvider } from "../../test/edition";
 import { CompletionStep } from "./CompletionStep";
 
 const baseResult: WizardCompleteResponse = {
   phone_id: "phone-1",
   did: "3035551234",
-  display_number: "+1 (303) 555-1234",
+  display_number: "(303) 555-1234",
   friendly_name: "Kitchen Phone",
   pop_server: "denver.voip.ms",
   e911_configured: true,
   status: "active",
 };
 
-function renderCompletionStep(overrides: Partial<WizardCompleteResponse> = {}) {
+function renderCompletionStep(
+  overrides: Partial<WizardCompleteResponse> = {},
+  edition: Partial<EditionResponse> = {},
+) {
   return render(
-    <MemoryRouter>
-      <CompletionStep result={{ ...baseResult, ...overrides }} />
-    </MemoryRouter>,
+    <TestEditionProvider edition={edition}>
+      <MemoryRouter>
+        <CompletionStep result={{ ...baseResult, ...overrides }} />
+      </MemoryRouter>
+    </TestEditionProvider>,
   );
 }
 
 describe("CompletionStep", () => {
   it("renders the setup complete heading", () => {
     renderCompletionStep();
-    expect(screen.getByText("Setup Complete!")).toBeInTheDocument();
-    expect(screen.getByText("Your phone is ready to use.")).toBeInTheDocument();
+    expect(screen.getByText("Your phone is ready")).toBeInTheDocument();
+    expect(screen.getByText(/Setup is complete/)).toBeInTheDocument();
   });
 
   it("renders the phone summary with number and server", () => {
     renderCompletionStep();
-    expect(screen.getByText("+1 (303) 555-1234")).toBeInTheDocument();
+    expect(screen.getByText("(303) 555-1234")).toBeInTheDocument();
     expect(screen.getByText("denver.voip.ms")).toBeInTheDocument();
+  });
+
+  it("leaves the carrier's server out when the account is provided", () => {
+    renderCompletionStep({}, { provider_tenancy: "shared" });
+    expect(screen.getByText("(303) 555-1234")).toBeInTheDocument();
+    expect(screen.queryByText("Carrier server")).not.toBeInTheDocument();
+    expect(screen.queryByText(/voip\.ms/i)).not.toBeInTheDocument();
   });
 
   it("renders the friendly name when present", () => {
@@ -48,25 +62,25 @@ describe("CompletionStep", () => {
 
   it("shows E911 as Configured when e911_configured is true", () => {
     renderCompletionStep({ e911_configured: true });
-    expect(screen.getByText("Configured")).toBeInTheDocument();
+    expect(screen.getByText("Set up")).toBeInTheDocument();
   });
 
   it("shows E911 as Not configured when e911_configured is false", () => {
     renderCompletionStep({ e911_configured: false });
-    expect(screen.getByText("Not configured")).toBeInTheDocument();
+    expect(screen.getByText("Not set up")).toBeInTheDocument();
   });
 
-  it("renders the dashboard link pointing to root", () => {
+  it("renders the Home link pointing to root", () => {
     renderCompletionStep();
-    const link = screen.getByRole("link", { name: "Go to Dashboard" });
+    const link = screen.getByRole("link", { name: "Go to Home" });
     expect(link).toHaveAttribute("href", "/");
   });
 
-  it("renders the parental controls link to the phone detail page", () => {
+  it("links to Controls to choose who can call and when", () => {
     renderCompletionStep();
     const link = screen.getByRole("link", {
-      name: /Set up Parental Controls/,
+      name: "Choose who can call and when",
     });
-    expect(link).toHaveAttribute("href", "/phones/3035551234");
+    expect(link).toHaveAttribute("href", "/controls");
   });
 });

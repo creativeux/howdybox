@@ -1,0 +1,194 @@
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { renderApp, stubApi } from "../test/app";
+import { Calls } from "./Calls";
+
+const CONTROLS = {
+  did: "3035550142",
+  enabled: true,
+  lock_international: true,
+  voicemail_id: "",
+  after_hours_action: "voicemail",
+  allow_all_callers: false,
+  timezone: "America/Denver",
+  contacts: [],
+  schedules: [],
+};
+
+function call(id: string, overrides: Record<string, unknown> = {}) {
+  return {
+    id,
+    date: new Date().toISOString(),
+    direction: "incoming",
+    phone_number: "7205550164",
+    caller_id: "7205550164",
+    contact_name: "Grandma Jo",
+    disposition: "answered",
+    duration_seconds: 18 * 60,
+    duration_display: "18m 0s",
+    ...overrides,
+  };
+}
+
+const daysAgo = (n: number) =>
+  new Date(Date.now() - n * 86_400_000).toISOString();
+
+function stubCalls(calls: unknown[] | { status: number }) {
+  return stubApi({
+    "/controls": CONTROLS,
+    "/api/calls": Array.isArray(calls)
+      ? { calls, total: calls.length, stats: {} }
+      : calls,
+  });
+}
+
+const callUrls = (fetchMock: ReturnType<typeof stubApi>) =>
+  fetchMock.mock.calls
+    .map(([url]) => String(url))
+    .filter((url) => url.includes("/api/calls"));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("Calls", () => {
+  it("groups calls by day and words each one", async () => {
+    stubCalls([
+      call("a"),
+      call("b", {
+        direction: "outgoing",
+        contact_name: null,
+        phone_number: "3035550190",
+        duration_seconds: 0,
+        disposition: "missed",
+      }),
+      call("c", {
+        date: daysAgo(1),
+        disposition: "missed",
+        duration_seconds: 0,
+      }),
+    ]);
+    renderApp(<Calls />);
+
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "Today" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Yesterday" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Incoming · answered")).toBeInTheDocument();
+    expect(screen.getByText("18 min")).toBeInTheDocument();
+    expect(screen.getByText("(303) 555-0190")).toBeInTheDocument();
+    expect(screen.getByText("Outgoing · no answer")).toBeInTheDocument();
+    expect(screen.getByText("Incoming · missed")).toBeInTheDocument();
+  });
+
+  it("asks for the selected phone's last seven days by default", async () => {
+    const fetchMock = stubCalls([call("a")]);
+    renderApp(<Calls />);
+    await screen.findByText("Incoming · answered");
+
+    const url = new URL(callUrls(fetchMock)[0], "http://localhost");
+    expect(url.searchParams.get("did")).toBe("3035550142");
+    expect(url.searchParams.get("disposition")).toBeNull();
+    const from = new Date(url.searchParams.get("date_from")!);
+    const to = new Date(url.searchParams.get("date_to")!);
+    expect(Math.round((to.getTime() - from.getTime()) / 86_400_000)).toBe(7);
+  });
+
+  it("filters to missed calls", async () => {
+    const fetchMock = stubCalls([call("a")]);
+    renderApp(<Calls />);
+    await screen.findByText("Incoming · answered");
+
+    await userEvent.click(screen.getByRole("radio", { name: "Missed" }));
+    await vi.waitFor(() =>
+      expect(
+        callUrls(fetchMock).some((url) => url.includes("disposition=missed")),
+      ).toBe(true),
+    );
+    expect(screen.getByRole("radio", { name: "Missed" })).toBeChecked();
+  });
+
+  it("widens to thirty days, or to chosen dates", async () => {
+    const fetchMock = stubCalls([call("a")]);
+    renderApp(<Calls />);
+    await screen.findByText("Incoming · answered");
+
+    await userEvent.click(screen.getByRole("button", { name: "Last 7 days" }));
+    await userEvent.click(screen.getByRole("option", { name: "Last 30 days" }));
+    await vi.waitFor(() => {
+      const last = new URL(callUrls(fetchMock).at(-1)!, "http://localhost");
+      const from = new Date(last.searchParams.get("date_from")!);
+      const to = new Date(last.searchParams.get("date_to")!);
+      expect(Math.round((to.getTime() - from.getTime()) / 86_400_000)).toBe(30);
+    });
+
+    expect(screen.queryByLabelText("From")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Last 30 days" }));
+    await userEvent.click(screen.getByRole("option", { name: "Choose dates" }));
+    expect(screen.getByLabelText("From")).toBeInTheDocument();
+    expect(screen.getByLabelText("To")).toBeInTheDocument();
+  });
+
+  it("shows calls a page at a time", async () => {
+    stubCalls(Array.from({ length: 30 }, (_, i) => call(`c${i}`)));
+    renderApp(<Calls />);
+
+    expect(await screen.findAllByText("Incoming · answered")).toHaveLength(25);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Show more calls" }),
+    );
+    expect(screen.getAllByText("Incoming · answered")).toHaveLength(30);
+    expect(
+      screen.queryByRole("button", { name: "Show more calls" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("has a warm empty state before the first call", async () => {
+    stubCalls([]);
+    renderApp(<Calls />);
+    expect(
+      await screen.findByRole("heading", { name: "No calls yet" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/The bells are ready/)).toBeInTheDocument();
+  });
+
+  it("says nothing matches when a filter empties the list", async () => {
+    stubCalls([]);
+    renderApp(<Calls />);
+    await screen.findByRole("heading", { name: "No calls yet" });
+    await userEvent.click(screen.getByRole("radio", { name: "Missed" }));
+    expect(
+      await screen.findByRole("heading", { name: "No calls match" }),
+    ).toBeInTheDocument();
+  });
+
+  it("explains a failed load and offers to try again", async () => {
+    const fetchMock = stubCalls({ status: 500 });
+    renderApp(<Calls />);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("We couldn't load the calls.");
+    const before = callUrls(fetchMock).length;
+    await userEvent.click(
+      within(alert).getByRole("button", { name: "Try again" }),
+    );
+    await vi.waitFor(() =>
+      expect(callUrls(fetchMock).length).toBeGreaterThan(before),
+    );
+  });
+
+  it("points to setup when there is no phone yet", async () => {
+    stubCalls([]);
+    renderApp(<Calls />, { phones: [] });
+    expect(await screen.findByRole("link", { name: /setup/i })).toHaveAttribute(
+      "href",
+      "/setup",
+    );
+    expect(
+      screen.queryByRole("heading", { level: 1, name: "Calls" }),
+    ).not.toBeInTheDocument();
+  });
+});

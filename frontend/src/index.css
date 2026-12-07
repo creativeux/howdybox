@@ -10,7 +10,6 @@
 @import "./styles/tokens.css";
 @import "./styles/ds.css" layer(components);
 @import "./styles/app.css" layer(components);
-@import "./styles/legacy.css";
 
 @layer base {
   body {
