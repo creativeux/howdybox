@@ -4,7 +4,6 @@ from collections.abc import Sequence
 
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
-from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -65,17 +64,12 @@ logging.basicConfig(
 install_http_log_redaction()
 
 
-# Bodies posted to these paths carry passwords, reset tokens and email
-# addresses: a 422 there must not echo what was sent.
-_SECRET_BODY_PATH_PREFIX = "/auth/"
-
-
 async def validation_error_handler(
     request: Request, exc: RequestValidationError
 ) -> JSONResponse:
-    """FastAPI's 422, minus each error's ``input`` on ``/auth/`` paths."""
-    if not request.url.path.startswith(_SECRET_BODY_PATH_PREFIX):
-        return await request_validation_exception_handler(request, exc)
+    """FastAPI's 422, minus each error's ``input``. Request bodies carry
+    passwords, reset tokens, email and home addresses and phone numbers; a
+    refusal must never echo what was sent, on any path."""
     errors = [
         {key: value for key, value in error.items() if key != "input"}
         for error in exc.errors()

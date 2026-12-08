@@ -2,6 +2,7 @@
 Nothing here talks to a real server."""
 
 import smtplib
+import uuid
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -14,8 +15,9 @@ from app.email import (
     active_email_sender,
     email_available,
     register_email_sender,
+    send_notice,
 )
-from app.models.email import EmailDeliveryError, OutgoingEmail, SmtpTls
+from app.models.email import EmailDeliveryError, Notice, OutgoingEmail, SmtpTls
 
 MESSAGE = OutgoingEmail(to="alice@example.com", subject="Hello", body="Hi there")
 
@@ -94,6 +96,17 @@ class TestSmtpSender:
         assert sent["From"] == "HowdyBox <howdybox@example.com>"
         assert sent["Subject"] == "Hello"
         assert sent.get_content().strip() == "Hi there"
+        # Spam filters score mail without these; smtplib adds neither.
+        assert sent["Date"]
+        assert sent["Message-ID"].endswith("@example.com>")
+
+    @patch("app.clients.smtp.smtplib.SMTP")
+    def test_starttls_failure_closes_the_socket(self, smtp_cls):
+        smtp = smtp_cls.return_value
+        smtp.starttls.side_effect = smtplib.SMTPException("bad certificate")
+        with pytest.raises(EmailDeliveryError):
+            SmtpEmailSender(_settings()).send(MESSAGE)
+        smtp.close.assert_called_once()
 
     @patch("app.clients.smtp.smtplib.SMTP_SSL")
     def test_implicit_tls(self, smtp_ssl_cls):
@@ -127,6 +140,30 @@ class TestSmtpSender:
 class _Sender:
     def send(self, email: OutgoingEmail) -> None:
         pass
+
+
+class _RefusingSender:
+    """Fails the way the SMTP client does when the server refuses."""
+
+    def send(self, email: OutgoingEmail) -> None:
+        try:
+            raise smtplib.SMTPSenderRefused(
+                550, b"sender signature not confirmed", "howdybox@example.com"
+            )
+        except smtplib.SMTPException as exc:
+            raise EmailDeliveryError() from exc
+
+
+class TestSendNotice:
+    def test_logs_the_reply_code_but_not_the_reply(self, caplog):
+        register_email_sender(_RefusingSender())
+        notice = Notice(email=MESSAGE, user_id=uuid.uuid4(), kind="password_reset")
+        with caplog.at_level("WARNING"):
+            send_notice(notice)
+        assert "cause=SMTPSenderRefused" in caplog.text
+        assert "smtp code=550" in caplog.text
+        assert "signature" not in caplog.text
+        assert "example.com" not in caplog.text
 
 
 class TestSenderSeam:

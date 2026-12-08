@@ -37,7 +37,8 @@ class Settings(BaseSettings):
     # install can always register). Any other value fails start-up.
     registration_policy: RegistrationPolicy = RegistrationPolicy.OPEN
 
-    # Outgoing email (off by default). Used only for password-reset links.
+    # Outgoing email (off by default): password resets, email confirmation and
+    # account notices.
     # Email is available when SMTP_HOST and SMTP_FROM are both set (or an
     # extension registers its own sender). The password is a SecretStr so it
     # never appears in a repr or a log line.

@@ -7,7 +7,9 @@ server reply attached, because SMTP replies can echo the recipient.
 
 import smtplib
 import ssl
+from email.headerregistry import Address
 from email.message import EmailMessage
+from email.utils import formatdate, make_msgid, parseaddr
 
 from app.config import Settings
 from app.models.email import EmailDeliveryError, OutgoingEmail, SmtpTls
@@ -36,14 +38,29 @@ class SmtpEmailSender:
             )
         smtp = smtplib.SMTP(self._host, self._port, timeout=SMTP_TIMEOUT_SECONDS)
         if self._tls is SmtpTls.STARTTLS:
-            smtp.starttls(context=ssl.create_default_context())
+            try:
+                smtp.starttls(context=ssl.create_default_context())
+            except BaseException:
+                # Not yet inside ``with``: close the socket here.
+                smtp.close()
+                raise
         return smtp
+
+    def _message_id_domain(self) -> str | None:
+        address = parseaddr(self._from)[1]
+        try:
+            return Address(addr_spec=address).domain or None
+        except (ValueError, IndexError):
+            return None
 
     def send(self, email: OutgoingEmail) -> None:
         message = EmailMessage()
         message["From"] = self._from
         message["To"] = email.to
         message["Subject"] = email.subject
+        # Mail without these is scored as likely spam; smtplib adds neither.
+        message["Date"] = formatdate(usegmt=True)
+        message["Message-ID"] = make_msgid(domain=self._message_id_domain())
         message.set_content(email.body)
         try:
             with self._connect() as smtp:

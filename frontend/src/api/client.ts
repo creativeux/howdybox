@@ -80,8 +80,17 @@ export async function apiFetch<T>(
     throw new ApiError(response.status, message, sent ?? undefined);
   }
 
-  if (response.status === 204) {
+  // No body: 204, or an empty answer (Content-Length 0).
+  if (
+    response.status === 204 ||
+    response.headers?.get("content-length") === "0"
+  ) {
     return undefined as T;
+  }
+  // A 202 Accepted (the reset and confirmation requests) may have no body at
+  // all, so there is no JSON to read: that is not a failure.
+  if (response.status === 202) {
+    return response.json().catch(() => undefined) as Promise<T>;
   }
 
   return response.json() as Promise<T>;

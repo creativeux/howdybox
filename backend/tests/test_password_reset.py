@@ -602,10 +602,18 @@ def test_auth_validation_errors_never_echo_the_input(client):
     assert resp.json()["detail"][0]["loc"] == ["body", "password"]
 
 
-def test_other_validation_errors_are_unchanged(client):
-    resp = client.post("/api/account/invitations", json={}, headers=CSRF_HEADERS)
+def test_no_validation_error_echoes_the_input(client):
+    # Outside /auth/ too: contacts, 911 addresses and passwords are posted to
+    # /api/ paths.
+    resp = client.post(
+        "/api/account/invitations",
+        json={"email": "not-an-address-555"},
+        headers=CSRF_HEADERS,
+    )
     assert resp.status_code == 422
-    assert "input" in resp.json()["detail"][0]
+    assert "not-an-address-555" not in resp.text
+    assert "input" not in resp.json()["detail"][0]
+    assert resp.json()["detail"][0]["loc"] == ["body", "email"]
 
 
 # --- Review follow-ups: confirmed addresses, re-authentication, notices ---
@@ -701,6 +709,17 @@ class TestIssuerReauthentication:
             headers=CSRF_HEADERS,
         )
         assert resp.status_code == 422
+
+    def test_http_too_long_password_is_not_echoed(self, client, family):
+        _, bob = family
+        long_password = "p" * 73
+        resp = client.post(
+            f"/api/account/members/{bob.id}/password-reset-link",
+            json={"password": long_password},
+            headers=CSRF_HEADERS,
+        )
+        assert resp.status_code == 422
+        assert long_password not in resp.text
 
 
 class TestNotices:

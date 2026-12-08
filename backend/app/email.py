@@ -1,7 +1,8 @@
 """Outgoing email (extension seam): who sends core's emails.
 
-Core sends email only for password-reset links, and only when a sender is
-available. Off by default:
+Core sends email for password resets, email confirmation and account
+notices (a reset link was made, a password was changed), and only when a
+sender is available. Off by default:
 
 - An extension may supply its own sender from ``register(app)``::
 
@@ -84,11 +85,16 @@ def send_notice(notice: Notice) -> None:
         sender.send(notice.email)
     except EmailDeliveryError as exc:
         cause = type(exc.__cause__).__name__ if exc.__cause__ else "unknown"
+        # SMTP's numeric reply code tells an operator why (a refused sender,
+        # a bad login, a suppressed recipient) without the reply's text,
+        # which can echo the address.
+        code = getattr(exc.__cause__, "smtp_code", None)
         logger.warning(
-            "Email not delivered (kind=%s, user id=%s, cause=%s)",
+            "Email not delivered (kind=%s, user id=%s, cause=%s, smtp code=%s)",
             notice.kind,
             notice.user_id,
             cause,
+            code if isinstance(code, int) else "none",
         )
         return
     except Exception as exc:  # a background task has no caller to raise to

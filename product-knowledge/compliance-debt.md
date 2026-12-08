@@ -203,10 +203,10 @@ Tracks architectural decisions that defer compliance requirements. Each entry mu
 ## CD-024: Password-reset rate limits are in memory
 - **Status**: Open
 - **Phase**: Password reset (`feature/password-reset`)
-- **What**: The per-IP (slowapi) and per-address (`password_reset_email_limit`) limits on "Forgot password?" live in process memory: they reset on restart and are not shared across workers or replicas, so the real ceiling is limit × processes. Same store as CD-010. Also, uvicorn runs without `--proxy-headers`, so behind the frontend's nginx proxy every request may share the proxy's address and the per-IP limits act as one shared limit (true of `/auth/login` too).
+- **What**: The per-IP (slowapi) and per-address (`password_reset_email_limit`) limits on "Forgot password?" live in process memory: they reset on restart and are not shared across workers or replicas, so the real ceiling is limit × processes. Same store as CD-010. The per-address limit (3 an hour) also lets anyone who knows a confirmed address send it up to about 72 reset emails a day, or use up its hourly allowance so the person's own request sends nothing; both are usual for this kind of limit. (Per-IP limits key on the visitor's real address since v1.5.5: nginx passes it from `TRUSTED_EDGE_CIDRS` and uvicorn trusts it from `FORWARDED_ALLOW_IPS`; see DEPLOY.md.)
 - **Why**: Consistent with the existing auth rate limits; no shared store (Redis) yet.
 - **Affects**: SOC 2 (abuse prevention); email-sending reputation for the deployment
-- **Remediation**: Move both limiters to a shared store when CD-010 does. The proxy-address part (uvicorn `--proxy-headers --forwarded-allow-ips=<proxy>`) is being fixed in a separate PR; update this entry when it lands.
+- **Remediation**: Move both limiters to a shared store when CD-010 does; consider a per-address limit on reset emails sent per day as well as per hour.
 - **Priority**: P3
 
 ## CD-025: Member-made reset links rely on trust between household members
@@ -217,4 +217,5 @@ Tracks architectural decisions that defer compliance requirements. Each entry mu
 - **Affects**: SOC 2 (access control, change notification), NIST (IA-5, AC-2)
 - **Remediation**: Add roles (an owner/guardian role allowed to issue links, or a per-household setting); add an `auth_time` claim set at sign-in (kept across refresh) so provider-only members can re-authenticate by signing in again; record link issuance in the audit log once CD-012 lands; prompt existing users to confirm their address.
 - **Priority**: P2 — before a managed service onboards households it doesn't know
+- **Note for email change**: there is no way to change a user's email today. Whoever adds one must clear `email_verified_at` and end that user's outstanding `email_confirmation` tokens in the same change, because confirmation tokens are tied to the user, not to an address.
 

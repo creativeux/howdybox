@@ -369,6 +369,7 @@ export function FamilySettings() {
               name="current-password"
               type="password"
               autoComplete="current-password"
+              maxLength={72}
               value={ownPassword}
               onChange={(e) => {
                 setOwnPassword(e.target.value);

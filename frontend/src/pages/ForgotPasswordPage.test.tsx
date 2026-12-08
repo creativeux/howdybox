@@ -25,11 +25,8 @@ function stub(cfg: AuthConfigResponse) {
         json: () => Promise.resolve(cfg),
       });
     }
-    return Promise.resolve({
-      ok: true,
-      status: 202,
-      json: () => Promise.resolve({}),
-    });
+    // The server's real answer: 202 with no body.
+    return Promise.resolve(new Response(null, { status: 202 }));
   });
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
