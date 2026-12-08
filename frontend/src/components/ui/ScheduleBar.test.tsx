@@ -25,6 +25,35 @@ function setup(start = 7 * 60, end = 20 * 60) {
   };
 }
 
+/** Renders with the hours kept in state, as the pages do. */
+function setupLive(start: number, end: number) {
+  const onChange = vi.fn();
+  function Live() {
+    const [range, setRange] = useState({ start, end });
+    return (
+      <ScheduleBar
+        label="Weekdays"
+        start={range.start}
+        end={range.end}
+        onChange={(s, e) => {
+          onChange(s, e);
+          setRange({ start: s, end: e });
+        }}
+      />
+    );
+  }
+  render(<Live />);
+  return {
+    onChange,
+    startKnob: screen.getByRole("slider", {
+      name: "Weekdays: phone starts ringing",
+    }),
+    endKnob: screen.getByRole("slider", {
+      name: "Weekdays: phone stops ringing",
+    }),
+  };
+}
+
 describe("ScheduleBar", () => {
   it("shows the hours in words and exposes both ends as sliders", () => {
     const { startKnob, endKnob } = setup();
@@ -68,31 +97,65 @@ describe("ScheduleBar", () => {
     expect(onChange).toHaveBeenLastCalledWith(420, 1425);
   });
 
-  it("moves the end past the start with the keys, to run overnight", async () => {
-    const { onChange, endKnob } = setup(600, 615);
+  it("takes a second press to move the end past the start", async () => {
+    const { onChange, endKnob } = setupLive(600, 615);
     endKnob.focus();
-    // 10:00 AM is taken by the start, so the end steps on past it.
+    // One stray press never turns 15 minutes into nearly a whole day.
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(onChange).not.toHaveBeenCalled();
     await userEvent.keyboard("{ArrowLeft}");
     expect(onChange).toHaveBeenLastCalledWith(600, 585);
+    expect(endKnob).toHaveAttribute(
+      "aria-valuetext",
+      "9:45 AM the next morning",
+    );
   });
 
-  it("moves the start past the end with the keys", async () => {
-    const { onChange, startKnob } = setup(600, 615);
+  it("takes a second press to move the start past the end", async () => {
+    const { onChange, startKnob } = setupLive(600, 615);
     startKnob.focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(onChange).not.toHaveBeenCalled();
     await userEvent.keyboard("{ArrowRight}");
     expect(onChange).toHaveBeenLastCalledWith(630, 615);
   });
 
-  it("goes to the ends of the day with Home and End, wrapping nothing", async () => {
-    const { onChange, startKnob, endKnob } = setup(19 * 60, 7 * 60);
+  it("stops a long jump next to the other end before crossing it", async () => {
+    // 7:00 AM to 7:30 AM: Page Down on the end would land at 6:30 AM.
+    const { onChange, endKnob } = setupLive(420, 450);
+    endKnob.focus();
+    await userEvent.keyboard("{PageDown}");
+    expect(onChange).toHaveBeenLastCalledWith(420, 435);
+    await userEvent.keyboard("{PageDown}");
+    expect(onChange).toHaveBeenLastCalledWith(420, 375);
+  });
+
+  it("starts over after pressing the other way", async () => {
+    const { onChange, endKnob } = setupLive(600, 615);
+    endKnob.focus();
+    await userEvent.keyboard("{ArrowLeft}{ArrowRight}{ArrowLeft}");
+    // Right went to 10:30 AM and Left back; the crossing has to start over.
+    expect(onChange).toHaveBeenLastCalledWith(600, 615);
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(onChange).toHaveBeenLastCalledWith(600, 615);
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(onChange).toHaveBeenLastCalledWith(600, 585);
+  });
+
+  it("goes to the ends of the day with Home and End, stopping at the other end first", async () => {
+    const { onChange, startKnob, endKnob } = setupLive(19 * 60, 7 * 60);
     startKnob.focus();
     await userEvent.keyboard("{Home}");
+    expect(onChange).toHaveBeenLastCalledWith(435, 420);
+    await userEvent.keyboard("{Home}");
     expect(onChange).toHaveBeenLastCalledWith(0, 420);
+    await userEvent.keyboard("{End}");
+    expect(onChange).toHaveBeenLastCalledWith(405, 420);
     await userEvent.keyboard("{End}");
     expect(onChange).toHaveBeenLastCalledWith(1425, 420);
     endKnob.focus();
     await userEvent.keyboard("{Home}");
-    expect(onChange).toHaveBeenLastCalledWith(1140, 0);
+    expect(onChange).toHaveBeenLastCalledWith(1425, 0);
   });
 
   it("never lets the ends meet", async () => {

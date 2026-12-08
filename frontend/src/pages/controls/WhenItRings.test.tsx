@@ -459,6 +459,9 @@ describe("hours that run overnight", () => {
     ];
     render(ui("3035550162", lateEvening, "America/Los_Angeles"));
     const weekdayEnd = slider("Weekdays: phone stops ringing");
+    // The first Home stops next to the start; the second goes past it.
+    fireEvent.keyDown(weekdayEnd, { key: "Home" });
+    expect(weekdayEnd).toHaveAttribute("aria-valuetext", "7:15 PM");
     fireEvent.keyDown(weekdayEnd, { key: "Home" });
     expect(weekdayEnd).toHaveAttribute("aria-valuetext", "midnight");
     fireEvent.keyDown(weekdayEnd, { key: "PageUp" });

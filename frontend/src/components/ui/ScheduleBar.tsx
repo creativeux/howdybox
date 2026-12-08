@@ -41,8 +41,10 @@ interface Drag {
  * Either end can be anywhere in the day. With the end before the start the
  * hours run overnight ("7:00 PM to 7:00 AM the next morning"), and the track
  * shows them as the evening and the morning parts. The two ends can never be
- * the same time: a key that would land one on the other moves it a step
- * further, past it, so the keys alone can turn day hours into night hours.
+ * the same time. A key that would carry one end onto or past the other stops
+ * it a step short; pressing the same way again takes it across. That turns day
+ * hours into night hours (or back) only on purpose, never by one stray press,
+ * and each change saves at once.
  *
  * A press picks the nearer knob. Where the knobs overlap, the later one in
  * the page would always win, so a press between their centres (or anywhere
@@ -59,6 +61,9 @@ export function ScheduleBar({
 }: ScheduleBarProps) {
   const track = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
+  // The knob a key last stopped short of the other one, and which way it was
+  // going: the next press the same way crosses.
+  const held = useRef<{ knob: Knob; dir: 1 | -1 } | null>(null);
   const max = DAY - step;
 
   /**
@@ -92,6 +97,29 @@ export function ScheduleBar({
     if (!(e.key in targets)) return;
     e.preventDefault();
     const [to, skip] = targets[e.key];
+    const other = knob === "start" ? end : start;
+    const target = Math.min(Math.max(Math.round(to / step) * step, 0), max);
+    // Which way the knob travels (Home and End can go either way).
+    const dir = target > value ? 1 : -1;
+    const crosses =
+      target !== value &&
+      (dir === 1
+        ? value < other && other <= target
+        : target <= other && other < value);
+    if (crosses) {
+      const short = other - dir * step;
+      const again =
+        held.current?.knob === knob &&
+        held.current.dir === dir &&
+        value === short;
+      if (!again) {
+        // Stop next to the other end; the next press this way crosses it.
+        held.current = { knob, dir };
+        if (short !== value) move(knob, short);
+        return;
+      }
+    }
+    held.current = null;
     move(knob, to, skip);
   }
 
@@ -105,6 +133,7 @@ export function ScheduleBar({
 
   function onPointerDown(e: PointerEvent<HTMLDivElement>) {
     if (disabled || !(e.target as Element).closest("[data-knob]")) return;
+    held.current = null;
     const rect = e.currentTarget.getBoundingClientRect();
     if (rect.width === 0) return;
     const x = e.clientX - rect.left;
