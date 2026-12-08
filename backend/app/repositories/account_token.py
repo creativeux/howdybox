@@ -61,6 +61,15 @@ class AccountTokenRepository:
         )
         return self._session.exec(stmt).first()
 
+    def find(self, raw_token: str, purpose: TokenPurpose) -> AccountToken | None:
+        """The token of ``purpose`` for ``raw_token``, used or expired too.
+        Never grants anything: callers use it only to explain a refusal."""
+        stmt = select(AccountToken).where(
+            AccountToken.token_hash == hash_token(raw_token),
+            AccountToken.purpose == purpose,
+        )
+        return self._session.exec(stmt).first()
+
     def consume(self, raw_token: str, purpose: TokenPurpose) -> AccountToken | None:
         """Atomically mark the token used (TOCTOU-safe, like auth codes).
 
