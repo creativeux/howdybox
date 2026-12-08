@@ -16,9 +16,14 @@ sender is available. Off by default:
 
 A sender must never log the recipient, the content or its credentials, and
 raises ``app.models.email.EmailDeliveryError`` when it cannot deliver.
+
+Each email also names its ``template`` and carries a ``template_model`` (see
+``app.models.email``), so a registered sender can render its own design, for
+example with its provider's stored templates. SMTP sends the plain text.
 """
 
 import logging
+from datetime import timedelta
 from typing import Protocol, runtime_checkable
 
 from app import config
@@ -26,6 +31,24 @@ from app.clients.smtp import SmtpEmailSender
 from app.models.email import EmailDeliveryError, Notice, OutgoingEmail
 
 logger = logging.getLogger(__name__)
+
+PRODUCT_NAME = "HowdyBox"
+
+
+def site_url() -> str:
+    """The family app's address (``FRONTEND_URL``), without a trailing slash."""
+    return config.settings.frontend_url.rstrip("/")
+
+
+def template_model(**values: str) -> dict[str, str]:
+    """A template model: the values every template gets, then ``values``."""
+    return {"product_name": PRODUCT_NAME, "site_url": site_url(), **values}
+
+
+def duration_words(ttl: timedelta) -> str:
+    """How long a link works, in words: "1 hour", "24 hours"."""
+    hours = int(ttl.total_seconds() // 3600)
+    return "1 hour" if hours == 1 else f"{hours} hours"
 
 
 @runtime_checkable

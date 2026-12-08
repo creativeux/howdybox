@@ -35,10 +35,16 @@ from sqlmodel import Session
 
 from app.config import settings
 from app.db import get_engine
-from app.email import email_available, send_notice
+from app.email import (
+    duration_words,
+    email_available,
+    send_notice,
+    site_url,
+    template_model,
+)
 from app.models.account import MemberNotFoundError
 from app.models.account_token import TokenPurpose
-from app.models.email import Notice, OutgoingEmail
+from app.models.email import EmailTemplate, Notice, OutgoingEmail
 from app.models.password_reset import (
     EMAIL_RESET_TTL,
     MEMBER_RESET_TTL,
@@ -80,20 +86,15 @@ def email_reset_available() -> bool:
     return settings.password_auth_enabled and email_available()
 
 
-def _site() -> str:
-    return settings.frontend_url.rstrip("/")
-
-
 def reset_url(raw_token: str) -> str:
     """The reset page's address for a token. The token rides in the fragment,
     which browsers never send to a server, so it stays out of access logs and
     Referer headers."""
-    return f"{_site()}{RESET_PAGE_PATH}#token={raw_token}"
+    return f"{site_url()}{RESET_PAGE_PATH}#token={raw_token}"
 
 
-def _duration_words(ttl: timedelta) -> str:
-    hours = int(ttl.total_seconds() // 3600)
-    return "1 hour" if hours == 1 else f"{hours} hours"
+def _login_url() -> str:
+    return f"{site_url()}/login"
 
 
 _NOT_YOU = (
@@ -106,10 +107,14 @@ def _reset_email(to: str, url: str) -> OutgoingEmail:
     return OutgoingEmail(
         to=to,
         subject="Reset your HowdyBox password",
+        template=EmailTemplate.PASSWORD_RESET,
+        template_model=template_model(
+            action_url=url, expires_in=duration_words(EMAIL_RESET_TTL)
+        ),
         body=(
             "Someone asked to reset the password for your HowdyBox account.\n\n"
             "To choose a new password, open this link. It works once, for "
-            f"{_duration_words(EMAIL_RESET_TTL)}:\n\n{url}\n\n"
+            f"{duration_words(EMAIL_RESET_TTL)}:\n\n{url}\n\n"
             "If you didn't ask, you can ignore this email. "
             "Your password stays the same.\n"
         ),
@@ -122,10 +127,12 @@ def _provider_sign_in_email(to: str, methods: list[SignInMethod]) -> OutgoingEma
     return OutgoingEmail(
         to=to,
         subject="Signing in to HowdyBox",
+        template=EmailTemplate.SIGN_IN_METHOD,
+        template_model=template_model(provider_name=how, login_url=_login_url()),
         body=(
             "Someone asked to reset the password for your HowdyBox account.\n\n"
             f"Your account doesn't use a password. You sign in with {how}. "
-            f"Go to {_site()}/login and choose Continue with "
+            f"Go to {_login_url()} and choose Continue with "
             f"{names[0] if names else how}."
             "\n\nIf you didn't ask, you can ignore this email.\n"
         ),
@@ -141,12 +148,20 @@ def _link_made_email(to: str, issuer_name: str | None) -> OutgoingEmail:
     return OutgoingEmail(
         to=to,
         subject="A link to reset your HowdyBox password was made",
+        # issuer_name is empty when no member's name is known: the template
+        # then says "Someone acting for your household".
+        template=EmailTemplate.RESET_LINK_MADE,
+        template_model=template_model(
+            issuer_name=issuer_name or "",
+            expires_in=duration_words(MEMBER_RESET_TTL),
+            login_url=_login_url(),
+        ),
         body=(
             f"{who} made a one-time link to reset your HowdyBox password. "
-            f"It works for {_duration_words(MEMBER_RESET_TTL)}. Your password "
+            f"It works for {duration_words(MEMBER_RESET_TTL)}. Your password "
             "stays the same unless the link is used.\n\n"
             "If you asked for it, there's nothing to do. If you didn't, sign "
-            f"in at {_site()}/login and check Settings > Family, and talk to "
+            f"in at {_login_url()} and check Settings > Family, and talk to "
             "your family.\n"
         ),
     )
@@ -156,10 +171,13 @@ def _password_changed_email(to: str) -> OutgoingEmail:
     return OutgoingEmail(
         to=to,
         subject="Your HowdyBox password was changed",
+        template=EmailTemplate.PASSWORD_CHANGED,
+        template_model=template_model(login_url=_login_url()),
         body=(
             "The password for your HowdyBox account was just changed with a "
             "reset link.\n\n"
-            f"If this was you, there's nothing to do. {_NOT_YOU}\n"
+            f"If this was you, there's nothing to do. {_NOT_YOU}\n\n"
+            f"Sign in at {_login_url()}\n"
         ),
     )
 
