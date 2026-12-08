@@ -21,11 +21,16 @@ from datetime import UTC, datetime
 
 from sqlmodel import Session
 
-from app.config import settings
 from app.db import get_engine
-from app.email import email_available, send_notice
+from app.email import (
+    duration_words,
+    email_available,
+    send_notice,
+    site_url,
+    template_model,
+)
 from app.models.account_token import TokenPurpose
-from app.models.email import Notice, OutgoingEmail
+from app.models.email import EmailTemplate, Notice, OutgoingEmail
 from app.models.email_confirmation import (
     CONFIRMATION_TTL,
     ConfirmationRateLimitedError,
@@ -45,18 +50,23 @@ CONFIRM_PAGE_PATH = "/confirm-email"
 
 def confirm_url(raw_token: str) -> str:
     """The confirm page's address; the token rides in the fragment."""
-    return f"{settings.frontend_url.rstrip('/')}{CONFIRM_PAGE_PATH}#token={raw_token}"
+    return f"{site_url()}{CONFIRM_PAGE_PATH}#token={raw_token}"
 
 
 def _confirmation_email(to: str, url: str) -> OutgoingEmail:
     return OutgoingEmail(
         to=to,
         subject="Confirm your email for HowdyBox",
+        template=EmailTemplate.CONFIRM_EMAIL,
+        template_model=template_model(
+            action_url=url, expires_in=duration_words(CONFIRMATION_TTL)
+        ),
         body=(
             "Please confirm that this is your email address for HowdyBox. "
             "Then, if you ever forget your password, we can email you a link "
             "to choose a new one.\n\n"
-            "Open this link to confirm. It works once, for 24 hours:\n\n"
+            "Open this link to confirm. It works once, for "
+            f"{duration_words(CONFIRMATION_TTL)}:\n\n"
             f"{url}\n\n"
             "If you didn't sign up for HowdyBox, you can ignore this email.\n"
         ),
