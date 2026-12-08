@@ -1,73 +1,48 @@
-# React + TypeScript + Vite
+# HowdyBox frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+The family app: React, Vite, Tailwind CSS v4, TanStack Query and React Router.
+Setup, the backend and Docker Compose are in the [root README](../README.md).
 
-Currently, two official plugins are available:
+## Commands
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+Run from `frontend/`:
 
-## React Compiler
+| Command | What it does |
+|---|---|
+| `pnpm dev` | Dev server at `http://localhost:5173`; proxies `/api` and `/auth` to the backend at `:8000` |
+| `pnpm run lint` | ESLint |
+| `pnpm run typecheck` | TypeScript check (`tsc -b`) |
+| `pnpm test` | Vitest |
+| `pnpm run format` | Prettier |
+| `pnpm build` | Type check and production build to `dist/` |
+| `pnpm run generate-api` | Regenerate the API client from the backend's OpenAPI (backend running at `:8000`) |
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Layout
 
-## Expanding the ESLint configuration
+- `src/App.tsx`: providers and the signed-out routes (`/login`, `/register`,
+  `/auth/callback`, `/forgot-password`, `/reset-password`, `/confirm-email`),
+  then `FamilyApp` behind `ProtectedRoute`.
+- `src/FamilyApp.tsx`: every signed-in route: Home, Calls, Controls, Settings
+  and the setup wizard.
+- `src/pages/`: one file per screen; `settings/`, `controls/` and `wizard/`
+  hold their sections and steps.
+- `src/components/ui/`: design-system primitives (Button, Field, Switch,
+  Notice, ScheduleBar, ConfirmDialog, …), each with tests where it has
+  behaviour. `src/components/shell/`: header, tab bar, phone switcher.
+- `src/styles/`: `tokens.css` (colours, type, spacing as CSS variables),
+  `ds.css` (component styles) and `app.css` (app layout). Fonts are
+  self-hosted from `@fontsource` packages, so the app makes no third-party
+  requests.
+- `src/hooks/`: the only way components reach server state (TanStack Query
+  over `apiFetch`). `src/api/generated/` is orval output: never edit it.
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+## Reusing the family app (`src/lib.ts`)
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+An extension's own frontend can consume this package as source: see the
+comment at the top of `src/lib.ts`. It renders `FamilyApp` with its own
+`slots` (`accountStep`, `servicePanel`, `supportPanel`).
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
-
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
-
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+The signed-out pages are not part of `FamilyApp`. A consuming app must route
+`/login`, `/auth/callback`, `/forgot-password`, `/reset-password` and
+`/confirm-email` itself, as `App.tsx` does. Any path left to `ProtectedRoute`
+sends a signed-out visitor to `/login`, which drops a one-time link's token.
