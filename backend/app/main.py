@@ -2,7 +2,9 @@ import logging
 import os
 from collections.abc import Sequence
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from slowapi import _rate_limit_exceeded_handler
@@ -60,6 +62,19 @@ logging.basicConfig(
 # quieten them and redact query strings (also installed by the VoIP.ms
 # transport itself, for processes that never import this module).
 install_http_log_redaction()
+
+
+async def validation_error_handler(
+    request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    """FastAPI's 422, minus each error's ``input``. Request bodies carry
+    passwords, reset tokens, email and home addresses and phone numbers; a
+    refusal must never echo what was sent, on any path."""
+    errors = [
+        {key: value for key, value in error.items() if key != "input"}
+        for error in exc.errors()
+    ]
+    return JSONResponse(status_code=422, content={"detail": jsonable_encoder(errors)})
 
 
 async def account_not_connected_handler(
@@ -173,6 +188,7 @@ def create_app(extensions: Sequence[HowdyBoxExtension] = ()) -> FastAPI:
     app = FastAPI(title="HowdyBox", version=__version__)
     app.state.limiter = limiter
     app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+    app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.add_exception_handler(AccountNotConnectedError, account_not_connected_handler)
     app.add_exception_handler(PhoneNotOwnedError, phone_not_owned_handler)
     app.add_exception_handler(

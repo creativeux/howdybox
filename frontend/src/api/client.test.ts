@@ -155,6 +155,19 @@ describe("apiFetch", () => {
     expect(result).toBeUndefined();
   });
 
+  it("returns undefined for an empty 202 Accepted", async () => {
+    // What the server sends for a reset or confirmation request.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response(null, { status: 202 })),
+    );
+
+    const result = await apiFetch("/auth/password-reset/request", {
+      method: "POST",
+    });
+    expect(result).toBeUndefined();
+  });
+
   it("handles JSON parse failure gracefully", async () => {
     vi.stubGlobal(
       "fetch",

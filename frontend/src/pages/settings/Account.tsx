@@ -6,7 +6,10 @@ import { Card, SectionLabel } from "../../components/ui/Card";
 import { Field } from "../../components/ui/Field";
 import { Icon } from "../../components/ui/Icon";
 import { KeyValueRow, List } from "../../components/ui/ListRow";
+import { Notice } from "../../components/ui/Notice";
 import { useAuth } from "../../hooks/useAuth";
+import { useAuthConfig } from "../../hooks/useAuthConfig";
+import { useSendConfirmation } from "../../hooks/useEmailConfirmation";
 import { useUpdateProfile } from "../../hooks/useUpdateProfile";
 
 const METHOD_NAMES: Record<string, string> = {
@@ -68,10 +71,46 @@ function NameForm({ name }: { name: string }) {
   );
 }
 
+/** Ask for a link that confirms the person's email address. */
+function ConfirmEmailCard({ email }: { email: string }) {
+  const { sendConfirmation, isPending, isSuccess, error } =
+    useSendConfirmation();
+  return (
+    <Card style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <p>
+        Confirm your email address so we can send you a link if you forget your
+        password.
+      </p>
+      {isSuccess ? (
+        <Notice tone="success">
+          We&apos;ve sent a link to {email}. It works for 24 hours.
+        </Notice>
+      ) : (
+        <>
+          {error && (
+            <Notice tone="danger">
+              {error.message || "We couldn't send the link. Try again."}
+            </Notice>
+          )}
+          <Button block disabled={isPending} onClick={sendConfirmation}>
+            {isPending ? "Sending…" : "Send confirmation link"}
+          </Button>
+        </>
+      )}
+    </Card>
+  );
+}
+
 /** Who is signed in, how they sign in, and the way out. */
 export function Account() {
   const { user, logout } = useAuth();
+  const { data: config } = useAuthConfig();
   const methods = user?.sign_in_methods ?? [];
+  // Confirmation only matters for emailed password resets, so it is shown
+  // only where those exist: email is set up, and the person has a password.
+  const showConfirmation =
+    config?.password_reset_email === true && methods.includes("password");
+  const confirmed = user?.email_verified === true;
   return (
     <Page narrow>
       <Link className="fa-back" to="/settings">
@@ -90,7 +129,15 @@ export function Account() {
                 {methods.map((m) => METHOD_NAMES[m] ?? m).join(", ")}
               </KeyValueRow>
             )}
+            {showConfirmation && (
+              <KeyValueRow label="Email confirmed">
+                {confirmed ? "Yes" : "Not yet"}
+              </KeyValueRow>
+            )}
           </List>
+          {showConfirmation && !confirmed && (
+            <ConfirmEmailCard email={user.email} />
+          )}
         </>
       )}
       <Button block onClick={logout}>

@@ -136,6 +136,14 @@ anyone could then choose the address they are counted as.
 | `ENVIRONMENT` | `staging` | `production` | Environment identifier |
 | `FORWARDED_ALLOW_IPS` | Private network CIDRs | Private network CIDRs | Proxies whose `X-Forwarded-For` uvicorn trusts (default `127.0.0.1`) |
 | `PORT` | Auto-assigned by Railway | Auto-assigned by Railway | Server port |
+| `SMTP_HOST` | Optional | Optional | SMTP server for confirmation and password-reset emails. Email is off until this and `SMTP_FROM` are set |
+| `SMTP_PORT` | `587` | `587` | SMTP port (`465` with `SMTP_TLS=ssl`) |
+| `SMTP_USERNAME` | Optional | Optional | SMTP login |
+| `SMTP_PASSWORD` | Optional | Optional | SMTP password (never logged) |
+| `SMTP_FROM` | e.g. `HowdyBox <howdybox@example.com>` | Same | Sender address of reset emails |
+| `SMTP_TLS` | `starttls` | `starttls` | `starttls`, `ssl` (implicit TLS) or `none` (start-up fails if combined with a username/password) |
+
+Without SMTP, "Forgot password?" tells people to ask a family member, who can make a one-time reset link in Settings > Family.
 
 ### Frontend
 

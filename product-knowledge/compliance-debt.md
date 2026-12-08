@@ -101,12 +101,12 @@ Tracks architectural decisions that defer compliance requirements. Each entry mu
 - **Priority**: P1 — must fix before any deployment with real user data
 
 ## CD-013: No password reset or change flow
-- **Status**: Open
-- **Phase**: Auth & User Management (PR #8)
-- **What**: Users who register with email/password have no way to reset a forgotten password or change their current password. There is no "forgot password" email flow and no authenticated password change endpoint.
-- **Why**: Not in scope for initial auth implementation. OAuth users are unaffected.
+- **Status**: Partially resolved
+- **Phase**: Auth & User Management (PR #8) → password reset (`feature/password-reset`)
+- **What**: Users who register with email/password had no way to reset a forgotten password or change their current password.
+- **Resolution**: Password reset shipped: "Forgot password?" emails a one-hour link when SMTP is configured (off by default), and any household member can make a 24-hour one-time link for another member in Settings > Family. Tokens are hashed, single-use and rate-limited. See `standards/auth-strategy.md` § Password Reset.
+- **Remaining**: No authenticated `/auth/change-password` for a signed-in person who knows their password (they can ask a family member for a link today). Add it, rate-limited, invalidating outstanding reset tokens and refresh tokens like a reset does.
 - **Affects**: NIST (IA family — credential management), SOC 2 (access control)
-- **Remediation**: Add a `/auth/forgot-password` endpoint that sends a time-limited reset token via email (requires email sending infrastructure). Add an authenticated `/auth/change-password` endpoint for logged-in users. Both endpoints must be rate-limited.
 - **Priority**: P2 — must fix before public launch with password auth enabled
 
 ## CD-014: Test-stack deprecation (httpx/Starlette TestClient) and CI/local dependency drift
@@ -177,7 +177,7 @@ Tracks architectural decisions that defer compliance requirements. Each entry mu
 - **Status**: Open
 - **Phase**: Invitation onboarding seams (`specs/2026-11-30_feature_invitationOnboardingSeams/`, S1); logged 2026-11-30
 - **What**: Whoever registers or signs in with an address that has a pending invitation joins that household, under either registration policy; under `invitation_only` the invitation is also the only way in. Core never proves the person controls the address itself. Google sign-in is refused unless Google reports the address as verified (`email_verified`), so it proves control for Google; Facebook's login reports no equivalent flag, and the password path proves nothing. The household holds call metadata and contacts about minors.
-- **Why**: Core sends no email; email verification is a separate, deferred spec.
+- **Why**: Core sends no email by default; email verification is a separate, deferred spec. (Since the password-reset work, core can confirm an address when SMTP is set up, `user.email_verified_at`, but invitations don't require it yet.)
 - **Affects**: COPPA (verifiable parental consent, access to children's data), SOC 2 (access control), NIST (IA family)
 - **Remediation**: The email-verification spec (deferred by the invitation onboarding seams spec): a single-use, time-limited token sent to the invited address and required before the membership is created.
 - **Priority**: P1 before any `invitation_only` deployment that onboards households the operator does not know; P2 for a single-family self-host
@@ -190,3 +190,32 @@ Tracks architectural decisions that defer compliance requirements. Each entry mu
 - **Affects**: SOC 2 (access control, credential handling), NIST (IA family). Every member of the household can read it; there are no roles.
 - **Remediation**: Record each read in the access audit trail (CD-003) once it exists; consider restricting to an owner role if roles are added; consider rotating the line password on demand instead of redisplaying it.
 - **Priority**: P3 for a single-family self-host; P2 before a managed launch
+
+## CD-023: A password reset does not end other signed-in sessions at once
+- **Status**: Open
+- **Phase**: Password reset (`feature/password-reset`)
+- **What**: Completing a reset revokes every refresh token for the person, but access tokens already issued are stateless JWTs and stay valid until they expire (up to 60 minutes). There is no session version/epoch to bump. Someone signed in elsewhere (the reason a person may be resetting) keeps access for up to an hour.
+- **Why**: No session-epoch mechanism exists (CD-009 "Remaining"); building one was out of scope for the reset feature.
+- **Affects**: NIST (IA-5, AC-12), SOC 2 (access control)
+- **Remediation**: Add `user.session_epoch` (int), put it in the access token, check it in `get_current_user_id`, and bump it on password reset/change and on "sign out everywhere". Alternatively shorten access tokens.
+- **Priority**: P2 — before paid users
+
+## CD-024: Password-reset rate limits are in memory
+- **Status**: Open
+- **Phase**: Password reset (`feature/password-reset`)
+- **What**: The per-IP (slowapi) and per-address (`password_reset_email_limit`) limits on "Forgot password?" live in process memory: they reset on restart and are not shared across workers or replicas, so the real ceiling is limit × processes. Same store as CD-010. The per-address limit (3 an hour) also lets anyone who knows a confirmed address send it up to about 72 reset emails a day, or use up its hourly allowance so the person's own request sends nothing; both are usual for this kind of limit. (Per-IP limits key on the visitor's real address since v1.5.5: nginx passes it from `TRUSTED_EDGE_CIDRS` and uvicorn trusts it from `FORWARDED_ALLOW_IPS`; see DEPLOY.md.)
+- **Why**: Consistent with the existing auth rate limits; no shared store (Redis) yet.
+- **Affects**: SOC 2 (abuse prevention); email-sending reputation for the deployment
+- **Remediation**: Move both limiters to a shared store when CD-010 does; consider a per-address limit on reset emails sent per day as well as per hour.
+- **Priority**: P3
+
+## CD-025: Member-made reset links rely on trust between household members
+- **Status**: Open
+- **Phase**: Password reset security review (`feature/password-reset`)
+- **What**: Any member with a password can make a reset link for any other password member of the same household, after re-entering their own password. There are no roles (every member has the same rights; see CD-001's single role), so one adult can take over another adult's account. The target is told by email only when email is set up **and** their address is confirmed; otherwise the link is made silently. Members who sign in only with Google/Facebook cannot make links, because core has no recent-sign-in signal to re-authenticate them (refreshing renews the access token's `iat`). Existing users start with unconfirmed addresses, so until they confirm, "Forgot password?" sends them nothing and notices don't reach them.
+- **Why**: A household is a small, trusted group, and a member-made link is the only recovery path when email isn't configured. Roles and a sign-in-time claim are larger changes.
+- **Affects**: SOC 2 (access control, change notification), NIST (IA-5, AC-2)
+- **Remediation**: Add roles (an owner/guardian role allowed to issue links, or a per-household setting); add an `auth_time` claim set at sign-in (kept across refresh) so provider-only members can re-authenticate by signing in again; record link issuance in the audit log once CD-012 lands; prompt existing users to confirm their address.
+- **Priority**: P2 — before a managed service onboards households it doesn't know
+- **Note for email change**: there is no way to change a user's email today. Whoever adds one must clear `email_verified_at` and end that user's outstanding `email_confirmation` tokens in the same change, because confirmation tokens are tied to the user, not to an address.
+

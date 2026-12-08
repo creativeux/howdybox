@@ -4,6 +4,7 @@
  * HowdyBox
  * OpenAPI spec version: 1.4.1
  */
+import type { SignInMethod } from "./SignInMethod";
 
 export interface MemberResponse {
   id: string;
@@ -11,4 +12,5 @@ export interface MemberResponse {
   name: string;
   avatar_url: string;
   joined_at: string;
+  sign_in_methods?: SignInMethod[];
 }

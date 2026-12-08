@@ -14,7 +14,9 @@ import type {
   CallLogResponse,
   CaptureSnapshotApiDiagnosticsSnapshotGetParams,
   CheckRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalStatusGetParams,
+  CompletePasswordResetRequest,
   ConfigureE911Request,
+  ConfirmEmailRequest,
   ConnectAccountRequest,
   ContactListResponse,
   ContactResponse,
@@ -26,6 +28,7 @@ import type {
   E911ConfigResponse,
   EnableControlsRequest,
   FixRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalPostParams,
+  ForgotPasswordRequest,
   GetAvailableNumbersApiV1WizardAvailableNumbersGetParams,
   GetCallsApiCallsGetParams,
   GetDiagnosticsApiDiagnosticsGetParams,
@@ -43,6 +46,8 @@ import type {
   RegistrationIntervalStatus,
   RegistrationStatusResponse,
   RemediationResult,
+  ResetTokenRequest,
+  ResetTokenResponse,
   ScheduleResponse,
   ServerIPResponse,
   ServersResponse,
@@ -319,6 +324,224 @@ export const exchangeTokenAuthTokenPost = async (
       method: "POST",
       headers: { "Content-Type": "application/json", ...options?.headers },
       body: JSON.stringify(tokenExchangeRequest),
+    },
+  );
+};
+
+/**
+ * Email a reset link. Always 202 when email is available, whether or not
+the address has an account: the work happens after the response.
+ * @summary Request Password Reset
+ */
+export type requestPasswordResetAuthPasswordResetRequestPostResponse202 = {
+  data: unknown;
+  status: 202;
+};
+
+export type requestPasswordResetAuthPasswordResetRequestPostResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type requestPasswordResetAuthPasswordResetRequestPostResponseSuccess =
+  requestPasswordResetAuthPasswordResetRequestPostResponse202 & {
+    headers: Headers;
+  };
+export type requestPasswordResetAuthPasswordResetRequestPostResponseError =
+  requestPasswordResetAuthPasswordResetRequestPostResponse422 & {
+    headers: Headers;
+  };
+
+export type requestPasswordResetAuthPasswordResetRequestPostResponse =
+  | requestPasswordResetAuthPasswordResetRequestPostResponseSuccess
+  | requestPasswordResetAuthPasswordResetRequestPostResponseError;
+
+export const getRequestPasswordResetAuthPasswordResetRequestPostUrl = () => {
+  return `/auth/password-reset/request`;
+};
+
+export const requestPasswordResetAuthPasswordResetRequestPost = async (
+  forgotPasswordRequest: ForgotPasswordRequest,
+  options?: RequestInit,
+): Promise<requestPasswordResetAuthPasswordResetRequestPostResponse> => {
+  return apiFetch<requestPasswordResetAuthPasswordResetRequestPostResponse>(
+    getRequestPasswordResetAuthPasswordResetRequestPostUrl(),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(forgotPasswordRequest),
+    },
+  );
+};
+
+/**
+ * Whose password a reset link resets. The token is in the body, never
+the path, so it stays out of access logs.
+ * @summary Check Password Reset
+ */
+export type checkPasswordResetAuthPasswordResetCheckPostResponse200 = {
+  data: ResetTokenResponse;
+  status: 200;
+};
+
+export type checkPasswordResetAuthPasswordResetCheckPostResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type checkPasswordResetAuthPasswordResetCheckPostResponseSuccess =
+  checkPasswordResetAuthPasswordResetCheckPostResponse200 & {
+    headers: Headers;
+  };
+export type checkPasswordResetAuthPasswordResetCheckPostResponseError =
+  checkPasswordResetAuthPasswordResetCheckPostResponse422 & {
+    headers: Headers;
+  };
+
+export type checkPasswordResetAuthPasswordResetCheckPostResponse =
+  | checkPasswordResetAuthPasswordResetCheckPostResponseSuccess
+  | checkPasswordResetAuthPasswordResetCheckPostResponseError;
+
+export const getCheckPasswordResetAuthPasswordResetCheckPostUrl = () => {
+  return `/auth/password-reset/check`;
+};
+
+export const checkPasswordResetAuthPasswordResetCheckPost = async (
+  resetTokenRequest: ResetTokenRequest,
+  options?: RequestInit,
+): Promise<checkPasswordResetAuthPasswordResetCheckPostResponse> => {
+  return apiFetch<checkPasswordResetAuthPasswordResetCheckPostResponse>(
+    getCheckPasswordResetAuthPasswordResetCheckPostUrl(),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(resetTokenRequest),
+    },
+  );
+};
+
+/**
+ * Set the new password and sign the person in.
+ * @summary Complete Password Reset
+ */
+export type completePasswordResetAuthPasswordResetCompletePostResponse200 = {
+  data: TokenResponse;
+  status: 200;
+};
+
+export type completePasswordResetAuthPasswordResetCompletePostResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type completePasswordResetAuthPasswordResetCompletePostResponseSuccess =
+  completePasswordResetAuthPasswordResetCompletePostResponse200 & {
+    headers: Headers;
+  };
+export type completePasswordResetAuthPasswordResetCompletePostResponseError =
+  completePasswordResetAuthPasswordResetCompletePostResponse422 & {
+    headers: Headers;
+  };
+
+export type completePasswordResetAuthPasswordResetCompletePostResponse =
+  | completePasswordResetAuthPasswordResetCompletePostResponseSuccess
+  | completePasswordResetAuthPasswordResetCompletePostResponseError;
+
+export const getCompletePasswordResetAuthPasswordResetCompletePostUrl = () => {
+  return `/auth/password-reset/complete`;
+};
+
+export const completePasswordResetAuthPasswordResetCompletePost = async (
+  completePasswordResetRequest: CompletePasswordResetRequest,
+  options?: RequestInit,
+): Promise<completePasswordResetAuthPasswordResetCompletePostResponse> => {
+  return apiFetch<completePasswordResetAuthPasswordResetCompletePostResponse>(
+    getCompletePasswordResetAuthPasswordResetCompletePostUrl(),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(completePasswordResetRequest),
+    },
+  );
+};
+
+/**
+ * Email the signed-in person a link to confirm their address.
+ * @summary Send Email Confirmation
+ */
+export type sendEmailConfirmationAuthEmailConfirmationPostResponse202 = {
+  data: unknown;
+  status: 202;
+};
+
+export type sendEmailConfirmationAuthEmailConfirmationPostResponseSuccess =
+  sendEmailConfirmationAuthEmailConfirmationPostResponse202 & {
+    headers: Headers;
+  };
+export type sendEmailConfirmationAuthEmailConfirmationPostResponse =
+  sendEmailConfirmationAuthEmailConfirmationPostResponseSuccess;
+
+export const getSendEmailConfirmationAuthEmailConfirmationPostUrl = () => {
+  return `/auth/email/confirmation`;
+};
+
+export const sendEmailConfirmationAuthEmailConfirmationPost = async (
+  options?: RequestInit,
+): Promise<sendEmailConfirmationAuthEmailConfirmationPostResponse> => {
+  return apiFetch<sendEmailConfirmationAuthEmailConfirmationPostResponse>(
+    getSendEmailConfirmationAuthEmailConfirmationPostUrl(),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+/**
+ * Use a confirmation link. Public: the link may be opened anywhere.
+ * @summary Confirm Email
+ */
+export type confirmEmailAuthEmailConfirmPostResponse204 = {
+  data: void;
+  status: 204;
+};
+
+export type confirmEmailAuthEmailConfirmPostResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type confirmEmailAuthEmailConfirmPostResponseSuccess =
+  confirmEmailAuthEmailConfirmPostResponse204 & {
+    headers: Headers;
+  };
+export type confirmEmailAuthEmailConfirmPostResponseError =
+  confirmEmailAuthEmailConfirmPostResponse422 & {
+    headers: Headers;
+  };
+
+export type confirmEmailAuthEmailConfirmPostResponse =
+  | confirmEmailAuthEmailConfirmPostResponseSuccess
+  | confirmEmailAuthEmailConfirmPostResponseError;
+
+export const getConfirmEmailAuthEmailConfirmPostUrl = () => {
+  return `/auth/email/confirm`;
+};
+
+export const confirmEmailAuthEmailConfirmPost = async (
+  confirmEmailRequest: ConfirmEmailRequest,
+  options?: RequestInit,
+): Promise<confirmEmailAuthEmailConfirmPostResponse> => {
+  return apiFetch<confirmEmailAuthEmailConfirmPostResponse>(
+    getConfirmEmailAuthEmailConfirmPostUrl(),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(confirmEmailRequest),
     },
   );
 };

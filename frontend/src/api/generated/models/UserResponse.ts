@@ -18,5 +18,6 @@ export interface UserResponse {
   account_name: string;
   created_at: string;
   sign_in_methods?: SignInMethod[];
+  email_verified?: boolean;
   setup_complete?: boolean;
 }

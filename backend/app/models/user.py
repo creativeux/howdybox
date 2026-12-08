@@ -50,6 +50,10 @@ class User(SQLModel, table=True):
     name: str = Field(default="")
     avatar_url: str = Field(default="")
     password_hash: str | None = Field(default=None)
+    # When the person proved they receive mail at ``email`` (a confirmation
+    # link, or Google asserting the address is verified). Null: unconfirmed.
+    # Only a confirmed address is ever emailed a password-reset link.
+    email_verified_at: datetime | None = Field(default=None)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = Field(
         default_factory=lambda: datetime.now(UTC),
@@ -142,6 +146,8 @@ class UserResponse(BaseModel):
     created_at: str
     # How this person can sign in: "password" and/or a sign-in provider.
     sign_in_methods: list[SignInMethod] = PydanticField(default_factory=list)
+    # The person confirmed they receive mail at ``email``.
+    email_verified: bool = False
     # The household has at least one phone in service: one whose setup
     # finished, or a line that was already in service when it was found.
     setup_complete: bool = False
@@ -163,6 +169,16 @@ class UpdateProfileRequest(BaseModel):
         return trimmed
 
 
+def check_password_rules(password: str) -> str:
+    """The rule a new password must meet beyond its length (8-72, enforced by
+    each request model's field): at least 3 distinct characters. Shared by
+    registration and password reset."""
+    if len(set(password)) < 3:
+        msg = "Password must contain at least 3 distinct characters"
+        raise ValueError(msg)
+    return password
+
+
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str
@@ -176,10 +192,7 @@ class RegisterRequest(BaseModel):
     @field_validator("password")
     @classmethod
     def password_not_all_same(cls, v: str) -> str:
-        if len(set(v)) < 3:
-            msg = "Password must contain at least 3 distinct characters"
-            raise ValueError(msg)
-        return v
+        return check_password_rules(v)
 
 
 class AuthConfigResponse(BaseModel):
@@ -188,6 +201,10 @@ class AuthConfigResponse(BaseModel):
     # True when the policy is open, or no user exists yet (bootstrap).
     # Reported independently of password_auth_enabled.
     registration_open: bool
+    # "Forgot password?" can email a reset link: password sign-in is on and
+    # this deployment can send email. When false, a reset link comes from
+    # another member of the household (Settings > Family).
+    password_reset_email: bool = False
 
 
 # --- Exceptions ---

@@ -94,6 +94,9 @@ export function LoginPage() {
           <Button type="submit" variant="primary" block disabled={submitting}>
             {submitting ? "Signing in…" : "Sign in"}
           </Button>
+          <p className="fa-small" style={{ textAlign: "center" }}>
+            <Link to="/forgot-password">Forgot password?</Link>
+          </p>
         </form>
       )}
 

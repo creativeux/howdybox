@@ -474,3 +474,170 @@ describe("FamilySettings: invite help text", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("FamilySettings: password reset links", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    mockAuth.user!.sign_in_methods = undefined;
+  });
+
+  beforeEach(() => {
+    mockAuth.user!.sign_in_methods = ["password"];
+  });
+
+  const withMethods = [
+    { ...members[0], sign_in_methods: ["password"] },
+    { ...members[1], sign_in_methods: ["password"] },
+    {
+      id: "user-3",
+      email: "gina@example.com",
+      name: "Gina",
+      avatar_url: "",
+      joined_at: "2026-03-01T00:00:00Z",
+      sign_in_methods: ["google"],
+    },
+  ];
+
+  function stubWithLink(status = 201, detail = "Member not found") {
+    const base = stubFetch({ members: withMethods });
+    const fetchMock = vi
+      .fn()
+      .mockImplementation((url: string, init?: RequestInit) => {
+        if (String(url).includes("/password-reset-link")) {
+          return Promise.resolve({
+            ok: status < 400,
+            status,
+            json: () =>
+              Promise.resolve(
+                status < 400
+                  ? {
+                      url: "https://app.example.com/reset-password#token=abc123",
+                      expires_at: "2026-12-08T16:30:00+00:00",
+                    }
+                  : { detail },
+              ),
+          });
+        }
+        return base(url, init);
+      });
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  async function makeLinkForBob(
+    user: ReturnType<typeof userEvent.setup>,
+    password = "my-own-pass",
+  ) {
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Make a password reset link for Bob",
+      }),
+    );
+    const field = await screen.findByLabelText("Your password");
+    expect(field).toHaveAttribute("autocomplete", "current-password");
+    await user.type(field, password);
+    await user.click(screen.getByRole("button", { name: "Make link" }));
+  }
+
+  it("offers a reset link only for other members who have a password", async () => {
+    stubWithLink();
+    renderFamily();
+    expect(
+      await screen.findByRole("button", {
+        name: "Make a password reset link for Bob",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", {
+        name: "Make a password reset link for Alice",
+      }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", {
+        name: "Make a password reset link for Gina",
+      }),
+    ).toBeNull();
+    expect(
+      screen.getByText("gina@example.com · signs in with Google"),
+    ).toBeInTheDocument();
+  });
+
+  it("offers nothing to a member who has no password", async () => {
+    mockAuth.user!.sign_in_methods = ["google"];
+    stubWithLink();
+    renderFamily();
+    await screen.findByText("bob@example.com");
+    expect(
+      screen.queryByRole("button", {
+        name: "Make a password reset link for Bob",
+      }),
+    ).toBeNull();
+    expect(
+      screen.getByText(
+        /Only members who sign in with a password can make reset links/,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("asks for your own password, then shows the link once", async () => {
+    const user = userEvent.setup();
+    const fetchMock = stubWithLink();
+    renderFamily();
+    await makeLinkForBob(user);
+
+    expect(
+      await screen.findByText(
+        "https://app.example.com/reset-password#token=abc123",
+      ),
+    ).toBeInTheDocument();
+    const call = fetchMock.mock.calls.find(([url]) =>
+      String(url).includes("/password-reset-link"),
+    );
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({
+      password: "my-own-pass",
+    });
+    expect(screen.queryByLabelText("Your password")).toBeNull();
+    expect(screen.getByText("Password reset link for Bob")).toBeInTheDocument();
+    expect(
+      screen.getByText(/It works once, for\s+24 hours/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Copy the reset link for Bob" }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    expect(
+      screen.queryByText("https://app.example.com/reset-password#token=abc123"),
+    ).toBeNull();
+  });
+
+  it("keeps the dialog open and says so when the password is wrong", async () => {
+    const user = userEvent.setup();
+    stubWithLink(403, "We couldn't confirm your password.");
+    renderFamily();
+    await makeLinkForBob(user, "wrong");
+    expect(
+      await screen.findByText("We couldn't confirm your password."),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Your password")).toBeInTheDocument();
+    expect(screen.queryByText(/reset-password#token=/)).toBeNull();
+  });
+
+  it("makes nothing when cancelled", async () => {
+    const user = userEvent.setup();
+    const fetchMock = stubWithLink();
+    renderFamily();
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Make a password reset link for Bob",
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByLabelText("Your password")).toBeNull();
+    expect(
+      fetchMock.mock.calls.some(([url]) =>
+        String(url).includes("/password-reset-link"),
+      ),
+    ).toBe(false);
+  });
+});

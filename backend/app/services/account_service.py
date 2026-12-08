@@ -20,8 +20,9 @@ from app.models.account import (
     TooManyInvitationsError,
 )
 from app.models.provisioning import ProviderTenancy
-from app.models.user import User
+from app.models.user import SignInMethod, User
 from app.repositories.account import AccountRepository
+from app.repositories.account_token import AccountTokenRepository
 from app.repositories.phone import PhoneRepository
 from app.repositories.user import UserRepository
 from app.repositories.wizard import WizardRepository
@@ -43,6 +44,7 @@ class AccountService:
         self._user_repo = UserRepository(session)
         self._phone_repo = PhoneRepository(session)
         self._wizard_repo = WizardRepository(session)
+        self._token_repo = AccountTokenRepository(session)
 
     def create_household(self, name: str) -> Account:
         """Create a household with no members. Flushes; does NOT commit — the
@@ -114,6 +116,15 @@ class AccountService:
     ) -> list[tuple[AccountMembership, User]]:
         """Return memberships with their associated users."""
         return self._repo.get_members_with_users(account_id)
+
+    def get_members_with_sign_in(
+        self, account_id: uuid.UUID
+    ) -> list[tuple[AccountMembership, User, list[SignInMethod]]]:
+        """``get_members``, plus how each member signs in."""
+        return [
+            (membership, user, self._user_repo.sign_in_methods(user))
+            for membership, user in self.get_members(account_id)
+        ]
 
     def get_invitations(
         self, account_id: uuid.UUID
@@ -259,6 +270,8 @@ class AccountService:
         # A wizard in progress belonged to the household the user is leaving
         # (its sub-account, SIP password, cancel → delete): never carry it.
         self._wizard_repo.deactivate_user_sessions(user_id)
+        # So do reset links made in, or for, the household being left.
+        self._token_repo.invalidate_household_links(user_id)
 
         # Cancel any other pending invitations for this email
         other_invitations = self._repo.get_pending_invitations_for_email(user.email)
@@ -305,4 +318,6 @@ class AccountService:
         self._repo.remove_membership(membership)
         # The removed user's wizard belonged to this household.
         self._wizard_repo.deactivate_user_sessions(target_user_id)
+        # Reset links tied to this household end with the membership.
+        self._token_repo.invalidate_household_links(target_user_id)
         self._session.commit()

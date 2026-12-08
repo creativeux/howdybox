@@ -166,4 +166,12 @@ describe("LoginPage", () => {
     expect(password).toHaveAttribute("name", "password");
     expect(password).toHaveAttribute("autocomplete", "current-password");
   });
+
+  it("links to password help", async () => {
+    stubConfig(config(true));
+    renderLogin();
+    expect(
+      await screen.findByRole("link", { name: "Forgot password?" }),
+    ).toHaveAttribute("href", "/forgot-password");
+  });
 });

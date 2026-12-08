@@ -19,6 +19,30 @@ vi.mock("../../hooks/useUpdateProfile", () => ({
   }),
 }));
 
+const emailSetup = vi.hoisted(() => ({
+  passwordResetEmail: false,
+  sendConfirmation: vi.fn(),
+  isSuccess: false,
+}));
+vi.mock("../../hooks/useAuthConfig", () => ({
+  useAuthConfig: () => ({
+    data: {
+      password_auth_enabled: true,
+      oauth_providers: [],
+      registration_open: true,
+      password_reset_email: emailSetup.passwordResetEmail,
+    },
+  }),
+}));
+vi.mock("../../hooks/useEmailConfirmation", () => ({
+  useSendConfirmation: () => ({
+    sendConfirmation: emailSetup.sendConfirmation,
+    isPending: false,
+    isSuccess: emailSetup.isSuccess,
+    error: null,
+  }),
+}));
+
 function renderAccount(user: Partial<AuthUser> = {}, logout = vi.fn()) {
   render(
     <MemoryRouter>
@@ -36,6 +60,46 @@ describe("Account", () => {
   beforeEach(() => {
     profile.updateName.mockReset();
     profile.isError = false;
+    emailSetup.passwordResetEmail = false;
+    emailSetup.sendConfirmation.mockReset();
+    emailSetup.isSuccess = false;
+  });
+
+  it("says nothing about confirmation when email isn't set up", () => {
+    renderAccount({ sign_in_methods: ["password"], email_verified: false });
+    expect(screen.queryByText("Email confirmed")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Send confirmation link" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("offers to confirm an unconfirmed address", async () => {
+    emailSetup.passwordResetEmail = true;
+    renderAccount({ sign_in_methods: ["password"], email_verified: false });
+    expect(screen.getByText("Email confirmed")).toBeInTheDocument();
+    expect(screen.getByText("Not yet")).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Send confirmation link" }),
+    );
+    expect(emailSetup.sendConfirmation).toHaveBeenCalled();
+  });
+
+  it("says where the link went", () => {
+    emailSetup.passwordResetEmail = true;
+    emailSetup.isSuccess = true;
+    renderAccount({ sign_in_methods: ["password"], email_verified: false });
+    expect(
+      screen.getByText(/We've sent a link to sam@example.com/),
+    ).toBeInTheDocument();
+  });
+
+  it("shows a confirmed address as confirmed", () => {
+    emailSetup.passwordResetEmail = true;
+    renderAccount({ sign_in_methods: ["password"], email_verified: true });
+    expect(screen.getByText("Yes")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Send confirmation link" }),
+    ).not.toBeInTheDocument();
   });
 
   it("shows who is signed in", () => {

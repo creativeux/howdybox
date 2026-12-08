@@ -11,6 +11,7 @@ from app.models.user import (
     OAuthAccount,
     OAuthProvider,
     RefreshToken,
+    SignInMethod,
     User,
 )
 from app.utils.email import normalize_email
@@ -33,10 +34,30 @@ class UserRepository:
         self._session.flush()
         return user
 
+    def mark_email_verified(self, user: User, when: datetime) -> User:
+        # Stored naive UTC, like every other timestamp column.
+        user.email_verified_at = when.astimezone(UTC).replace(tzinfo=None)
+        self._session.add(user)
+        self._session.flush()
+        return user
+
+    def set_password_hash(self, user: User, password_hash: str) -> User:
+        user.password_hash = password_hash
+        self._session.add(user)
+        self._session.flush()
+        return user
+
     def oauth_providers(self, user_id: uuid.UUID) -> list[OAuthProvider]:
         """The sign-in providers linked to a user, in a stable order."""
         stmt = select(OAuthAccount.provider).where(OAuthAccount.user_id == user_id)
         return sorted(set(self._session.exec(stmt).all()))
+
+    def sign_in_methods(self, user: User) -> list[SignInMethod]:
+        """How a user can sign in: "password" first (if set), then providers."""
+        methods = [SignInMethod.PASSWORD] if user.password_hash else []
+        return methods + [
+            SignInMethod(provider) for provider in self.oauth_providers(user.id)
+        ]
 
     def has_any_user(self, excluding: uuid.UUID | None = None) -> bool:
         """Whether any user exists other than ``excluding``."""
