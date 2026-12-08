@@ -28,17 +28,18 @@ export function ForgotPasswordPage() {
 
       {!isLoading && byEmail && isSuccess && (
         <Notice tone="success" title="Check your email">
-          If an account uses that address, we&apos;ve sent it a link to choose a
-          new password. The link works for 1 hour. If it doesn&apos;t arrive,
-          check your spam folder.
+          If that address is confirmed, we&apos;ve sent it a link to choose a
+          new password. The link works for 1 hour. If nothing arrives, check
+          your spam folder. Otherwise, ask another member of your family to make
+          you a reset link.
         </Notice>
       )}
 
       {!isLoading && byEmail && !isSuccess && (
         <>
           <p>
-            Enter the email address you sign in with. We&apos;ll send you a link
-            to choose a new password.
+            Enter the email address you sign in with. If you&apos;ve confirmed
+            it, we&apos;ll send you a link to choose a new password.
           </p>
           {error && (
             <Notice tone="danger">

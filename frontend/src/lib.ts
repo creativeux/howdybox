@@ -38,7 +38,9 @@ export * from "./hooks/useCallLog";
 export * from "./hooks/useDIDs";
 export * from "./hooks/useDiagnostics";
 export * from "./hooks/useEdition";
+export * from "./hooks/useEmailConfirmation";
 export * from "./hooks/useEditionContext";
+export * from "./hooks/useFragmentToken";
 export * from "./hooks/useHasPhone";
 export * from "./hooks/useHealth";
 export * from "./hooks/useParentalControls";
@@ -72,6 +74,7 @@ export * from "./components/ui";
 // --- Pages -------------------------------------------------------------------
 export * from "./pages/AuthCallbackPage";
 export * from "./pages/Calls";
+export * from "./pages/ConfirmEmailPage";
 export * from "./pages/ForgotPasswordPage";
 export * from "./pages/Home";
 export * from "./pages/LoginPage";

@@ -4,6 +4,7 @@ import { AuthProvider } from "./contexts/AuthContext";
 import { EditionProvider } from "./contexts/EditionContext";
 import { FamilyApp } from "./FamilyApp";
 import { AuthCallbackPage } from "./pages/AuthCallbackPage";
+import { ConfirmEmailPage } from "./pages/ConfirmEmailPage";
 import { ForgotPasswordPage } from "./pages/ForgotPasswordPage";
 import { LoginPage } from "./pages/LoginPage";
 import { RegisterPage } from "./pages/RegisterPage";
@@ -20,6 +21,7 @@ export default function App() {
             <Route path="/auth/callback" element={<AuthCallbackPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />
+            <Route path="/confirm-email" element={<ConfirmEmailPage />} />
             <Route
               path="/*"
               element={

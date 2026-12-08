@@ -17,7 +17,7 @@ export function safeReturnTo(next: string | null | undefined): string {
   }
   if (url.origin !== window.location.origin) return "/";
   if (
-    /^\/(login|register|auth|forgot-password|reset-password)(\/|$)/.test(
+    /^\/(login|register|auth|forgot-password|reset-password|confirm-email)(\/|$)/.test(
       url.pathname,
     )
   )

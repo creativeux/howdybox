@@ -1,25 +1,17 @@
 import { useState, type FormEvent } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { Button, Field, Notice } from "../components/ui";
+import { useFragmentToken } from "../hooks/useFragmentToken";
 import {
   useCompletePasswordReset,
   useResetLink,
 } from "../hooks/usePasswordReset";
 import { SignedOutLayout } from "./SignedOutLayout";
 
-/**
- * The token rides in the address's fragment (`#token=…`), which the browser
- * never sends to a server, so it stays out of logs.
- */
-function tokenFrom(hash: string): string | null {
-  const token = new URLSearchParams(hash.replace(/^#/, "")).get("token");
-  return token && token.trim() ? token.trim() : null;
-}
-
 /** Choose a new password with a one-time reset link. */
 export function ResetPasswordPage() {
-  const { hash } = useLocation();
-  const token = tokenFrom(hash);
+  // From `#token=…`; removed from the address bar once read.
+  const token = useFragmentToken();
   const link = useResetLink(token);
   const { completeReset, isPending, error } = useCompletePasswordReset();
 

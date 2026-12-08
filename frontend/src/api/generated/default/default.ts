@@ -16,6 +16,7 @@ import type {
   CheckRegistrationIntervalApiDiagnosticsRemediateRegistrationIntervalStatusGetParams,
   CompletePasswordResetRequest,
   ConfigureE911Request,
+  ConfirmEmailRequest,
   ConnectAccountRequest,
   ContactListResponse,
   ContactResponse,
@@ -463,6 +464,84 @@ export const completePasswordResetAuthPasswordResetCompletePost = async (
       method: "POST",
       headers: { "Content-Type": "application/json", ...options?.headers },
       body: JSON.stringify(completePasswordResetRequest),
+    },
+  );
+};
+
+/**
+ * Email the signed-in person a link to confirm their address.
+ * @summary Send Email Confirmation
+ */
+export type sendEmailConfirmationAuthEmailConfirmationPostResponse202 = {
+  data: unknown;
+  status: 202;
+};
+
+export type sendEmailConfirmationAuthEmailConfirmationPostResponseSuccess =
+  sendEmailConfirmationAuthEmailConfirmationPostResponse202 & {
+    headers: Headers;
+  };
+export type sendEmailConfirmationAuthEmailConfirmationPostResponse =
+  sendEmailConfirmationAuthEmailConfirmationPostResponseSuccess;
+
+export const getSendEmailConfirmationAuthEmailConfirmationPostUrl = () => {
+  return `/auth/email/confirmation`;
+};
+
+export const sendEmailConfirmationAuthEmailConfirmationPost = async (
+  options?: RequestInit,
+): Promise<sendEmailConfirmationAuthEmailConfirmationPostResponse> => {
+  return apiFetch<sendEmailConfirmationAuthEmailConfirmationPostResponse>(
+    getSendEmailConfirmationAuthEmailConfirmationPostUrl(),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+/**
+ * Use a confirmation link. Public: the link may be opened anywhere.
+ * @summary Confirm Email
+ */
+export type confirmEmailAuthEmailConfirmPostResponse204 = {
+  data: void;
+  status: 204;
+};
+
+export type confirmEmailAuthEmailConfirmPostResponse422 = {
+  data: HTTPValidationError;
+  status: 422;
+};
+
+export type confirmEmailAuthEmailConfirmPostResponseSuccess =
+  confirmEmailAuthEmailConfirmPostResponse204 & {
+    headers: Headers;
+  };
+export type confirmEmailAuthEmailConfirmPostResponseError =
+  confirmEmailAuthEmailConfirmPostResponse422 & {
+    headers: Headers;
+  };
+
+export type confirmEmailAuthEmailConfirmPostResponse =
+  | confirmEmailAuthEmailConfirmPostResponseSuccess
+  | confirmEmailAuthEmailConfirmPostResponseError;
+
+export const getConfirmEmailAuthEmailConfirmPostUrl = () => {
+  return `/auth/email/confirm`;
+};
+
+export const confirmEmailAuthEmailConfirmPost = async (
+  confirmEmailRequest: ConfirmEmailRequest,
+  options?: RequestInit,
+): Promise<confirmEmailAuthEmailConfirmPostResponse> => {
+  return apiFetch<confirmEmailAuthEmailConfirmPostResponse>(
+    getConfirmEmailAuthEmailConfirmPostUrl(),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(confirmEmailRequest),
     },
   );
 };

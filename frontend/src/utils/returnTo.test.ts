@@ -30,6 +30,7 @@ describe("safeReturnTo", () => {
     "/forgot-password",
     "/reset-password#token=abc",
     "/reset-password?token=abc",
+    "/confirm-email#token=abc",
     "/\t/example.com",
     "/\n/example.com",
     "/\r\\example.com",

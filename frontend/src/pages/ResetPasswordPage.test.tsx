@@ -192,3 +192,24 @@ describe("ResetPasswordPage", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("ResetPasswordPage: the token in the address bar", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("is removed once read, and the form still works", async () => {
+    const fetchMock = stub();
+    window.history.replaceState(null, "", "/reset-password#token=tok-123");
+    renderPage();
+    expect(window.location.hash).toBe("");
+    expect(window.location.pathname).toBe("/reset-password");
+    expect(await screen.findByLabelText("Email")).toHaveValue(
+      "bob@example.com",
+    );
+    expect(bodyOf(fetchMock, "/auth/password-reset/check")).toEqual({
+      token: "tok-123",
+    });
+  });
+});

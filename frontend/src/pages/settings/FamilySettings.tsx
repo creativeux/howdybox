@@ -4,6 +4,7 @@ import { Page } from "../../components/shell/AppShell";
 import { Avatar } from "../../components/ui/Avatar";
 import { Button } from "../../components/ui/Button";
 import { Card, SectionLabel } from "../../components/ui/Card";
+import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { CopyButton } from "../../components/ui/CopyButton";
 import { Field } from "../../components/ui/Field";
 import { Icon } from "../../components/ui/Icon";
@@ -223,6 +224,32 @@ export function FamilySettings() {
     null,
   );
   const resetLink = useMakeResetLink();
+  // The member a reset link is being made for (the dialog is open).
+  const [resetFor, setResetFor] = useState<Member | null>(null);
+  const [ownPassword, setOwnPassword] = useState("");
+  const iHavePassword = (user?.sign_in_methods ?? []).includes("password");
+  const linkFor = (members.data ?? []).find(
+    (m) => m.id === resetLink.variables?.userId,
+  );
+
+  function closeResetDialog() {
+    setResetFor(null);
+    setOwnPassword("");
+    resetLink.reset();
+  }
+
+  function submitResetLink() {
+    if (!resetFor || !ownPassword || resetLink.isPending) return;
+    resetLink.makeLink(
+      { userId: resetFor.id, password: ownPassword },
+      {
+        onSuccess: () => {
+          setResetFor(null);
+          setOwnPassword("");
+        },
+      },
+    );
+  }
 
   const pendingInvitations =
     invitations.data?.filter((i) => i.status === "pending") ?? [];
@@ -285,8 +312,9 @@ export function FamilySettings() {
             const isYou = m.id === user?.id;
             const providerOnly = providerOnlyNote(m);
             const canReset =
-              !isYou && (m.sign_in_methods ?? []).includes("password");
-            const making = resetLink.isPending && resetLink.variables === m.id;
+              iHavePassword &&
+              !isYou &&
+              (m.sign_in_methods ?? []).includes("password");
             return (
               <ListRow
                 key={m.id}
@@ -301,9 +329,13 @@ export function FamilySettings() {
                       variant="quiet"
                       aria-label={`Make a password reset link for ${m.name || m.email}`}
                       disabled={resetLink.isPending}
-                      onClick={() => resetLink.makeLink(m.id)}
+                      onClick={() => {
+                        resetLink.reset();
+                        setOwnPassword("");
+                        setResetFor(m);
+                      }}
                     >
-                      {making ? "Making…" : "Reset link"}
+                      Reset link
                     </Button>
                   ) : undefined
                 }
@@ -312,18 +344,50 @@ export function FamilySettings() {
           })}
         </List>
       )}
-      {resetLink.error && (
-        <Notice tone="danger">
-          {resetLink.error.message ||
-            "We couldn't make the reset link. Try again."}
-        </Notice>
+      {resetFor && (
+        <ConfirmDialog
+          title={`Make a reset link for ${resetFor.name || resetFor.email}?`}
+          confirmLabel={resetLink.isPending ? "Making…" : "Make link"}
+          busy={resetLink.isPending}
+          onCancel={closeResetDialog}
+          onConfirm={submitResetLink}
+        >
+          <form
+            className="fa-stack"
+            onSubmit={(e) => {
+              e.preventDefault();
+              submitResetLink();
+            }}
+          >
+            <p>
+              Enter your own password to confirm it&apos;s you. The link lets{" "}
+              {resetFor.name || resetFor.email} choose a new password.
+            </p>
+            <Field
+              label="Your password"
+              id="current-password"
+              name="current-password"
+              type="password"
+              autoComplete="current-password"
+              value={ownPassword}
+              onChange={(e) => {
+                setOwnPassword(e.target.value);
+                if (resetLink.error) resetLink.reset();
+              }}
+              error={
+                resetLink.error
+                  ? resetLink.error.message ||
+                    "We couldn't make the reset link. Try again."
+                  : undefined
+              }
+              required
+            />
+          </form>
+        </ConfirmDialog>
       )}
       {resetLink.link && (
         <ResetLinkCard
-          name={
-            sortedMembers.find((m) => m.id === resetLink.variables)?.name ||
-            "them"
-          }
+          name={linkFor?.name || linkFor?.email || "them"}
           url={resetLink.link.url}
           expiresAt={resetLink.link.expires_at}
           onDone={resetLink.reset}
@@ -331,8 +395,9 @@ export function FamilySettings() {
       )}
       {members.data && members.data.length > 1 && (
         <p className="hb-muted">
-          If someone forgets their password, make them a reset link and they can
-          choose a new one.
+          {iHavePassword
+            ? "If someone forgets their password, make them a reset link and they can choose a new one. You'll be asked for your own password first."
+            : "Only members who sign in with a password can make reset links. If someone forgets their password, ask one of them."}
         </p>
       )}
 
