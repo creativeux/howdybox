@@ -512,7 +512,13 @@ async def test_e911_read_returns_the_address_and_corrects_the_record(session):
 
 @pytest.mark.asyncio
 async def test_e911_read_clears_a_record_the_provider_no_longer_backs(session):
-    _wizard_phone(session, e911_configured=True)
+    from datetime import UTC, datetime, timedelta
+
+    phone = _wizard_phone(session, e911_configured=True)
+    # Recorded long enough ago for the provider to have caught up.
+    phone.updated_at = datetime.now(UTC) - timedelta(hours=1)
+    session.add(phone)
+    session.commit()
     status = await _e911_service(session, None).get(DID)
     assert (status.configured, status.address) == (False, None)
     assert _only(session).e911_configured is False
@@ -869,8 +875,9 @@ async def test_a_write_with_an_unknown_outcome_is_its_own_error(session):
 
     with pytest.raises(E911SaveUnconfirmedError):
         await service.set(DID, NEW_ADDRESS)
-    # Not known to be saved, so not recorded as saved.
-    assert _only(session).e911_configured is False
+    # The service may have started (and been billed), so it is recorded as
+    # started: trying again replaces the address instead of starting it again.
+    assert _only(session).e911_configured is True
 
 
 @pytest.mark.asyncio

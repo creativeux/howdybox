@@ -7,6 +7,7 @@ read corrects.
 
 import logging
 import uuid
+from datetime import UTC, datetime, timedelta
 
 from sqlmodel import Session
 
@@ -43,6 +44,24 @@ E911_PROVIDER_FAILURES = (
 )
 
 
+# How long after this app recorded 911 service as started it keeps trusting
+# that record over the provider's "none on file": the provider's read can lag
+# a write, and starting the service again would be billed twice.
+E911_SETTLE = timedelta(minutes=15)
+
+
+def _recently_started(phone: Phone) -> bool:
+    """Whether this app recorded 911 service on the phone in the last
+    ``E911_SETTLE``. ``updated_at`` moves with any change to the phone, so
+    this can run long, never short: at worst a save waits a little longer."""
+    if not phone.e911_configured:
+        return False
+    updated = phone.updated_at
+    if updated.tzinfo is None:
+        updated = updated.replace(tzinfo=UTC)
+    return datetime.now(UTC) - updated < E911_SETTLE
+
+
 def _as_submitted(address: ConfigureE911Request) -> E911Address:
     """The address the household sent, in the shape one on file is shown."""
     return E911Address(
@@ -71,8 +90,8 @@ class E911Service:
         self._provider = provider
         self._phones = PhoneRepository(session)
 
-    def _owned(self, did: str) -> Phone:
-        phone = self._phones.get_by_did(did, self._account_id)
+    def _owned(self, did: str, *, for_update: bool = False) -> Phone:
+        phone = self._phones.get_by_did(did, self._account_id, for_update=for_update)
         if phone is None:
             raise PhoneNotOwnedError(did)
         return phone
@@ -88,8 +107,14 @@ class E911Service:
         returns success: the address read back from the provider when that
         works, the address as submitted when the read fails or does not show
         an address yet.
+
+        Starting 911 service is billed, so it is started only when the
+        provider has nothing on file *and* this app has not recorded starting
+        it in the last ``E911_SETTLE`` (the provider's read can lag a write).
+        Saves for one phone run one at a time: the phone's row stays locked
+        until the save ends.
         """
-        phone = self._owned(did)
+        phone = self._owned(did, for_update=True)
         try:
             await self._provider.validate_e911(did=did, **address.provider_params())
         except E911AddressRejectedError:
@@ -98,7 +123,10 @@ class E911Service:
             raise E911AddressRejectedError() from exc
 
         # A failure here propagates: nothing has been written yet.
-        replacing = await self._provider.fetch_e911_address(did) is not None
+        on_file = await self._provider.fetch_e911_address(did) is not None
+        # Started moments ago but not shown yet: replace, never start again.
+        settling = not on_file and _recently_started(phone)
+        replacing = on_file or settling
         addr = address.provider_params(replacing=replacing)
         try:
             if replacing:
@@ -108,8 +136,26 @@ class E911Service:
         except E911WriteUnconfirmedError as exc:
             # Never log the address: it is a home address.
             logger.warning("911 address was sent but the outcome is not known")
+            if not replacing:
+                # The service may have started (and been billed): record it,
+                # so trying again replaces the address instead of starting
+                # the service a second time.
+                self._phones.update(phone.id, e911_configured=True)
+                self._session.commit()
             raise E911SaveUnconfirmedError() from exc
         except (E911NotActivatableError, *E911_PROVIDER_FAILURES) as exc:
+            if settling and isinstance(
+                exc, (E911NotActivatableError, ProviderLookupError)
+            ):
+                # Replacing was refused: the provider has not caught up with
+                # the start yet, or the start never happened. Either way,
+                # starting it now could bill twice; ask for another try once
+                # it has settled.
+                logger.warning(
+                    "911 address not replaced while service settles (%s)",
+                    type(exc).__name__,
+                )
+                raise E911SaveUnconfirmedError() from exc
             logger.error(
                 "911 address passed the provider's check but was not saved (%s)",
                 type(exc).__name__,
@@ -145,7 +191,11 @@ class E911Service:
         # provider's outright "none on file" clears it.
         address = await self._provider.fetch_e911_address(did)
         configured = address is not None
-        if phone.e911_configured != configured:
+        if phone.e911_configured != configured and not (
+            # Just started here and not shown yet: keep the record, or the
+            # next save would start (and bill) the service a second time.
+            not configured and _recently_started(phone)
+        ):
             # The provider is the truth: a line set up elsewhere may have an
             # address this app never recorded, or have lost the one it did.
             self._phones.update(phone.id, e911_configured=configured)

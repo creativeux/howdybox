@@ -71,7 +71,7 @@ logger = logging.getLogger(__name__)
 
 # Every way a provider command can fail: the generic ProviderLookupError plus
 # the status-specific domain errors the provider repository raises. Best-effort
-# blocks (and E911 provision) swallow/wrap all of these so a mid-request provider
+# blocks swallow/wrap all of these so a mid-request provider
 # failure never leaks out where the old blanket `except VoipMsError` swallowed it.
 _PROVIDER_FAILURES = (
     ProviderLookupError,
