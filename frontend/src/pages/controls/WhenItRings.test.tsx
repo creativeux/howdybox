@@ -39,19 +39,6 @@ const succeed = (index: number) =>
   act(() => requests()[index].options.onSuccess?.());
 const fail = (index: number, error?: unknown) =>
   act(() => requests()[index].options.onError?.(error));
-/**
- * What the server answers when the hours cross midnight on the carrier's
- * clock, whichever side is at fault. Copied word for word from
- * `ScheduleWrapsMidnightError` in backend/app/services/parental_controls.py:
- * `hoursTurnedDown` (hooks/usePhoneSchedule.ts) recognises the rejection by
- * this sentence, so if it is reworded there, change it here and there too.
- */
-const tooLate = () =>
-  new ApiError(
-    400,
-    "Active hours that extend close to midnight aren't supported yet for this phone's timezone. Please choose an earlier end time.",
-  );
-
 const SAVED: ScheduleResponse[] = [
   {
     schedule_type: "weekday",
@@ -64,6 +51,12 @@ const SAVED: ScheduleResponse[] = [
     active_end: "18:00:00",
   },
 ];
+
+const SAVED_INPUT_WEEKEND: ScheduleInput = {
+  schedule_type: "weekend",
+  active_start: "10:00",
+  active_end: "18:00",
+};
 
 function hours(weekdayStart: string): ScheduleInput[] {
   return [
@@ -285,7 +278,7 @@ describe("turning the hours off and on again", () => {
     expect(weekdayStart()).toHaveAttribute("aria-valuetext", "7:00 AM");
   });
 
-  it("ignores stored hours that end at midnight, which no slider can show", () => {
+  it("ignores stored hours past the end of the track, which no slider can show", () => {
     window.localStorage.setItem(
       "howdybox:ring-hours:3035550116",
       '{"weekday":{"start":600,"end":1440},"weekend":{"start":600,"end":1440}}',
@@ -387,99 +380,31 @@ describe("choosing hours before turning them on", () => {
     expect(screen.getByText("Saved.")).toBeInTheDocument();
   });
 
-  it("starts with hours the server accepts where the day ends early for the carrier", () => {
-    // 9 PM Pacific is midnight Eastern, which the server turns down.
-    render(ui("3035550132", [], "America/Los_Angeles"));
-    expect(weekendEnd()).toHaveAttribute("aria-valuetext", "8:45 PM");
-    expect(slider("Weekdays: phone stops ringing")).toHaveAttribute(
-      "aria-valuetext",
-      "8:00 PM",
-    );
-  });
-
-  it("starts with hours that fit in Honolulu, where both defaults end too late", () => {
-    render(ui("3035550133", [], "Pacific/Honolulu"));
-    // Honolulu is 5 or 6 hours behind Eastern, depending on the season.
-    expect(["5:45 PM", "6:45 PM"]).toContain(
-      weekendEnd().getAttribute("aria-valuetext"),
-    );
+  it("offers the plain defaults whatever the timezone", () => {
+    // Hours that cross midnight on the carrier's clock are fine now, so
+    // nothing is moved in for a timezone west or east of US Eastern.
+    render(ui("3035550132", [], "Pacific/Honolulu"));
+    expect(weekendEnd()).toHaveAttribute("aria-valuetext", "9:00 PM");
     expect(weekdayStart()).toHaveAttribute("aria-valuetext", "7:00 AM");
   });
 
-  it("says why when the server turns the hours down, keeps them on the sliders and leaves the hours off", async () => {
-    render(ui("3035550134", []));
-    later(); // 7:15
-    await userEvent.click(hoursSwitch());
-    fail(0, tooLate());
-
-    expect(hoursSwitch()).toHaveAttribute("aria-checked", "false");
-    expect(weekdayStart()).toHaveAttribute("aria-valuetext", "7:15 AM");
-    expect(weekdayStart()).toBeEnabled();
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "These hours end too late for this phone's carrier, so they are still off. Choose an earlier end time, then turn them on.",
-    );
-    expect(screen.getByRole("alert")).not.toHaveTextContent(/try again/i);
-  });
-
-  it("forgets remembered hours the server turns down, so they are not sent again unseen", async () => {
-    const did = "3035550135";
-    const first = render(ui(did, SAVED));
-    await turnOff();
-    succeed(0);
-    first.unmount();
-
-    h.requests = [];
-    const second = render(ui(did, []));
-    await userEvent.click(hoursSwitch());
-    fail(0, tooLate());
-    second.unmount();
-
-    // Next visit: the rejected hours are gone, the starting hours are back.
-    h.requests = [];
-    render(ui(did, []));
-    expect(weekdayStart()).toHaveAttribute("aria-valuetext", "7:00 AM");
-    expect(requests()).toHaveLength(0);
-  });
-
-  it("keeps the general message for a failure that is not about the hours", async () => {
+  it("says the general message when a save fails", async () => {
     render(ui("3035550136", []));
     await userEvent.click(hoursSwitch());
-    fail(0, new ApiError(502, "Bad gateway"));
+    fail(0, new ApiError(400, "Invalid schedule"));
     expect(screen.getByRole("alert")).toHaveTextContent(
       /couldn't save that, so it's back to how it was/,
     );
-  });
-
-  it("says the hours went back when a change to hours that are on is turned down", () => {
-    vi.useFakeTimers();
-    render(ui("3035550137", SAVED));
-    later();
-    wait();
-    fail(0, tooLate());
-    expect(weekdayStart()).toHaveAttribute("aria-valuetext", "9:15 AM");
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Those hours end too late for this phone's carrier, so they're back to how they were. Choose an earlier end time.",
-    );
-  });
-
-  it("keeps recognising the server's sentence, and nothing else, as hours turned down", async () => {
-    const { hoursTurnedDown } = await import("../../hooks/usePhoneSchedule");
-    expect(hoursTurnedDown(tooLate())).toBe(true);
-    expect(hoursTurnedDown(new ApiError(400, "Invalid schedule"))).toBe(false);
-    expect(hoursTurnedDown(new ApiError(502, tooLate().message))).toBe(false);
-    expect(hoursTurnedDown(new Error(tooLate().message))).toBe(false);
   });
 });
 
 describe("a kind of day with nothing saved", () => {
   const WEEKDAYS_ONLY: ScheduleResponse[] = [SAVED[0]];
 
-  it("shows hours the server accepts for the timezone, and saves those", () => {
+  it("shows the default hours for it, and saves those", () => {
     vi.useFakeTimers();
-    // 9 PM Pacific is midnight Eastern: the plain weekend default would be
-    // turned down, taking the weekday change with it.
     render(ui("3035550141", WEEKDAYS_ONLY, "America/Los_Angeles"));
-    expect(weekendEnd()).toHaveAttribute("aria-valuetext", "8:45 PM");
+    expect(weekendEnd()).toHaveAttribute("aria-valuetext", "9:00 PM");
 
     later();
     wait();
@@ -494,146 +419,81 @@ describe("a kind of day with nothing saved", () => {
         {
           schedule_type: "weekend",
           active_start: "08:00",
-          active_end: "20:45",
+          active_end: "21:00",
         },
       ],
     });
   });
-
-  it("does the same when only weekends are saved", () => {
-    render(ui("3035550142", [SAVED[1]], "Pacific/Honolulu"));
-    // Honolulu is 5 or 6 hours behind Eastern, depending on the season.
-    expect(["5:45 PM", "6:45 PM"]).toContain(
-      slider("Weekdays: phone stops ringing").getAttribute("aria-valuetext"),
-    );
-  });
-
-  it("keeps the plain default where it fits", () => {
-    render(ui("3035550143", WEEKDAYS_ONLY, "America/Halifax"));
-    expect(weekendEnd()).toHaveAttribute("aria-valuetext", "9:00 PM");
-    expect(slider("Weekends: phone starts ringing")).toHaveAttribute(
-      "aria-valuetext",
-      "8:00 AM",
-    );
-  });
 });
 
-describe("saying what was wrong with hours the server turned down", () => {
-  const keep = (did: string, weekHours: object) =>
-    window.localStorage.setItem(
-      `howdybox:ring-hours:${did}`,
-      JSON.stringify(weekHours),
-    );
-  const FINE = { start: 9 * 60, end: 17 * 60 };
+describe("hours that run overnight", () => {
+  const NIGHTS: ScheduleResponse[] = [
+    {
+      schedule_type: "weekday",
+      active_start: "19:00:00",
+      active_end: "07:00:00",
+    },
+    SAVED[1],
+  ];
 
-  async function turnOnAndBeTurnedDown() {
-    await userEvent.click(hoursSwitch());
-    fail(0, tooLate());
-    return screen.getByRole("alert");
-  }
-
-  it("names the bar that starts too early east of the carrier's clock", async () => {
-    const did = "3035550151";
-    // 12:30 AM in Halifax is 11:30 PM the day before in Eastern.
-    keep(did, { weekday: { start: 30, end: 20 * 60 }, weekend: FINE });
-    render(ui(did, [], "America/Halifax"));
-    expect(await turnOnAndBeTurnedDown()).toHaveTextContent(
-      "Weekday hours start too early for this phone's carrier, so they are still off. Choose a later start time, then turn them on.",
-    );
-    expect(screen.getByRole("alert")).not.toHaveTextContent(/end/i);
-  });
-
-  it("counts the half hour in St. John's", async () => {
-    const did = "3035550152";
-    // 1:15 AM is fine in Halifax but still the day before in St. John's.
-    keep(did, { weekday: FINE, weekend: { start: 75, end: 20 * 60 } });
-    render(ui(did, [], "America/St_Johns"));
-    expect(await turnOnAndBeTurnedDown()).toHaveTextContent(
-      "Weekend hours start too early for this phone's carrier, so they are still off. Choose a later start time, then turn them on.",
+  it("shows saved overnight hours and says when they end", () => {
+    render(ui("3035550161", NIGHTS));
+    expect(
+      screen.getByText("7:00 PM – 7:00 AM the next morning"),
+    ).toBeInTheDocument();
+    expect(slider("Weekdays: phone stops ringing")).toHaveAttribute(
+      "aria-valuetext",
+      "7:00 AM the next morning",
     );
   });
 
-  it("names neither bar when both start too early", async () => {
-    const did = "3035550153";
-    const early = { start: 30, end: 20 * 60 };
-    keep(did, { weekday: early, weekend: early });
-    render(ui(did, [], "America/Halifax"));
-    expect(await turnOnAndBeTurnedDown()).toHaveTextContent(
-      "These hours start too early for this phone's carrier, so they are still off. Choose a later start time, then turn them on.",
-    );
-  });
-
-  it("names the bar that ends too late west of the carrier's clock", async () => {
-    const did = "3035550154";
-    keep(did, { weekday: FINE, weekend: { start: 8 * 60, end: 21 * 60 } });
-    render(ui(did, [], "America/Los_Angeles"));
-    expect(await turnOnAndBeTurnedDown()).toHaveTextContent(
-      "Weekend hours end too late for this phone's carrier, so they are still off. Choose an earlier end time, then turn them on.",
-    );
-  });
-
-  it("goes by the timezone when the hours look fine from here", async () => {
-    const did = "3035550155";
-    render(ui(did, [], "America/Halifax"));
-    expect(await turnOnAndBeTurnedDown()).toHaveTextContent(
-      "These hours start too early for this phone's carrier, so they are still off. Choose a later start time, then turn them on.",
-    );
-  });
-
-  it("stops the start knob where the carrier's day begins, sending nothing", () => {
+  it("saves hours whose end is moved before their start, from the keyboard", () => {
     vi.useFakeTimers();
-    const saved: ScheduleResponse[] = [
-      SAVED[0],
+    const lateEvening: ScheduleResponse[] = [
       {
-        schedule_type: "weekend",
-        active_start: "01:00:00",
-        active_end: "18:00:00",
+        schedule_type: "weekday",
+        active_start: "19:00:00",
+        active_end: "23:45:00",
       },
+      SAVED[1],
     ];
-    render(ui("3035550156", saved, "America/Halifax"));
-    const weekendStart = slider("Weekends: phone starts ringing");
-    expect(weekendStart).toHaveAttribute("aria-valuemin", "60");
-    fireEvent.keyDown(weekendStart, { key: "ArrowLeft" });
-    fireEvent.keyDown(weekendStart, { key: "Home" });
+    render(ui("3035550162", lateEvening, "America/Los_Angeles"));
+    const weekdayEnd = slider("Weekdays: phone stops ringing");
+    // The first Home stops next to the start; the second goes past it.
+    fireEvent.keyDown(weekdayEnd, { key: "Home" });
+    expect(weekdayEnd).toHaveAttribute("aria-valuetext", "7:15 PM");
+    fireEvent.keyDown(weekdayEnd, { key: "Home" });
+    expect(weekdayEnd).toHaveAttribute("aria-valuetext", "midnight");
+    fireEvent.keyDown(weekdayEnd, { key: "PageUp" });
+    expect(weekdayEnd).toHaveAttribute(
+      "aria-valuetext",
+      "1:00 AM the next morning",
+    );
     wait();
-    expect(weekendStart).toHaveAttribute("aria-valuetext", "1:00 AM");
-    expect(h.requests).toHaveLength(0);
+    expect(requests()[0]).toMatchObject({
+      kind: "put",
+      schedules: [
+        {
+          schedule_type: "weekday",
+          active_start: "19:00",
+          active_end: "01:00",
+        },
+        SAVED_INPUT_WEEKEND,
+      ],
+    });
   });
 
-  it("stops the end knob where the carrier's day ends, sending nothing", () => {
-    vi.useFakeTimers();
-    const saved: ScheduleResponse[] = [
-      SAVED[0],
-      {
-        schedule_type: "weekend",
-        active_start: "10:00:00",
-        active_end: "20:45:00",
-      },
-    ];
-    render(ui("3035550157", saved, "America/Los_Angeles"));
-    // 9 PM Pacific is midnight Eastern, which the carrier turns down.
-    fireEvent.keyDown(weekendEnd(), { key: "ArrowRight" });
-    fireEvent.keyDown(weekendEnd(), { key: "End" });
-    wait();
-    expect(weekendEnd()).toHaveAttribute("aria-valuetext", "8:45 PM");
-    expect(h.requests).toHaveLength(0);
-  });
+  it("keeps overnight hours on this device when turned off", async () => {
+    const did = "3035550163";
+    const first = render(ui(did, NIGHTS));
+    await turnOff();
+    succeed(0);
+    first.unmount();
 
-  it("leaves saved hours beyond the limit where they are, and lets them come in", () => {
-    vi.useFakeTimers();
-    const saved: ScheduleResponse[] = [
-      SAVED[0],
-      {
-        schedule_type: "weekend",
-        active_start: "10:00:00",
-        active_end: "21:30:00",
-      },
-    ];
-    render(ui("3035550158", saved, "America/Los_Angeles"));
-    expect(weekendEnd()).toHaveAttribute("aria-valuetext", "9:30 PM");
-    fireEvent.keyDown(weekendEnd(), { key: "ArrowRight" });
-    expect(weekendEnd()).toHaveAttribute("aria-valuetext", "9:30 PM");
-    fireEvent.keyDown(weekendEnd(), { key: "ArrowLeft" });
-    expect(weekendEnd()).toHaveAttribute("aria-valuetext", "9:15 PM");
+    render(ui(did, []));
+    expect(slider("Weekdays: phone stops ringing")).toHaveAttribute(
+      "aria-valuetext",
+      "7:00 AM the next morning",
+    );
   });
 });

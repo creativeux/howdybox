@@ -1,3 +1,4 @@
+from datetime import time
 from unittest.mock import AsyncMock
 
 import httpx
@@ -24,6 +25,7 @@ from app.repositories.voipms.models.parental_controls import (
 )
 from app.repositories.voipms.parental_controls import VoipMsParentalControlsRepository
 from app.repositories.voipms.scope import VoipMsAccess
+from app.schedule_timezone import Weekday, WeeklyRange
 
 
 def _repo() -> tuple[VoipMsParentalControlsRepository, AsyncMock]:
@@ -129,6 +131,13 @@ class TestCommands:
             name="HBwd_555",
             routing_match="account:sub",
             routing_nomatch="vm:101",
+            ranges=[WeeklyRange(time(8, 0), time(20, 0), Weekday.MON, Weekday.FRI)],
+        )
+        assert tc_id == "tc_42"
+        client.set_time_condition.assert_awaited_once_with(
+            name="HBwd_555",
+            routing_match="account:sub",
+            routing_nomatch="vm:101",
             starthour="08",
             startminute="00",
             endhour="20",
@@ -136,7 +145,6 @@ class TestCommands:
             weekdaystart="mon",
             weekdayend="fri",
         )
-        assert tc_id == "tc_42"
 
     @pytest.mark.asyncio
     async def test_set_caller_id_filter_returns_id(self):

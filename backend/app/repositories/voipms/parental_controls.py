@@ -20,6 +20,7 @@ here is keyed by an identifier WS1 has already own-checked.
 import logging
 import re
 import secrets
+from collections.abc import Sequence
 from typing import NoReturn
 
 from app.clients.voipms import VoipMsError
@@ -40,12 +41,14 @@ from app.repositories.voipms.models.diagnostics import (
     VoipMsTimeCondition,
 )
 from app.repositories.voipms.scope import VoipMsAccess
+from app.repositories.voipms.time_conditions import encode_ranges, same_field_value
 from app.repositories.voipms.write_reliability import (
     create_confirmed,
     require_snapshot,
     retry_once_if_indeterminate,
     snapshot_ids,
 )
+from app.schedule_timezone import WeeklyRange
 
 logger = logging.getLogger(__name__)
 
@@ -65,27 +68,19 @@ def _match_key(value: str) -> str:
 _TC_NAME_MAX_LEN = 15
 
 
-def _same_value(a: str, b: str) -> bool:
-    """Compare provider field values, treating numerals numerically (the
-    provider may echo ``"08"`` back as ``"8"``)."""
-    a, b = a.strip(), b.strip()
-    if a.isdigit() and b.isdigit():
-        return int(a) == int(b)
-    return a == b
-
-
 def _tc_matches(tc: VoipMsTimeCondition, wanted: dict[str, str]) -> bool:
     """Whether ``tc`` is the time condition a create with ``wanted`` makes.
 
     Matched on name *and* every value sent, so a stale same-named condition
     (e.g. left by another environment sharing the account) is never adopted
-    in place of one whose create did not apply.
+    in place of one whose create did not apply. Multi-range hour fields
+    (``"19;00"``) are compared element by element, in order.
     """
     name = wanted["name"]
     if tc.name not in (name, name[:_TC_NAME_MAX_LEN]):
         return False
     return all(
-        _same_value(getattr(tc, field), value)
+        same_field_value(getattr(tc, field), value)
         for field, value in wanted.items()
         if field != "name"
     )
@@ -368,23 +363,13 @@ class VoipMsParentalControlsRepository(ParentalControlsProviderRepository):
         name: str,
         routing_match: str,
         routing_nomatch: str,
-        starthour: str,
-        startminute: str,
-        endhour: str,
-        endminute: str,
-        weekdaystart: str,
-        weekdayend: str,
+        ranges: Sequence[WeeklyRange],
     ) -> str:
         wanted = {
             "name": name,
             "routing_match": routing_match,
             "routing_nomatch": routing_nomatch,
-            "starthour": starthour,
-            "startminute": startminute,
-            "endhour": endhour,
-            "endminute": endminute,
-            "weekdaystart": weekdaystart,
-            "weekdayend": weekdayend,
+            **encode_ranges(ranges),
         }
 
         # An identical time condition may already exist (left by another

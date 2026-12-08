@@ -717,6 +717,25 @@ Manage static members in queues.
 
 Manage time-based routing conditions.
 
+`setTimeCondition` takes `name`, `routing_match`, `routing_nomatch`,
+`starthour`, `startminute`, `endhour`, `endminute`, `weekdaystart` and
+`weekdayend` (lowercase day abbreviations such as `mon`), plus
+`timecondition` to update an existing one. Observed behaviour (not in the
+official reference):
+
+- Conditions are evaluated on VoIP.ms's own clock, US Eastern
+  (`America/New_York`), whatever the account's timezone setting.
+- Names are truncated to 15 characters.
+- One condition can hold several ranges: send the six hour/day fields as
+  semicolon-separated lists, one element per range. Verified live
+  2026-12-07: `starthour="19;0" startminute="0;0" endhour="23;7"
+  endminute="59;0" weekdaystart="mon;tue" weekdayend="fri;sat"` was accepted
+  (7:00 PM–11:59 PM Mon–Fri plus 12:00 AM–7:00 AM Tue–Sat) and
+  `getTimeConditions` returned the lists exactly as sent. HowdyBox pushes an
+  overnight window this way (`backend/app/repositories/voipms/time_conditions.py`).
+  Whether a single range's day span may wrap from Sunday to Monday is
+  unverified, so HowdyBox never sends one.
+
 #### getVoicemailSetups
 
 | Parameter | Required | Description |

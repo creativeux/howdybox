@@ -541,25 +541,99 @@ class TestSchedules:
             )
 
     @pytest.mark.asyncio
-    async def test_start_after_end_raises(self, session):
+    async def test_overnight_window_is_pushed_as_evening_and_morning(self, session):
         service = _make_service(session)
-        await self._enable(service)
-
-        from app.models.parental_controls import (
-            ScheduleInput,
+        await self._enable(service)  # default timezone = America/New_York
+        service._client.set_time_condition = AsyncMock(
+            return_value=_mock_time_condition()
         )
 
-        with pytest.raises(ValueError, match="before"):
-            await service.set_schedules(
-                "5551234567",
-                [
-                    ScheduleInput(
-                        schedule_type="weekday",
-                        active_start="20:00",
-                        active_end="08:00",
-                    )
-                ],
-            )
+        from app.models.parental_controls import ScheduleInput
+
+        result = await service.set_schedules(
+            "5551234567",
+            [
+                ScheduleInput(
+                    schedule_type="weekday",
+                    active_start="20:00",
+                    active_end="08:00",
+                )
+            ],
+        )
+
+        # Stored as entered (line-local, end before start = overnight).
+        assert (result[0].active_start, result[0].active_end) == ("20:00", "08:00")
+        kwargs = service._client.set_time_condition.call_args.kwargs
+        # Mon-Fri 20:00-23:59, then Tue-Sat 00:00-08:00, in one condition.
+        assert kwargs["starthour"] == "20;00"
+        assert kwargs["startminute"] == "00;00"
+        assert kwargs["endhour"] == "23;08"
+        assert kwargs["endminute"] == "59;00"
+        assert kwargs["weekdaystart"] == "mon;tue"
+        assert kwargs["weekdayend"] == "fri;sat"
+
+    @pytest.mark.asyncio
+    async def test_empty_window_raises_without_writes(self, session):
+        service = _make_service(session)
+        await self._enable(service)
+        service._client.set_time_condition = AsyncMock(
+            return_value=_mock_time_condition()
+        )
+
+        from app.models.parental_controls import ScheduleInput
+        from app.schedule_timezone import EmptyWindowError
+
+        # The API model refuses this too; the service must not rely on it.
+        empty = ScheduleInput.model_construct(
+            schedule_type="weekday", active_start="08:00", active_end="08:00"
+        )
+        with pytest.raises(EmptyWindowError):
+            await service.set_schedules("5551234567", [empty])
+        service._client.set_time_condition.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_overnight_weekday_and_weekend_chain(self, session):
+        # Weekday nights 19:00-07:00 and weekend nights 21:00-09:00. The
+        # weekend's Sunday-night tail (Monday morning) stays in the weekend
+        # condition: the chain rings when either condition matches.
+        service = _make_service(session)
+        await self._enable(service)
+        service._client.set_time_condition = AsyncMock(
+            side_effect=[
+                VoipMsSetTimeConditionResponse(status="success", timecondition="1"),
+                VoipMsSetTimeConditionResponse(status="success", timecondition="2"),
+                VoipMsSetTimeConditionResponse(status="success", timecondition="we"),
+                VoipMsSetTimeConditionResponse(status="success", timecondition="wd"),
+            ]
+        )
+        service._client.del_time_condition = AsyncMock()
+        service._client.set_did_routing = AsyncMock()
+
+        from app.models.parental_controls import ScheduleInput
+
+        await service.set_schedules(
+            "5551234567",
+            [
+                ScheduleInput(
+                    schedule_type="weekday", active_start="19:00", active_end="07:00"
+                ),
+                ScheduleInput(
+                    schedule_type="weekend", active_start="21:00", active_end="09:00"
+                ),
+            ],
+        )
+
+        calls = [c.kwargs for c in service._client.set_time_condition.call_args_list]
+        weekend, weekday = calls[2], calls[3]
+        assert weekend["name"] == "HBwe_5551234567"
+        assert weekend["weekdaystart"] == "sat;mon;sun"
+        assert weekend["weekdayend"] == "sun;mon;sun"
+        assert weekend["starthour"] == "21;00;00"
+        assert weekend["endhour"] == "23;09;09"
+        assert weekday["name"] == "HBwd_5551234567"
+        assert weekday["weekdaystart"] == "mon;tue"
+        assert weekday["weekdayend"] == "fri;sat"
+        assert weekday["routing_nomatch"] == "tc:we"
 
     @pytest.mark.asyncio
     async def test_not_configured_raises(self, session):
@@ -1159,7 +1233,7 @@ class TestScheduleTimezoneConversion:
         assert len(kwargs["name"]) <= 15
 
     @pytest.mark.asyncio
-    async def test_window_crossing_midnight_is_rejected_without_writes(self, session):
+    async def test_window_crossing_midnight_after_conversion_is_split(self, session):
         service = _make_service(session)
         await self._enable(service)
         self._set_timezone(service, "America/Denver")
@@ -1171,30 +1245,30 @@ class TestScheduleTimezoneConversion:
         service._client.set_did_routing = AsyncMock()
 
         from app.models.parental_controls import ScheduleInput
-        from app.services.parental_controls import ScheduleWrapsMidnightError
 
-        # Denver 16:00-22:30 -> Eastern 18:00-00:30 (wraps midnight).
-        with pytest.raises(ScheduleWrapsMidnightError):
-            await service.set_schedules(
-                "5551234567",
-                [
-                    ScheduleInput(
-                        schedule_type="weekday",
-                        active_start="16:00",
-                        active_end="22:30",
-                    )
-                ],
-            )
-        # Rejected up front — no VoIP.ms time-condition writes occurred.
-        service._client.set_time_condition.assert_not_awaited()
+        # Denver 16:00-22:30 -> Eastern 18:00-00:30 (crosses midnight there).
+        await service.set_schedules(
+            "5551234567",
+            [
+                ScheduleInput(
+                    schedule_type="weekday",
+                    active_start="16:00",
+                    active_end="22:30",
+                )
+            ],
+        )
+        kwargs = service._client.set_time_condition.call_args.kwargs
+        assert kwargs["starthour"] == "18;00"
+        assert kwargs["endhour"] == "23;00"
+        assert kwargs["endminute"] == "59;30"
+        assert kwargs["weekdaystart"] == "mon;tue"
+        assert kwargs["weekdayend"] == "fri;sat"
 
     @pytest.mark.asyncio
-    async def test_after_hours_change_rejects_now_wrapping_window_no_writes(
-        self, session
-    ):
-        # A window stored as valid under Eastern becomes midnight-wrapping once
-        # the line's timezone changes. set_after_hours_action routes through
-        # _update_did_routing_for_schedules, which must reject before any writes.
+    async def test_after_hours_change_splits_now_wrapping_window(self, session):
+        # A window that is same-day in Eastern crosses midnight once the
+        # line's timezone changes. set_after_hours_action routes through
+        # _update_did_routing_for_schedules, which re-pushes it split.
         service = _make_service(session)
         await self._enable(service)  # default timezone = America/New_York
 
@@ -1205,7 +1279,6 @@ class TestScheduleTimezoneConversion:
         service._client.set_did_routing = AsyncMock()
 
         from app.models.parental_controls import AfterHoursAction, ScheduleInput
-        from app.services.parental_controls import ScheduleWrapsMidnightError
 
         # 16:00-22:30 is valid under Eastern (identity) and gets stored.
         await service.set_schedules(
@@ -1228,12 +1301,12 @@ class TestScheduleTimezoneConversion:
         service._client.del_time_condition = AsyncMock()
         service._client.set_did_routing = AsyncMock()
 
-        with pytest.raises(ScheduleWrapsMidnightError):
-            await service.set_after_hours_action("5551234567", AfterHoursAction.BUSY)
+        await service.set_after_hours_action("5551234567", AfterHoursAction.BUSY)
 
-        # No partial VoIP.ms state — rejected before any del/set.
-        service._client.set_time_condition.assert_not_awaited()
-        service._client.del_time_condition.assert_not_awaited()
+        kwargs = service._client.set_time_condition.call_args.kwargs
+        assert kwargs["starthour"] == "18;00"
+        assert kwargs["weekdaystart"] == "mon;tue"
+        assert kwargs["routing_nomatch"] == "sys:busy"
 
     @pytest.mark.asyncio
     async def test_eastern_default_is_identity(self, session):
@@ -1434,11 +1507,8 @@ class TestSetTimezone:
             await service.set_timezone("5551234567", "Mars/Olympus_Mons")
 
     @pytest.mark.asyncio
-    async def test_a_refused_change_logs_one_line_without_a_trace(
-        self, session, caplog
-    ):
+    async def test_a_change_that_crosses_midnight_pushes_split_hours(self, session):
         from app.models.parental_controls import ScheduleInput
-        from app.services.parental_controls import ScheduleWrapsMidnightError
 
         service = _make_service(session)
         await self._enable(service)  # default timezone = America/New_York
@@ -1455,17 +1525,14 @@ class TestSetTimezone:
             ],
         )
 
-        caplog.clear()
         # Denver: 16:00-22:30 becomes 18:00-00:30 Eastern, across midnight.
-        with pytest.raises(ScheduleWrapsMidnightError):
-            await service.set_timezone("5551234567", "America/Denver")
-        records = [
-            r for r in caplog.records if r.name == "app.services.parental_controls"
-        ]
-        assert [r.getMessage() for r in records] == [
-            "Timezone change for DID 5551234567 refused: hours would cross midnight"
-        ]
-        assert all(r.exc_info is None for r in records)
+        result = await service.set_timezone("5551234567", "America/Denver")
+
+        assert result.timezone == "America/Denver"
+        kwargs = service._client.set_time_condition.call_args.kwargs
+        assert kwargs["starthour"] == "18;00"
+        assert kwargs["endhour"] == "23;00"
+        assert kwargs["endminute"] == "59;30"
 
     @pytest.mark.asyncio
     async def test_set_timezone_updates_status(self, session):

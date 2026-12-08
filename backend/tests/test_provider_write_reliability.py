@@ -9,6 +9,7 @@ read-back found. All provider traffic is faked — no live calls.
 """
 
 import uuid
+from datetime import time
 from unittest.mock import AsyncMock, patch
 
 import httpx
@@ -67,6 +68,7 @@ from app.repositories.voipms.parental_controls import (
 from app.repositories.voipms.scope import VoipMsAccess, VoipMsScope
 from app.repositories.voipms.wizard import VoipMsWizardProviderRepository
 from app.repositories.wizard import PENDING_DID_ORDER_KEY
+from app.schedule_timezone import Weekday, WeeklyRange
 from app.services.wizard import WizardService
 from tests.conftest import CSRF_HEADERS
 
@@ -858,16 +860,41 @@ class TestCallerIdFilterCreate:
         client.get_caller_id_filtering.assert_awaited_once()
 
 
+_TC_ARGS = {
+    "name": "HBwd_3035551234",
+    "routing_match": "account:100000_kitchen",
+    "routing_nomatch": "vm:1001",
+    "ranges": [WeeklyRange(time(8, 0), time(20, 30), Weekday.MON, Weekday.FRI)],
+}
+# The condition as the provider holds it once created.
 _TC = {
     "name": "HBwd_3035551234",
     "routing_match": "account:100000_kitchen",
     "routing_nomatch": "vm:1001",
     "starthour": "08",
-    "startminute": "0",
+    "startminute": "00",
     "endhour": "20",
     "endminute": "30",
-    "weekdaystart": "1",
-    "weekdayend": "5",
+    "weekdaystart": "mon",
+    "weekdayend": "fri",
+}
+
+# An overnight window: an evening and a morning range in one condition.
+_OVERNIGHT_ARGS = {
+    **_TC_ARGS,
+    "ranges": [
+        WeeklyRange(time(19, 0), time(23, 59), Weekday.MON, Weekday.FRI),
+        WeeklyRange(time(0, 0), time(7, 0), Weekday.TUE, Weekday.SAT),
+    ],
+}
+_OVERNIGHT_TC = {
+    **_TC,
+    "starthour": "19;00",
+    "startminute": "00;00",
+    "endhour": "23;07",
+    "endminute": "59;00",
+    "weekdaystart": "mon;tue",
+    "weekdayend": "fri;sat",
 }
 
 
@@ -893,7 +920,7 @@ class TestTimeConditionCreate:
         )
         repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
 
-        tc_id = await repo.create_time_condition(**_TC)
+        tc_id = await repo.create_time_condition(**_TC_ARGS)
 
         assert tc_id == "77"
         client.set_time_condition.assert_awaited_once()
@@ -913,7 +940,7 @@ class TestTimeConditionCreate:
         client.get_time_conditions = AsyncMock(return_value=_tcs(theirs))
         repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
 
-        tc_id = await repo.create_time_condition(**_TC)
+        tc_id = await repo.create_time_condition(**_TC_ARGS)
 
         assert tc_id == "88"
         assert client.set_time_condition.await_count == 2
@@ -928,7 +955,7 @@ class TestTimeConditionCreate:
         repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
 
         with pytest.raises(ProviderWriteUnconfirmedError):
-            await repo.create_time_condition(**_TC)
+            await repo.create_time_condition(**_TC_ARGS)
         assert client.set_time_condition.await_count == 2
 
     @pytest.mark.asyncio
@@ -941,9 +968,82 @@ class TestTimeConditionCreate:
         repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
 
         with pytest.raises(ProviderLookupError):
-            await repo.create_time_condition(**_TC)
+            await repo.create_time_condition(**_TC_ARGS)
         client.set_time_condition.assert_awaited_once()
         assert client.get_time_conditions.await_count == 1  # snapshot only
+
+    @pytest.mark.asyncio
+    async def test_overnight_create_sends_semicolon_lists(self):
+        client = AsyncMock()
+        client.set_time_condition = AsyncMock(
+            return_value=VoipMsSetTimeConditionResponse(
+                status="success", timecondition="90"
+            )
+        )
+        client.get_time_conditions = AsyncMock(return_value=_tcs())
+        repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
+
+        assert await repo.create_time_condition(**_OVERNIGHT_ARGS) == "90"
+        client.set_time_condition.assert_awaited_once_with(**_OVERNIGHT_TC)
+
+    @pytest.mark.asyncio
+    async def test_indeterminate_overnight_create_adopts_multi_range_match(self):
+        # The provider echoes the lists unpadded ("19;0"); a new condition
+        # with only the evening range (one element) is not ours.
+        evening_only = VoipMsTimeCondition(
+            timecondition="3",
+            **{
+                **_TC,
+                "starthour": "19",
+                "endhour": "23",
+                "endminute": "59",
+            },
+        )
+        ours = VoipMsTimeCondition(
+            timecondition="78",
+            **{
+                **_OVERNIGHT_TC,
+                "starthour": "19;0",
+                "startminute": "0;0",
+                "endhour": "23;7",
+                "endminute": "59;0",
+            },
+        )
+        client = AsyncMock()
+        client.set_time_condition = AsyncMock(
+            side_effect=_indeterminate(IndeterminateReason.TIMEOUT)
+        )
+        client.get_time_conditions = AsyncMock(
+            side_effect=[_tcs(), _tcs(evening_only, ours)]
+        )
+        repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
+
+        assert await repo.create_time_condition(**_OVERNIGHT_ARGS) == "78"
+        client.set_time_condition.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_ranges_in_another_order_are_not_adopted(self):
+        swapped = VoipMsTimeCondition(
+            timecondition="79",
+            **{
+                **_OVERNIGHT_TC,
+                "starthour": "00;19",
+                "startminute": "00;00",
+                "endhour": "07;23",
+                "endminute": "00;59",
+                "weekdaystart": "tue;mon",
+                "weekdayend": "sat;fri",
+            },
+        )
+        client = AsyncMock()
+        client.set_time_condition = AsyncMock(side_effect=_indeterminate())
+        client.get_time_conditions = AsyncMock(
+            side_effect=[_tcs(), _tcs(swapped), _tcs(swapped), _tcs(swapped)]
+        )
+        repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
+
+        with pytest.raises(ProviderWriteUnconfirmedError):
+            await repo.create_time_condition(**_OVERNIGHT_ARGS)
 
 
 # --- Idempotent writes: retried once -------------------------------------------

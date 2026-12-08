@@ -22,6 +22,7 @@ from app.clients.voipms import (
     VoipMsIndeterminateError,
     is_provider_timeout,
 )
+from app.models.parental_controls import SCHEDULE_DAYS, ScheduleType
 from app.models.snapshot import AnomalyFlag, AnomalySeverity, SnapshotData
 from app.repositories.voipms.models.cdr import VoipMsCDRResponse
 from app.repositories.voipms.models.diagnostics import (
@@ -41,26 +42,34 @@ from app.repositories.voipms.models.diagnostics import (
     VoipMsTimeConditionsResponse,
     VoipMsVoicemailsResponse,
 )
-from app.schedule_timezone import VOIPMS_REFERENCE_TZ, to_reference_hhmm
+from app.repositories.voipms.time_conditions import (
+    HOUR_FIELDS,
+    describe_hours,
+    encode_ranges,
+    same_hours,
+)
+from app.schedule_timezone import VOIPMS_REFERENCE_TZ, to_reference_ranges
 
 logger = logging.getLogger(__name__)
 
 
-def _to_reference_hhmm_str(hhmm: str, tz_name: str) -> str:
-    """Convert an ``HH:MM`` line-local time to the VoIP.ms reference clock.
+def _expected_hours(sched: dict[str, Any], tz_name: str) -> dict[str, str] | None:
+    """The hour fields the push path writes for a DB schedule row.
 
-    Mirrors the schedule push path so the mismatch check compares like with
-    like. Malformed input is returned unchanged rather than raising, so a
-    diagnostic never fails on unexpected stored data.
+    Built exactly as the push path builds them (line-local window converted to
+    the VoIP.ms reference clock, split into evening and morning ranges when it
+    crosses midnight there) so the mismatch check compares like with like.
+    Malformed stored data returns ``None`` rather than raising, so a
+    diagnostic never fails on it.
     """
     try:
-        hour, minute = (int(part) for part in hhmm.split(":", 1))
-        ref_h, ref_m = to_reference_hhmm(time(hour, minute), tz_name)
-    except (ValueError, TypeError, AttributeError):
-        # Non-"HH:MM" input (bad format, or a non-str like None) is returned
-        # verbatim; it won't coincidentally match a converted TC string.
-        return hhmm
-    return f"{ref_h:02d}:{ref_m:02d}"
+        start = time.fromisoformat(sched.get("active_start", ""))
+        end = time.fromisoformat(sched.get("active_end", ""))
+        first_day, last_day = SCHEDULE_DAYS[ScheduleType(sched.get("schedule_type"))]
+        ranges = to_reference_ranges(start, end, first_day, last_day, tz_name)
+    except (ValueError, TypeError, KeyError):
+        return None
+    return encode_ranges(ranges)
 
 
 # --- Anomaly check functions ---
@@ -503,26 +512,23 @@ def _check_tc_schedule_mismatch(
         tc_id = sched.get("provider_ref", "")
         if not tc_id or tc_id not in tc_map:
             continue
-        tc = tc_map[tc_id]
-        db_start = sched.get("active_start", "")
-        db_end = sched.get("active_end", "")
-        db_start_ref = _to_reference_hhmm_str(db_start, tz_name)
-        db_end_ref = _to_reference_hhmm_str(db_end, tz_name)
-        # Compare start hour:minute
-        sh = tc.get("starthour", "").zfill(2)
-        sm = tc.get("startminute", "").zfill(2)
-        eh = tc.get("endhour", "").zfill(2)
-        em = tc.get("endminute", "").zfill(2)
-        tc_start = f"{sh}:{sm}"
-        tc_end = f"{eh}:{em}"
-        if db_start_ref != tc_start or db_end_ref != tc_end:
-            mismatches.append(
-                # DB values shown converted to Eastern (→ET) so they compare
-                # directly with VoIP.ms; the raw DB row stores line-local hours.
-                f"{sched.get('schedule_type', '?')}: "
-                f"DB(→ET)={db_start_ref}-{db_end_ref}, "
-                f"VoIP.ms={tc_start}-{tc_end}"
+        tc = {field: str(tc_map[tc_id].get(field, "")) for field in HOUR_FIELDS}
+        expected = _expected_hours(sched, tz_name)
+        if expected is None:
+            # Unreadable DB row: shown verbatim, it can never match.
+            db_hours = (
+                f"{sched.get('active_start', '?')}-{sched.get('active_end', '?')}"
             )
+        elif same_hours(tc, expected):
+            continue
+        else:
+            db_hours = describe_hours(expected)
+        mismatches.append(
+            # DB values shown converted to Eastern (→ET) so they compare
+            # directly with VoIP.ms; the raw DB row stores line-local hours.
+            f"{sched.get('schedule_type', '?')}: "
+            f"DB(→ET)={db_hours}, VoIP.ms={describe_hours(tc)}"
+        )
 
     if mismatches:
         return AnomalyFlag(

@@ -12,6 +12,7 @@ type checker.
 """
 
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
 from typing import Literal
 
 from app.models.balance import AccountBalance
@@ -31,6 +32,7 @@ from app.models.wizard import (
     ServerOption,
     SubAccountCreateResult,
 )
+from app.schedule_timezone import WeeklyRange
 
 # Why a provider read failed, in HowdyBox terms — so the router can map to the
 # right HTTP status/message without importing provider exception types.
@@ -271,14 +273,13 @@ class ParentalControlsProviderRepository(ABC):
         name: str,
         routing_match: str,
         routing_nomatch: str,
-        starthour: str,
-        startminute: str,
-        endhour: str,
-        endminute: str,
-        weekdaystart: str,
-        weekdayend: str,
+        ranges: Sequence[WeeklyRange],
     ) -> str:
-        """Create a time condition; returns the new timecondition id."""
+        """Create a time condition; returns the new timecondition id.
+
+        The condition matches when the provider's clock falls in any of
+        ``ranges`` (already converted to the provider's reference clock), so
+        an overnight window arrives as an evening and a morning range."""
         ...
 
     @abstractmethod

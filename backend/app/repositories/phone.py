@@ -35,8 +35,15 @@ class PhoneRepository:
         )
         return list(self._session.exec(stmt).all())
 
-    def get_by_did(self, did: str, account_id: uuid.UUID) -> Phone | None:
+    def get_by_did(
+        self, did: str, account_id: uuid.UUID, *, for_update: bool = False
+    ) -> Phone | None:
+        """The household's phone with this number. ``for_update`` locks the
+        row until the transaction ends, serialising writers for the same
+        phone. SQLite ignores the lock."""
         stmt = select(Phone).where(Phone.did == did, Phone.account_id == account_id)
+        if for_update:
+            stmt = stmt.with_for_update()
         return self._session.exec(stmt).first()
 
     def get_by_sub_account(
