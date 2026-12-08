@@ -730,7 +730,7 @@ official reference):
   semicolon-separated lists, one element per range. Verified live
   2026-12-07: `starthour="19;0" startminute="0;0" endhour="23;7"
   endminute="59;0" weekdaystart="mon;tue" weekdayend="fri;sat"` was accepted
-  (7:00 PM–11:59 PM Mon–Fri plus 12:00 AM–7:59 AM Tue–Sat) and
+  (7:00 PM–11:59 PM Mon–Fri plus 12:00 AM–7:00 AM Tue–Sat) and
   `getTimeConditions` returned the lists exactly as sent. HowdyBox pushes an
   overnight window this way (`backend/app/repositories/voipms/time_conditions.py`).
   Whether a single range's day span may wrap from Sunday to Monday is

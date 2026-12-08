@@ -120,6 +120,43 @@ describe("ScheduleBar", () => {
     expect(onChange).toHaveBeenLastCalledWith(630, 615);
   });
 
+  it("never crosses while a key is held down", async () => {
+    // 10:00 AM to 11:00 AM; holding Left on the end shortens the hours.
+    const { onChange, endKnob } = setupLive(600, 660);
+    endKnob.focus();
+    fireEvent.keyDown(endKnob, { key: "ArrowLeft" });
+    for (let i = 0; i < 10; i++) {
+      // The browser's auto-repeat while the key stays down.
+      fireEvent.keyDown(endKnob, { key: "ArrowLeft", repeat: true });
+    }
+    expect(onChange).toHaveBeenLastCalledWith(600, 615);
+    expect(endKnob).toHaveAttribute("aria-valuetext", "10:15 AM");
+    // A fresh press crosses.
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(onChange).toHaveBeenLastCalledWith(600, 585);
+  });
+
+  it("tells a screen reader that one more press goes past", async () => {
+    const { endKnob } = setupLive(600, 615);
+    endKnob.focus();
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Press again to make these hours run overnight.",
+    );
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+
+  it("forgets a stop once focus leaves the knob", async () => {
+    const { onChange, startKnob, endKnob } = setupLive(600, 615);
+    endKnob.focus();
+    await userEvent.keyboard("{ArrowLeft}");
+    startKnob.focus();
+    endKnob.focus();
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("stops a long jump next to the other end before crossing it", async () => {
     // 7:00 AM to 7:30 AM: Page Down on the end would land at 6:30 AM.
     const { onChange, endKnob } = setupLive(420, 450);
