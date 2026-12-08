@@ -137,9 +137,34 @@ class TestService:
         raw = _token(svc.prepare_confirmation(user.id).email)
         svc.confirm(raw)
         session.refresh(user)
-        assert user.email_verified_at is not None
+        confirmed_at = user.email_verified_at
+        assert confirmed_at is not None
+        # Opening it again (after a mail scanner, say) is still a success,
+        # and changes nothing.
+        svc.confirm(raw)
+        session.refresh(user)
+        assert user.email_verified_at == confirmed_at
+
+    def test_an_older_link_succeeds_once_confirmed(self, session, sender):
+        user = _user(session)
+        svc = EmailConfirmationService(session)
+        older = _token(svc.prepare_confirmation(user.id).email)
+        newer = _token(svc.prepare_confirmation(user.id).email)
+        svc.confirm(newer)
+        svc.confirm(older)  # ended by the newer one, but the address is confirmed
+
+    def test_a_reset_token_never_counts_as_confirmed(self, session):
+        user = _user(session, email_verified_at=datetime.now(UTC).replace(tzinfo=None))
+        raw, _ = AccountTokenRepository(session).create(
+            user.id, TokenPurpose.PASSWORD_RESET, timedelta(hours=1)
+        )
+        session.commit()
         with pytest.raises(InvalidConfirmationTokenError):
-            svc.confirm(raw)
+            EmailConfirmationService(session).confirm(raw)
+
+    def test_unknown_link(self, session):
+        with pytest.raises(InvalidConfirmationTokenError):
+            EmailConfirmationService(session).confirm("no-such-token")
 
     def test_a_reset_token_cannot_confirm(self, session):
         user = _user(session)
@@ -237,7 +262,11 @@ class TestHttp:
             "/auth/email/confirm", json={"token": raw}, headers=CSRF_HEADERS
         )
         assert ok.status_code == 204
-        assert again.status_code == 400
+        assert again.status_code == 204
+        unknown = client.post(
+            "/auth/email/confirm", json={"token": "nope"}, headers=CSRF_HEADERS
+        )
+        assert unknown.status_code == 400
 
     def test_detached_send_skips_without_email(self, session):
         user = _user(session)

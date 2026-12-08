@@ -109,10 +109,18 @@ class EmailConfirmationService:
 
     def confirm(self, raw_token: str) -> None:
         """Use a confirmation link: the person's address is now confirmed.
-        ``InvalidConfirmationTokenError`` when it is unknown, used or
-        expired. Commits."""
+        Commits.
+
+        The page confirms as it loads, so a mail scanner that opens links may
+        use the link first. A link that was used or has expired therefore
+        still succeeds when its person's address is confirmed: what the
+        holder asked for is done. ``InvalidConfirmationTokenError`` when it
+        is unknown, or used or expired with the address still unconfirmed.
+        """
         token = self._tokens.consume(raw_token, TokenPurpose.EMAIL_CONFIRMATION)
         if token is None:
+            if self._already_confirmed(raw_token):
+                return
             raise InvalidConfirmationTokenError()
         user = self._users.get_by_id(token.user_id)
         if user is None:
@@ -123,6 +131,13 @@ class EmailConfirmationService:
         self._tokens.invalidate_for_user(user.id, TokenPurpose.EMAIL_CONFIRMATION)
         self._session.commit()
         logger.info("Email confirmed (user id=%s)", user.id)
+
+    def _already_confirmed(self, raw_token: str) -> bool:
+        spent = self._tokens.find(raw_token, TokenPurpose.EMAIL_CONFIRMATION)
+        if spent is None:
+            return False
+        user = self._users.get_by_id(spent.user_id)
+        return user is not None and user.email_verified_at is not None
 
 
 def send_confirmation_detached(user_id: uuid.UUID) -> None:
