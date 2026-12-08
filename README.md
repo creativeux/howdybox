@@ -14,10 +14,12 @@ This project wraps the [VoIP.ms](https://voip.ms) API to make that setup accessi
 
 - **Guided setup wizard** — account, sub-account, phone numbers, ATA, and E911 setup from hardware sourcing through first test call
 - **Parental controls** — contact whitelisting, per-line time-of-day and day-of-week schedules (timezone-aware), and per-contact emergency override that rings through at any hour
-- **Call log dashboard** — incoming/outgoing call history with caller identification
+- **Call log** — incoming/outgoing call history with caller identification, grouped by day in the phone's timezone
+- **More than one phone** — a household can run several lines and switch between them
 - **Balance visibility** — account balance and usage
-- **VoIP diagnostics** — health snapshots and anomaly checks for a configured line, with guided remediation
-- **Family sharing** — invite another parent/guardian to co-manage a line
+- **VoIP diagnostics** — health checks for a configured line, with guided fixes (Settings > Help and troubleshooting > Advanced, with your own VoIP.ms account)
+- **Family sharing** — invite other parents and guardians to manage the phones with you
+- **Account recovery** — a family member can make a one-time password reset link for another; with email set up, "Forgot password?" sends one, and addresses are confirmed by email
 - **Spam & robocall protection** *(planned)* — VoIP.ms filtering, Do Not Call guidance, Nomorobo integration
 
 ## How It Works
@@ -33,6 +35,9 @@ This project wraps the [VoIP.ms](https://voip.ms) API to make that setup accessi
                           │   └───────────┘  │
                           └─────────────────┘
 ```
+
+The backend also sends email through any SMTP server you configure (optional,
+off by default).
 
 **Deploying it:**
 
@@ -71,6 +76,8 @@ cp .env.example .env
 # Edit .env: generate ENCRYPTION_KEY, JWT_SECRET, and SESSION_SECRET
 # (the file has generation commands inline). OAuth keys are optional.
 # Leave DATABASE_URL as-is — Compose points the backend at its own database.
+# Set FRONTEND_URL=http://localhost:3000 (the address you open the app at);
+# reset links and Google/Facebook sign-in are built from it.
 ```
 
 **2. Start everything**
@@ -94,8 +101,9 @@ people touch:
 | Setting | Default | What it does |
 |---------|---------|--------------|
 | `PASSWORD_AUTH_ENABLED` | `true` | Email/password sign-in. Google and Facebook sign-in turn on when their OAuth keys are set. Google sign-in requires an email address Google has verified. |
+| `FRONTEND_URL` | `http://localhost:5173` | The address people open HowdyBox at, such as `https://phone.example.com`. Sign-in redirects, email links and reset links are built from it, so set it in any real deployment. |
 | `REGISTRATION_POLICY` | `open` | `invitation_only` lets only invited email addresses sign up. The first account can always be created, so create yours right after deploying. Invitations are not emailed. |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_TLS` | *(empty)*, `587`, *(empty)*, *(empty)*, *(empty)*, `starttls` | Outgoing email, off until `SMTP_HOST` and `SMTP_FROM` are set. Used for confirming email addresses and for "Forgot password?" reset links (sent only to confirmed addresses). Without it, anyone in the family can make a reset link for another member in Settings > Family. `SMTP_TLS` is `starttls`, `ssl` or `none` (`none` refuses credentials). |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_TLS` | *(empty)*, `587`, *(empty)*, *(empty)*, *(empty)*, `starttls` | Outgoing email, off until `SMTP_HOST` and `SMTP_FROM` are set. Used for confirming email addresses, for "Forgot password?" reset links (sent only to confirmed addresses) and for notices such as "your password was changed". Without it, anyone in the family can make a reset link for another member in Settings > Family. `SMTP_TLS` is `starttls`, `ssl` or `none` (`none` refuses credentials). |
 | `ENABLED_EXTENSIONS` | *(empty)* | Extensions to load from the `howdybox.extensions` entry-point group. Leave empty for a normal self-host. |
 
 ## Local development (manual)
@@ -164,7 +172,7 @@ uvicorn app.main:app --reload --port 8000
 pnpm dev
 ```
 
-The frontend runs at `http://localhost:5173` and proxies `/api` requests to the backend at `:8000`.
+The frontend runs at `http://localhost:5173` and proxies `/api` and `/auth` requests to the backend at `:8000`.
 
 ### IDE Setup (IntelliJ)
 
@@ -185,6 +193,7 @@ howdybox/
 │   │   ├── main.py          # create_app(): CORS, routers, extensions
 │   │   ├── extensions.py    # Extension loading (howdybox.extensions entry points)
 │   │   ├── config.py        # Pydantic BaseSettings (.env)
+│   │   ├── email.py         # Outgoing email: SMTP sender + extension hook
 │   │   ├── db.py            # SQLModel engine + session
 │   │   ├── models/          # Pydantic models (response schemas, domain models)
 │   │   ├── clients/         # External API clients (raw HTTP, response-shaped models)
@@ -192,8 +201,8 @@ howdybox/
 │   │   ├── repositories/    # Provider-scoped translators (voipms/) → domain models
 │   │   ├── services/        # Business logic (only layer routers call)
 │   │   └── routers/         # FastAPI route handlers (auth, account, balance,
-│   │                        #   cdr, diagnostics, parental_controls, wizard,
-│   │                        #   meta, health)
+│   │                        #   cdr, diagnostics, parental_controls, phones,
+│   │                        #   wizard, meta, health)
 │   ├── tests/
 │   ├── alembic/             # Database migrations
 │   ├── pyproject.toml
@@ -208,8 +217,10 @@ howdybox/
 │   │   │   └── generated/   # orval output — types + request functions (do not edit)
 │   │   ├── hooks/           # Custom hooks (useQuery/useMutation wrappers)
 │   │   ├── contexts/        # React Context (client state only)
-│   │   ├── components/      # Reusable UI components
-│   │   └── pages/           # Page-level components (+ pages/wizard/)
+│   │   ├── components/      # Shared components; ui/ (design-system primitives), shell/ (header, tabs)
+│   │   ├── styles/          # Design tokens and component CSS
+│   │   ├── FamilyApp.tsx    # Signed-in routes, reused by extensions (lib.ts)
+│   │   └── pages/           # Home, Calls, Controls, controls/, settings/, wizard/, sign-in pages
 │   ├── orval.config.ts
 │   ├── Dockerfile
 │   ├── railway.toml
@@ -237,10 +248,10 @@ Routers never call repositories or clients directly, and provider shapes never l
 ### Frontend architecture: TanStack Query + Custom Hooks
 
 - **TanStack Query** — all server/API state
-- **React Context** — client state only (auth, theme)
+- **React Context** — client state only (auth, edition, selected phone)
 - **Custom hooks** (`src/hooks/`) — the only abstraction components consume
 
-Components never import `useQuery`, `useContext`, or from `src/api/` directly.
+Components reach server and context state through hooks: they never import `useQuery` or `useContext`. From `src/api/` they import only types and `ApiError`; the OAuth callback page's token exchange is the one exception.
 
 ### Type generation
 
@@ -261,6 +272,7 @@ Never hand-write TypeScript API types. (A few older ones remain in `src/types/`;
 | `ruff format app/ tests/` | `backend/` | Python format |
 | `pytest tests/ -v` | `backend/` | Python tests |
 | `pnpm run lint` | `frontend/` | ESLint |
+| `pnpm run typecheck` | `frontend/` | TypeScript check |
 | `pnpm run format` | `frontend/` | Prettier format |
 | `pnpm run test` | `frontend/` | Vitest |
 | `pnpm run generate-api` | `frontend/` | Regenerate TS types from OpenAPI |
@@ -303,7 +315,7 @@ Total hardware cost: **~$50-90**. No proprietary devices, no vendor lock-in.
 
 ## Project Status
 
-**Active development; v1.0 complete.** The guided setup wizard, parental controls (contacts, timezone-aware schedules, emergency override), call log, balance, VoIP diagnostics, family sharing and sign-in are all implemented and in daily use. Spam and robocall protection, voicemail management and multiple phones per household are next.
+**Active development; latest release v1.6.0.** The guided setup wizard, parental controls (contacts, timezone-aware schedules, emergency override), call log, several phones per household, balance, VoIP diagnostics, family sharing, sign-in and account recovery (reset links, optional email) are all implemented and in daily use. Spam and robocall protection and voicemail management are next.
 
 See [product-knowledge/ROADMAP.md](product-knowledge/ROADMAP.md) for the release plan and [product-knowledge/PROJECT_STATUS.md](product-knowledge/PROJECT_STATUS.md) for current state.
 
