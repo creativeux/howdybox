@@ -222,6 +222,40 @@ class TestSkipE911:
         assert "acknowledge" in resp.json()["detail"]
 
 
+class TestConfigureE911Router:
+    _BODY = {
+        "full_name": "A B",
+        "street_number": "1",
+        "street_name": "Main St",
+        "city": "Denver",
+        "state": "CO",
+        "zip_code": "80202",
+        "email": "a@example.com",
+        "address_type": "residential",
+    }
+
+    @pytest.mark.parametrize(
+        ("error", "code", "words"),
+        [
+            ("E911SaveUnconfirmedError", 504, "won't be charged twice"),
+            ("E911ProvisioningError", 502, "couldn't be saved"),
+        ],
+    )
+    @patch("app.dependencies.WizardService")
+    def test_save_failures(self, mock_cls, error, code, words):
+        import app.models.wizard as wizard_models
+
+        svc = AsyncMock()
+        svc.configure_e911 = AsyncMock(side_effect=getattr(wizard_models, error)())
+        mock_cls.return_value = svc
+
+        resp = client.post(
+            f"{BASE}/configure-e911", json=self._BODY, headers=CSRF_HEADERS
+        )
+        assert resp.status_code == code
+        assert words in resp.json()["detail"]
+
+
 # --- POST /cancel ---
 
 

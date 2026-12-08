@@ -28,7 +28,6 @@ from app.models.wizard import (
     E911AddressTypesResponse,
     E911ConfigResponse,
     E911NotActivatableError,
-    E911ProvisioningError,
     InvalidCredentialsError,
     IpNotWhitelistedError,
     LocationsResponse,
@@ -56,7 +55,6 @@ from app.providers.base import ProviderAccessUnavailableError, ProviderAdapter
 from app.repositories.phone import DidAlreadyRecordedError, PhoneRepository
 from app.repositories.protocols import (
     BalanceRepository,
-    E911WriteUnconfirmedError,
     ProviderLookupError,
     ProviderWriteUnconfirmedError,
     WizardProviderRepository,
@@ -64,6 +62,7 @@ from app.repositories.protocols import (
 from app.repositories.provider_account import ProviderAccountRepository
 from app.repositories.wizard import PENDING_DID_ORDER_KEY, WizardRepository
 from app.services.balance import is_low_balance
+from app.services.e911 import E911Service
 from app.services.phones import adapter_settings
 from app.services.provisioning import ProvisioningStrategy, active_strategy
 from app.utils.phone import format_phone_number
@@ -72,7 +71,7 @@ logger = logging.getLogger(__name__)
 
 # Every way a provider command can fail: the generic ProviderLookupError plus
 # the status-specific domain errors the provider repository raises. Best-effort
-# blocks (and E911 provision) swallow/wrap all of these so a mid-request provider
+# blocks swallow/wrap all of these so a mid-request provider
 # failure never leaks out where the old blanket `except VoipMsError` swallowed it.
 _PROVIDER_FAILURES = (
     ProviderLookupError,
@@ -940,33 +939,14 @@ class WizardService:
         phone = self._get_phone(ws)
         provider = self._provider_for(account_id)
 
-        addr = address.provider_params()
+        # The same save Settings uses. Starting 911 service is billed, and a
+        # retry here is common (a slow answer, a reload, Back then Next), so
+        # it reads what is on file first and replaces an address that is
+        # already there instead of starting the service a second time. It
+        # also records ``e911_configured``. A save whose outcome is unknown is
+        # ``E911SaveUnconfirmedError``; trying again after one is safe.
+        await E911Service(self._session, account_id, provider).set(phone.did, address)
 
-        # Validate address with VoIP.ms
-        await provider.validate_e911(did=phone.did, **addr)
-
-        # Provision — separate handling since validation passed. ANY provider
-        # failure here (generic or status-specific, e.g. no_provision) must
-        # surface as E911ProvisioningError, not leak out as a 401/422.
-        try:
-            await provider.provision_e911(did=phone.did, **addr)
-        except (*_PROVIDER_FAILURES, E911WriteUnconfirmedError) as exc:
-            # No traceback: the chained provider error carries the
-            # provider's own message, which can repeat the home address.
-            logger.error(
-                "E911 provision failed after successful validation "
-                "for DID %s (%s). Address was validated but provisioning "
-                "did not complete.",
-                phone.did,
-                type(exc).__name__,
-            )
-            raise E911ProvisioningError(
-                "E911 address was validated but provisioning failed. "
-                "Please try again. If the problem persists, contact "
-                "VoIP.ms support."
-            ) from exc
-
-        self._phone_repo.update(phone.id, e911_configured=True)
         ws = self._wizard_repo.advance_step(
             ws.id,
             WizardStep.E911_SETUP,

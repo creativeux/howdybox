@@ -30,6 +30,8 @@ from app.repositories.voipms.models.diagnostics import (
     VoipMsServersInfoResponse,
 )
 from app.repositories.voipms.models.wizard import (
+    VoipMsE911Info,
+    VoipMsE911InfoResponse,
     VoipMsIPResponse,
     VoipMsOrderDIDResponse,
 )
@@ -526,48 +528,214 @@ class TestContinueAccountStep:
             await service.continue_account_step(USER_ID, ACCOUNT_ID)
 
 
-class TestConfigureE911:
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        "failure",
-        [
-            VoipMsError(status="no_provision"),
-            VoipMsIndeterminateError(IndeterminateReason.TIMEOUT, "indeterminate", ""),
+_E911_ADDRESS = ConfigureE911Request(
+    full_name="A B",
+    street_number="1",
+    street_name="Main St",
+    city="Denver",
+    state="CO",
+    zip_code="80202",
+    email="a@example.com",
+    address_type="residential",
+)
+
+
+async def _at_e911_step(session):
+    """A service whose household is on the 911 step with a number bought."""
+    service = _make_service(session)
+    await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.FULL)
+    _connect(service, "u@example.com", "p")
+    phone = service._phone_repo.create(ACCOUNT_ID, "3035551234", BillingType.PER_MINUTE)
+    ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
+    service._wizard_repo.update_phone_id(ws.id, phone.id)
+    service._wizard_repo.set_current_step(ws.id, WizardStep.E911_SETUP)
+    session.commit()
+    client = service._client
+    client.e911_validate = AsyncMock()  # validation passes
+    client.e911_provision = AsyncMock()
+    client.e911_update = AsyncMock()
+    # No 911 service on the number yet: the provider's own answer for that.
+    client.e911_info = AsyncMock(side_effect=VoipMsError("e911_disable"))
+    return service, phone
+
+
+def _on_file():
+    return VoipMsE911InfoResponse(
+        status="success",
+        info=[
+            VoipMsE911Info(
+                did="3035551234",
+                full_name="A B",
+                street_number="1",
+                street_name="Main St",
+                city="Denver",
+                state="CO",
+                zip_code="80202",
+                country="US",
+                language="EN",
+            )
         ],
     )
-    async def test_provision_status_failure_becomes_e911_provisioning_error(
-        self, session, failure
+
+
+class TestConfigureE911:
+    @pytest.mark.asyncio
+    async def test_first_address_starts_911_service_once(self, session):
+        service, phone = await _at_e911_step(session)
+        result = await service.configure_e911(USER_ID, ACCOUNT_ID, _E911_ADDRESS)
+        assert result.configured is True
+        service._client.e911_provision.assert_awaited_once()
+        service._client.e911_update.assert_not_awaited()
+        assert service._phone_repo.get_by_did("3035551234", ACCOUNT_ID).e911_configured
+        status = await service.get_status(USER_ID, ACCOUNT_ID)
+        assert status.current_step == WizardStep.TEST_CALL
+
+    @pytest.mark.asyncio
+    async def test_a_retry_after_911_was_started_never_starts_it_again(self, session):
+        # The earlier attempt started (and was billed for) 911 service, then
+        # its answer was lost. Trying again replaces the address instead.
+        service, _phone = await _at_e911_step(session)
+        service._client.e911_info = AsyncMock(return_value=_on_file())
+        result = await service.configure_e911(USER_ID, ACCOUNT_ID, _E911_ADDRESS)
+        assert result.configured is True
+        service._client.e911_provision.assert_not_awaited()
+        service._client.e911_update.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_when_what_is_on_file_cannot_be_read_nothing_is_written(
+        self, session
     ):
-        """A provision failure (a status such as no_provision, or an outcome
-        that is not known) must surface as E911ProvisioningError (502), not
-        leak out as a 422 or 503 — validation has already passed."""
+        from app.repositories.protocols import ProviderLookupError
 
-        service = _make_service(session)
-        await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.FULL)
-        _connect(service, "u@example.com", "p")
-        phone = service._phone_repo.create(
-            ACCOUNT_ID, "3035551234", BillingType.PER_MINUTE
+        service, phone = await _at_e911_step(session)
+        service._client.e911_info = AsyncMock(
+            side_effect=VoipMsIndeterminateError(
+                IndeterminateReason.TIMEOUT, "timeout", ""
+            )
         )
-        ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
-        service._wizard_repo.update_phone_id(ws.id, phone.id)
-        service._wizard_repo.set_current_step(ws.id, WizardStep.E911_SETUP)
-        session.commit()
+        with pytest.raises(ProviderLookupError):
+            await service.configure_e911(USER_ID, ACCOUNT_ID, _E911_ADDRESS)
+        service._client.e911_provision.assert_not_awaited()
+        service._client.e911_update.assert_not_awaited()
 
-        service._client.e911_validate = AsyncMock()  # validation passes
-        service._client.e911_provision = AsyncMock(side_effect=failure)
-
-        addr = ConfigureE911Request(
-            full_name="A B",
-            street_number="1",
-            street_name="Main St",
-            city="Denver",
-            state="CO",
-            zip_code="80202",
-            email="a@b.com",
-            address_type="residential",
+    @pytest.mark.asyncio
+    async def test_a_refused_start_is_a_provisioning_error(self, session):
+        service, _phone = await _at_e911_step(session)
+        service._client.e911_provision = AsyncMock(
+            side_effect=VoipMsError(status="no_provision")
         )
         with pytest.raises(E911ProvisioningError):
-            await service.configure_e911(USER_ID, ACCOUNT_ID, addr)
+            await service.configure_e911(USER_ID, ACCOUNT_ID, _E911_ADDRESS)
+
+    @pytest.mark.asyncio
+    async def test_an_unknown_outcome_says_so_and_leaves_the_step(self, session):
+        from app.models.wizard import E911SaveUnconfirmedError
+
+        service, _phone = await _at_e911_step(session)
+        service._client.e911_provision = AsyncMock(
+            side_effect=VoipMsIndeterminateError(
+                IndeterminateReason.TIMEOUT, "indeterminate", ""
+            )
+        )
+        with pytest.raises(E911SaveUnconfirmedError):
+            await service.configure_e911(USER_ID, ACCOUNT_ID, _E911_ADDRESS)
+        status = await service.get_status(USER_ID, ACCOUNT_ID)
+        assert status.current_step == WizardStep.E911_SETUP
+
+
+class TestConfigureE911Retries:
+    """Starting 911 service is billed: no retry may start it twice, even
+    while the provider's read still says nothing is on file."""
+
+    @staticmethod
+    def _provider_lags(service):
+        # The provider's read never catches up during these tests.
+        service._client.e911_info = AsyncMock(side_effect=VoipMsError("e911_disable"))
+
+    @pytest.mark.asyncio
+    async def test_a_second_save_right_after_the_first_replaces_it(self, session):
+        service, _phone = await _at_e911_step(session)
+        self._provider_lags(service)
+        await service.configure_e911(USER_ID, ACCOUNT_ID, _E911_ADDRESS)
+        # The answer was lost; the person saves again from the same step.
+        ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
+        service._wizard_repo.set_current_step(ws.id, WizardStep.E911_SETUP)
+        await service.configure_e911(USER_ID, ACCOUNT_ID, _E911_ADDRESS)
+        service._client.e911_provision.assert_awaited_once()
+        service._client.e911_update.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_after_an_unknown_outcome_trying_again_never_starts_it_again(
+        self, session
+    ):
+        from app.models.wizard import E911SaveUnconfirmedError
+
+        service, phone = await _at_e911_step(session)
+        self._provider_lags(service)
+        service._client.e911_provision = AsyncMock(
+            side_effect=VoipMsIndeterminateError(
+                IndeterminateReason.TIMEOUT, "indeterminate", ""
+            )
+        )
+        with pytest.raises(E911SaveUnconfirmedError):
+            await service.configure_e911(USER_ID, ACCOUNT_ID, _E911_ADDRESS)
+        # The service may have started, so it is recorded as started.
+        assert service._phone_repo.get_by_did("3035551234", ACCOUNT_ID).e911_configured
+        await service.configure_e911(USER_ID, ACCOUNT_ID, _E911_ADDRESS)
+        service._client.e911_provision.assert_awaited_once()
+        service._client.e911_update.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_when_the_start_never_happened_it_asks_for_another_try_later(
+        self, session
+    ):
+        from app.models.wizard import E911SaveUnconfirmedError
+
+        service, _phone = await _at_e911_step(session)
+        self._provider_lags(service)
+        service._client.e911_provision = AsyncMock(
+            side_effect=VoipMsIndeterminateError(
+                IndeterminateReason.TIMEOUT, "indeterminate", ""
+            )
+        )
+        with pytest.raises(E911SaveUnconfirmedError):
+            await service.configure_e911(USER_ID, ACCOUNT_ID, _E911_ADDRESS)
+        # Replacing fails: there is no service to replace after all.
+        service._client.e911_update = AsyncMock(
+            side_effect=VoipMsError(status="no_e911")
+        )
+        with pytest.raises(E911SaveUnconfirmedError):
+            await service.configure_e911(USER_ID, ACCOUNT_ID, _E911_ADDRESS)
+        service._client.e911_provision.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_an_old_record_gives_way_to_the_provider(self, session):
+        # Recorded long ago, and the provider now says nothing is on file
+        # (removed elsewhere): starting the service again is right.
+        from datetime import UTC, datetime, timedelta
+
+        service, phone = await _at_e911_step(session)
+        self._provider_lags(service)
+        phone.e911_configured = True
+        phone.updated_at = datetime.now(UTC) - timedelta(hours=1)
+        session.add(phone)
+        session.commit()
+        await service.configure_e911(USER_ID, ACCOUNT_ID, _E911_ADDRESS)
+        service._client.e911_provision.assert_awaited_once()
+        service._client.e911_update.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_checking_right_after_a_start_keeps_the_record(self, session):
+        from app.services.e911 import E911Service
+
+        service, phone = await _at_e911_step(session)
+        self._provider_lags(service)
+        await service.configure_e911(USER_ID, ACCOUNT_ID, _E911_ADDRESS)
+        provider = service._provider_for(ACCOUNT_ID)
+        status = await E911Service(session, ACCOUNT_ID, provider).get("3035551234")
+        assert status.configured is False  # what the provider says, shown as is
+        # ...but the record that 911 service was started stays.
+        assert service._phone_repo.get_by_did("3035551234", ACCOUNT_ID).e911_configured
 
 
 class TestCreateSubAccountRetry:

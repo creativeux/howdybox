@@ -26,6 +26,7 @@ from app.models.wizard import (
     E911ConfigResponse,
     E911NotActivatableError,
     E911ProvisioningError,
+    E911SaveUnconfirmedError,
     InsufficientBalanceError,
     InvalidCredentialsError,
     IpNotWhitelistedError,
@@ -494,10 +495,19 @@ async def configure_e911(
             )
         except NoActiveSessionError as exc:
             raise HTTPException(404, detail="No active setup wizard") from exc
+        except E911SaveUnconfirmedError as exc:
+            # 504, as in Settings: "we do not know whether it saved", which
+            # the person can safely answer by trying again.
+            raise HTTPException(
+                504,
+                detail="We couldn't confirm whether the address was saved. "
+                "Try again: it won't be charged twice.",
+            ) from exc
         except E911ProvisioningError as exc:
             raise HTTPException(
                 502,
-                detail=str(exc),
+                detail="The address checked out but couldn't be saved. "
+                "Please try again.",
             ) from exc
 
 
