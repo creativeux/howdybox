@@ -23,6 +23,14 @@ class ScheduleType(StrEnum):
     WEEKEND = "weekend"
 
 
+# The days each schedule type covers, as day indexes (0=Mon .. 6=Sun). An
+# overnight window starts on these days and ends on the morning after each.
+SCHEDULE_DAYS: dict[ScheduleType, tuple[int, int]] = {
+    ScheduleType.WEEKDAY: (0, 4),
+    ScheduleType.WEEKEND: (5, 6),
+}
+
+
 # --- Database Models (SQLModel — Source of Truth) ---
 
 
@@ -242,11 +250,12 @@ class ScheduleInput(BaseModel):
         return v
 
     @model_validator(mode="after")
-    def _validate_start_before_end(self) -> "ScheduleInput":
-        sh, sm = map(int, self.active_start.split(":"))
-        eh, em = map(int, self.active_end.split(":"))
-        if (sh, sm) >= (eh, em):
-            msg = "Active hours start must be before end"
+    def _validate_start_differs_from_end(self) -> "ScheduleInput":
+        # An end at or before the start is an overnight window: it rings from
+        # the start on each scheduled day until the end the next morning
+        # (e.g. 19:00-07:00). Only an empty window is refused.
+        if self.active_start == self.active_end:
+            msg = "Active hours start and end must differ"
             raise ValueError(msg)
         return self
 

@@ -32,27 +32,36 @@ def _is_in_active_window(
     Schedule times are naive local times in the phone line's own timezone
     (``tz_name``), so "now" is evaluated in that zone — not server time
     (which on a UTC host is wrong) and not VoIP.ms's Eastern clock.
-    Overnight windows (start > end) are supported.
+    Overnight windows (end <= start, e.g. 20:00-07:00) are supported, and
+    the night belongs to the day it started on, as the pushed time conditions
+    have it (``services/parental_controls._tc_ranges``): a weekday window's
+    Saturday-morning tail is active, and its Monday-morning one is not (that
+    is the tail of Sunday night, which is the weekend schedule's).
     """
     if not schedules:
         return True  # No schedules = always active
     if now is None:
         now = datetime.now(resolve_zone(tz_name))
     current_time = now.time()
-    weekday = now.weekday()  # 0=Mon, 6=Sun
-    is_weekend = weekday >= 5
+    today = now.weekday()  # 0=Mon, 6=Sun
+    yesterday = (today - 1) % 7
+
+    def covers(stype: str, weekday: int) -> bool:
+        is_weekend = weekday >= 5
+        return stype == ("weekend" if is_weekend else "weekday")
 
     for sched in schedules:
         stype = str(sched.schedule_type)
-        if stype == "weekday" and is_weekend:
-            continue
-        if stype == "weekend" and not is_weekend:
-            continue
-        if sched.active_start <= sched.active_end:
-            if sched.active_start <= current_time < sched.active_end:
+        start, end = sched.active_start, sched.active_end
+        if start < end:
+            if covers(stype, today) and start <= current_time < end:
                 return True
-        # Overnight window (e.g. 20:00–07:00): active across midnight.
-        elif current_time >= sched.active_start or current_time < sched.active_end:
+            continue
+        # Overnight: the evening part started today, the morning part
+        # yesterday.
+        if covers(stype, today) and current_time >= start:
+            return True
+        if covers(stype, yesterday) and current_time < end:
             return True
     return False
 

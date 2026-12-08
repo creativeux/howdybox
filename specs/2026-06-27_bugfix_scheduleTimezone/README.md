@@ -37,6 +37,8 @@
 - `2026-06-27` — **PR #15 review** (code-reviewer): no blockers; one should-fix — wrap rejection was only enforced in `set_schedules`, so `set_after_hours_action`/`sync_config` → `_update_did_routing_for_schedules` could raise mid-write on a (future) wrapping window, leaving partial VoIP.ms state. Can't trigger today (no tz-edit endpoint; backfilled line doesn't wrap) but a trap once the tz UI ships.
 - `2026-06-27` — **Hardened**: `_update_did_routing_for_schedules` now converts all windows up front (rejects wraps before any del/set). Added partial-state regression test. 641 passed, ruff clean. Nits (11-digit-DID name truncation, f-string SQL, auth-test/global-settings coupling, DST auto-reconcile) deferred as follow-ups.
 
+- `2026-12-07` — **Follow-up done: overnight support** (branch `feature/overnight-hours`). VoIP.ms was verified live to accept several ranges in one time condition as semicolon-separated parallel lists and to return them verbatim. `ScheduleWrapsMidnightError` is removed: a window that crosses midnight (as entered, or only once converted to Eastern) is pushed as an evening range on the scheduled days plus a morning range on the day after each (`schedule_timezone.to_reference_ranges`, `services/parental_controls._tc_ranges`). Conversion that moves a whole window to another Eastern day (Hawaii evenings, Halifax small hours) now shifts its days too, where it previously kept the local days. The API refuses only an empty window (start == end).
+
 ## Status: CLOSED (code complete & verified locally)
 
 ### Remaining before/at prod

@@ -46,6 +46,7 @@ See `product-knowledge/philosophies/separation-of-concerns.md` for the guiding p
 Tracked in `product-knowledge/compliance-debt.md` (source of truth); philosophy in `product-knowledge/philosophies/compliance-awareness.md`. Open P1 items: CD-003 (structured audit trail), CD-012 (auth-event audit logging), CD-020 (diagnostic snapshots keep call records indefinitely; P1 for shared deployments), CD-021 (invitation email ownership; P1 where unknown households onboard). See the file for the full P2/P3 list.
 
 ## Recent Changes
+- 2026-12-07: **Overnight ringing hours**: hours may end at or before they start (7 PM to 7 AM the next morning), and hours that cross midnight only on the carrier's US Eastern clock are no longer refused. Pushed as evening + morning ranges in one VoIP.ms time condition; `ScheduleWrapsMidnightError` removed. Branch `feature/overnight-hours`.
 - 2026-11-30: **Invitation onboarding seams** merged (PR #46) and verified PASS by a fresh evaluator (1247 backend / 312 frontend tests). Registration policy, `create_household`, `register_member` + `session_response`, wizard `externalProvisioningStep` slot, `store_external_connection`, shared-tenancy 409. Google sign-in now requires `email_verified`. `specs/2026-11-30_feature_invitationOnboardingSeams/`
 - 2026-11-30: **v1.3.0** released — VoIP.ms call metrics (#45), tolerant response parsing and failing-call logging (#44).
 - 2026-11-30: **Provider intent contracts (WS8b)** specced as its own feature. `specs/2026-11-30_feature_providerIntentContracts/`

@@ -290,3 +290,14 @@ After the persona review and gate pass, and the owner has answered the
 decisions above, run `/glados:implement-feature` starting at **P1**
 (harness and v0 baseline). P1 and P2 are tests only and can start before the
 owner answers.
+
+## Note (2026-12-07): `ScheduleWrapsMidnightError` is gone
+
+Overnight ringing hours shipped on `feature/overnight-hours`: windows that
+cross midnight on the carrier's clock are split into an evening and a
+morning range in one time condition, so `ScheduleWrapsMidnightError` and its
+router handling were removed. R10's `PolicyNotRepresentableError` mapping,
+the 400-everywhere part of D19 and Decision 3 no longer have an error to
+carry; revisit them before implementing. The only schedule refusal left is
+an empty window (start == end), which the request model rejects (422) and
+the service guards with `EmptyWindowError` (a `ValueError`).

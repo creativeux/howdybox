@@ -318,6 +318,8 @@ class TestTcScheduleMismatch:
                 "startminute": "0",
                 "endhour": "20",
                 "endminute": "0",
+                "weekdaystart": "mon",
+                "weekdayend": "fri",
             }
         ]
         assert _check_tc_schedule_mismatch(data, ctx) is None
@@ -341,6 +343,8 @@ class TestTcScheduleMismatch:
                 "startminute": "0",
                 "endhour": "21",
                 "endminute": "0",
+                "weekdaystart": "mon",
+                "weekdayend": "fri",
             }
         ]
         flag = _check_tc_schedule_mismatch(data, ctx)
@@ -391,6 +395,8 @@ class TestTcScheduleMismatch:
                 "startminute": "0",
                 "endhour": "22",
                 "endminute": "30",
+                "weekdaystart": "mon",
+                "weekdayend": "fri",
             }
         ]
         assert _check_tc_schedule_mismatch(data, ctx) is None
@@ -417,6 +423,8 @@ class TestTcScheduleMismatch:
                 "startminute": "0",
                 "endhour": "22",
                 "endminute": "30",
+                "weekdaystart": "mon",
+                "weekdayend": "fri",
             }
         ]
         flag = _check_tc_schedule_mismatch(data, ctx)
@@ -448,6 +456,8 @@ class TestTcScheduleMismatch:
                 "startminute": "30",
                 "endhour": "19",
                 "endminute": "0",
+                "weekdaystart": "mon",
+                "weekdayend": "fri",
             }
         ]
         assert _check_tc_schedule_mismatch(data, ctx) is None
@@ -474,6 +484,136 @@ class TestTcScheduleMismatch:
                 "startminute": "0",
                 "endhour": "20",
                 "endminute": "0",
+                "weekdaystart": "mon",
+                "weekdayend": "fri",
             }
         ]
         assert _check_tc_schedule_mismatch(data, ctx) is None
+
+    def test_overnight_window_pushed_as_two_ranges_no_flag(self):
+        # 19:00-07:00 on weeknights is pushed as an evening range (Mon-Fri)
+        # and a morning range (Tue-Sat) in one condition.
+        ctx = _pc_context(
+            timezone="America/New_York",
+            schedules=[
+                {
+                    "schedule_type": "weekday",
+                    "provider_ref": "10",
+                    "active_start": "19:00",
+                    "active_end": "07:00",
+                }
+            ],
+        )
+        data = _base_data()
+        data["time_conditions"] = [
+            {
+                "timecondition": "10",
+                "starthour": "19;0",
+                "startminute": "0;0",
+                "endhour": "23;7",
+                "endminute": "59;0",
+                "weekdaystart": "mon;tue",
+                "weekdayend": "fri;sat",
+            }
+        ]
+        assert _check_tc_schedule_mismatch(data, ctx) is None
+
+    def test_overnight_window_with_one_range_flags(self):
+        # The same window with only its evening half at the carrier would
+        # leave the phone silent after midnight: flagged, both sides shown.
+        ctx = _pc_context(
+            timezone="America/New_York",
+            schedules=[
+                {
+                    "schedule_type": "weekday",
+                    "provider_ref": "10",
+                    "active_start": "19:00",
+                    "active_end": "07:00",
+                }
+            ],
+        )
+        data = _base_data()
+        data["time_conditions"] = [
+            {
+                "timecondition": "10",
+                "starthour": "19",
+                "startminute": "0",
+                "endhour": "23",
+                "endminute": "59",
+                "weekdaystart": "mon",
+                "weekdayend": "fri",
+            }
+        ]
+        flag = _check_tc_schedule_mismatch(data, ctx)
+        assert flag is not None
+        assert "tue-sat 00:00-07:00" in flag.detail
+        assert "VoIP.ms=mon-fri 19:00-23:59" in flag.detail
+
+    def test_conversion_only_overnight_window_no_flag(self):
+        # Denver 16:00-22:30 is 18:00-00:30 Eastern: split at midnight.
+        ctx = _pc_context(
+            timezone="America/Denver",
+            schedules=[
+                {
+                    "schedule_type": "weekend",
+                    "provider_ref": "11",
+                    "active_start": "16:00",
+                    "active_end": "22:30",
+                }
+            ],
+        )
+        data = _base_data()
+        data["time_conditions"] = [
+            {
+                "timecondition": "11",
+                "starthour": "18;00;00",
+                "startminute": "00;00;00",
+                "endhour": "23;00;00",
+                "endminute": "59;30;30",
+                "weekdaystart": "sat;mon;sun",
+                "weekdayend": "sun;mon;sun",
+            }
+        ]
+        assert _check_tc_schedule_mismatch(data, ctx) is None
+
+    def test_changed_days_flag(self):
+        ctx = _pc_context(
+            schedules=[
+                {
+                    "schedule_type": "weekday",
+                    "provider_ref": "10",
+                    "active_start": "08:00",
+                    "active_end": "20:00",
+                }
+            ]
+        )
+        data = _base_data()
+        data["time_conditions"] = [
+            {
+                "timecondition": "10",
+                "starthour": "8",
+                "startminute": "0",
+                "endhour": "20",
+                "endminute": "0",
+                "weekdaystart": "mon",
+                "weekdayend": "sat",
+            }
+        ]
+        assert _check_tc_schedule_mismatch(data, ctx) is not None
+
+    def test_unreadable_db_row_flags_without_raising(self):
+        ctx = _pc_context(
+            schedules=[
+                {
+                    "schedule_type": "weekday",
+                    "provider_ref": "10",
+                    "active_start": "bad",
+                    "active_end": "20:00",
+                }
+            ]
+        )
+        data = _base_data()
+        data["time_conditions"] = [{"timecondition": "10", "starthour": "8"}]
+        flag = _check_tc_schedule_mismatch(data, ctx)
+        assert flag is not None
+        assert "bad-20:00" in flag.detail
