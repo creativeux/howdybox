@@ -95,7 +95,7 @@ people touch:
 |---------|---------|--------------|
 | `PASSWORD_AUTH_ENABLED` | `true` | Email/password sign-in. Google and Facebook sign-in turn on when their OAuth keys are set. Google sign-in requires an email address Google has verified. |
 | `REGISTRATION_POLICY` | `open` | `invitation_only` lets only invited email addresses sign up. The first account can always be created, so create yours right after deploying. Invitations are not emailed. |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_TLS` | *(empty)*, `587`, *(empty)*, *(empty)*, *(empty)*, `starttls` | Outgoing email, off until `SMTP_HOST` and `SMTP_FROM` are set. Used only for "Forgot password?" reset links. Without it, anyone in the family can make a reset link for another member in Settings > Family. `SMTP_TLS` is `starttls`, `ssl` or `none`. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_TLS` | *(empty)*, `587`, *(empty)*, *(empty)*, *(empty)*, `starttls` | Outgoing email, off until `SMTP_HOST` and `SMTP_FROM` are set. Used for confirming email addresses and for "Forgot password?" reset links (sent only to confirmed addresses). Without it, anyone in the family can make a reset link for another member in Settings > Family. `SMTP_TLS` is `starttls`, `ssl` or `none` (`none` refuses credentials). |
 | `ENABLED_EXTENSIONS` | *(empty)* | Extensions to load from the `howdybox.extensions` entry-point group. Leave empty for a normal self-host. |
 
 ## Local development (manual)

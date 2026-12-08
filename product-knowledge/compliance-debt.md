@@ -177,7 +177,7 @@ Tracks architectural decisions that defer compliance requirements. Each entry mu
 - **Status**: Open
 - **Phase**: Invitation onboarding seams (`specs/2026-11-30_feature_invitationOnboardingSeams/`, S1); logged 2026-11-30
 - **What**: Whoever registers or signs in with an address that has a pending invitation joins that household, under either registration policy; under `invitation_only` the invitation is also the only way in. Core never proves the person controls the address itself. Google sign-in is refused unless Google reports the address as verified (`email_verified`), so it proves control for Google; Facebook's login reports no equivalent flag, and the password path proves nothing. The household holds call metadata and contacts about minors.
-- **Why**: Core sends no email; email verification is a separate, deferred spec.
+- **Why**: Core sends no email by default; email verification is a separate, deferred spec. (Since the password-reset work, core can confirm an address when SMTP is set up, `user.email_verified_at`, but invitations don't require it yet.)
 - **Affects**: COPPA (verifiable parental consent, access to children's data), SOC 2 (access control), NIST (IA family)
 - **Remediation**: The email-verification spec (deferred by the invitation onboarding seams spec): a single-use, time-limited token sent to the invited address and required before the membership is created.
 - **Priority**: P1 before any `invitation_only` deployment that onboards households the operator does not know; P2 for a single-family self-host
@@ -206,5 +206,15 @@ Tracks architectural decisions that defer compliance requirements. Each entry mu
 - **What**: The per-IP (slowapi) and per-address (`password_reset_email_limit`) limits on "Forgot password?" live in process memory: they reset on restart and are not shared across workers or replicas, so the real ceiling is limit × processes. Same store as CD-010. Also, uvicorn runs without `--proxy-headers`, so behind the frontend's nginx proxy every request may share the proxy's address and the per-IP limits act as one shared limit (true of `/auth/login` too).
 - **Why**: Consistent with the existing auth rate limits; no shared store (Redis) yet.
 - **Affects**: SOC 2 (abuse prevention); email-sending reputation for the deployment
-- **Remediation**: Move both limiters to a shared store when CD-010 does. Run uvicorn with `--proxy-headers --forwarded-allow-ips=<proxy>` so per-IP limits see the client address.
+- **Remediation**: Move both limiters to a shared store when CD-010 does. The proxy-address part (uvicorn `--proxy-headers --forwarded-allow-ips=<proxy>`) is being fixed in a separate PR; update this entry when it lands.
 - **Priority**: P3
+
+## CD-025: Member-made reset links rely on trust between household members
+- **Status**: Open
+- **Phase**: Password reset security review (`feature/password-reset`)
+- **What**: Any member with a password can make a reset link for any other password member of the same household, after re-entering their own password. There are no roles (every member has the same rights; see CD-001's single role), so one adult can take over another adult's account. The target is told by email only when email is set up **and** their address is confirmed; otherwise the link is made silently. Members who sign in only with Google/Facebook cannot make links, because core has no recent-sign-in signal to re-authenticate them (refreshing renews the access token's `iat`). Existing users start with unconfirmed addresses, so until they confirm, "Forgot password?" sends them nothing and notices don't reach them.
+- **Why**: A household is a small, trusted group, and a member-made link is the only recovery path when email isn't configured. Roles and a sign-in-time claim are larger changes.
+- **Affects**: SOC 2 (access control, change notification), NIST (IA-5, AC-2)
+- **Remediation**: Add roles (an owner/guardian role allowed to issue links, or a per-household setting); add an `auth_time` claim set at sign-in (kept across refresh) so provider-only members can re-authenticate by signing in again; record link issuance in the audit log once CD-012 lands; prompt existing users to confirm their address.
+- **Priority**: P2 — before a managed service onboards households it doesn't know
+
