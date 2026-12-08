@@ -89,6 +89,21 @@ class Settings(BaseSettings):
         return [part.strip() for part in text.split(",") if part.strip()]
 
     @model_validator(mode="after")
+    def _no_plaintext_smtp_credentials(self) -> "Settings":
+        """Refuse to send an SMTP login over an unencrypted connection.
+        Checked in tests too: it is about configuration, not secrets."""
+        has_credentials = bool(
+            self.smtp_username or self.smtp_password.get_secret_value()
+        )
+        if self.smtp_tls is SmtpTls.NONE and has_credentials:
+            msg = (
+                "SMTP_TLS=none would send SMTP_USERNAME/SMTP_PASSWORD in plain "
+                "text. Use SMTP_TLS=starttls or ssl, or remove the credentials."
+            )
+            raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
     def _validate_secrets(self) -> "Settings":
         if self.testing:
             return self

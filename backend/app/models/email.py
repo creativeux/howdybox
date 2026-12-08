@@ -1,5 +1,6 @@
 """Outgoing email: settings vocabulary and the message a sender delivers."""
 
+import uuid
 from enum import StrEnum
 
 from pydantic import BaseModel
@@ -19,6 +20,16 @@ class OutgoingEmail(BaseModel):
     to: str
     subject: str
     body: str
+
+
+class Notice(BaseModel):
+    """An email about one person's account, queued by a service and sent
+    after its transaction commits. ``kind`` and ``user_id`` are what may be
+    logged about it; the address and content never are."""
+
+    email: OutgoingEmail
+    user_id: uuid.UUID
+    kind: str
 
 
 class EmailDeliveryError(Exception):

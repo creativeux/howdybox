@@ -12,7 +12,7 @@ from app.main import app
 from app.models.provisioning import ProviderTenancy
 from app.providers.credentials import reset_credential_resolvers
 from app.providers.registry import reset_registry
-from app.rate_limit import limiter, password_reset_email_limit
+from app.rate_limit import limiter, reset_keyed_limits
 from app.services.provisioning import reset_strategies
 
 TEST_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
@@ -37,10 +37,10 @@ def _reset_rate_limiter():
     pytest-randomly).
     """
     limiter.reset()
-    password_reset_email_limit.reset()
+    reset_keyed_limits()
     yield
     limiter.reset()
-    password_reset_email_limit.reset()
+    reset_keyed_limits()
 
 
 @pytest.fixture(autouse=True)

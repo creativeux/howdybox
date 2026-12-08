@@ -50,6 +50,10 @@ class User(SQLModel, table=True):
     name: str = Field(default="")
     avatar_url: str = Field(default="")
     password_hash: str | None = Field(default=None)
+    # When the person proved they receive mail at ``email`` (a confirmation
+    # link, or Google asserting the address is verified). Null: unconfirmed.
+    # Only a confirmed address is ever emailed a password-reset link.
+    email_verified_at: datetime | None = Field(default=None)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = Field(
         default_factory=lambda: datetime.now(UTC),
@@ -142,6 +146,8 @@ class UserResponse(BaseModel):
     created_at: str
     # How this person can sign in: "password" and/or a sign-in provider.
     sign_in_methods: list[SignInMethod] = PydanticField(default_factory=list)
+    # The person confirmed they receive mail at ``email``.
+    email_verified: bool = False
     # The household has at least one phone in service: one whose setup
     # finished, or a line that was already in service when it was found.
     setup_complete: bool = False

@@ -1,6 +1,8 @@
-"""add password_reset_token table
+"""add account_token table
 
-One-time password-reset links. Only the SHA-256 hash of each token is stored.
+One-time account tokens (password-reset and email-confirmation links). Only
+the SHA-256 hash of each token is stored; ``purpose`` keeps the two kinds
+apart.
 
 Additive and safe while the previous release still serves (it never reads or
 writes the table). Reversible: downgrade drops the table.
@@ -25,10 +27,11 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     op.create_table(
-        "password_reset_token",
+        "account_token",
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("user_id", sa.Uuid(), nullable=False),
         sa.Column("token_hash", sa.String(), nullable=False),
+        sa.Column("purpose", sa.String(), nullable=False),
         sa.Column("source", sa.String(), nullable=False),
         sa.Column("issued_by_user_id", sa.Uuid(), nullable=True),
         sa.Column("expires_at", sa.DateTime(), nullable=False),
@@ -39,23 +42,19 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(
-        op.f("ix_password_reset_token_token_hash"),
-        "password_reset_token",
+        op.f("ix_account_token_token_hash"),
+        "account_token",
         ["token_hash"],
         unique=True,
     )
     op.create_index(
-        op.f("ix_password_reset_token_user_id"),
-        "password_reset_token",
+        op.f("ix_account_token_user_id"),
+        "account_token",
         ["user_id"],
     )
 
 
 def downgrade() -> None:
-    op.drop_index(
-        op.f("ix_password_reset_token_user_id"), table_name="password_reset_token"
-    )
-    op.drop_index(
-        op.f("ix_password_reset_token_token_hash"), table_name="password_reset_token"
-    )
-    op.drop_table("password_reset_token")
+    op.drop_index(op.f("ix_account_token_user_id"), table_name="account_token")
+    op.drop_index(op.f("ix_account_token_token_hash"), table_name="account_token")
+    op.drop_table("account_token")

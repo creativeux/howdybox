@@ -310,11 +310,24 @@ class AuthService:
         email: str,
         name: str,
         avatar_url: str,
+        *,
+        email_verified: bool = False,
     ) -> tuple[User, str]:
-        """OAuth authenticate + create auth code. Returns (user, auth_code)."""
+        """OAuth authenticate + create auth code. Returns (user, auth_code).
+
+        ``email_verified``: the provider asserted the person controls
+        ``email`` (Google's ``email_verified``). When it matches the user's
+        own address, that address counts as confirmed from now on.
+        """
         user = self._authenticate(
             provider, provider_account_id, email, name, avatar_url
         )
+        if (
+            email_verified
+            and user.email_verified_at is None
+            and user.email == normalize_email(email)
+        ):
+            self.repo.mark_email_verified(user, datetime.now(UTC))
         code = self._create_auth_code(user.id)
         self._session.commit()
         return user, code
@@ -386,6 +399,7 @@ class AuthService:
             account_id=account_id,
             account_name=account_name,
             created_at=user.created_at.isoformat(),
+            email_verified=user.email_verified_at is not None,
             sign_in_methods=sign_in_methods,
             setup_complete=setup_complete,
         )

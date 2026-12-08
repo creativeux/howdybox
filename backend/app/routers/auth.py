@@ -19,7 +19,15 @@ from app.cookie import (
 )
 from app.db import get_session
 from app.dependencies import get_current_user_id
+from app.email import send_notice
 from app.jwt import decode_access_token
+from app.models.email_confirmation import (
+    ConfirmationRateLimitedError,
+    ConfirmEmailRequest,
+    EmailAlreadyConfirmedError,
+    EmailConfirmationUnavailableError,
+    InvalidConfirmationTokenError,
+)
 from app.models.password_reset import (
     CompletePasswordResetRequest,
     EmailResetUnavailableError,
@@ -48,6 +56,10 @@ from app.models.user import (
 from app.oauth import oauth
 from app.rate_limit import limiter
 from app.services.auth import AuthService
+from app.services.email_confirmation import (
+    EmailConfirmationService,
+    send_confirmation_detached,
+)
 from app.services.password_reset import (
     PasswordResetService,
     email_reset_available,
@@ -136,6 +148,9 @@ async def callback(
             email=email,
             name=name,
             avatar_url=avatar_url,
+            # Only Google asserts it; an unverified Google address never
+            # gets this far (refused above). Facebook asserts nothing.
+            email_verified=oauth_provider == OAuthProvider.GOOGLE,
         )
     except EmailAlreadyRegisteredError:
         return RedirectResponse(f"{settings.frontend_url}/login?error=email_taken")
@@ -175,6 +190,7 @@ router.add_api_route(
 def register(
     request: Request,
     body: RegisterRequest,
+    background_tasks: BackgroundTasks,
     session: Session = Depends(get_session),
 ) -> JSONResponse:
     if not settings.password_auth_enabled:
@@ -195,6 +211,8 @@ def register(
     except EmailAlreadyRegisteredError as exc:
         raise HTTPException(409, detail="Email already registered") from exc
 
+    if email_reset_available():
+        background_tasks.add_task(send_confirmation_detached, user.id)
     return session_response(user.id, refresh_raw)
 
 
@@ -267,6 +285,8 @@ def check_password_reset(
     the path, so it stays out of access logs."""
     try:
         email = PasswordResetService(session).check_token(body.token)
+    except PasswordAuthDisabledError as exc:
+        raise HTTPException(403, detail="Password authentication is disabled") from exc
     except InvalidResetTokenError as exc:
         raise HTTPException(400, detail=_INVALID_RESET_LINK) from exc
     return ResetTokenResponse(email=email)
@@ -277,18 +297,69 @@ def check_password_reset(
 def complete_password_reset(
     request: Request,
     body: CompletePasswordResetRequest,
+    background_tasks: BackgroundTasks,
     session: Session = Depends(get_session),
 ) -> JSONResponse:
     """Set the new password and sign the person in."""
+    svc = PasswordResetService(session)
     try:
-        user, refresh_raw = PasswordResetService(session).complete_reset(
-            body.token, body.password
-        )
+        user, refresh_raw = svc.complete_reset(body.token, body.password)
     except PasswordAuthDisabledError as exc:
         raise HTTPException(403, detail="Password authentication is disabled") from exc
     except InvalidResetTokenError as exc:
         raise HTTPException(400, detail=_INVALID_RESET_LINK) from exc
+    for notice in svc.notices:
+        background_tasks.add_task(send_notice, notice)
     return session_response(user.id, refresh_raw)
+
+
+# --- Email confirmation ---
+
+_INVALID_CONFIRM_LINK = (
+    "This confirmation link doesn't work. It may have expired or been used."
+)
+
+
+@router.post("/email/confirmation", status_code=202)
+@limiter.limit("5/minute")
+def send_email_confirmation(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    session: Session = Depends(get_session),
+    user_id: uuid.UUID = Depends(get_current_user_id),
+) -> Response:
+    """Email the signed-in person a link to confirm their address."""
+    if not email_reset_available():
+        raise HTTPException(404, detail=str(EmailConfirmationUnavailableError()))
+    try:
+        notice = EmailConfirmationService(session).prepare_confirmation(user_id)
+    except UserNotFoundError as exc:
+        raise HTTPException(401, detail="User account no longer exists") from exc
+    except EmailAlreadyConfirmedError as exc:
+        raise HTTPException(
+            409, detail="Your email address is already confirmed"
+        ) from exc
+    except ConfirmationRateLimitedError as exc:
+        raise HTTPException(
+            429, detail="We've sent a few links already. Try again later."
+        ) from exc
+    background_tasks.add_task(send_notice, notice)
+    return Response(status_code=202)
+
+
+@router.post("/email/confirm", status_code=204)
+@limiter.limit("10/minute")
+def confirm_email(
+    request: Request,
+    body: ConfirmEmailRequest,
+    session: Session = Depends(get_session),
+) -> Response:
+    """Use a confirmation link. Public: the link may be opened anywhere."""
+    try:
+        EmailConfirmationService(session).confirm(body.token)
+    except InvalidConfirmationTokenError as exc:
+        raise HTTPException(400, detail=_INVALID_CONFIRM_LINK) from exc
+    return Response(status_code=204)
 
 
 @router.post("/refresh", response_model=TokenResponse)

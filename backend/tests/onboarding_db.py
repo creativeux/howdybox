@@ -19,8 +19,8 @@ from sqlmodel import SQLModel, create_engine
 # Imported for their side effect: they register every core table.
 from app.models import (  # noqa: F401
     account,
+    account_token,
     parental_controls,
-    password_reset,
     provider,
     snapshot,
     user,

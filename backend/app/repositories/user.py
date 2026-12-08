@@ -34,6 +34,13 @@ class UserRepository:
         self._session.flush()
         return user
 
+    def mark_email_verified(self, user: User, when: datetime) -> User:
+        # Stored naive UTC, like every other timestamp column.
+        user.email_verified_at = when.astimezone(UTC).replace(tzinfo=None)
+        self._session.add(user)
+        self._session.flush()
+        return user
+
     def set_password_hash(self, user: User, password_hash: str) -> User:
         user.password_hash = password_hash
         self._session.add(user)

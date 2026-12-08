@@ -17,11 +17,14 @@ A sender must never log the recipient, the content or its credentials, and
 raises ``app.models.email.EmailDeliveryError`` when it cannot deliver.
 """
 
+import logging
 from typing import Protocol, runtime_checkable
 
 from app import config
 from app.clients.smtp import SmtpEmailSender
-from app.models.email import OutgoingEmail
+from app.models.email import EmailDeliveryError, Notice, OutgoingEmail
+
+logger = logging.getLogger(__name__)
 
 
 @runtime_checkable
@@ -66,3 +69,34 @@ def active_email_sender() -> EmailSender | None:
 def email_available() -> bool:
     """Whether this deployment can send email."""
     return active_email_sender() is not None
+
+
+def send_notice(notice: Notice) -> None:
+    """Send one queued notice with the active sender, if there is one.
+
+    Never raises: built to run as a background task after a response. Logs
+    the notice kind, the user id and an exception type only.
+    """
+    sender = active_email_sender()
+    if sender is None:
+        return
+    try:
+        sender.send(notice.email)
+    except EmailDeliveryError as exc:
+        cause = type(exc.__cause__).__name__ if exc.__cause__ else "unknown"
+        logger.warning(
+            "Email not delivered (kind=%s, user id=%s, cause=%s)",
+            notice.kind,
+            notice.user_id,
+            cause,
+        )
+        return
+    except Exception as exc:  # a background task has no caller to raise to
+        logger.error(
+            "Email failed (kind=%s, user id=%s, %s)",
+            notice.kind,
+            notice.user_id,
+            type(exc).__name__,
+        )
+        return
+    logger.info("Email sent (kind=%s, user id=%s)", notice.kind, notice.user_id)

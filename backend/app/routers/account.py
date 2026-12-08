@@ -1,11 +1,12 @@
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlmodel import Session
 from starlette.requests import Request
 
 from app.db import get_session
 from app.dependencies import get_current_account_id, get_current_user_id
+from app.email import send_notice
 from app.models.account import (
     AlreadyMemberError,
     HouseholdTransferNotSupportedError,
@@ -24,6 +25,8 @@ from app.models.account import (
     TooManyInvitationsError,
 )
 from app.models.password_reset import (
+    CreateResetLinkRequest,
+    IssuerPasswordError,
     NoPasswordToResetError,
     ResetLinkResponse,
     SelfResetLinkError,
@@ -31,7 +34,10 @@ from app.models.password_reset import (
 from app.models.user import PasswordAuthDisabledError
 from app.rate_limit import limiter
 from app.services.account_service import AccountService
-from app.services.password_reset import PasswordResetService
+from app.services.password_reset import (
+    PasswordResetService,
+    TooManyPasswordAttemptsError,
+)
 
 router = APIRouter(prefix="/api/account", tags=["account"])
 
@@ -223,25 +229,44 @@ def list_members(
     response_model=ResetLinkResponse,
     status_code=status.HTTP_201_CREATED,
 )
-@limiter.limit("10/minute")
+@limiter.limit("5/minute")
 def create_password_reset_link(
     request: Request,
     target_user_id: uuid.UUID,
+    body: CreateResetLinkRequest,
+    background_tasks: BackgroundTasks,
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),  # noqa: B008
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> ResetLinkResponse:
     """A one-time link that lets another member of this household choose a
-    new password. Shown once; HowdyBox doesn't send it."""
+    new password. The issuer confirms their own password first. Shown once;
+    HowdyBox doesn't send it (it may tell the member a link was made)."""
+    svc = PasswordResetService(session)
     try:
-        link = PasswordResetService(session).create_member_link(
-            account_id, user_id, target_user_id
+        link = svc.create_member_link(
+            account_id, user_id, target_user_id, body.password
         )
     except SelfResetLinkError as exc:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
             detail="You can't make a reset link for yourself",
         ) from exc
+    except TooManyPasswordAttemptsError as exc:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many tries. Wait a few minutes, then try again.",
+        ) from exc
+    except IssuerPasswordError as exc:
+        detail = (
+            "We couldn't confirm your password."
+            if exc.has_password
+            else (
+                "Only members who sign in with a password can make reset "
+                "links. Ask a member who does."
+            )
+        )
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail=detail) from exc
     except MemberNotFoundError as exc:
         raise HTTPException(
             status.HTTP_404_NOT_FOUND,
@@ -257,6 +282,8 @@ def create_password_reset_link(
             status.HTTP_403_FORBIDDEN,
             detail="Password authentication is disabled",
         ) from exc
+    for notice in svc.notices:
+        background_tasks.add_task(send_notice, notice)
     return ResetLinkResponse(url=link.url, expires_at=link.expires_at.isoformat())
 
 

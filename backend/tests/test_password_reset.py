@@ -12,15 +12,17 @@ from sqlmodel import Session, SQLModel, create_engine, select
 
 from app.config import settings
 from app.db import get_session
+from app.email import register_email_sender
 from app.main import app
 from app.models.account import MemberNotFoundError
+from app.models.account_token import AccountToken, TokenPurpose
 from app.models.email import EmailDeliveryError, OutgoingEmail
 from app.models.password_reset import (
     EmailResetUnavailableError,
     InvalidResetTokenError,
+    IssuerPasswordError,
     NoPasswordToResetError,
     PasswordResetSource,
-    PasswordResetToken,
     SelfResetLinkError,
 )
 from app.models.user import (
@@ -36,6 +38,7 @@ from app.repositories.user import UserRepository
 from app.services.account_service import AccountService
 from app.services.password_reset import (
     PasswordResetService,
+    TooManyPasswordAttemptsError,
     send_email_reset_detached,
 )
 from tests.conftest import CSRF_HEADERS, TEST_ACCOUNT_ID, TEST_USER_ID
@@ -54,6 +57,11 @@ class FakeSender:
         if self.fail:
             raise EmailDeliveryError() from ConnectionRefusedError("boom")
         self.sent.append(email)
+
+
+def _register(sender: FakeSender) -> FakeSender:
+    register_email_sender(sender)
+    return sender
 
 
 @pytest.fixture(autouse=True)
@@ -90,12 +98,14 @@ def _user(
     *,
     password: str | None = OLD_PASSWORD,
     user_id: uuid.UUID | None = None,
+    verified: bool = True,
 ) -> User:
     user = User(
         id=user_id or uuid.uuid4(),
         email=email,
         name=email.split("@")[0].title(),
         password_hash=hash_password(password) if password else None,
+        email_verified_at=datetime.now(UTC).replace(tzinfo=None) if verified else None,
     )
     session.add(user)
     session.flush()
@@ -127,11 +137,9 @@ class TestEmailReset:
     def test_sends_a_one_hour_link_and_stores_only_its_hash(self, session):
         user = _user(session, "alice@example.com")
         session.commit()
-        sender = FakeSender()
+        sender = _register(FakeSender())
 
-        PasswordResetService(session, sender=sender).send_email_reset(
-            " Alice@Example.com "
-        )
+        PasswordResetService(session).send_email_reset(" Alice@Example.com ")
 
         assert len(sender.sent) == 1
         message = sender.sent[0]
@@ -139,7 +147,7 @@ class TestEmailReset:
         assert "https://app.example.com/reset-password#token=" in message.body
         assert "1 hour" in message.body
         raw = message.body.split("#token=", 1)[1].split()[0]
-        row = session.exec(select(PasswordResetToken)).one()
+        row = session.exec(select(AccountToken)).one()
         assert row.user_id == user.id
         assert row.source == PasswordResetSource.EMAIL
         assert row.token_hash == hashlib.sha256(raw.encode()).hexdigest()
@@ -149,12 +157,10 @@ class TestEmailReset:
         assert timedelta(minutes=59) < lifetime <= timedelta(hours=1)
 
     def test_unknown_address_sends_nothing_and_stores_nothing(self, session):
-        sender = FakeSender()
-        PasswordResetService(session, sender=sender).send_email_reset(
-            "nobody@example.com"
-        )
+        sender = _register(FakeSender())
+        PasswordResetService(session).send_email_reset("nobody@example.com")
         assert sender.sent == []
-        assert session.exec(select(PasswordResetToken)).all() == []
+        assert session.exec(select(AccountToken)).all() == []
 
     def test_provider_only_user_is_told_how_they_sign_in(self, session):
         user = _user(session, "gina@example.com", password=None)
@@ -162,20 +168,20 @@ class TestEmailReset:
             user.id, OAuthProvider.GOOGLE, "g-1", user.email
         )
         session.commit()
-        sender = FakeSender()
+        sender = _register(FakeSender())
 
-        PasswordResetService(session, sender=sender).send_email_reset(user.email)
+        PasswordResetService(session).send_email_reset(user.email)
 
         assert len(sender.sent) == 1
         assert "sign in with Google" in sender.sent[0].body
         assert "#token=" not in sender.sent[0].body
-        assert session.exec(select(PasswordResetToken)).all() == []
+        assert session.exec(select(AccountToken)).all() == []
 
     def test_address_is_rate_limited_silently(self, session):
         _user(session, "alice@example.com")
         session.commit()
-        sender = FakeSender()
-        svc = PasswordResetService(session, sender=sender)
+        sender = _register(FakeSender())
+        svc = PasswordResetService(session)
         for _ in range(5):
             svc.send_email_reset("alice@example.com")
         assert len(sender.sent) == 3
@@ -188,9 +194,8 @@ class TestEmailReset:
         _user(session, "alice@example.com")
         session.commit()
         caplog.set_level(logging.DEBUG)
-        PasswordResetService(session, sender=FakeSender(fail=True)).send_email_reset(
-            "alice@example.com"
-        )
+        _register(FakeSender(fail=True))
+        PasswordResetService(session).send_email_reset("alice@example.com")
         assert "not delivered" in caplog.text
         assert "ConnectionRefusedError" in caplog.text
         assert "alice" not in caplog.text
@@ -215,11 +220,11 @@ class TestMemberLink:
         account_id = _household(session, alice, bob)
 
         link = PasswordResetService(session).create_member_link(
-            account_id, alice.id, bob.id
+            account_id, alice.id, bob.id, OLD_PASSWORD
         )
 
         assert link.url.startswith("https://app.example.com/reset-password#token=")
-        row = session.exec(select(PasswordResetToken)).one()
+        row = session.exec(select(AccountToken)).one()
         assert row.user_id == bob.id
         assert row.issued_by_user_id == alice.id
         assert row.source == PasswordResetSource.MEMBER
@@ -231,7 +236,7 @@ class TestMemberLink:
         account_id = _household(session, alice)
         with pytest.raises(SelfResetLinkError):
             PasswordResetService(session).create_member_link(
-                account_id, alice.id, alice.id
+                account_id, alice.id, alice.id, OLD_PASSWORD
             )
 
     def test_never_for_someone_outside_the_household(self, session):
@@ -241,11 +246,11 @@ class TestMemberLink:
         _household(session, mallory)
         with pytest.raises(MemberNotFoundError):
             PasswordResetService(session).create_member_link(
-                account_id, alice.id, mallory.id
+                account_id, alice.id, mallory.id, OLD_PASSWORD
             )
         with pytest.raises(MemberNotFoundError):
             PasswordResetService(session).create_member_link(
-                account_id, alice.id, uuid.uuid4()
+                account_id, alice.id, uuid.uuid4(), OLD_PASSWORD
             )
 
     def test_provider_only_member_has_no_password_to_reset(self, session):
@@ -257,7 +262,7 @@ class TestMemberLink:
         account_id = _household(session, alice, fred)
         with pytest.raises(NoPasswordToResetError) as exc:
             PasswordResetService(session).create_member_link(
-                account_id, alice.id, fred.id
+                account_id, alice.id, fred.id, OLD_PASSWORD
             )
         assert exc.value.sign_in_methods == [SignInMethod.FACEBOOK]
 
@@ -268,7 +273,7 @@ class TestMemberLink:
         monkeypatch.setattr(settings, "password_auth_enabled", False)
         with pytest.raises(PasswordAuthDisabledError):
             PasswordResetService(session).create_member_link(
-                account_id, alice.id, bob.id
+                account_id, alice.id, bob.id, OLD_PASSWORD
             )
 
     def test_extension_seam_flushes_without_committing(self, session):
@@ -278,11 +283,11 @@ class TestMemberLink:
         link = PasswordResetService(session).issue_link(account_id, alice.id)
 
         assert _token_from(link.url)
-        row = session.exec(select(PasswordResetToken)).one()
+        row = session.exec(select(AccountToken)).one()
         assert row.source == PasswordResetSource.EXTENSION
         assert row.issued_by_user_id is None
         session.rollback()
-        assert session.exec(select(PasswordResetToken)).all() == []
+        assert session.exec(select(AccountToken)).all() == []
 
     def test_removing_a_member_ends_links_by_and_for_them(self, session):
         alice = _user(session, "alice@example.com")
@@ -290,10 +295,14 @@ class TestMemberLink:
         carol = _user(session, "carol@example.com")
         account_id = _household(session, alice, bob, carol)
         svc = PasswordResetService(session)
-        for_bob = _token_from(svc.create_member_link(account_id, alice.id, bob.id).url)
-        by_bob = _token_from(svc.create_member_link(account_id, bob.id, carol.id).url)
+        for_bob = _token_from(
+            svc.create_member_link(account_id, alice.id, bob.id, OLD_PASSWORD).url
+        )
+        by_bob = _token_from(
+            svc.create_member_link(account_id, bob.id, carol.id, OLD_PASSWORD).url
+        )
         by_alice = _token_from(
-            svc.create_member_link(account_id, alice.id, carol.id).url
+            svc.create_member_link(account_id, alice.id, carol.id, OLD_PASSWORD).url
         )
 
         AccountService(session).remove_member(account_id, bob.id, alice.id)
@@ -313,7 +322,7 @@ class TestUseLink:
         bob = _user(session, "bob@example.com")
         account_id = _household(session, alice, bob)
         link = PasswordResetService(session).create_member_link(
-            account_id, alice.id, bob.id
+            account_id, alice.id, bob.id, OLD_PASSWORD
         )
         return bob, _token_from(link.url)
 
@@ -327,7 +336,7 @@ class TestUseLink:
 
     def test_expired_token_is_invalid(self, session):
         bob, token = self._link(session)
-        row = session.exec(select(PasswordResetToken)).one()
+        row = session.exec(select(AccountToken)).one()
         row.expires_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(minutes=1)
         session.add(row)
         session.commit()
@@ -342,13 +351,14 @@ class TestUseLink:
         users = UserRepository(session)
         users.create_refresh_token(bob.id)
         session.commit()
-        svc = PasswordResetService(session, sender=FakeSender())
+        _register(FakeSender())
+        svc = PasswordResetService(session)
         svc.send_email_reset("bob@example.com")
         account_id = AccountRepository(session).get_membership_by_user(bob.id)
         assert account_id is not None
         svc.issue_link(account_id.account_id, bob.id)
         session.commit()
-        assert len(session.exec(select(PasswordResetToken)).all()) == 3
+        assert len(session.exec(select(AccountToken)).all()) == 3
 
         user, refresh = svc.complete_reset(token, NEW_PASSWORD)
 
@@ -361,9 +371,9 @@ class TestUseLink:
             svc.complete_reset(token, "another-pass-3")
         # Every other outstanding link for the person is over.
         outstanding = session.exec(
-            select(PasswordResetToken).where(
-                PasswordResetToken.user_id == bob.id,
-                PasswordResetToken.used_at.is_(None),  # type: ignore[union-attr]
+            select(AccountToken).where(
+                AccountToken.user_id == bob.id,
+                AccountToken.used_at.is_(None),  # type: ignore[union-attr]
             )
         ).all()
         assert outstanding == []
@@ -443,10 +453,7 @@ class TestForgotPasswordEndpoint:
     def test_same_answer_for_known_and_unknown_addresses(
         self, client, engine, session, monkeypatch
     ):
-        from app.email import register_email_sender
-
-        sender = FakeSender()
-        register_email_sender(sender)
+        sender = _register(FakeSender())
         monkeypatch.setattr("app.services.password_reset.get_engine", lambda: engine)
         _user(session, "alice@example.com")
         session.commit()
@@ -481,7 +488,7 @@ class TestResetEndpoints:
     def _token(self, session, family) -> str:
         me, bob = family
         link = PasswordResetService(session).create_member_link(
-            TEST_ACCOUNT_ID, me.id, bob.id
+            TEST_ACCOUNT_ID, me.id, bob.id, OLD_PASSWORD
         )
         return _token_from(link.url)
 
@@ -548,27 +555,39 @@ class TestMemberEndpoints:
 
     def test_201_link_for_another_member(self, client, family):
         _, bob = family
-        resp = client.post(self._url(bob.id), headers=CSRF_HEADERS)
+        resp = client.post(
+            self._url(bob.id), json={"password": OLD_PASSWORD}, headers=CSRF_HEADERS
+        )
         assert resp.status_code == 201
         body = resp.json()
         assert body["url"].startswith("https://app.example.com/reset-password#token=")
         assert datetime.fromisoformat(body["expires_at"]) > datetime.now(UTC)
 
     def test_400_for_yourself(self, client, family):
-        resp = client.post(self._url(TEST_USER_ID), headers=CSRF_HEADERS)
+        resp = client.post(
+            self._url(TEST_USER_ID),
+            json={"password": OLD_PASSWORD},
+            headers=CSRF_HEADERS,
+        )
         assert resp.status_code == 400
 
     def test_404_outside_the_household(self, client, session, family):
         stranger = _user(session, "stranger@example.com")
         _household(session, stranger)
-        resp = client.post(self._url(stranger.id), headers=CSRF_HEADERS)
+        resp = client.post(
+            self._url(stranger.id),
+            json={"password": OLD_PASSWORD},
+            headers=CSRF_HEADERS,
+        )
         assert resp.status_code == 404
 
     def test_409_for_provider_only_member(self, client, session, family):
         fred = _user(session, "fred@example.com", password=None)
         AccountRepository(session).create_membership(TEST_ACCOUNT_ID, fred.id)
         session.commit()
-        resp = client.post(self._url(fred.id), headers=CSRF_HEADERS)
+        resp = client.post(
+            self._url(fred.id), json={"password": OLD_PASSWORD}, headers=CSRF_HEADERS
+        )
         assert resp.status_code == 409
 
 
@@ -587,3 +606,194 @@ def test_other_validation_errors_are_unchanged(client):
     resp = client.post("/api/account/invitations", json={}, headers=CSRF_HEADERS)
     assert resp.status_code == 422
     assert "input" in resp.json()["detail"][0]
+
+
+# --- Review follow-ups: confirmed addresses, re-authentication, notices ---
+
+
+class TestOnlyConfirmedAddresses:
+    def test_unconfirmed_address_gets_nothing(self, session):
+        _user(session, "alice@example.com", verified=False)
+        session.commit()
+        sender = _register(FakeSender())
+        PasswordResetService(session).send_email_reset("alice@example.com")
+        assert sender.sent == []
+        assert session.exec(select(AccountToken)).all() == []
+
+    def test_unconfirmed_provider_user_gets_nothing(self, session):
+        user = _user(session, "fred@example.com", password=None, verified=False)
+        UserRepository(session).create_oauth_account(
+            user.id, OAuthProvider.FACEBOOK, "f-1", user.email
+        )
+        session.commit()
+        sender = _register(FakeSender())
+        PasswordResetService(session).send_email_reset(user.email)
+        assert sender.sent == []
+
+    def test_forgot_endpoint_answers_the_same_for_unconfirmed(
+        self, client, engine, session, monkeypatch
+    ):
+        sender = _register(FakeSender())
+        monkeypatch.setattr("app.services.password_reset.get_engine", lambda: engine)
+        _user(session, "conf@example.com")
+        _user(session, "unconf@example.com", verified=False)
+        session.commit()
+        answers = [
+            client.post(
+                "/auth/password-reset/request",
+                json={"email": address},
+                headers=CSRF_HEADERS,
+            )
+            for address in ("conf@example.com", "unconf@example.com")
+        ]
+        assert [a.status_code for a in answers] == [202, 202]
+        assert answers[0].content == answers[1].content == b""
+        assert [m.to for m in sender.sent] == ["conf@example.com"]
+
+
+class TestIssuerReauthentication:
+    def _pair(self, session, **issuer):
+        alice = _user(session, "alice@example.com", **issuer)
+        bob = _user(session, "bob@example.com")
+        return alice, bob, _household(session, alice, bob)
+
+    def test_wrong_password_gets_no_link(self, session):
+        alice, bob, account_id = self._pair(session)
+        with pytest.raises(IssuerPasswordError) as exc:
+            PasswordResetService(session).create_member_link(
+                account_id, alice.id, bob.id, "not-my-password"
+            )
+        assert exc.value.has_password is True
+        assert session.exec(select(AccountToken)).all() == []
+
+    def test_provider_only_issuer_is_refused(self, session):
+        alice, bob, account_id = self._pair(session, password=None)
+        with pytest.raises(IssuerPasswordError) as exc:
+            PasswordResetService(session).create_member_link(
+                account_id, alice.id, bob.id, "anything"
+            )
+        assert exc.value.has_password is False
+
+    def test_attempts_are_rate_limited_per_issuer(self, session):
+        alice, bob, account_id = self._pair(session)
+        svc = PasswordResetService(session)
+        for _ in range(5):
+            with pytest.raises(IssuerPasswordError):
+                svc.create_member_link(account_id, alice.id, bob.id, "wrong-pass")
+        with pytest.raises(TooManyPasswordAttemptsError):
+            svc.create_member_link(account_id, alice.id, bob.id, OLD_PASSWORD)
+
+    def test_http_wrong_password_is_a_generic_403(self, client, family):
+        _, bob = family
+        resp = client.post(
+            f"/api/account/members/{bob.id}/password-reset-link",
+            json={"password": "not-my-password"},
+            headers=CSRF_HEADERS,
+        )
+        assert resp.status_code == 403
+        assert resp.json() == {"detail": "We couldn't confirm your password."}
+        assert "url" not in resp.text
+
+    def test_http_password_is_required(self, client, family):
+        _, bob = family
+        resp = client.post(
+            f"/api/account/members/{bob.id}/password-reset-link",
+            headers=CSRF_HEADERS,
+        )
+        assert resp.status_code == 422
+
+
+class TestNotices:
+    def test_target_is_told_when_a_link_is_made(self, client, family):
+        sender = _register(FakeSender())
+        _, bob = family
+        resp = client.post(
+            f"/api/account/members/{bob.id}/password-reset-link",
+            json={"password": OLD_PASSWORD},
+            headers=CSRF_HEADERS,
+        )
+        assert resp.status_code == 201
+        assert [m.to for m in sender.sent] == ["bob@example.com"]
+        body = sender.sent[0].body
+        assert "Me, a member of your household" in body
+        assert "#token=" not in body
+
+    def test_no_notice_to_an_unconfirmed_address(self, session):
+        sender = _register(FakeSender())
+        alice = _user(session, "alice@example.com")
+        bob = _user(session, "bob@example.com", verified=False)
+        account_id = _household(session, alice, bob)
+        svc = PasswordResetService(session)
+        svc.create_member_link(account_id, alice.id, bob.id, OLD_PASSWORD)
+        assert svc.notices == []
+        svc.send_notices()
+        assert sender.sent == []
+
+    def test_no_notice_without_email(self, session):
+        alice = _user(session, "alice@example.com")
+        bob = _user(session, "bob@example.com")
+        account_id = _household(session, alice, bob)
+        svc = PasswordResetService(session)
+        svc.create_member_link(account_id, alice.id, bob.id, OLD_PASSWORD)
+        assert svc.notices == []
+
+    def test_password_change_is_announced(self, client, session, family):
+        me, bob = family
+        link = PasswordResetService(session).create_member_link(
+            TEST_ACCOUNT_ID, me.id, bob.id, OLD_PASSWORD
+        )
+        sender = _register(FakeSender())
+        resp = client.post(
+            "/auth/password-reset/complete",
+            json={"token": _token_from(link.url), "password": NEW_PASSWORD},
+            headers=CSRF_HEADERS,
+        )
+        assert resp.status_code == 200
+        assert [m.subject for m in sender.sent] == [
+            "Your HowdyBox password was changed"
+        ]
+        assert "If this wasn't you" in sender.sent[0].body
+
+    def test_extension_sends_notices_after_committing(self, session):
+        sender = _register(FakeSender())
+        alice = _user(session, "alice@example.com")
+        account_id = _household(session, alice)
+        svc = PasswordResetService(session)
+        svc.issue_link(account_id, alice.id)
+        session.commit()
+        svc.send_notices()
+        assert len(sender.sent) == 1
+        assert "Someone acting for your household" in sender.sent[0].body
+        assert svc.notices == []
+
+
+class TestCheckHonorsPasswordAuth:
+    def test_check_refused_when_password_sign_in_is_off(
+        self, client, session, family, monkeypatch
+    ):
+        me, bob = family
+        link = PasswordResetService(session).create_member_link(
+            TEST_ACCOUNT_ID, me.id, bob.id, OLD_PASSWORD
+        )
+        monkeypatch.setattr(settings, "password_auth_enabled", False)
+        resp = client.post(
+            "/auth/password-reset/check",
+            json={"token": _token_from(link.url)},
+            headers=CSRF_HEADERS,
+        )
+        assert resp.status_code == 403
+
+
+def test_a_confirmation_token_cannot_reset_a_password(session):
+    from app.repositories.account_token import AccountTokenRepository
+
+    alice = _user(session, "alice@example.com")
+    raw, _ = AccountTokenRepository(session).create(
+        alice.id, TokenPurpose.EMAIL_CONFIRMATION, timedelta(hours=1)
+    )
+    session.commit()
+    svc = PasswordResetService(session)
+    with pytest.raises(InvalidResetTokenError):
+        svc.check_token(raw)
+    with pytest.raises(InvalidResetTokenError):
+        svc.complete_reset(raw, NEW_PASSWORD)

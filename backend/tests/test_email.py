@@ -59,6 +59,19 @@ class TestSettings:
         assert "s3cret-value" not in repr(s)
         assert "s3cret-value" not in str(s.model_dump())
 
+    @pytest.mark.parametrize(
+        "credentials",
+        [{"smtp_username": "mailer"}, {"smtp_password": "s3cret-value"}],
+    )
+    def test_plain_text_credentials_refused_at_startup(self, credentials):
+        values = {"smtp_username": "", "smtp_password": "", **credentials}
+        with pytest.raises(ValueError, match="plain text"):
+            _settings(smtp_tls="none", **values)
+
+    def test_plain_relay_without_credentials_is_fine(self):
+        s = _settings(smtp_tls="none", smtp_username="", smtp_password="")
+        assert s.smtp_tls is SmtpTls.NONE
+
     def test_invalid_tls_mode_fails(self, monkeypatch):
         monkeypatch.setenv("SMTP_TLS", "maybe")
         with pytest.raises(ValueError):
