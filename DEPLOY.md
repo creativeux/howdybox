@@ -83,6 +83,7 @@ Railway creates a `production` environment by default. Create a `staging` enviro
 | `DATABASE_URL` | `${{ Postgres.DATABASE_URL }}` (Railway reference) |
 | `ENCRYPTION_KEY` | Fernet key (generate with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`) |
 | `ENVIRONMENT` | `staging` or `production` |
+| `FORWARDED_ALLOW_IPS` | `10.0.0.0/8,fd12::/16` (Railway's private network, which the frontend's nginx connects from) |
 
 #### Frontend (both environments)
 
@@ -90,6 +91,16 @@ Railway creates a `production` environment by default. Create a `staging` enviro
 |----------|-------|
 | `BACKEND_HOST` | `${{ backend.RAILWAY_PRIVATE_DOMAIN }}` (Railway reference) |
 | `BACKEND_PORT` | `${{ backend.PORT }}` (Railway reference). If Railway's `PORT` is unreliable across deploys, consider using the private domain without an explicit port. |
+| `TRUSTED_EDGE_CIDRS` | `100.64.0.0/10` (the addresses Railway's edge connects from) |
+
+These two pass the visitor's own address through to the backend, which limits
+sign-in and password attempts per address. Without them every visitor shares
+nginx's address, so a handful of failed attempts from anyone blocks everyone.
+Railway's edge sends the visitor's address in `X-Real-IP`; nginx trusts that
+header only from `TRUSTED_EDGE_CIDRS`, then overwrites `X-Forwarded-For` with
+it, and uvicorn trusts `X-Forwarded-For` only from `FORWARDED_ALLOW_IPS`.
+Never set `FORWARDED_ALLOW_IPS` to `*` while the backend has a public domain:
+anyone could then choose the address they are counted as.
 
 ### 5. Configure Production for Manual Deploy
 
@@ -123,6 +134,7 @@ Railway creates a `production` environment by default. Create a `staging` enviro
 | `DATABASE_URL` | Railway PostgreSQL ref | Railway PostgreSQL ref | Database connection string |
 | `ENCRYPTION_KEY` | Fernet key | Different Fernet key | Encryption for sensitive data |
 | `ENVIRONMENT` | `staging` | `production` | Environment identifier |
+| `FORWARDED_ALLOW_IPS` | Private network CIDRs | Private network CIDRs | Proxies whose `X-Forwarded-For` uvicorn trusts (default `127.0.0.1`) |
 | `PORT` | Auto-assigned by Railway | Auto-assigned by Railway | Server port |
 
 ### Frontend
@@ -132,6 +144,7 @@ Railway creates a `production` environment by default. Create a `staging` enviro
 | `BACKEND_HOST` | Railway private domain ref | Railway private domain ref | Backend internal hostname |
 | `BACKEND_PORT` | Railway port ref | Railway port ref | Backend internal port |
 | `PORT` | Auto-assigned by Railway | Auto-assigned by Railway | nginx listen port |
+| `TRUSTED_EDGE_CIDRS` | `100.64.0.0/10` | `100.64.0.0/10` | Proxies in front of nginx whose `X-Real-IP` it trusts (default: none, nginx is the edge) |
 
 ### GitHub Secrets
 

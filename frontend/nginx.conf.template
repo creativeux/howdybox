@@ -5,20 +5,29 @@ server {
     # ${RESOLVER} is injected by docker-entrypoint.sh from /etc/resolv.conf.
     resolver ${RESOLVER} valid=10s;
 
+    # The client's address (see docker-entrypoint.sh): taken from X-Real-IP
+    # only on connections from a trusted edge, one hop, never recursive.
+${REAL_IP_FROM}
+    real_ip_header X-Real-IP;
+
     location / {
         root /usr/share/nginx/html;
         index index.html;
         try_files $uri $uri/ /index.html;
     }
 
-    # Proxy all backend routes. Using a variable in proxy_pass forces nginx to
-    # use the resolver directive instead of caching DNS from config load time.
+    # Proxy all backend routes. X-Forwarded-For is overwritten with the
+    # client's address, never appended to: the backend trusts it (with
+    # FORWARDED_ALLOW_IPS set) for per-client limits on sign-in, so what a
+    # client sends in it must never get through. Using a variable in
+    # proxy_pass forces nginx to use the resolver directive instead of
+    # caching DNS from config load time.
     location /api/ {
         set $backend http://${BACKEND_URL};
         proxy_pass $backend;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 
@@ -27,7 +36,7 @@ server {
         proxy_pass $backend;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 }
