@@ -33,8 +33,10 @@ Run from `frontend/`:
   `ds.css` (component styles) and `app.css` (app layout). Fonts are
   self-hosted from `@fontsource` packages, so the app makes no third-party
   requests.
-- `src/hooks/`: the only way components reach server state (TanStack Query
-  over `apiFetch`). `src/api/generated/` is orval output: never edit it.
+- `src/hooks/`: how components reach server state (TanStack Query over
+  `apiFetch`). From `src/api/` components import only types and `ApiError`
+  (the OAuth callback's token exchange is the one exception).
+  `src/api/generated/` is orval output: never edit it.
 
 ## Reusing the family app (`src/lib.ts`)
 

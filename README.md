@@ -17,7 +17,7 @@ This project wraps the [VoIP.ms](https://voip.ms) API to make that setup accessi
 - **Call log** — incoming/outgoing call history with caller identification, grouped by day in the phone's timezone
 - **More than one phone** — a household can run several lines and switch between them
 - **Balance visibility** — account balance and usage
-- **VoIP diagnostics** — health checks for a configured line, with guided fixes (Settings > Help and troubleshooting > Advanced, self-hosted)
+- **VoIP diagnostics** — health checks for a configured line, with guided fixes (Settings > Help and troubleshooting > Advanced, with your own VoIP.ms account)
 - **Family sharing** — invite other parents and guardians to manage the phones with you
 - **Account recovery** — a family member can make a one-time password reset link for another; with email set up, "Forgot password?" sends one, and addresses are confirmed by email
 - **Spam & robocall protection** *(planned)* — VoIP.ms filtering, Do Not Call guidance, Nomorobo integration
@@ -76,6 +76,8 @@ cp .env.example .env
 # Edit .env: generate ENCRYPTION_KEY, JWT_SECRET, and SESSION_SECRET
 # (the file has generation commands inline). OAuth keys are optional.
 # Leave DATABASE_URL as-is — Compose points the backend at its own database.
+# Set FRONTEND_URL=http://localhost:3000 (the address you open the app at);
+# reset links and Google/Facebook sign-in are built from it.
 ```
 
 **2. Start everything**
@@ -170,7 +172,7 @@ uvicorn app.main:app --reload --port 8000
 pnpm dev
 ```
 
-The frontend runs at `http://localhost:5173` and proxies `/api` requests to the backend at `:8000`.
+The frontend runs at `http://localhost:5173` and proxies `/api` and `/auth` requests to the backend at `:8000`.
 
 ### IDE Setup (IntelliJ)
 
@@ -215,10 +217,10 @@ howdybox/
 │   │   │   └── generated/   # orval output — types + request functions (do not edit)
 │   │   ├── hooks/           # Custom hooks (useQuery/useMutation wrappers)
 │   │   ├── contexts/        # React Context (client state only)
-│   │   ├── components/      # ui/ (design-system primitives), shell/ (header, tabs)
+│   │   ├── components/      # Shared components; ui/ (design-system primitives), shell/ (header, tabs)
 │   │   ├── styles/          # Design tokens and component CSS
 │   │   ├── FamilyApp.tsx    # Signed-in routes, reused by extensions (lib.ts)
-│   │   └── pages/           # Home, Calls, Controls, settings/, wizard/, sign-in pages
+│   │   └── pages/           # Home, Calls, Controls, controls/, settings/, wizard/, sign-in pages
 │   ├── orval.config.ts
 │   ├── Dockerfile
 │   ├── railway.toml
@@ -246,10 +248,10 @@ Routers never call repositories or clients directly, and provider shapes never l
 ### Frontend architecture: TanStack Query + Custom Hooks
 
 - **TanStack Query** — all server/API state
-- **React Context** — client state only (auth, theme)
+- **React Context** — client state only (auth, edition, selected phone)
 - **Custom hooks** (`src/hooks/`) — the only abstraction components consume
 
-Components never import `useQuery`, `useContext`, or from `src/api/` directly.
+Components reach server and context state through hooks: they never import `useQuery` or `useContext`. From `src/api/` they import only types and `ApiError`; the OAuth callback page's token exchange is the one exception.
 
 ### Type generation
 
