@@ -139,6 +139,13 @@ describe("SetupWizard — naming the phone", () => {
     expect(screen.getByText("Number step")).toBeInTheDocument();
   });
 
+  it("asks for the name when there is no line step data at all", () => {
+    renderWizard(false);
+    expect(
+      screen.getByText("Number step asking for a name"),
+    ).toBeInTheDocument();
+  });
+
   it("asks for the name when the line step did not", () => {
     stepData = { sub_account: { sub_account_name: "100000_phone1234" } };
     renderWizard(false);

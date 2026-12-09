@@ -21,7 +21,8 @@ export function useWizardSubAccount() {
     }) =>
       apiFetch<SubAccountResponse>("/api/v1/wizard/create-sub-account", {
         method: "POST",
-        // The line's username is made from the phone's name.
+        // The phone's name is display-only; the server picks the line's
+        // username.
         body: JSON.stringify({
           friendly_name: friendlyName ?? "",
           pop_server: popServer ?? null,

@@ -190,7 +190,7 @@ describe("useWizardSubAccount", () => {
 
     await act(async () => {
       await expect(
-        result.current.createSubAccount({ friendlyName: "taken" }),
+        result.current.createSubAccount({ friendlyName: "Kitchen" }),
       ).rejects.toThrow("Username taken");
     });
 
