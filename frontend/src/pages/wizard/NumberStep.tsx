@@ -73,7 +73,6 @@ export function NumberStep() {
 
   const [selectedDid, setSelectedDid] = useState("");
   const [billingType, setBillingType] = useState<BillingType>("per_minute");
-  const [friendlyName, setFriendlyName] = useState("");
   const [locationLocked, setLocationLocked] = useState(false);
   const [numberFilter, setNumberFilter] = useState("");
 
@@ -99,8 +98,8 @@ export function NumberStep() {
     try {
       await purchaseNumber({
         did: selectedDid,
+        // The phone was named when its line was created.
         billingType,
-        friendlyName: friendlyName || undefined,
       });
     } catch {
       // The hook reports the failure as purchaseError.
@@ -198,13 +197,6 @@ export function NumberStep() {
                 {selectedNumber.sms_capable && " · SMS"}
               </span>
             </Card>
-
-            <Field
-              label="Phone name (optional)"
-              value={friendlyName}
-              onChange={(e) => setFriendlyName(e.target.value)}
-              help="What you'll call this phone in the app, for example Kitchen rotary."
-            />
 
             <ChoiceGroup<BillingType>
               label="Billing"

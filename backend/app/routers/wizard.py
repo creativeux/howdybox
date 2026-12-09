@@ -419,6 +419,7 @@ async def create_sub_account(
                 account_id,
                 body.username,
                 body.pop_server,
+                friendly_name=body.friendly_name,
             )
         except NoActiveSessionError as exc:
             raise HTTPException(404, detail="No active setup wizard") from exc

@@ -28,8 +28,11 @@ from app.repositories.voipms.models.balance import VoipMsBalanceResponse
 from app.repositories.voipms.models.diagnostics import (
     VoipMsServerInfo,
     VoipMsServersInfoResponse,
+    VoipMsSubAccount,
+    VoipMsSubAccountsResponse,
 )
 from app.repositories.voipms.models.wizard import (
+    VoipMsCreateSubAccountResponse,
     VoipMsE911Info,
     VoipMsE911InfoResponse,
     VoipMsIPResponse,
@@ -772,6 +775,103 @@ class TestCreateSubAccountRetry:
             await service.create_sub_account(USER_ID, ACCOUNT_ID)
         # All 3 attempts were made
         assert service._client.create_sub_account.await_count == 3
+
+
+class TestPhoneNamedOnce:
+    """The phone is named once, when its line is created: the line's username
+    is made from the name, and the name is the phone's when its number is
+    bought."""
+
+    async def _create_line(self, session, **kwargs):
+        service = _make_service(session)
+        await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.FULL)
+        _connect(service, "u@example.com", "p")
+        ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
+        service._wizard_repo.set_current_step(ws.id, WizardStep.SUB_ACCOUNT)
+        session.commit()
+        service._client.get_servers_info = AsyncMock(
+            return_value=VoipMsServersInfoResponse(
+                status="success",
+                servers=[
+                    VoipMsServerInfo(
+                        server_hostname="atlanta1.voip.ms",
+                        server_name="Atlanta",
+                        server_pop="3",
+                        server_recommended="yes",
+                    )
+                ],
+            )
+        )
+        service._client.get_sub_accounts = AsyncMock(
+            return_value=VoipMsSubAccountsResponse(
+                status="success", accounts=[VoipMsSubAccount(id="1", account="x")]
+            )
+        )
+
+        async def create(**params):
+            return VoipMsCreateSubAccountResponse(
+                status="success", id="2", account=f"100000_{params['username']}"
+            )
+
+        service._client.create_sub_account = AsyncMock(side_effect=create)
+        service._client.set_sub_account = AsyncMock()
+        await service.create_sub_account(USER_ID, ACCOUNT_ID, **kwargs)
+        ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
+        return service, ws
+
+    @pytest.mark.asyncio
+    async def test_the_name_makes_the_username_and_is_kept(self, session):
+        service, ws = await self._create_line(session, friendly_name="Kids' Phone")
+        sent = service._client.create_sub_account.call_args.kwargs
+        assert sent["username"] == "kidsphone"
+        assert ws.step_data["sub_account"]["friendly_name"] == "Kids' Phone"
+
+    @pytest.mark.asyncio
+    async def test_a_given_username_still_wins(self, session):
+        service, _ = await self._create_line(
+            session, username="kitchen", friendly_name="Kids' Phone"
+        )
+        assert service._client.create_sub_account.call_args.kwargs["username"] == (
+            "kitchen"
+        )
+
+    @pytest.mark.asyncio
+    async def test_no_name_makes_one_up(self, session):
+        service, ws = await self._create_line(session)
+        username = service._client.create_sub_account.call_args.kwargs["username"]
+        assert username.startswith("phone")
+        assert ws.step_data["sub_account"]["friendly_name"] == ""
+
+    @pytest.mark.asyncio
+    async def test_the_number_takes_the_lines_name(self, session):
+        service, ws = await self._create_line(session, friendly_name="Kids' Phone")
+        service._wizard_repo.set_current_step(ws.id, WizardStep.DID_PURCHASE)
+        session.commit()
+        service._client.get_balance.return_value = _mock_balance("50.00")
+        service._client.order_did.return_value = VoipMsOrderDIDResponse(
+            status="success", did="3035551234", order_id="99"
+        )
+        await service.purchase_number(
+            USER_ID, ACCOUNT_ID, "3035551234", BillingType.PER_MINUTE
+        )
+        phone = service._phone_repo.get_by_did("3035551234", ACCOUNT_ID)
+        assert phone.friendly_name == "Kids' Phone"
+
+
+@pytest.mark.parametrize(
+    ("name", "username"),
+    [
+        ("Kids' Phone", "kidsphone"),
+        ("  Grandma's  Rotary #2 ", "grandmasrotary2"),
+        ("Téléphone", "telephone"),
+        ("!!!", ""),  # nothing usable: the caller makes one up
+        ("A very long phone name indeed", "averylongphonenamein"),
+    ],
+)
+def test_username_from_name(name: str, username: str) -> None:
+    from app.services.wizard import _username_from_name
+
+    assert _username_from_name(name) == username
 
 
 class TestAutoAdvanceRemoved:

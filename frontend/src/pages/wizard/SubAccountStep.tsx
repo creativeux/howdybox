@@ -27,7 +27,7 @@ export function SubAccountStep() {
   // carrier's servers by name: it picks a place, and that is all it sees.
   const { isDedicatedTenancy } = useEditionContext();
 
-  const [username, setUsername] = useState("");
+  const [friendlyName, setFriendlyName] = useState("");
   const [popServer, setPopServer] = useState("");
 
   // What the select shows is what is sent. A default that is not one of the
@@ -42,7 +42,7 @@ export function SubAccountStep() {
     resetCreate();
     try {
       await createSubAccount({
-        username: username || undefined,
+        friendlyName: friendlyName.trim() || undefined,
         popServer: selectedServer || undefined,
       });
     } catch {
@@ -97,9 +97,10 @@ export function SubAccountStep() {
 
       <Field
         label="Phone name (optional)"
-        value={username}
-        onChange={(e) => setUsername(e.target.value)}
-        help="Used as the line's username, for example kids-phone. Leave it blank and we'll make one up."
+        value={friendlyName}
+        maxLength={60}
+        onChange={(e) => setFriendlyName(e.target.value)}
+        help="What your family calls this phone, for example Kids' phone. You can change it later in Settings."
       />
 
       {isDedicatedTenancy ? (

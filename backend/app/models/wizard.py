@@ -149,8 +149,17 @@ class PurchaseNumberRequest(BaseModel):
 
 
 class CreateSubAccountRequest(BaseModel):
+    # The phone's name, as the family will see it. The line's username is
+    # made from it unless ``username`` is given; it becomes the phone's name
+    # when its number is bought.
+    friendly_name: str = PydanticField(default="", max_length=60)
     username: str | None = None
     pop_server: str | None = None
+
+    @field_validator("friendly_name")
+    @classmethod
+    def _trim(cls, value: str) -> str:
+        return " ".join(value.split())
 
 
 class ConfigureE911Request(BaseModel):

@@ -175,10 +175,13 @@ describe("NumberStep", () => {
 
     await user.click(await screen.findByText("(303) 555-1234"));
 
-    expect(screen.getByLabelText("Phone name (optional)")).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Get this number" }),
     ).toBeInTheDocument();
+    // The phone was named with its line: it is not asked for again.
+    expect(
+      screen.queryByLabelText("Phone name (optional)"),
+    ).not.toBeInTheDocument();
   });
 
   it("returns to the grid via 'Choose a different number'", async () => {
@@ -197,16 +200,12 @@ describe("NumberStep", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("purchases the selected number with the chosen billing type and name", async () => {
+  it("purchases the selected number with the chosen billing type", async () => {
     const user = userEvent.setup();
     renderNumberStep();
     await pickRateCenter(user);
 
     await user.click(await screen.findByText("(303) 555-1234"));
-    await user.type(
-      screen.getByLabelText("Phone name (optional)"),
-      "Kitchen Rotary",
-    );
     await user.click(screen.getByRole("radio", { name: /Flat rate/ }));
     await user.click(screen.getByRole("button", { name: "Get this number" }));
 
@@ -216,7 +215,7 @@ describe("NumberStep", () => {
     expect(JSON.parse(init.body)).toEqual({
       did: "3035551234",
       billing_type: "flat",
-      friendly_name: "Kitchen Rotary",
+      friendly_name: "",
     });
   });
 
