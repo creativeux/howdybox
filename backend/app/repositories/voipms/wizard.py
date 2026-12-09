@@ -19,7 +19,9 @@ calls keyed by an owned identifier are unchanged.
 import logging
 import re
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from typing import NoReturn
+from zoneinfo import ZoneInfo
 
 from app.clients.voipms import VoipMsClient, VoipMsError, VoipMsIndeterminateError
 from app.models.wizard import (
@@ -72,6 +74,15 @@ from app.repositories.voipms.write_reliability import (
     snapshot_ids,
 )
 from app.utils.phone import format_phone_number
+
+# VoIP.ms validates dates in US Eastern time (as it does time conditions).
+_PROVIDER_TZ = ZoneInfo("America/New_York")
+
+
+def _provider_today(now: datetime | None = None) -> str:
+    """Today's date where the provider is, as ``YYYY-MM-DD``."""
+    return (now or datetime.now(UTC)).astimezone(_PROVIDER_TZ).date().isoformat()
+
 
 # e911Info's status for a number that has no 911 service (observed 2026-12-06).
 _E911_NOT_ENABLED = "e911_disable"
@@ -420,6 +431,10 @@ class VoipMsWizardProviderRepository(WizardProviderRepository):
             params = {**params, "reseller_client": scope.client_id}
             if scope.package_id is not None:
                 params["reseller_package"] = scope.package_id
+                # Without a next billing date the provider rejects a packaged
+                # line (invalid_resellernextbilling: "should not be set in the
+                # past"). Bill from today, in the provider's own time zone.
+                params["reseller_nextbilling"] = _provider_today()
 
         async def create() -> SubAccountCreateResult:
             result = await self._client.create_sub_account(**params)

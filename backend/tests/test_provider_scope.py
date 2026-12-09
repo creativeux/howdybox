@@ -6,8 +6,10 @@ the extracted transport. The end-to-end shared-tenancy isolation suite is
 
 import json
 import logging
+import re
 import uuid
 from collections.abc import Iterator, Mapping
+from datetime import UTC, datetime
 from unittest.mock import patch
 
 import httpx
@@ -74,7 +76,10 @@ from app.repositories.voipms.scope import (
     VoipMsAccess,
     VoipMsScope,
 )
-from app.repositories.voipms.wizard import VoipMsWizardProviderRepository
+from app.repositories.voipms.wizard import (
+    VoipMsWizardProviderRepository,
+    _provider_today,
+)
 from app.services.provisioning import register_strategy
 from app.services.wizard import WizardService
 from tests.conftest import CSRF_HEADERS
@@ -620,6 +625,8 @@ async def test_scoped_line_creation_carries_client_and_package() -> None:
     assert result.account == "100000_kid"
     create = next(p for m, p in world.calls if m == "createSubAccount")
     assert (create["reseller_client"], create["reseller_package"]) == (CLIENT_A, "77")
+    # A packaged line needs a billing date; the provider refuses one in the past.
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", create["reseller_nextbilling"])
     # The pre-create snapshot lists only the household's sub-accounts.
     assert ("getSubAccounts", {"account": CLIENT_A}) in world.calls
 
@@ -631,6 +638,14 @@ async def test_scoped_line_creation_without_package() -> None:
     create = next(p for m, p in world.calls if m == "createSubAccount")
     assert create["reseller_client"] == CLIENT_A
     assert "reseller_package" not in create
+    assert "reseller_nextbilling" not in create
+
+
+def test_provider_today_is_the_eastern_date() -> None:
+    # 03:30 UTC on 9 Dec is still 8 Dec in New York.
+    late = datetime(2026, 12, 9, 3, 30, tzinfo=UTC)
+    assert _provider_today(late) == "2026-12-08"
+    assert _provider_today(datetime(2026, 12, 9, 6, 0, tzinfo=UTC)) == "2026-12-09"
 
 
 async def test_scoped_sub_account_read_back_never_adopts_another_households() -> None:
