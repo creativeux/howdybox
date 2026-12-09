@@ -62,7 +62,7 @@ from app.repositories.voipms.models.diagnostics import (
     VoipMsCallerIDFilter,
     VoipMsTimeCondition,
 )
-from app.repositories.voipms.scope import DidFees, VoipMsScope
+from app.repositories.voipms.scope import DidFees, VoipMsScope, provider_today
 from app.repositories.wizard import WizardRepository
 from app.services.provisioning import register_strategy
 from tests.conftest import CSRF_HEADERS
@@ -184,12 +184,20 @@ class ManagedStrategy:
         return None
 
 
-def _world() -> VoipMsWorld:
+def _world(*, delegated: bool) -> VoipMsWorld:
     world = VoipMsWorld(known_clients={h.client_id for h in HOUSEHOLDS})
     for h in HOUSEHOLDS:
         world.dids.append(Did(h.did, f"tc:{h.tc_id}", h.client_id))
+        # A household's line sits on its client and package; a dedicated
+        # account's own line carries no reseller fields.
         world.sub_accounts.append(
-            SubAccount(h.sub_id, h.sub, h.client_id, callerid_number=h.did)
+            SubAccount(
+                h.sub_id,
+                h.sub,
+                h.client_id if delegated else "",
+                callerid_number=h.did,
+                package=f"pkg-{h.name}" if delegated else "",
+            )
         )
         world.mailboxes.append(Mailbox(h.mailbox))
         world.time_conditions.append(
@@ -278,7 +286,7 @@ def _env(tmp_path, *, delegated: bool) -> Iterator[Env]:
         with Session(eng) as s:
             yield s
 
-    world = _world()
+    world = _world(delegated=delegated)
 
     def _client(username: str, password: str) -> FakeVoipMs:
         return FakeVoipMs(world, username, password)
@@ -482,9 +490,12 @@ def test_every_router_stays_inside_the_callers_household(shared_env, caller):
                 assert params.get("client") == caller.client_id, (name, *where)
             if name == "getSubAccounts":
                 assert params.get("account"), ("unfiltered getSubAccounts", *where)
-            if name == "createSubAccount":
+            if name in ("createSubAccount", "setSubAccount"):
+                # A full replace must keep the line on the caller's client and
+                # package, with a billing date the provider accepts.
                 assert params["reseller_client"] == caller.client_id
                 assert params["reseller_package"] == f"pkg-{caller.name}"
+                assert params["reseller_nextbilling"] >= provider_today()
             if name == "orderDID":
                 assert (params["account"], params["monthly"]) == (
                     f"100000_{caller.name}two",

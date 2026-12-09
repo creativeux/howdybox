@@ -63,7 +63,13 @@ from app.repositories.voipms.models.wizard import (
     VoipMsStatesResponse,
 )
 from app.repositories.voipms.routing import extract_sub_account_from_routing
-from app.repositories.voipms.scope import ZERO_DID_FEES, VoipMsAccess
+from app.repositories.voipms.scope import (
+    ZERO_DID_FEES,
+    VoipMsAccess,
+    VoipMsScope,
+    provider_today,
+    usable_billing_date,
+)
 from app.repositories.voipms.write_reliability import (
     create_confirmed,
     read_back_or_unconfirmed,
@@ -422,7 +428,13 @@ class VoipMsWizardProviderRepository(WizardProviderRepository):
                 params["reseller_package"] = scope.package_id
 
         async def create() -> SubAccountCreateResult:
-            result = await self._client.create_sub_account(**params)
+            sent = params
+            if "reseller_package" in params:
+                # A packaged line is refused without a next billing date
+                # (invalid_resellernextbilling). Bill from today, taken per
+                # attempt so a retry past midnight is not sent yesterday.
+                sent = {**params, "reseller_nextbilling": provider_today()}
+            result = await self._client.create_sub_account(**sent)
             return SubAccountCreateResult(id=result.id, account=result.account)
 
         try:
@@ -483,12 +495,37 @@ class VoipMsWizardProviderRepository(WizardProviderRepository):
         return SubAccountCreateResult(id=matches[0].id, account=matches[0].account)
 
     async def configure_sub_account(self, **params: str) -> None:
+        scope = self._access.scope
         try:
+            if scope is not None:
+                # setSubAccount replaces every setting: name the household's
+                # client and package again, or the line would leave them.
+                params = await self._with_reseller_fields(params, scope)
             await retry_once_if_indeterminate(
                 "setSubAccount", lambda: self._client.set_sub_account(**params)
             )
         except Exception as exc:
             _translate(exc)
+
+    async def _with_reseller_fields(
+        self, params: dict[str, str], scope: VoipMsScope
+    ) -> dict[str, str]:
+        params = {**params, "reseller_client": scope.client_id}
+        if scope.package_id is None:
+            return params
+        # Keep the line's billing date (today when it has none or it is past).
+        current = next(
+            (a for a in await self._list_sub_accounts() if a.id == params.get("id")),
+            None,
+        )
+        stored = ""
+        if current is not None:
+            stored = str(current.model_dump().get("reseller_nextbilling", ""))
+        return {
+            **params,
+            "reseller_package": scope.package_id,
+            "reseller_nextbilling": usable_billing_date(stored),
+        }
 
     async def validate_e911(self, *, did: str, **addr: str) -> None:
         try:

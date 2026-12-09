@@ -8,6 +8,7 @@ import json
 import logging
 import uuid
 from collections.abc import Iterator, Mapping
+from datetime import UTC, datetime
 from unittest.mock import patch
 
 import httpx
@@ -67,12 +68,16 @@ from app.repositories.voipms.line_directory import VoipMsLineDirectoryRepository
 from app.repositories.voipms.parental_controls import (
     VoipMsParentalControlsRepository,
 )
+from app.repositories.voipms.remediation import VoipMsRemediationRepository
 from app.repositories.voipms.routing import resolve_did_to_sub_account
 from app.repositories.voipms.scope import (
     DidFees,
     OwnedProviderRefs,
     VoipMsAccess,
     VoipMsScope,
+    provider_today,
+    refresh_billing_date,
+    usable_billing_date,
 )
 from app.repositories.voipms.wizard import VoipMsWizardProviderRepository
 from app.services.provisioning import register_strategy
@@ -613,13 +618,20 @@ async def test_scoped_sub_account_fallback_scan() -> None:
     assert ("getSubAccounts", {}) not in world.calls
 
 
-async def test_scoped_line_creation_carries_client_and_package() -> None:
+async def test_scoped_line_creation_carries_client_and_package(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "app.repositories.voipms.wizard.provider_today", lambda: "2026-12-09"
+    )
     world = _world()
     repo = VoipMsWizardProviderRepository(_access(world, _scope(package_id="77")))
     result = await repo.create_sub_account(username="kid", password="x")
     assert result.account == "100000_kid"
     create = next(p for m, p in world.calls if m == "createSubAccount")
     assert (create["reseller_client"], create["reseller_package"]) == (CLIENT_A, "77")
+    # A packaged line is refused without a billing date (not in the past).
+    assert create["reseller_nextbilling"] == "2026-12-09"
     # The pre-create snapshot lists only the household's sub-accounts.
     assert ("getSubAccounts", {"account": CLIENT_A}) in world.calls
 
@@ -631,6 +643,131 @@ async def test_scoped_line_creation_without_package() -> None:
     create = next(p for m, p in world.calls if m == "createSubAccount")
     assert create["reseller_client"] == CLIENT_A
     assert "reseller_package" not in create
+    assert "reseller_nextbilling" not in create
+
+
+@pytest.mark.parametrize(
+    ("now", "expected"),
+    [
+        # EST (UTC-5): 03:30 UTC on 9 Dec is still 8 Dec in New York.
+        (datetime(2026, 12, 9, 3, 30, tzinfo=UTC), "2026-12-08"),
+        (datetime(2026, 12, 9, 5, 0, tzinfo=UTC), "2026-12-09"),
+        # EDT (UTC-4): 03:30 UTC on 9 Jul is 8 Jul; 04:00 UTC is 9 Jul.
+        (datetime(2026, 7, 9, 3, 30, tzinfo=UTC), "2026-07-08"),
+        (datetime(2026, 7, 9, 4, 0, tzinfo=UTC), "2026-07-09"),
+    ],
+)
+def test_provider_today_is_the_eastern_date(now: datetime, expected: str) -> None:
+    assert provider_today(now) == expected
+
+
+_NOW = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("stored", "expected"),
+    [
+        ("2027-01-15", "2027-01-15"),  # future: kept
+        ("2026-12-09", "2026-12-09"),  # today: kept
+        ("2026-11-30", "2026-12-09"),  # past: today
+        ("", "2026-12-09"),  # none: today
+        ("0000-00-00", "2026-12-09"),  # not a date: today
+    ],
+)
+def test_usable_billing_date(stored: str, expected: str) -> None:
+    assert usable_billing_date(stored, _NOW) == expected
+
+
+@pytest.mark.parametrize(
+    ("params", "expected"),
+    [
+        (
+            {"reseller_package": "77", "reseller_nextbilling": "2026-11-30"},
+            "2026-12-09",
+        ),
+        (
+            {"reseller_package": "77", "reseller_nextbilling": "2027-01-15"},
+            "2027-01-15",
+        ),
+        ({"reseller_package": "77"}, "2026-12-09"),  # none on record: today
+        # A line on no package goes back exactly as the provider reported it.
+        ({"reseller_package": "0", "reseller_nextbilling": "2020-01-01"}, "2020-01-01"),
+        ({"reseller_nextbilling": "0000-00-00"}, "0000-00-00"),
+        ({}, None),
+    ],
+)
+def test_refresh_billing_date(params: dict[str, str], expected: str | None) -> None:
+    refreshed = refresh_billing_date({"id": "1", **params}, _NOW)
+    assert refreshed.get("reseller_nextbilling") == expected
+    assert refreshed["id"] == "1"
+
+
+async def _configure(world: VoipMsWorld, scope: VoipMsScope | None) -> dict:
+    repo = VoipMsWizardProviderRepository(_access(world, scope))
+    await repo.configure_sub_account(id="1", password="x", max_expiry="120")
+    return next(p for m, p in world.calls if m == "setSubAccount")
+
+
+@pytest.mark.parametrize(
+    ("stored", "expected"),
+    [("2999-01-01", "2999-01-01"), ("2020-01-01", None), ("", None)],
+)
+async def test_scoped_configure_keeps_the_line_on_its_package(
+    stored: str, expected: str | None
+) -> None:
+    """setSubAccount replaces every setting, so the wizard's configure names
+    the household's client and package again and keeps a usable billing
+    date (the line's own, or today when it has none or it is past)."""
+    world = _world()
+    world.sub_accounts[0].nextbilling = stored
+    sent = await _configure(world, _scope(package_id="77"))
+    assert (sent["reseller_client"], sent["reseller_package"]) == (CLIENT_A, "77")
+    assert sent["reseller_nextbilling"] == (expected or provider_today())
+    assert sent["max_expiry"] == "120"
+    # Read through the household's listing only.
+    assert ("getSubAccounts", {"account": CLIENT_A}) in world.calls
+
+
+async def test_scoped_configure_without_package_names_only_the_client() -> None:
+    world = _world()
+    sent = await _configure(world, _scope())
+    assert sent["reseller_client"] == CLIENT_A
+    assert "reseller_package" not in sent
+    assert "reseller_nextbilling" not in sent
+    assert world.methods().count("getSubAccounts") == 0
+
+
+async def test_unscoped_configure_sends_no_reseller_fields() -> None:
+    world = _world()
+    sent = await _configure(world, None)
+    assert not any(k.startswith("reseller_") for k in sent)
+    assert world.methods().count("getSubAccounts") == 0
+
+
+async def test_lock_international_moves_a_past_billing_date_to_today() -> None:
+    world = _world()
+    repo = VoipMsParentalControlsRepository(_access(world, _scope()))
+    config = {
+        "id": "1",
+        "account": SUB_A,
+        "reseller_package": "77",
+        "reseller_nextbilling": "2020-01-01",
+    }
+    await repo.set_lock_international(config, True)
+    sent = next(p for m, p in world.calls if m == "setSubAccount")
+    assert sent["reseller_nextbilling"] == provider_today()
+    assert sent["lock_international"] == "1"
+
+
+async def test_registration_fix_moves_a_past_billing_date_to_today() -> None:
+    world = _world()
+    world.sub_accounts[0].package = "77"
+    world.sub_accounts[0].nextbilling = "2020-01-01"
+    repo = VoipMsRemediationRepository(_access(world, _scope()))
+    await repo.ensure_max_expiry(SUB_A, "120")
+    sent = next(p for m, p in world.calls if m == "setSubAccount")
+    assert sent["reseller_nextbilling"] == provider_today()
+    assert sent["max_expiry"] == "120"
 
 
 async def test_scoped_sub_account_read_back_never_adopts_another_households() -> None:
@@ -1078,7 +1215,6 @@ async def test_existing_calls_send_no_new_parameters(captured) -> None:
 async def test_sub_account_lookups_reject_a_different_line() -> None:
     """``getSubAccounts account=<numeric>`` is read by VoIP.ms as a reseller
     client; whatever comes back must be the line asked for."""
-    from app.repositories.voipms.remediation import VoipMsRemediationRepository
 
     world = _world()
     remediation = VoipMsRemediationRepository(_access(world, _scope()))

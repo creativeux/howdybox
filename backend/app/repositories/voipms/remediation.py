@@ -16,7 +16,7 @@ from app.repositories.voipms.errors import (
     classify_scoped_error,
     describe_provider_error,
 )
-from app.repositories.voipms.scope import VoipMsAccess
+from app.repositories.voipms.scope import VoipMsAccess, refresh_billing_date
 from app.repositories.voipms.write_reliability import retry_once_if_indeterminate
 
 # Fields from getSubAccounts that are read-only or not accepted by
@@ -64,6 +64,7 @@ class VoipMsRemediationRepository(RemediationRepository):
             k: str(v) for k, v in config.items() if k not in _EXCLUDED_FIELDS
         }
         params["max_expiry"] = target
+        params = refresh_billing_date(params)
 
         try:
             await retry_once_if_indeterminate(
