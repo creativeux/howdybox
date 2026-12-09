@@ -116,7 +116,9 @@ export function SetupWizard({
         <AccountStep externalProvisioningStep={externalProvisioningStep} />
       )}
       {status.current_step === "hardware_guide" && <HardwareStep />}
-      {status.current_step === "did_purchase" && <NumberStep />}
+      {status.current_step === "did_purchase" && (
+        <NumberStep askForName={!lineWasNamed(status.step_data)} />
+      )}
       {status.current_step === "sub_account" && <SubAccountStep />}
       {status.current_step === "ata_config" && <ATAConfigStep />}
       {status.current_step === "e911_setup" && <E911Step />}
@@ -141,4 +143,11 @@ export function SetupDone() {
       <CompletionStep result={result} />
     </WizardLayout>
   );
+}
+
+/** Whether the line step asked for the phone's name (a setup started before
+ * it did has no name recorded there, not even an empty one). */
+function lineWasNamed(stepData: Record<string, unknown> | undefined): boolean {
+  const line = stepData?.sub_account;
+  return typeof line === "object" && line !== null && "friendly_name" in line;
 }

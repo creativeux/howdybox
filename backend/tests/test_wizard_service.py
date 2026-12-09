@@ -1,3 +1,4 @@
+import re
 import uuid
 from unittest.mock import AsyncMock, patch
 
@@ -778,9 +779,8 @@ class TestCreateSubAccountRetry:
 
 
 class TestPhoneNamedOnce:
-    """The phone is named once, when its line is created: the line's username
-    is made from the name, and the name is the phone's when its number is
-    bought."""
+    """The phone is named once, when its line is created: the name is the
+    phone's when its number is bought, and never the line's username."""
 
     async def _create_line(self, session, **kwargs):
         service = _make_service(session)
@@ -820,11 +820,12 @@ class TestPhoneNamedOnce:
         return service, ws
 
     @pytest.mark.asyncio
-    async def test_the_name_makes_the_username_and_is_kept(self, session):
-        service, ws = await self._create_line(session, friendly_name="Kids' Phone")
-        sent = service._client.create_sub_account.call_args.kwargs
-        assert sent["username"] == "kidsphone"
-        assert ws.step_data["sub_account"]["friendly_name"] == "Kids' Phone"
+    async def test_the_name_is_kept_but_never_made_the_username(self, session):
+        service, ws = await self._create_line(session, friendly_name="Emma's Phone")
+        username = service._client.create_sub_account.call_args.kwargs["username"]
+        assert re.fullmatch(r"phone\d{4}", username)
+        assert "emma" not in username.lower()
+        assert ws.step_data["sub_account"]["friendly_name"] == "Emma's Phone"
 
     @pytest.mark.asyncio
     async def test_a_given_username_still_wins(self, session):
@@ -856,22 +857,6 @@ class TestPhoneNamedOnce:
         )
         phone = service._phone_repo.get_by_did("3035551234", ACCOUNT_ID)
         assert phone.friendly_name == "Kids' Phone"
-
-
-@pytest.mark.parametrize(
-    ("name", "username"),
-    [
-        ("Kids' Phone", "kidsphone"),
-        ("  Grandma's  Rotary #2 ", "grandmasrotary2"),
-        ("Téléphone", "telephone"),
-        ("!!!", ""),  # nothing usable: the caller makes one up
-        ("A very long phone name indeed", "averylongphonenamein"),
-    ],
-)
-def test_username_from_name(name: str, username: str) -> None:
-    from app.services.wizard import _username_from_name
-
-    assert _username_from_name(name) == username
 
 
 class TestAutoAdvanceRemoved:

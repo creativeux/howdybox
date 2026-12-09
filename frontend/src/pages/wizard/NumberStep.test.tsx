@@ -48,14 +48,14 @@ const mockNumbers = {
   total: 2,
 };
 
-function renderNumberStep() {
+function renderNumberStep(askForName = false) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
-        <NumberStep />
+        <NumberStep askForName={askForName} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -211,11 +211,33 @@ describe("NumberStep", () => {
 
     await waitFor(() => expect(purchaseCall()).toBeDefined());
     const [, init] = purchaseCall()!;
-    expect(init.method).toBe("POST");
     expect(JSON.parse(init.body)).toEqual({
       did: "3035551234",
       billing_type: "flat",
       friendly_name: "",
+    });
+  });
+
+  it("asks for the name when the line step did not, and sends it", async () => {
+    const user = userEvent.setup();
+    renderNumberStep(true);
+    await pickRateCenter(user);
+
+    await user.click(await screen.findByText("(303) 555-1234"));
+    await user.type(
+      screen.getByLabelText("Phone name (optional)"),
+      "Kitchen Rotary",
+    );
+    await user.click(screen.getByRole("radio", { name: /Flat rate/ }));
+    await user.click(screen.getByRole("button", { name: "Get this number" }));
+
+    await waitFor(() => expect(purchaseCall()).toBeDefined());
+    const [, init] = purchaseCall()!;
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body)).toEqual({
+      did: "3035551234",
+      billing_type: "flat",
+      friendly_name: "Kitchen Rotary",
     });
   });
 

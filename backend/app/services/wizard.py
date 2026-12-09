@@ -2,7 +2,6 @@ import logging
 import re
 import secrets
 import string
-import unicodedata
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -104,19 +103,6 @@ def _generate_password() -> str:
             and any(c in PASSWORD_SPECIALS for c in pw)
         ):
             return pw
-
-
-# Longest username made from a phone's name (the provider documents no limit;
-# this keeps the line's "<account>_<username>" short).
-_DERIVED_USERNAME_MAX = 20
-
-
-def _username_from_name(name: str) -> str:
-    """A line username from a phone's name: lowercase letters and digits
-    only, as VoIP.ms requires ("Kids' Phone" -> "kidsphone"). Accented
-    letters keep their base letter."""
-    plain = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
-    return re.sub(r"[^a-z0-9]", "", plain.lower())[:_DERIVED_USERNAME_MAX]
 
 
 def _earlier_order_terms(
@@ -844,11 +830,12 @@ class WizardService:
         ws = self._get_active_session(user_id, account_id)
         provider = self._provider_for(account_id)
 
-        # VoIP.ms requires alphanumeric usernames only
+        # VoIP.ms requires alphanumeric usernames only. The phone's name is
+        # never made into one: a family's label (often a child's name) would
+        # then sit at the provider and travel in every registration, and
+        # stay there after a rename. ``friendly_name`` is display-only.
         if username:
             username = re.sub(r"[^a-zA-Z0-9]", "", username)
-        else:
-            username = _username_from_name(friendly_name)
         if not username:
             username = f"phone{secrets.randbelow(9999):04d}"
 

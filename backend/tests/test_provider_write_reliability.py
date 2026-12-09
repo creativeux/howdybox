@@ -290,7 +290,9 @@ def session():
         yield s
 
 
-async def _service_at_did_purchase(session: Session, fake: FakeVoipMs) -> WizardService:
+async def _service_at_did_purchase(
+    session: Session, fake: FakeVoipMs, *, line_name: str | None = None
+) -> WizardService:
     from app.encryption import encrypt
 
     service = WizardService(
@@ -314,6 +316,9 @@ async def _service_at_did_purchase(session: Session, fake: FakeVoipMs) -> Wizard
             "encrypted_sub_account_password": encrypt("subpass"),
             "pop_server": "atlanta1.voip.ms",
             "server_pop": "atlanta1",
+            # The phone's name, given when its line was created (absent in a
+            # session started before the line step asked for it).
+            **({} if line_name is None else {"friendly_name": line_name}),
         },
     )
     service._wizard_repo.set_current_step(ws.id, WizardStep.DID_PURCHASE)
@@ -1250,6 +1255,28 @@ class TestAdoptedOrderRecordsEarlierTerms:
 
         [phone] = service._phone_repo.get_by_account(ACCOUNT_ID)
         assert phone.friendly_name == "Kitchen"
+
+    @pytest.mark.asyncio
+    async def test_a_resubmission_keeps_the_lines_name(self, session):
+        """The line step named the phone and the number step sends no name:
+        an unconfirmed order and its re-submission both record the line's
+        name."""
+        fake = FakeVoipMs()
+        fake.order_outcome = _indeterminate()
+        fake.order_buys = False
+        service = await _service_at_did_purchase(session, fake, line_name="Den")
+        with pytest.raises(NumberOrderUnconfirmedError):
+            await service.purchase_number(
+                USER_ID, ACCOUNT_ID, DID, BillingType.PER_MINUTE, ""
+            )
+        ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
+        assert ws.step_data[PENDING_DID_ORDER_KEY]["friendly_name"] == "Den"
+        fake.dids[DID] = f"account:{SUB_ACCOUNT}"  # it did buy the number
+        await service.purchase_number(
+            USER_ID, ACCOUNT_ID, DID, BillingType.PER_MINUTE, ""
+        )
+        [phone] = service._phone_repo.get_by_account(ACCOUNT_ID)
+        assert phone.friendly_name == "Den"
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
