@@ -16,10 +16,46 @@ core service or router sees any of them: services and routers hold a
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, date, datetime
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel
 
 from app.clients.voipms import VoipMsClient
+from app.schedule_timezone import VOIPMS_REFERENCE_TZ
+
+# A line on a reseller package must carry a next billing date the provider
+# does not judge past (``invalid_resellernextbilling``), both when it is
+# created and when ``setSubAccount`` replaces its settings. The provider
+# judges dates in its own clock.
+_PROVIDER_ZONE = ZoneInfo(VOIPMS_REFERENCE_TZ)
+
+
+def provider_today(now: datetime | None = None) -> str:
+    """Today's date in the provider's clock, as ``YYYY-MM-DD``."""
+    return (now or datetime.now(UTC)).astimezone(_PROVIDER_ZONE).date().isoformat()
+
+
+def usable_billing_date(stored: str, now: datetime | None = None) -> str:
+    """A stored next billing date, or today when it is missing or past."""
+    today = provider_today(now)
+    try:
+        kept = date.fromisoformat(stored.strip()).isoformat()
+    except ValueError:
+        return today
+    return max(kept, today)
+
+
+def refresh_billing_date(
+    params: dict[str, str], now: datetime | None = None
+) -> dict[str, str]:
+    """Settings read back for a full ``setSubAccount`` replace, with a usable
+    next billing date when the line is on a package (its own, or today when
+    it has none or it is past). A line on no package is sent back unchanged."""
+    if params.get("reseller_package", "").strip() in ("", "0"):
+        return params
+    stored = params.get("reseller_nextbilling", "")
+    return {**params, "reseller_nextbilling": usable_billing_date(stored, now)}
 
 
 class DidFees(BaseModel):

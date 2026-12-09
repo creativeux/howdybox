@@ -40,7 +40,7 @@ from app.repositories.voipms.models.diagnostics import (
     VoipMsCallerIDFilter,
     VoipMsTimeCondition,
 )
-from app.repositories.voipms.scope import VoipMsAccess
+from app.repositories.voipms.scope import VoipMsAccess, refresh_billing_date
 from app.repositories.voipms.time_conditions import encode_ranges, same_field_value
 from app.repositories.voipms.write_reliability import (
     create_confirmed,
@@ -179,6 +179,7 @@ class VoipMsParentalControlsRepository(ParentalControlsProviderRepository):
     ) -> None:
         params = {k: str(v) for k, v in config.items() if k not in _EXCLUDED_SUB_FIELDS}
         params["lock_international"] = "1" if lock else "0"
+        params = refresh_billing_date(params)
         try:
             await retry_once_if_indeterminate(
                 "setSubAccount", lambda: self._client.set_sub_account(**params)

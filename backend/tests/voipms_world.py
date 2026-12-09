@@ -86,6 +86,8 @@ class SubAccount:
     client: str = ""
     callerid_number: str = ""
     max_expiry: str = "3600"
+    package: str = ""  # reseller_package, reported only when set
+    nextbilling: str = ""  # reseller_nextbilling, reported only when set
 
 
 @dataclass
@@ -272,6 +274,16 @@ class FakeVoipMs:
                     username=s.account.split("_", 1)[-1],
                     callerid_number=s.callerid_number,
                     max_expiry=s.max_expiry,
+                    # getSubAccounts reports a line's reseller fields.
+                    **{
+                        k: v
+                        for k, v in (
+                            ("reseller_client", s.client),
+                            ("reseller_package", s.package),
+                            ("reseller_nextbilling", s.nextbilling),
+                        )
+                        if v
+                    },
                 )
                 for s in subs
             ],
@@ -522,7 +534,13 @@ class FakeVoipMs:
         name = f"{MAIN_ACCOUNT}_{params['username']}"
         if any(s.account == name for s in self.world.sub_accounts):
             raise VoipMsError("used_username")
-        sub = SubAccount(id=self.world.next_id(), account=name, client=client)
+        sub = SubAccount(
+            id=self.world.next_id(),
+            account=name,
+            client=client,
+            package=params.get("reseller_package", ""),
+            nextbilling=params.get("reseller_nextbilling", ""),
+        )
         self.world.sub_accounts.append(sub)
         return VoipMsCreateSubAccountResponse(
             status="success", id=sub.id, account=sub.account
