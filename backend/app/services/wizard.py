@@ -585,6 +585,10 @@ class WizardService:
             raise WizardStateError(
                 "Sub-account must be created before purchasing a number."
             )
+        # The phone was named when its line was created.
+        earlier_name = sub_data.get("friendly_name")
+        if not friendly_name and isinstance(earlier_name, str):
+            friendly_name = earlier_name
 
         # A previous order in this session was sent but never confirmed:
         # resolve it by reading provider state before ever ordering again
@@ -820,11 +824,16 @@ class WizardService:
         account_id: uuid.UUID,
         username: str | None = None,
         pop_server: str | None = None,
+        *,
+        friendly_name: str = "",
     ) -> SubAccountResponse:
         ws = self._get_active_session(user_id, account_id)
         provider = self._provider_for(account_id)
 
-        # VoIP.ms requires alphanumeric usernames only
+        # VoIP.ms requires alphanumeric usernames only. The phone's name is
+        # never made into one: a family's label (often a child's name) would
+        # then sit at the provider and travel in every registration, and
+        # stay there after a rename. ``friendly_name`` is display-only.
         if username:
             username = re.sub(r"[^a-zA-Z0-9]", "", username)
         if not username:
@@ -897,6 +906,7 @@ class WizardService:
                 "encrypted_sub_account_password": encrypt(password),
                 "pop_server": pop_server,
                 "server_pop": server_pop,
+                "friendly_name": friendly_name,
             },
         )
         next_step = self._next_step(ws)

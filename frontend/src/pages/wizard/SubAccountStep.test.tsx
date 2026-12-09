@@ -107,13 +107,13 @@ describe("SubAccountStep", () => {
     expect(screen.getByLabelText("Carrier server")).toBeDisabled();
   });
 
-  it("creates a sub-account with the entered name and selected server", async () => {
+  it("creates the line with the phone's name and selected server", async () => {
     const user = userEvent.setup();
     renderSubAccountStep();
 
     await user.type(
       screen.getByLabelText("Phone name (optional)"),
-      "kids-phone",
+      "  Kids' phone ",
     );
     await user.selectOptions(
       screen.getByLabelText("Carrier server"),
@@ -123,19 +123,19 @@ describe("SubAccountStep", () => {
 
     expect(subAccountMock.resetCreate).toHaveBeenCalled();
     expect(subAccountMock.createSubAccount).toHaveBeenCalledWith({
-      username: "kids-phone",
+      friendlyName: "Kids' phone",
       popServer: "seattle1.voip.ms",
     });
   });
 
-  it("passes undefined name when phone name left blank", async () => {
+  it("sends no name when the phone's name is left blank", async () => {
     const user = userEvent.setup();
     renderSubAccountStep();
 
     await user.click(screen.getByRole("button", { name: "Create phone line" }));
 
     expect(subAccountMock.createSubAccount).toHaveBeenCalledWith({
-      username: undefined,
+      friendlyName: undefined,
       popServer: "atlanta1.voip.ms",
     });
   });
@@ -213,7 +213,7 @@ describe("SubAccountStep", () => {
         screen.getByRole("button", { name: "Create phone line" }),
       );
       expect(subAccountMock.createSubAccount).toHaveBeenCalledWith({
-        username: undefined,
+        friendlyName: undefined,
         popServer: "seattle1.voip.ms",
       });
     });

@@ -13,16 +13,18 @@ export function useWizardSubAccount() {
 
   const createMutation = useMutation({
     mutationFn: ({
-      username,
+      friendlyName,
       popServer,
     }: {
-      username?: string;
+      friendlyName?: string;
       popServer?: string;
     }) =>
       apiFetch<SubAccountResponse>("/api/v1/wizard/create-sub-account", {
         method: "POST",
+        // The phone's name is display-only; the server picks the line's
+        // username.
         body: JSON.stringify({
-          username: username ?? null,
+          friendly_name: friendlyName ?? "",
           pop_server: popServer ?? null,
         }),
       }),

@@ -7,6 +7,7 @@ import type { WizardStatus, WizardStep } from "../types/wizard";
 import { SetupDone, SetupWizard } from "./SetupWizard";
 
 let currentStep: WizardStep = "account_connection";
+let stepData: Record<string, unknown> = {};
 
 vi.mock("../hooks/useWizard", () => ({
   useWizard: () => ({
@@ -15,7 +16,7 @@ vi.mock("../hooks/useWizard", () => ({
       path: "full",
       current_step: currentStep,
       phone_id: null,
-      step_data: {},
+      step_data: stepData,
       account_connected: false,
       account_username: null,
       existing_phones: [],
@@ -38,6 +39,11 @@ vi.mock("../hooks/useWizard", () => ({
 // Steps other than the account step are not under test here.
 vi.mock("./wizard/HardwareStep", () => ({
   HardwareStep: () => <p>Hardware step</p>,
+}));
+vi.mock("./wizard/NumberStep", () => ({
+  NumberStep: ({ askForName }: { askForName?: boolean }) => (
+    <p>Number step{askForName ? " asking for a name" : ""}</p>
+  ),
 }));
 vi.mock("./wizard/TestCallStep", () => ({
   TestCallStep: ({
@@ -118,6 +124,34 @@ describe("SetupWizard — externalProvisioningStep (S4)", () => {
     expect(
       screen.queryByText("Custom connection step"),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("SetupWizard — naming the phone", () => {
+  beforeEach(() => {
+    stepData = {};
+    currentStep = "did_purchase";
+  });
+
+  it("does not ask again when the line step named the phone", () => {
+    stepData = { sub_account: { friendly_name: "" } };
+    renderWizard(false);
+    expect(screen.getByText("Number step")).toBeInTheDocument();
+  });
+
+  it("asks for the name when there is no line step data at all", () => {
+    renderWizard(false);
+    expect(
+      screen.getByText("Number step asking for a name"),
+    ).toBeInTheDocument();
+  });
+
+  it("asks for the name when the line step did not", () => {
+    stepData = { sub_account: { sub_account_name: "100000_phone1234" } };
+    renderWizard(false);
+    expect(
+      screen.getByText("Number step asking for a name"),
+    ).toBeInTheDocument();
   });
 });
 

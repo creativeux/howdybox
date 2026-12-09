@@ -119,7 +119,7 @@ describe("useWizardSubAccount", () => {
 
     await act(async () => {
       await result.current.createSubAccount({
-        username: "kitchen",
+        friendlyName: "Kitchen",
         popServer: "denver.voip.ms",
       });
     });
@@ -134,7 +134,7 @@ describe("useWizardSubAccount", () => {
     });
   });
 
-  it("maps optional args to null in the request body", async () => {
+  it("sends an empty name and a null server when neither is given", async () => {
     const fetchMock = vi.fn().mockImplementation((url: string) => {
       const data = url.includes("create-sub-account")
         ? mockSubAccountResult
@@ -159,7 +159,7 @@ describe("useWizardSubAccount", () => {
     );
     expect(createCall?.[1]?.method).toBe("POST");
     expect(JSON.parse(createCall?.[1]?.body as string)).toEqual({
-      username: null,
+      friendly_name: "",
       pop_server: null,
     });
   });
@@ -190,7 +190,7 @@ describe("useWizardSubAccount", () => {
 
     await act(async () => {
       await expect(
-        result.current.createSubAccount({ username: "taken" }),
+        result.current.createSubAccount({ friendlyName: "Kitchen" }),
       ).rejects.toThrow("Username taken");
     });
 
@@ -218,7 +218,7 @@ describe("useWizardSubAccount", () => {
     await waitFor(() => expect(result.current.isLoadingServers).toBe(false));
 
     await act(async () => {
-      await result.current.createSubAccount({ username: "kitchen" });
+      await result.current.createSubAccount({ friendlyName: "Kitchen" });
     });
 
     await waitFor(() => expect(result.current.subAccountResult).toBeDefined());

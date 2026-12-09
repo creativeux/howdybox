@@ -51,7 +51,15 @@ function NumberRow({
   );
 }
 
-export function NumberStep() {
+interface NumberStepProps {
+  /**
+   * Ask for the phone's name here. Only for a setup whose line step did not
+   * ask for it (started before it did); otherwise the phone was named there.
+   */
+  askForName?: boolean;
+}
+
+export function NumberStep({ askForName = false }: NumberStepProps = {}) {
   const {
     country,
     setCountry,
@@ -100,7 +108,7 @@ export function NumberStep() {
       await purchaseNumber({
         did: selectedDid,
         billingType,
-        friendlyName: friendlyName || undefined,
+        friendlyName: (askForName && friendlyName.trim()) || undefined,
       });
     } catch {
       // The hook reports the failure as purchaseError.
@@ -199,12 +207,15 @@ export function NumberStep() {
               </span>
             </Card>
 
-            <Field
-              label="Phone name (optional)"
-              value={friendlyName}
-              onChange={(e) => setFriendlyName(e.target.value)}
-              help="What you'll call this phone in the app, for example Kitchen rotary."
-            />
+            {askForName && (
+              <Field
+                label="Phone name (optional)"
+                value={friendlyName}
+                maxLength={60}
+                onChange={(e) => setFriendlyName(e.target.value)}
+                help="What you'll call this phone in the app, for example Kitchen rotary."
+              />
+            )}
 
             <ChoiceGroup<BillingType>
               label="Billing"

@@ -48,14 +48,14 @@ const mockNumbers = {
   total: 2,
 };
 
-function renderNumberStep() {
+function renderNumberStep(askForName = false) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
-        <NumberStep />
+        <NumberStep askForName={askForName} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -175,10 +175,13 @@ describe("NumberStep", () => {
 
     await user.click(await screen.findByText("(303) 555-1234"));
 
-    expect(screen.getByLabelText("Phone name (optional)")).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Get this number" }),
     ).toBeInTheDocument();
+    // The phone was named with its line: it is not asked for again.
+    expect(
+      screen.queryByLabelText("Phone name (optional)"),
+    ).not.toBeInTheDocument();
   });
 
   it("returns to the grid via 'Choose a different number'", async () => {
@@ -197,9 +200,27 @@ describe("NumberStep", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("purchases the selected number with the chosen billing type and name", async () => {
+  it("purchases the selected number with the chosen billing type", async () => {
     const user = userEvent.setup();
     renderNumberStep();
+    await pickRateCenter(user);
+
+    await user.click(await screen.findByText("(303) 555-1234"));
+    await user.click(screen.getByRole("radio", { name: /Flat rate/ }));
+    await user.click(screen.getByRole("button", { name: "Get this number" }));
+
+    await waitFor(() => expect(purchaseCall()).toBeDefined());
+    const [, init] = purchaseCall()!;
+    expect(JSON.parse(init.body)).toEqual({
+      did: "3035551234",
+      billing_type: "flat",
+      friendly_name: "",
+    });
+  });
+
+  it("asks for the name when the line step did not, and sends it", async () => {
+    const user = userEvent.setup();
+    renderNumberStep(true);
     await pickRateCenter(user);
 
     await user.click(await screen.findByText("(303) 555-1234"));
