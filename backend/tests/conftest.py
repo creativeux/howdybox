@@ -13,6 +13,7 @@ from app.models.provisioning import ProviderTenancy
 from app.providers.credentials import reset_credential_resolvers
 from app.providers.registry import reset_registry
 from app.rate_limit import limiter, reset_keyed_limits
+from app.repositories.voipms.client_factory import reset_client_factory
 from app.services.provisioning import reset_strategies
 
 TEST_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
@@ -78,6 +79,15 @@ def _credential_resolvers():
     reset_credential_resolvers()
     yield
     reset_credential_resolvers()
+
+
+@pytest.fixture(autouse=True)
+def _voipms_client_factory():
+    """The VoIP.ms client factory is module-level: every test starts with
+    real clients (a test that wants a mock sets one, or uses ``use_world``)."""
+    reset_client_factory()
+    yield
+    reset_client_factory()
 
 
 @pytest.fixture(autouse=True)

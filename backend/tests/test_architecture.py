@@ -12,6 +12,9 @@ grow, without a spec (see backend-layered-architecture.md).
 """
 
 import ast
+import os
+import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -193,3 +196,262 @@ def test_checker_flags_the_fixture_module() -> None:
 )
 def test_checker_allows_core_imports(source: str) -> None:
     assert find_violations(source, "app.services.fixture_module") == []
+
+
+# --- provider mocks (app/devtools) and how VoIP.ms clients are made -------------
+#
+# The provider mock ships inside ``app`` so a deployment can extend it, but the
+# application never uses it: nothing outside ``app/devtools`` imports it, and it
+# never builds the app's settings (so the mock runs without the app's secrets).
+# The app makes every VoIP.ms client through one factory, which is how tests
+# and a local mock reach it: no test patches ``VoipMsClient`` where it is
+# used, and no second client-shaped fake of VoIP.ms is kept beside the mock.
+
+DEVTOOLS = APP / "devtools"
+TESTS = BACKEND / "tests"
+
+
+def _imported_modules(path: Path) -> list[tuple[int, str]]:
+    module_name = _module_name(path)
+    is_package = path.name == "__init__.py"
+    found: list[tuple[int, str]] = []
+    for node in ast.walk(ast.parse(path.read_text())):
+        if isinstance(node, ast.Import):
+            found += [(node.lineno, alias.name) for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            name = node.module or ""
+            base = (
+                _resolve_relative(module_name, is_package, node.level, name)
+                if node.level
+                else name
+            )
+            found.append((node.lineno, base))
+            found += [(node.lineno, f"{base}.{alias.name}") for alias in node.names]
+    return found
+
+
+def _under(module: str, package: str) -> bool:
+    return module == package or module.startswith(f"{package}.")
+
+
+def test_the_application_never_imports_devtools() -> None:
+    offenders = [
+        f"{_rel(path)}:{line} imports {target}"
+        for path in sorted(APP.rglob("*.py"))
+        if not path.is_relative_to(DEVTOOLS)
+        for line, target in _imported_modules(path)
+        if _under(target, "app.devtools")
+    ]
+    assert not offenders, "\n".join(offenders)
+
+
+def test_devtools_never_imports_the_apps_settings() -> None:
+    offenders = [
+        f"{_rel(path)}:{line} imports {target}"
+        for path in sorted(DEVTOOLS.rglob("*.py"))
+        for line, target in _imported_modules(path)
+        if _under(target, "app.config") or _under(target, "app.main")
+    ]
+    assert not offenders, "\n".join(offenders)
+
+
+def test_the_mock_loads_without_building_settings() -> None:
+    """Transitively too: importing the mock and its test helpers never
+    imports ``app.config`` (whose import builds ``Settings()``)."""
+    code = (
+        "import sys\n"
+        "import app.devtools.provider_mocks.engine\n"
+        "import app.devtools.provider_mocks.voipms.testing\n"
+        "assert 'app.config' not in sys.modules, sorted(sys.modules)\n"
+    )
+    env = {k: v for k, v in os.environ.items() if k not in ("JWT_SECRET",)}
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=BACKEND,
+        env={**env, "PYTHONPATH": str(BACKEND)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr[-2000:]
+
+
+CLIENT_FACTORY = APP / "repositories" / "voipms" / "client_factory.py"
+MOCK_TESTING = DEVTOOLS / "provider_mocks" / "voipms" / "testing.py"
+
+
+CLIENT_MODULE = APP / "clients" / "voipms.py"
+CLIENT_BUILDERS = (
+    APP / "repositories" / "voipms" / "adapter.py",
+    APP / "repositories" / "voipms" / "wizard.py",
+)
+_TYPE_CHECKS = {"isinstance", "issubclass"}
+
+
+def _client_constructions(source: str) -> list[int]:
+    """Lines that build a ``VoipMsClient`` some other way than the factory:
+    calling it (by name or attribute), handing the class to something else
+    (``partial``, a registry), or importing it under another name."""
+    lines: list[int] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Call):
+            callee = node.func
+            if (isinstance(callee, ast.Name) and callee.id == "VoipMsClient") or (
+                isinstance(callee, ast.Attribute) and callee.attr == "VoipMsClient"
+            ):
+                lines.append(node.lineno)
+            elif not (
+                isinstance(callee, ast.Name) and callee.id in _TYPE_CHECKS
+            ) and any(
+                isinstance(arg, ast.Name) and arg.id == "VoipMsClient"
+                for arg in node.args
+            ):
+                lines.append(node.lineno)
+        elif isinstance(node, ast.ImportFrom):
+            if any(
+                a.name == "VoipMsClient" and a.asname not in (None, "VoipMsClient")
+                for a in node.names
+            ):
+                lines.append(node.lineno)
+    return lines
+
+
+def test_voipms_clients_are_made_only_by_the_factory() -> None:
+    offenders = [
+        f"{_rel(path)}:{line}"
+        for path in sorted(APP.rglob("*.py"))
+        if path not in (CLIENT_FACTORY, MOCK_TESTING, CLIENT_MODULE)
+        for line in _client_constructions(path.read_text())
+    ]
+    assert not offenders, "Build VoIP.ms clients with make_client:\n" + "\n".join(
+        offenders
+    )
+
+
+def test_the_client_builders_never_name_the_client() -> None:
+    """Spec §5.3: the adapter and the wizard repository reach the client
+    only through the factory, so neither names the class at all."""
+    for path in CLIENT_BUILDERS:
+        assert "VoipMsClient" not in path.read_text(), _rel(path)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "VoipMsClient(u, p)",
+        "voipms.VoipMsClient(u, p)",
+        "partial(VoipMsClient, timeout=1)",
+        "from app.clients.voipms import VoipMsClient as Client",
+    ],
+)
+def test_the_factory_check_flags_other_ways_to_build(source: str) -> None:
+    assert _client_constructions(source) == [1]
+
+
+def test_the_factory_check_allows_type_use() -> None:
+    source = (
+        "from app.clients.voipms import VoipMsClient\n"
+        "def f(client: VoipMsClient) -> None: ...\n"
+        "isinstance(x, VoipMsClient)\n"
+    )
+    assert _client_constructions(source) == []
+
+
+def _test_modules() -> list[Path]:
+    return sorted(TESTS.rglob("*.py"))
+
+
+def test_no_test_patches_voipms_client_where_it_is_used() -> None:
+    """Such a patch stops intercepting when construction moves (and an
+    ``assert_not_called`` would then pass without testing anything). Use
+    ``set_client_factory`` or ``use_world``."""
+    offenders = [
+        f"{_rel(path)}:{line}"
+        for path in _test_modules()
+        for line in _client_patch_targets(path.read_text())
+    ]
+    assert not offenders, "\n".join(offenders)
+
+
+def _client_patch_targets(source: str) -> list[int]:
+    """Lines that replace ``VoipMsClient`` where it is used: a dotted path
+    to it (``patch``, ``monkeypatch.setattr``), or its bare name handed to
+    ``patch.object`` or ``setattr``."""
+    lines: list[int] = []
+    for node in ast.walk(ast.parse(source)):
+        if (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and "." in node.value
+            and node.value.rsplit(".", 1)[1] == "VoipMsClient"
+        ):
+            lines.append(node.lineno)
+        elif isinstance(node, ast.Call):
+            callee = node.func
+            name = (
+                callee.attr
+                if isinstance(callee, ast.Attribute)
+                else callee.id
+                if isinstance(callee, ast.Name)
+                else ""
+            )
+            if name in {"object", "setattr"} and any(
+                isinstance(arg, ast.Constant) and arg.value == "VoipMsClient"
+                for arg in node.args
+            ):
+                lines.append(node.lineno)
+    return lines
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'patch("app.repositories.voipms.adapter.VoipMsClient")',
+        'monkeypatch.setattr("app.repositories.voipms.adapter.VoipMsClient", m)',
+        'patch.object(adapter, "VoipMsClient", m)',
+        'monkeypatch.setattr(adapter, "VoipMsClient", m)',
+        'setattr(adapter, "VoipMsClient", m)',
+    ],
+)
+def test_the_patch_check_flags_a_patch(source: str) -> None:
+    assert _client_patch_targets(source) == [1]
+
+
+def test_the_patch_check_ignores_other_mentions() -> None:
+    assert _client_patch_targets('MagicMock(name="VoipMsClient")') == []
+
+
+def _client_method_names() -> set[str]:
+    from app.clients.voipms import VoipMsClient
+
+    return {
+        name
+        for name, value in vars(VoipMsClient).items()
+        if not name.startswith("_") and callable(value) and name != "close"
+    }
+
+
+def test_no_second_client_shaped_fake_of_voipms() -> None:
+    """VoIP.ms behaviour lives once, in the provider mock. A class that
+    reimplements two or more of the client's methods is a second copy that
+    can drift."""
+    methods = _client_method_names()
+    offenders: list[str] = []
+    for path in _test_modules():
+        for node in ast.walk(ast.parse(path.read_text())):
+            if not isinstance(node, ast.ClassDef):
+                continue
+            defined = {
+                item.name
+                for item in node.body
+                if isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef)
+            }
+            if len(defined & methods) >= 2:
+                offenders.append(f"{_rel(path)}:{node.lineno} {node.name}")
+    assert not offenders, "Use the provider mock instead:\n" + "\n".join(offenders)
+
+
+def test_the_client_method_scan_sees_the_client() -> None:
+    names = _client_method_names()
+    assert {"get_balance", "order_did", "e911_info"} <= names
+    assert "close" not in names

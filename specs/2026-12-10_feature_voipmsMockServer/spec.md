@@ -14,7 +14,7 @@ why.
 | 3. Seedable scenarios, control API | §6, §7 |
 | 4. Nothing duplicated between tests and mock | §5 (the rule and its guards) |
 | 5. State in memory; restart reloads the last scenario | §6.4 |
-| 6. docker-compose and a `python -m` command | §9 |
+| 6. docker-compose and a `python -m` command (plus Mailpit for email) | §9 |
 | 7. Safety: never reachable from a deployed environment | §3 |
 | 8. Extension seam | §8 |
 | 9. One browser happy-path test | §10.5 |
@@ -60,7 +60,8 @@ backend/app/clients/voipms_transport.py set_api_origin(), reset_api_origin();
 backend/app/clients/voipms.py           VoipMsClient(..., http_transport=)
 backend/app/repositories/voipms/client_factory.py  one place clients are made
 backend/app/extensions.py               calls load_entry_points()
-docker-compose.mock.yml                 opt-in override (own database volume)
+docker-compose.mock.yml                 opt-in override (own database volume,
+                                        Mailpit for email)
 e2e/                                    Playwright happy path (§10.5)
 ```
 
@@ -632,8 +633,25 @@ docker compose -f docker-compose.yml -f docker-compose.mock.yml up
 - `backend`: `PROVIDER_MOCK=voipms`,
   `PROVIDER_MOCK_URL=http://voipms-mock:8100`, depends on the mock.
 - `db`: volume `pgdata-mock` instead of `pgdata` (§6.4).
+- `mailpit` (image `axllent/mailpit`, pinned): a local SMTP server that
+  keeps every email it receives and shows them in a web inbox. SMTP on
+  port 1025 inside the compose network only; the inbox on
+  `127.0.0.1:8025` only. The backend gets core's existing SMTP settings:
+  `SMTP_HOST=mailpit`, `SMTP_PORT=1025`, `SMTP_TLS=none` (allowed without a
+  username or password), `SMTP_FROM=HowdyBox <howdybox@example.com>`.
 
 Plain `docker compose up` is unchanged.
+
+**Email in development (no app change).** Mailpit is a development option,
+not a code path: core already sends through SMTP when it is configured
+(`app/email.py`), so with Mailpit every email the app sends (confirmation,
+password reset, account notices) is delivered to the local inbox, where a
+developer reads it and follows its links. Nothing leaves the machine, and
+`email_available()` is true, so the email-based flows are the ones offered.
+Without the override, email stays off exactly as today. The managed
+service's Postmark templates are rendered by Postmark and are not
+previewed locally; there, leaving its Postmark token unset lets core's SMTP
+reach Mailpit with the plain-text emails.
 
 ### 9.2 Without Docker
 
@@ -642,6 +660,10 @@ backend/.venv/bin/python -m app.devtools.provider_mocks serve voipms --port 8100
 PROVIDER_MOCK=voipms DATABASE_URL=<a dev-only database> \
   backend/.venv/bin/uvicorn app.main:app --reload
 ```
+
+For email, run Mailpit too (`docker run -p 127.0.0.1:1025:1025 -p
+127.0.0.1:8025:8025 axllent/mailpit`) and add `SMTP_HOST=localhost
+SMTP_PORT=1025 SMTP_TLS=none SMTP_FROM="HowdyBox <howdybox@example.com>"`.
 
 The mock does not import `app.config` or build the app's settings, so it
 needs no secrets. The CLI binds `127.0.0.1` unless `--host` is given.
@@ -707,7 +729,9 @@ types. Recording uses read-only calls only.
 - Playwright (TypeScript) in `e2e/` with its own `package.json`,
   lockfile, Prettier and `tsc --noEmit` checks; Chromium pinned
   (`playwright install --with-deps chromium`).
-- One test, real step order: sign up → welcome (full path) → connect
+- One test, real step order: sign up → confirm the email (the link read
+  from Mailpit's API, `GET /api/v1/search?query=to:<address>` then the
+  message) → welcome (full path) → connect
   (any credentials) → hardware guide → line → number → adapter settings →
   911 → test call (auto-registered; answers yes) → complete → Home ready.
 - CI job `e2e`: writes a `.env` from `.env.example` with generated
@@ -738,19 +762,20 @@ types. Recording uses read-only calls only.
 1. **Seams and one engine for the tests.** `make_client` factory (and the
    ten patch sites moved); `http_transport`/`timeout` on `VoipMsClient`;
    `provider_mocks/` framework (engine, outcome, faults, call log,
-   clock, scenario loader, testing helpers) and `voipms/` (world,
-   handlers with today's behaviour, params, wire); existing tests and the
+   clock, testing helpers) and `voipms/` (world, handlers with today's
+   behaviour, wire); existing tests and the
    write-reliability fake moved onto the engine; `tests/voipms_world.py`
    deleted. No change to the app's behaviour.
 2. **Server, safety and a usable default.** `PROVIDER_MOCK` wiring and
    checks, `use_local_mock`, `set_api_origin` with the per-call re-check;
    HTTP front end with real wire faults; the 8 new methods and §4.2 fixes;
-   recorded responses; scenario files for `fresh-account` and the
-   last-scenario reload; CLI `serve`; `GET /_mock/health` (the compose
-   healthcheck); `docker-compose.mock.yml` with its own database volume; parity and conformance tests; the
-   `routing.py:82` log fix.
-3. **Scenarios, control API, seeding.** Remaining scenarios, other
-   `/_mock` routes, events, Host check, `entry_points.py` loader and the
+   recorded responses; per-method parameter models (`params.py`); the
+   scenario loader, `fresh-account` and the last-scenario reload; CLI
+   `serve`; `GET /_mock/health` (the compose healthcheck);
+   `docker-compose.mock.yml` with its own database volume and Mailpit;
+   parity and conformance tests; the `routing.py:82` log fix.
+3. **Scenarios, control API, seeding.** Remaining scenarios,
+   `World.snapshot()`, other `/_mock` routes, events, Host check, `entry_points.py` loader and the
    plugin registry, `seed`, docs (`README`
    "Developing without VoIP.ms", `docs/voipms/mock-server.md`).
 4. **Browser happy path.** `e2e/` and its CI job.

@@ -5,7 +5,8 @@ success payload (timeout, empty body, edge 5xx) and can fail a write that never
 applied. These tests pin: the transport's classification of indeterminate
 outcomes; confirm-by-read-back for creates and number orders (never a blind
 retry of an order); and the cross-household guard on adopting a number that a
-read-back found. All provider traffic is faked — no live calls.
+read-back found. Provider traffic goes to the provider mock, in-process: no
+live calls.
 """
 
 import uuid
@@ -24,6 +25,9 @@ from app.clients.voipms import (
     VoipMsError,
     VoipMsIndeterminateError,
 )
+from app.devtools.provider_mocks import faults as F
+from app.devtools.provider_mocks.voipms.testing import voipms_client
+from app.devtools.provider_mocks.voipms.world import Did, VoipMsWorld
 from app.main import app
 from app.models.provider import Provider
 from app.models.wizard import (
@@ -41,12 +45,9 @@ from app.repositories.protocols import (
 from app.repositories.voipms.adapter import VoipMsAdapter
 from app.repositories.voipms.credentials import VoipMsCredentials
 from app.repositories.voipms.errors import classify_provider_error
-from app.repositories.voipms.models.balance import VoipMsBalanceResponse
 from app.repositories.voipms.models.diagnostics import (
     VoipMsCallerIDFilter,
     VoipMsCallerIDFilteringResponse,
-    VoipMsDIDInfo,
-    VoipMsDIDsInfoResponse,
     VoipMsServersInfoResponse,
     VoipMsSubAccount,
     VoipMsSubAccountsResponse,
@@ -60,7 +61,6 @@ from app.repositories.voipms.models.parental_controls import (
 )
 from app.repositories.voipms.models.wizard import (
     VoipMsCreateSubAccountResponse,
-    VoipMsOrderDIDResponse,
 )
 from app.repositories.voipms.parental_controls import (
     VoipMsParentalControlsRepository,
@@ -224,54 +224,53 @@ class TestTransportClassification:
 # --- Wizard number order --------------------------------------------------------
 
 
-class FakeVoipMs:
-    """Scripted stand-in for ``VoipMsClient`` with a call log.
+_LOST = {
+    IndeterminateReason.EMPTY_BODY: F.empty(),
+    IndeterminateReason.SERVER_ERROR: F.http(500),
+    IndeterminateReason.TIMEOUT: F.hang(),
+}
 
-    ``order_outcome`` is raised by ``order_did`` when set; ``order_buys``
-    decides whether that (indeterminate) order really bought the number.
-    """
+
+class _Provider:
+    """The provider mock for one test: a world served by the real client.
+    How an order or a read-back misbehaves is declared as a fault."""
 
     def __init__(self) -> None:
-        self.calls: list[str] = []
-        self.dids: dict[str, str] = {}  # did -> routing
-        self.order_outcome: Exception | None = None
-        self.order_buys = True
-        self.dids_info_error: Exception | None = None
+        self.world = VoipMsWorld(operator_balance="50.00")
 
-    async def get_balance(self) -> VoipMsBalanceResponse:
-        self.calls.append("getBalance")
-        return VoipMsBalanceResponse(
-            status="success", balance={"current_balance": "50.00"}
+    @property
+    def calls(self) -> list[str]:
+        return self.world.methods()
+
+    def clear_calls(self) -> None:
+        self.world.clear_calls()
+
+    def client(self) -> VoipMsClient:
+        return voipms_client(self.world)
+
+    def hold(self, did: str, routing: str) -> None:
+        """The number is in the provider account, routed as given."""
+        self.world.dids.append(Did(did, routing))
+
+    def lose_orders(
+        self,
+        reason: IndeterminateReason = IndeterminateReason.EMPTY_BODY,
+        *,
+        bought: bool,
+    ) -> None:
+        """Every order's answer is lost; ``bought``: the order applied."""
+        self.world.faults.add(
+            F.on("orderDID", effect=_LOST[reason], apply=bought, times=None)
         )
 
-    async def order_did(self, *, did: str, routing: str, **_: object):
-        self.calls.append("orderDID")
-        if self.order_outcome is None and did in self.dids:
-            # As the real API: a number already in the account is not for sale.
-            raise VoipMsError(status="did_not_available")
-        if self.order_outcome is None or self.order_buys:
-            self.dids[did] = routing
-        if self.order_outcome is not None:
-            raise self.order_outcome
-        return VoipMsOrderDIDResponse(status="success", did=did, order_id="1")
+    def refuse_orders(self, status: str) -> None:
+        self.world.faults.add(F.on("orderDID", effect=F.status(status), times=None))
 
-    async def get_dids_info(self, did: str | None = None) -> VoipMsDIDsInfoResponse:
-        self.calls.append("getDIDsInfo")
-        if self.dids_info_error is not None:
-            raise self.dids_info_error
-        if did not in self.dids:
-            raise VoipMsError(status="no_did")
-        return VoipMsDIDsInfoResponse(
-            status="success",
-            dids=[VoipMsDIDInfo(did=did, routing=self.dids[did])],
-        )
+    def fail_read_backs(self, reason: IndeterminateReason) -> None:
+        self.world.faults.add(F.on("getDIDsInfo", effect=_LOST[reason], times=None))
 
-    async def set_sub_account(self, **params: str) -> VoipMsSetSubAccountResponse:
-        self.calls.append("setSubAccount")
-        return VoipMsSetSubAccountResponse(status="success")
-
-    async def close(self) -> None:
-        pass
+    def heal(self) -> None:
+        self.world.faults.clear()
 
 
 @pytest.fixture(autouse=True)
@@ -291,13 +290,15 @@ def session():
 
 
 async def _service_at_did_purchase(
-    session: Session, fake: FakeVoipMs, *, line_name: str | None = None
+    session: Session, fake: _Provider, *, line_name: str | None = None
 ) -> WizardService:
     from app.encryption import encrypt
 
     service = WizardService(
         session,
-        provider_factory=lambda aid: VoipMsWizardProviderRepository(VoipMsAccess(fake)),  # type: ignore[arg-type]
+        provider_factory=lambda aid: VoipMsWizardProviderRepository(
+            VoipMsAccess(fake.client())
+        ),
         adapter=VoipMsAdapter(),
     )
     await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.HAS_HARDWARE)
@@ -335,8 +336,8 @@ async def _purchase(service: WizardService, did: str = DID):
 class TestOrderDIDReadBack:
     @pytest.mark.asyncio
     async def test_indeterminate_and_present_advances_and_persists(self, session):
-        fake = FakeVoipMs()
-        fake.order_outcome = _indeterminate()  # empty body on a real purchase
+        fake = _Provider()
+        fake.lose_orders(bought=True)  # empty body on a real purchase
         service = await _service_at_did_purchase(session, fake)
 
         result = await _purchase(service)
@@ -353,9 +354,8 @@ class TestOrderDIDReadBack:
 
     @pytest.mark.asyncio
     async def test_indeterminate_and_absent_is_unconfirmed(self, session):
-        fake = FakeVoipMs()
-        fake.order_outcome = _indeterminate(IndeterminateReason.SERVER_ERROR)
-        fake.order_buys = False
+        fake = _Provider()
+        fake.lose_orders(IndeterminateReason.SERVER_ERROR, bought=False)
         service = await _service_at_did_purchase(session, fake)
 
         with pytest.raises(ProviderWriteUnconfirmedError):
@@ -374,9 +374,9 @@ class TestOrderDIDReadBack:
 
     @pytest.mark.asyncio
     async def test_read_back_failure_is_unconfirmed_and_persists_nothing(self, session):
-        fake = FakeVoipMs()
-        fake.order_outcome = _indeterminate(IndeterminateReason.TIMEOUT)
-        fake.dids_info_error = _indeterminate(IndeterminateReason.SERVER_ERROR)
+        fake = _Provider()
+        fake.lose_orders(IndeterminateReason.TIMEOUT, bought=True)
+        fake.fail_read_backs(IndeterminateReason.SERVER_ERROR)
         service = await _service_at_did_purchase(session, fake)
 
         with pytest.raises(ProviderWriteUnconfirmedError):
@@ -386,17 +386,21 @@ class TestOrderDIDReadBack:
         assert service._phone_repo.get_by_account(ACCOUNT_ID) == []
 
     @pytest.mark.asyncio
-    async def test_resubmission_reads_back_before_ordering(self, session):
-        fake = FakeVoipMs()
-        fake.order_outcome = _indeterminate()
-        fake.order_buys = False
+    @pytest.mark.parametrize("absent", [None, "no_did"])
+    async def test_resubmission_reads_back_before_ordering(self, session, absent):
+        """VoIP.ms says a number is absent with ``invalid_did`` (the mock's
+        answer) or ``no_did``; both mean "not there", so the order goes on."""
+        fake = _Provider()
+        fake.lose_orders(bought=False)
         service = await _service_at_did_purchase(session, fake)
         with pytest.raises(ProviderWriteUnconfirmedError):
             await _purchase(service)
 
         # The provider was healthy again and the first order never applied.
-        fake.calls.clear()
-        fake.order_outcome = None
+        fake.clear_calls()
+        fake.heal()
+        if absent is not None:
+            fake.world.faults.add(F.on("getDIDsInfo", effect=F.status(absent)))
         result = await _purchase(service)
 
         assert result.did == DID
@@ -406,15 +410,14 @@ class TestOrderDIDReadBack:
 
     @pytest.mark.asyncio
     async def test_resubmission_adopts_late_purchase_without_reordering(self, session):
-        fake = FakeVoipMs()
-        fake.order_outcome = _indeterminate()
-        fake.order_buys = False
+        fake = _Provider()
+        fake.lose_orders(bought=False)
         service = await _service_at_did_purchase(session, fake)
         with pytest.raises(ProviderWriteUnconfirmedError):
             await _purchase(service)
 
         # The order did apply; the provider's state just lagged.
-        fake.dids[DID] = f"account:{SUB_ACCOUNT}"
+        fake.hold(DID, f"account:{SUB_ACCOUNT}")
         result = await _purchase(service)
 
         assert result.did == DID
@@ -424,27 +427,25 @@ class TestOrderDIDReadBack:
 
     @pytest.mark.asyncio
     async def test_resubmission_read_back_failure_never_orders(self, session):
-        fake = FakeVoipMs()
-        fake.order_outcome = _indeterminate()
-        fake.order_buys = False
+        fake = _Provider()
+        fake.lose_orders(bought=False)
         service = await _service_at_did_purchase(session, fake)
         with pytest.raises(ProviderWriteUnconfirmedError):
             await _purchase(service)
 
-        fake.calls.clear()
-        fake.dids_info_error = _indeterminate(IndeterminateReason.TIMEOUT)
+        fake.clear_calls()
+        fake.fail_read_backs(IndeterminateReason.TIMEOUT)
         with pytest.raises(ProviderWriteUnconfirmedError):
             await _purchase(service)
         assert "orderDID" not in fake.calls
 
     @pytest.mark.asyncio
     async def test_did_held_by_another_household_is_not_adopted(self, session):
-        fake = FakeVoipMs()
+        fake = _Provider()
         # The fake provider shows the number assigned to another household's
         # sub-account; the order's answer was lost and it did not buy it.
-        fake.dids[DID] = "account:100000_otherhouse"
-        fake.order_outcome = _indeterminate()
-        fake.order_buys = False
+        fake.hold(DID, "account:100000_otherhouse")
+        fake.lose_orders(bought=False)
         service = await _service_at_did_purchase(session, fake)
         other = service._phone_repo.create(
             OTHER_ACCOUNT_ID, DID, BillingType.FLAT, "Theirs"
@@ -479,7 +480,7 @@ class TestOrderDIDReadBack:
     ):
         """The line listing adopted the number between the wizard's lookup and
         its insert: the unique ``phone.did`` sends the wizard to that row."""
-        fake = FakeVoipMs()
+        fake = _Provider()
         service = await _service_at_did_purchase(session, fake)
         adopted = service._phone_repo.create_adopted(ACCOUNT_ID, DID, None)
         session.commit()
@@ -502,9 +503,8 @@ class TestOrderDIDReadBack:
 
     @pytest.mark.asyncio
     async def test_definite_order_failure_unchanged(self, session):
-        fake = FakeVoipMs()
-        fake.order_outcome = VoipMsError(status="did_not_available")
-        fake.order_buys = False
+        fake = _Provider()
+        fake.refuse_orders("did_not_available")
         service = await _service_at_did_purchase(session, fake)
 
         with pytest.raises(DIDNotAvailableError):
@@ -1147,22 +1147,21 @@ class TestReadSideClassificationUnchanged:
 class TestPurchaseSignalling:
     @pytest.mark.asyncio
     async def test_unconfirmed_order_raises_number_specific_error(self, session):
-        fake = FakeVoipMs()
-        fake.order_outcome = _indeterminate()
-        fake.order_buys = False
+        fake = _Provider()
+        fake.lose_orders(bought=False)
         service = await _service_at_did_purchase(session, fake)
 
         with pytest.raises(NumberOrderUnconfirmedError):
             await _purchase(service)
 
         # A failed read-back on re-submission is number-specific too.
-        fake.dids_info_error = _indeterminate(IndeterminateReason.TIMEOUT)
+        fake.fail_read_backs(IndeterminateReason.TIMEOUT)
         with pytest.raises(NumberOrderUnconfirmedError):
             await _purchase(service)
 
     @pytest.mark.asyncio
     async def test_normal_purchase_is_not_flagged(self, session):
-        fake = FakeVoipMs()
+        fake = _Provider()
         service = await _service_at_did_purchase(session, fake)
 
         result = await _purchase(service)
@@ -1174,16 +1173,15 @@ class TestPurchaseSignalling:
     @pytest.mark.asyncio
     async def test_adopting_earlier_order_is_visible(self, session):
         other_did = "3035559999"
-        fake = FakeVoipMs()
-        fake.order_outcome = _indeterminate()
-        fake.order_buys = False
+        fake = _Provider()
+        fake.lose_orders(bought=False)
         service = await _service_at_did_purchase(session, fake)
         with pytest.raises(NumberOrderUnconfirmedError):
             await _purchase(service)
 
         # The earlier order did buy DID; the user now picks another number.
-        fake.dids[DID] = f"account:{SUB_ACCOUNT}"
-        fake.calls.clear()
+        fake.hold(DID, f"account:{SUB_ACCOUNT}")
+        fake.clear_calls()
         result = await _purchase(service, did=other_did)
 
         assert result.adopted_earlier_order is True
@@ -1200,15 +1198,14 @@ class TestAdoptedOrderRecordsEarlierTerms:
     """An adopted earlier order is recorded with what *it* was placed with."""
 
     async def _unconfirmed_first_order(self, session):
-        fake = FakeVoipMs()
-        fake.order_outcome = _indeterminate()
-        fake.order_buys = False
+        fake = _Provider()
+        fake.lose_orders(bought=False)
         service = await _service_at_did_purchase(session, fake)
         with pytest.raises(NumberOrderUnconfirmedError):
             await _purchase(service)  # per_minute, "Kitchen"
         # The earlier order did buy DID after all.
-        fake.dids[DID] = f"account:{SUB_ACCOUNT}"
-        fake.calls.clear()
+        fake.hold(DID, f"account:{SUB_ACCOUNT}")
+        fake.clear_calls()
         return fake, service
 
     @pytest.mark.asyncio
@@ -1261,9 +1258,8 @@ class TestAdoptedOrderRecordsEarlierTerms:
         """The line step named the phone and the number step sends no name:
         an unconfirmed order and its re-submission both record the line's
         name."""
-        fake = FakeVoipMs()
-        fake.order_outcome = _indeterminate()
-        fake.order_buys = False
+        fake = _Provider()
+        fake.lose_orders(bought=False)
         service = await _service_at_did_purchase(session, fake, line_name="Den")
         with pytest.raises(NumberOrderUnconfirmedError):
             await service.purchase_number(
@@ -1271,7 +1267,7 @@ class TestAdoptedOrderRecordsEarlierTerms:
             )
         ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
         assert ws.step_data[PENDING_DID_ORDER_KEY]["friendly_name"] == "Den"
-        fake.dids[DID] = f"account:{SUB_ACCOUNT}"  # it did buy the number
+        fake.hold(DID, f"account:{SUB_ACCOUNT}")  # it did buy the number
         await service.purchase_number(
             USER_ID, ACCOUNT_ID, DID, BillingType.PER_MINUTE, ""
         )
@@ -1286,8 +1282,8 @@ class TestAdoptedOrderRecordsEarlierTerms:
     )
     async def test_legacy_marker_falls_back_to_request(self, session, legacy_marker):
         # A marker written before the order's terms were recorded.
-        fake = FakeVoipMs()
-        fake.dids[DID] = f"account:{SUB_ACCOUNT}"
+        fake = _Provider()
+        fake.hold(DID, f"account:{SUB_ACCOUNT}")
         service = await _service_at_did_purchase(session, fake)
         ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
         data = dict(ws.step_data)
