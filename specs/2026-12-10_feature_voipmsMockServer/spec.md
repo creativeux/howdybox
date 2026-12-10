@@ -1,220 +1,271 @@
-# Spec — VoIP.ms Mock Server
+# Spec — Provider Mock Server (VoIP.ms first)
 
 **Requirements**: [requirements.md](requirements.md) · **Plan**: [plan.md](plan.md)
+**Revision 3** (2026-12-10): rewritten after an independent review, then
+revised after the persona re-review; see the trace for what changed and
+why.
 
 ## 0. Constraint coverage
 
 | Requirement (binding input) | Where |
 |---|---|
-| 1. HTTP server; real client and transport unchanged | §2, §3 |
+| 1. HTTP server; real client and transport unchanged in behaviour | §2, §3, §5 |
 | 2. The API surface HowdyBox uses | §4 |
 | 3. Seedable scenarios, control API | §6, §7 |
-| 4. One implementation shared with the tests | §5 |
+| 4. Nothing duplicated between tests and mock | §5 (the rule and its guards) |
 | 5. State in memory; restart reloads the last scenario | §6.4 |
 | 6. docker-compose and a `python -m` command | §9 |
-| 7. Start-up safety check | §3.2 |
+| 7. Safety: never reachable from a deployed environment | §3 |
 | 8. Extension seam | §8 |
-| 9. One browser happy-path test | §10.4 |
+| 9. One browser happy-path test | §10.5 |
+| 10. Ready for a second provider | §1.1, §3, §8, §10.2 |
 
 ## 1. Shape of the change
 
 ```
 backend/app/devtools/provider_mocks/   new package (ships in the wheel; inert)
   __init__.py       ProviderMock protocol + registry of provider mocks
-  __main__.py       `python -m app.devtools.provider_mocks <provider>`
-  outcome.py        Outcome: Reply | wire faults (HTTP-generic)
-  faults.py         fault declarations and the fault engine
-  calllog.py        the call log (redaction rule per provider)
+  __main__.py       CLI: `serve <provider>` and `seed <provider> <scenario>`
+  outcome.py        Outcome: Reply | wire faults (provider-neutral)
+  faults.py         fault model and fault engine
+  calllog.py        the call log (redaction rule supplied per provider)
+  engine.py         MockEngine: the one entry point for every call
   scenarios.py      scenario discovery, name rules, registry, last-scenario
-  control.py        the /_mock control API router (lifecycle, calls, faults)
-  server.py         builds one provider's app: its API routes + /_mock
+  control.py        /_mock router (lifecycle, calls, faults) + Host check
+  server.py         builds one provider's HTTP app; wire faults over HTTP
   plugins.py        extension seam (§8), keyed by provider
+  clock.py          injectable clock (auto-register, call times)
+  seed.py           drives the app's own API to a scenario's app state (§6.5)
   testing.py        provider-neutral test helpers (§5.4)
-  voipms/           the VoIP.ms mock
+  voipms/
     __init__.py     registers the `voipms` ProviderMock
-    world.py        provider state + world actions (register_line, add_call, …)
-    handlers.py     VoIP.ms behaviour: one handler per VoIP.ms method name
-    params.py       typed request models, one per method (query -> fields)
-    engine.py       VoipMsEngine: credentials, IP, dispatch (on the shared
-                    fault engine and call log)
-    wire.py         VoIP.ms request/response shape (GET query, JSON status)
+    world.py        VoIP.ms state + world actions
+    handlers.py     one handler per VoIP.ms method name (read/write tagged)
+    params.py       typed request models, one per method
+    wire.py         VoIP.ms request parsing and reply encoding
     events.py       /_mock/events/* for VoIP.ms (registration, calls)
-    scenarios/      the VoIP.ms scenarios (*.json) and their model
-    testing.py      voipms_world, voipms_client, patch_voipms_clients
-backend/app/clients/voipms_transport.py   API address at call time; optional
-                                          injected httpx transport (§5.4)
-backend/app/config.py                     ENVIRONMENT, VOIPMS_API_URL + check
-docker-compose.mock.yml                   opt-in override: mock service + env
-scripts/dev_seed_app.py                   drives the app's own API (§6.5)
-e2e/                                      Playwright happy path (§10.4)
+    scenarios/      VoIP.ms scenario model and files (*.json)
+    recorded/       sanitised real responses (fidelity checks, §10.3)
+    testing.py      voipms_world, voipms_client, use_world
+backend/app/providers/base.py           ProviderAdapter.use_local_mock();
+                                        ProviderConfigurationError moves here
+backend/app/local_origin.py             is_local_mock_origin() (imports nothing
+                                        from the app)
+backend/app/entry_points.py             load_entry_points(group, enabled)
+                                        (imports nothing from app.config)
+backend/app/main.py                     PROVIDER_MOCK start-up wiring
+backend/app/config.py                   provider_mock, provider_mock_url
+backend/app/clients/voipms_transport.py set_api_origin(), reset_api_origin();
+                                        per-call re-check
+backend/app/clients/voipms.py           VoipMsClient(..., http_transport=)
+backend/app/repositories/voipms/client_factory.py  one place clients are made
+backend/app/extensions.py               calls load_entry_points()
+docker-compose.mock.yml                 opt-in override (own database volume)
+e2e/                                    Playwright happy path (§10.5)
 ```
+
+**Why `app/devtools/provider_mocks/`, and why it ships.** The
+managed-service repository installs core as a wheel and must import the
+mock to extend it (§8); the wheel ships only `app`, and the Docker image
+copies the backend. The package is inert there: nothing in the application
+imports it (enforced in `tests/test_architecture.py`, §10.4), and a backend
+uses a mock only when `PROVIDER_MOCK` is set and its address is local (§3).
 
 ### 1.1 Provider-neutral vs provider-specific
 
-The layout mirrors the app's own split (provider-agnostic services,
-provider-scoped repositories): a second provider adds a sibling package
-(`provider_mocks/<slug>/`) and reuses everything above it.
+Mirrors the app's split (provider-agnostic services, provider-scoped
+repositories). A second provider adds `provider_mocks/<slug>/` and reuses
+everything above it.
 
 | Provider-neutral (`provider_mocks/`) | Provider-specific (`provider_mocks/voipms/`) |
 |---|---|
-| `ProviderMock` protocol and registry (slug, build world, API routes, in-process transport, scenario model) | The `voipms` registration |
-| Wire faults and their mapping to HTTP and to httpx exceptions | How a reply is encoded (VoIP.ms: JSON with `status`) |
-| Fault declarations, matching (`method`, `times`, `after`) and the engine | Which names a fault can target (VoIP.ms method names) |
-| Call log, ordering, cap, redaction mechanism | Which parameters are secret (`api_username`, `api_password`, `password`) |
-| Scenario discovery, name rules, load/reset, last-scenario file, `app_seed` runner | Scenario content model and files |
-| `/_mock` lifecycle, calls and faults routes | `/_mock/events/*` (registration, calls) |
-| Plugin discovery and registry | — |
-| CLI, logging format, start-up | — |
-| The development-only URL check (`is_local_dev_url`) | The `VOIPMS_API_URL` setting that uses it |
+| `ProviderMock` protocol and registry | The `voipms` registration |
+| Engine: credentials hook, fault engine, call log, locking, dispatch to handlers | Handlers, their read/write tags, parameter models |
+| Wire faults and their HTTP and in-process mappings | Request parsing and reply encoding (`wire.py`) |
+| Call log (order, cap, redaction mechanism) | Which parameters are secret |
+| Scenario discovery, load/reset, last-scenario file, `app_seed` runner | Scenario model and files |
+| `/_mock` lifecycle, calls and faults routes; Host check | `/_mock/events/*` |
+| Plugins, CLI, logging, clock, server | Recorded responses |
+| `is_local_mock_origin()`, `PROVIDER_MOCK` wiring | `VoipMsAdapter.use_local_mock()` |
+| `World` protocol (faults, calls, clock, snapshot) | `VoipMsWorld` |
 
 ```python
 class ProviderMock(Protocol):
-    slug: str                      # same slug as the app's provider adapter
-    api_routes: APIRouter          # the provider's API, served at its real path
-    event_routes: APIRouter        # provider-specific /_mock/events/*
-    scenario_model: type[BaseModel]
-    def new_world(self, scenario: BaseModel | None) -> MockWorld: ...
-    async def handle(self, world: MockWorld, request: ProviderRequest) -> Outcome: ...
-    def secret_params(self) -> frozenset[str]: ...
+    slug: str                                 # = the app adapter's slug
+    wire: WireAdapter                         # routes, parse, encode
+    handlers: Mapping[str, Handler]           # operation name -> handler
+    scenario_model: type[ScenarioBase]
+    secret_params: frozenset[str]
+    event_routes: APIRouter
+    def new_world(self, scenario: ScenarioBase | None, clock: Clock) -> World: ...
+
+class WireAdapter(Protocol):
+    routes: Sequence[WireRoute]                # path + HTTP methods served
+    def parse(self, request: RawRequest) -> ProviderRequest: ...
+    def encode(self, reply: Reply) -> RawResponse: ...
+    def encode_error(self, status: str) -> RawResponse: ...  # `status` fault
+
+class World(Protocol):
+    faults: FaultEngine
+    calls: CallLog
+    clock: Clock
+    def snapshot(self) -> BaseModel: ...
+
+@dataclass(frozen=True)
+class ProviderRequest:
+    operation: str                 # VoIP.ms: the `method` query parameter
+    params: Mapping[str, ParamValue]   # str for VoIP.ms; JSON values elsewhere
+    credentials: Credentials | None
 ```
 
-`register_provider_mock(mock)` / `reset_provider_mocks()` follow the app's
-`register_provider` pattern; the slug matches the app's provider adapter
-slug (`voipms`). One mock process serves one provider:
-`python -m app.devtools.provider_mocks voipms`.
+VoIP.ms declares one route (`/api/v1/rest.php`, GET and HEAD); a REST
+provider declares several. Error replies go through `encode_error`, so the
+neutral `status` fault carries no VoIP.ms shape.
 
-**Why `app/devtools/provider_mocks/`.** The managed-service repository installs core as a
-wheel and must import the mock to extend it (§8), and the wheel ships only
-`app`. The package is inert in a deployed backend: nothing in the
-application imports it (a test enforces this, §10.3), and the backend
-refuses to talk to anything but VoIP.ms outside development (§3.2). It is
-not a service, repository or client layer; it is a separate process that
-stands in for the provider.
+"Operation" (not "method") is the neutral name, so a REST-style provider
+fits. The framework builds the HTTP routes from `wire`; providers do not
+supply routes for their API. `register_provider_mock()` /
+`reset_provider_mocks()` follow `register_provider`; the slug must equal
+the app's provider adapter slug.
 
-## 2. Wire contract the mock must honour
+## 2. Wire contract (VoIP.ms)
 
-From `app/clients/voipms_transport.py`:
+From `app/clients/voipms_transport.py` (`_call`, :147-227):
 
-- **Every call is `GET <api url>`** with all parameters in the query string:
+- **Every call is `GET <api url>`**, everything in the query string:
   `api_username`, `api_password`, `method`, then the method's parameters,
-  all strings. No path routing.
-- **The body is a JSON object** with `status`. `"success"` carries the
-  payload keys beside it; anything else is an error status (`message` and
-  `description` are optional).
-- **HEAD on the API address** must return 200: `/api/health` (and the
-  compose healthcheck) probes reachability with `HEAD <api url>`
-  (`adapter.ping`).
-- **Classification the mock must be able to trigger** (faults, §7.3): read
-  timeout → indeterminate `timeout`; connection dropped → indeterminate
-  `connection_lost`; HTTP ≥ 500 → indeterminate `server_error`; HTTP 4xx →
-  `http_error`; empty body, non-JSON, non-object → indeterminate
-  `invalid_response`; `status != success` → `VoipMsError(status)`.
+  all strings.
+- **The body is a JSON object** with `status`; `"success"` carries the
+  payload beside it, anything else is an error status.
+- **`HEAD <api url>`** must return 200: `/api/health` probes reachability
+  with it (`adapter.ping`, `adapter.py:261-271`).
+- **How the transport classifies failures** (what faults must reproduce):
 
-The mock serves the API at `/api/v1/rest.php`, so `VOIPMS_API_URL` is the
-real URL with only the origin changed.
+| Wire event | Client raises |
+|---|---|
+| Read/write timeout | `VoipMsIndeterminateError`, reason `timeout` |
+| Read/write error, protocol error (connection cut mid-response) | indeterminate, reason `connection_lost` |
+| Connect/pool failure (never sent) | the httpx error, credential-free |
+| HTTP ≥ 500 | indeterminate, reason `server_error`, status `http_error` |
+| HTTP 4xx | `VoipMsError`, status `http_error` |
+| Empty body | indeterminate, reason `empty_body`, status `invalid_response` |
+| Not JSON / not an object | indeterminate, reason `invalid_body`, status `invalid_response` |
+| `status != "success"` | `VoipMsError(status)` |
 
-## 3. Pointing the backend at the mock
+The mock serves the API at the real path, so only the origin differs.
 
-### 3.1 Configurable address
+## 3. Pointing the backend at a mock: `PROVIDER_MOCK`
 
-- New setting `voipms_api_url: str | None = None` (env `VOIPMS_API_URL`).
-- `voipms_transport` gains `def api_url() -> str: return
-  settings.voipms_api_url or BASE_URL`, read **at call time** in `_call` and
-  in `adapter.ping`. `BASE_URL` stays a module constant with today's value.
-- `adapter.py` stops importing `BASE_URL` by name and calls `api_url()`.
-  Tests that monkeypatch `voipms_transport.BASE_URL` keep working: with the
-  setting unset, `api_url()` reads the module attribute at call time.
-  (The managed-service repository's test guard patches `BASE_URL` in three
-  modules with `hasattr`; it stays effective because the transport is the
-  one that matters. Its copy in `adapter` becomes a no-op.)
-- `voipms_api_url` must be an absolute `http`/`https` URL; anything else
-  fails start-up.
+### 3.1 Settings
 
-### 3.2 Start-up safety check
+- `provider_mock: str | None = None` (env `PROVIDER_MOCK`): the slug of the
+  provider whose API is mocked, e.g. `voipms`.
+- `provider_mock_url: str | None = None` (env `PROVIDER_MOCK_URL`): the
+  mock's origin, e.g. `http://voipms-mock:8100`. Defaults to
+  `http://localhost:8100` when `PROVIDER_MOCK` is set.
+- No `ENVIRONMENT` setting is introduced (`DEPLOY.md` already documents
+  `ENVIRONMENT=staging|production` with another meaning).
+- Neither setting is read by the transport: the transport never imports
+  `app.config`, so the mock process can import the client without building
+  the app's settings (§9.2).
 
-- New setting `environment: Literal["production", "development"] =
-  "production"` (env `ENVIRONMENT`). Default is production, so nothing
-  changes for any existing deployment.
-- A `Settings` model validator (beside `_validate_secrets`, so it fails at
-  import exactly as the secret checks do) refuses to start when
-  `voipms_api_url` is set and differs from `BASE_URL`, unless **both** of the
-  following hold. The rule is one provider-neutral function in `app/config.py`,
-  `dev_override_allowed(url, environment)`, so a second provider's
-  `<PROVIDER>_API_URL` setting reuses it rather than restating it:
-  1. `environment == "development"`, and
-  2. the URL's host is a loopback address (`localhost`, `127.0.0.1`, `::1`),
-     ends in `.localhost`, or is a single-label name (a docker-compose
-     service such as `voipms-mock`).
-- The error names the setting, never the URL's credentials or query
-  (`VOIPMS_API_URL may point away from VoIP.ms only when ENVIRONMENT=development
-  and the host is local`).
-- When the override is active, start-up logs one WARNING:
-  `VoIP.ms API overridden for development (host=<host>)`.
-- `environment=development` alone changes nothing else in this feature.
+### 3.2 Wiring (in `create_app`, after the extension loop)
 
-### 3.3 The wizard's server-IP step
+1. If `provider_mock` is unset: nothing changes. This is every deployment.
+2. Otherwise the adapter is looked up in `PROVIDERS` directly (not
+   `get_adapter`, which raises `ProviderAccessUnavailableError`); an unknown
+   slug fails start-up with `ProviderConfigurationError`.
+3. `is_local_mock_origin(url)` must hold, else start-up fails:
+   - scheme `http` or `https`, no credentials, no query or fragment;
+   - host is `localhost`, `127.0.0.1`, `::1`, ends in `.localhost`, or is
+     a single-label name (a compose service such as `voipms-mock`).
+4. `adapter.use_local_mock(url)`. `ProviderAdapter` gains this method with
+   a default that raises `ProviderConfigurationError("<slug> has no local
+   mock")`. The error class moves to `providers/base.py` (re-exported from
+   `registry.py`, which imports `base.py`, so no cycle); `VoipMsAdapter` implements it by calling
+   `voipms_transport.set_api_origin(url)`.
+5. One WARNING: `Provider API mocked for local development
+   (provider=<slug> host=<host>)`.
 
-`GET /wizard/server-ip` asks `api.ipify.org`, not VoIP.ms. It is left
-alone: with internet access it returns the developer's address, which is
-harmless, and the mock's `getIP` is what the connect step checks. Running
-fully offline is a non-goal.
+The check is a function in `app/local_origin.py`, which imports nothing
+from the app, so the transport can use it without depending on a higher
+layer, and a second provider reuses it unchanged.
+
+### 3.3 Failing closed
+
+- `set_api_origin()` validates with `is_local_mock_origin()` and raises
+  otherwise. `reset_api_origin()` restores the real address; an autouse
+  test fixture calls it, so an origin set by one test (e.g. through
+  `create_app` with `PROVIDER_MOCK`) cannot leak into the next.
+- The transport re-checks the stored origin on **every call** and refuses
+  to send (raising a credential-free error) if it is not local, so
+  changing state after start-up cannot redirect real credentials.
+- The checks do not sit behind `TESTING` (unlike `_validate_secrets`,
+  `config.py:109`).
+- `adapter.ping` asks the transport for the current API URL instead of its
+  own copy of `BASE_URL`.
+
+**What this guards against.** Accidents: a deployment that inherits a
+developer's variables, or a typo. It is not a defence against someone who
+controls a deployment's settings and network (a single-label host can
+resolve inside some platforms); the trace and docs say so.
+
+### 3.4 Tests keep working
+
+`BASE_URL` stays a module constant (today's value) and is the default
+origin. Nothing in the OSS tests patches it; the managed-service
+repository's test guard patches it with `hasattr`, which keeps protecting
+because the transport reads the module attribute when no override is set.
+
+### 3.5 Not covered
+
+`GET /wizard/server-ip` asks `api.ipify.org` (`services/wizard.py:457`);
+left alone (harmless with internet access). Running fully offline is a
+non-goal.
 
 ## 4. Method surface
 
 ### 4.1 Served methods
 
-Every VoIP.ms method `VoipMsClient` sends (33 names; `getBalance` serves
-both plain and `advanced=true`). **Today's fake already implements 25**;
-this feature adds the 8 it lacks:
+`VoipMsClient`'s public methods send **40 distinct VoIP.ms method names**
+(`getBalance` twice, once with `advanced=true`). Today's fake implements
+every client method except **8**, which this feature adds: `getBalance
+advanced=true`, `getRingGroups`, `getIVRs`, `getForwardings`,
+`getCallHuntings`, `getQueues`, `getDISAs`, `getSIPURIs`. The diagnostics
+reads answer their documented "none" status unless a scenario lists items.
+Each handler is tagged `read` or `write` (writes: set/del/create/order,
+e911 provision/update).
 
-| Area | Methods | In fake today |
-|---|---|---|
-| Account | getBalance, getBalance advanced=true, getIP, getServersInfo | all but advanced |
-| Reseller-scoped reads | getResellerBalance, getResellerCDR | yes |
-| Lines | getSubAccounts, createSubAccount, setSubAccount, delSubAccount, getRegistrationStatus | yes |
-| Numbers | getStates, getProvinces, getRateCentersUSA/CAN, getDIDsUSA/CAN, orderDID, getDIDsInfo, setDIDRouting | yes |
-| Calls | getCDR | yes |
-| Parental controls | getTimeConditions, setTimeCondition, delTimeCondition, getCallerIDFiltering, setCallerIDFiltering, delCallerIDFiltering | yes |
-| Voicemail | getVoicemails, createVoicemail | yes |
-| 911 | e911AddressTypes, e911Validate, e911Provision, e911Update, e911Info | yes |
-| Diagnostics reads | getRingGroups, getIVRs, getForwardings, getCallHuntings, getQueues, getDISAs, getSIPURIs | **no** |
+### 4.2 Behaviour changes from today's fake
 
-The seven diagnostics reads answer their documented "none" status
-(`no_ringgroup`, `no_ivr`, …) unless a scenario lists items. The advanced
-balance answers from the account balance.
-
-### 4.2 Behaviour changes from today's test fake
-
-Each is a fidelity fix needed for a running app; each gets a test.
+Each is a fidelity fix needed by a running app; each gets a test.
 
 | Change | Why |
 |---|---|
-| `getRegistrationStatus` reads per-line registration state (default not registered) instead of always `no` | The wizard waits for registration (§7.4). |
-| `setSubAccount` applies the fields it is given (`max_expiry`, `callerid_number`, `lock_international`, …) | Screens read them back. |
-| `getDIDsUSA/CAN` and rate centres come from the world's inventory, not constants | Scenarios set what can be bought (§6.2). |
-| `getDIDsInfo` with no matching numbers returns `no_did` (the real status) | Fidelity; the client already maps it to empty. Tests that relied on `success` with an empty list are updated, not their meaning. |
-| `getCallerIDFiltering` with none returns the `no_filter` status the same way as other "none" statuses | Consistency with the real API. |
-| `getCDR` honours `date_from`/`date_to` and stored disposition and duration | Calls screen, overnight-hours checks. |
-| `getCDR` reproduces VoIP.ms's time base: records are stored in true UTC and, at `timezone=0`, returned as UTC **plus the US-Eastern DST amount** (UTC+1 in summer, UTC in winter), as the live API does; other `timezone` values shift from that base | The app's `_cdr_datetime_to_utc` correction must be exercised, or the Calls screen would be right against the mock and wrong against the real API. A test pins a summer and a winter call. |
-| Credentials and IP: requests are refused with `invalid_credentials` / `ip_not_enabled` when the world says so (§6.2) | The connect step's failure paths. |
+| `getRegistrationStatus` reads per-line registration (default not registered) | The wizard polls it (every 5 s, `useWizardRegistration`). |
+| `setSubAccount` applies the fields it is given | Screens read them back. |
+| `getStates`/`getProvinces`/rate centres/`getDIDsUSA/CAN` come from the world's inventory, with prices | Scenarios decide what can be bought. |
+| `getDIDsInfo` with no matching numbers returns `no_did` | Real status; the client maps it to empty. |
+| `getCDR`/`getResellerCDR` honour `date_from`/`date_to`, stored disposition and duration, and `call_logs` | Calls screen, voicemail detection, overnight-hours checks. |
+| `getCDR` reproduces VoIP.ms's time base: stored in true UTC; at `timezone=0` returned as UTC plus the US-Eastern DST amount (`cdr.py:65-102`) | Exercises the app's correction; a summer and a winter test. |
+| Credentials and IP refusals (`invalid_credentials`, `ip_not_enabled`) from the world | Connect step failure paths. |
 
-### 4.3 Requests and responses
+(`getCallerIDFiltering` already answers `no_filter`; unchanged.)
 
-- `params.py` has one Pydantic model per method that parses the query
-  string (all strings) into typed fields, with the API's own parameter names
-  (`filter` for the filtering id). A missing required parameter answers the
-  status VoIP.ms documents for it (`missing_<param>` where documented,
-  otherwise `invalid_<param>`).
-- Handlers return the app's own response models
-  (`app/repositories/voipms/models/`), serialised with
-  `model_dump(by_alias=True, mode="json")`: `by_alias` matters for
-  `getTimeConditions` (`timecondition`). Fields the models exclude
-  (voicemail passwords, DISA pins) are omitted, as the client never reads
-  them. Reusing the app's models means a field the client needs cannot be
-  missing from the mock's answer.
-- A `VoipMsError(status)` from a handler becomes `{"status": <status>}`
-  with HTTP 200, as VoIP.ms does.
-- Unknown `method` → `{"status": "invalid_method"}`; missing `method` →
+### 4.3 Requests and replies
+
+- `voipms/params.py`: one Pydantic model per method parses the query
+  strings into typed fields with the API's names (`filter`, not the
+  client's `filtering`). A missing required parameter answers the status
+  VoIP.ms documents for it.
+- **Replies are built in VoIP.ms's own JSON types** by the handlers (ints
+  where VoIP.ms sends ints, strings where it sends strings), not by dumping
+  the app's response models: the app's models coerce (`wizard.py:85` turns
+  int ids into strings), and a mock that echoed them would agree with the
+  app's beliefs instead of the provider. Fidelity is pinned by recorded
+  responses (§10.3) and the real client parses every reply in every test.
+- A handler's `VoipMsError(status)` becomes `{"status": <status>}`, HTTP
+  200. Unknown method → `invalid_method`; missing `method` →
   `missing_method`; missing credentials → `missing_credentials`.
 
 ## 5. One implementation for tests and mock
@@ -222,96 +273,135 @@ Each is a fidelity fix needed for a running app; each gets a test.
 ### 5.1 The rule
 
 Every piece of mock behaviour exists **once**, below the point where tests
-and the HTTP server meet. The only code specific to HTTP is reading a
-request and writing a response; the only code specific to tests is wiring
-the real client to the engine in-process. Nothing else is duplicated:
+and the HTTP server meet. HTTP-specific code reads a request and writes a
+response; test-specific code wires the real client to the engine
+in-process. Nothing else is written twice.
 
-| Capability | Lives in | Used by tests | Used by the server |
+| Capability | Lives in | Tests use it via | Server uses it via |
 |---|---|---|---|
-| Provider state | `voipms/world.py` | fixtures build or load worlds | the engine's world |
-| VoIP.ms behaviour | `voipms/handlers.py` (keyed by VoIP.ms method name) | through the engine | through the engine |
-| Parameter parsing | `voipms/params.py` | through the engine | through the engine |
-| Credentials, IP check | `voipms/engine.py` | yes | yes |
-| Faults | `faults.py` (provider-neutral), applied by the engine | declarations in tests | `/_mock/faults` |
-| Call log | `calllog.py` (provider-neutral), one log on the world | `world.calls` assertions | `/_mock/calls` |
-| Events (registration, calls) | world actions | called directly | `/_mock/events/*` call the same actions |
-| Scenarios | `scenarios.py` + `voipms/scenarios/` (returns a world) | `voipms_world("low-balance")` | `/_mock/scenario/{name}` |
-| Extension methods and scenarios | `plugins.py` registry | registered in test setup | loaded at start-up |
+| State and actions (`register_line`, `add_call`, …) | `voipms/world.py` | direct calls | `/_mock/events/*` |
+| Behaviour | `voipms/handlers.py` | engine | engine |
+| Parameter parsing, reply encoding | `voipms/params.py`, `voipms/wire.py` | in-process transport | HTTP routes |
+| Credentials, IP | `voipms/handlers.py` hook, run by the engine | engine | engine |
+| Faults | `faults.py` | `world.faults.add(...)` | `/_mock/faults` |
+| Call log | `calllog.py` (`world.calls`) | assertions | `/_mock/calls` |
+| Scenarios | `scenarios.py` + `voipms/scenarios/` | `voipms_world("low-balance")` | `/_mock/scenario/{name}` |
+| Plugin operations and scenarios | `plugins.py` registry | registered in test setup | loaded at start |
+| Entry-point loading | `app/extensions.py` loader (generalised, §8) | — | plugins |
 
 ### 5.2 The engine
 
-`MockEngine(world)` has one entry point:
-
 ```python
-async def handle(self, method: str, query: Mapping[str, str]) -> Outcome
+class MockEngine:
+    async def handle(self, request: ProviderRequest) -> Outcome
 ```
 
-It checks credentials and IP against `world.account`, records the call,
-consults the fault engine, runs the handler, and returns an `Outcome`: either
-`Reply(json_body)` or one of the **wire faults** (`HttpStatus(code)`,
-`EmptyBody`, `InvalidJson`, `Timeout(delay_ms)`, `Drop`). Both front ends
-turn an `Outcome` into what the client sees (§5.4), and that mapping is the
-only place the two differ. A per-engine `asyncio.Lock` makes each call
-atomic.
+Checks credentials (provider hook), records the call, matches faults, runs
+the handler (or not, §7.3), and returns an `Outcome`: `Reply(body)` or a
+wire fault (`HttpStatus(code)`, `EmptyBody`, `InvalidJson`, `Hang`,
+`Drop`). One `asyncio.Lock` per engine, created lazily in the running loop
+(so `TestClient`'s loop and uvicorn's both work), serialises handler runs;
+latency and `Hang` wait outside the lock.
 
-### 5.3 What happens to today's fake
+### 5.3 What happens to today's fakes
 
-- `tests/voipms_world.py`'s state moves to `voipms/world.py`; its
-  `FakeVoipMs` methods become `voipms/handlers.py` entries keyed by VoIP.ms method name, with
-  the same behaviour. **There is no client-shaped fake any more.**
-- Tests that injected `FakeVoipMs` as the client instead get a **real
-  `VoipMsClient`** wired to the engine in-process (§5.4). The real client
-  then parses every response in every test.
-- The ad-hoc subclasses that fake failures (`Rejecting`, `Lossy`,
-  `AlwaysTaken`, `_LostOrder` in `tests/test_provider_scope.py`) become
-  fault declarations (§7.3). If one cannot be expressed as a fault, the
-  fault vocabulary is extended rather than a subclass kept.
-- `world.calls` keeps its shape `(method, params)` but records the full
-  parameters (credentials and passwords removed) instead of today's
-  per-method subsets; assertions are updated without changing what they
-  check.
-- `tests/test_provider_write_reliability.py` keeps its own scripted fake:
-  it tests the client's retry rules against exact wire sequences, not
-  provider behaviour.
+- `tests/voipms_world.py`: state → `voipms/world.py`; `FakeVoipMs` methods
+  → `voipms/handlers.py`, keyed by VoIP.ms method name, same behaviour.
+  **No client-shaped fake remains.** Its unit tests
+  (`tests/test_voipms_world.py`) move to `tests/provider_mocks/voipms/`.
+- Tests that injected `FakeVoipMs` get the **real `VoipMsClient`** over the
+  engine (§5.4).
+- Fault subclasses in `tests/test_provider_scope.py` become fault
+  declarations: `Rejecting`, `Lossy` (:778, uses a `before` hook to add the
+  other household's line mid-call), `AlwaysTaken` (:962, `times: null`),
+  `_LostOrder` (:1012) and `BoughtButLost` (:1046, `apply: true` + empty
+  body).
+- `tests/test_provider_write_reliability.py`: its client-shaped fake
+  (:227-283, provider rules such as `did_not_available`/`no_did`, injected
+  through `VoipMsAccess`) moves onto the engine; its `order_outcome` /
+  `order_buys` become "applied, then …" faults. Only
+  `TestTransportClassification` (:118), which tests the transport's
+  classification of raw wire events, keeps hand-built httpx responses.
+- `world.calls` records full parameters (secrets removed) instead of
+  today's per-method subsets; assertions are updated, not their meaning.
+- The test helper counts client closes (`test_provider_scope.py:452`
+  asserts one).
+- **Patches that would silently stop working.** Ten tests patch
+  `app.repositories.voipms.adapter.VoipMsClient` or
+  `...voipms.wizard.VoipMsClient`
+  (`test_provider_scope.py` :320, :338, :361, :370, :419, :502;
+  `test_tenancy_isolation.py:113`; `test_provider_adapter.py:127`;
+  `test_shared_tenancy_isolation.py:296`). Once construction moves to
+  `make_client`, those patches would intercept nothing, and an
+  `assert_not_called()` would pass vacuously. Each moves to
+  `set_client_factory` / `use_world`; a recording factory replaces
+  `assert_not_called()`. An architecture assertion fails if `adapter.py`
+  or `wizard.py` names `VoipMsClient` again, and one fails if any test
+  patches a `VoipMsClient` attribute.
+- `AsyncMock` stand-ins for the client in service and repository unit
+  tests (e.g. `test_provider_write_reliability.py:559` onward) stay: they
+  are not fakes of VoIP.ms behaviour.
 
-### 5.4 Front ends and test helpers
+### 5.4 Reaching the engine
 
-- **HTTP** (`server.py`, provider-neutral): builds a FastAPI app from a
-  `ProviderMock`, mounting its `api_routes` (for VoIP.ms, `GET`/`HEAD
-  /api/v1/rest.php` to the engine) and the `/_mock` router, and maps wire
-  faults to real HTTP effects (status codes, empty or broken bodies, sleeping, closing the
-  connection).
-- **In-process**: `VoipMsTransport` gains an optional constructor argument
-  `http_transport: httpx.AsyncBaseTransport | None = None`, passed to its
-  `httpx.AsyncClient`, so a test supplies a transport instead of patching
-  internals (a generic seam; the default is unchanged). The
-  provider-neutral `provider_mocks/testing.py` provides
-  `engine_transport(mock, world)`, an `httpx.MockTransport` that calls
-  `engine.handle` and maps wire faults to the exceptions httpx would raise
-  (`Timeout` → `httpx.ReadTimeout`, `Drop` → `httpx.RemoteProtocolError`,
-  `HttpStatus` → that status), so the transport classifies them exactly as
-  it does live.
-- `provider_mocks/testing.py` also provides `mock_app(mock, world)`, the
-  HTTP app over a world, for tests of the server itself.
-- `provider_mocks/voipms/testing.py` provides, for both repositories:
-  - `voipms_world(scenario: str | None = None) -> VoipMsWorld`;
-  - `voipms_client(world, *, timeout=…) -> VoipMsClient`, the real client
-    on the in-process transport;
-  - `patch_voipms_clients(world)`, a context manager that makes every
-    `VoipMsClient` the app builds (adapter and wizard) use the world, the
-    one replacement for today's per-file `patch(...VoipMsClient...)`
-    wiring;
+**One place builds VoIP.ms clients.** New
+`app/repositories/voipms/client_factory.py`:
+
+```python
+def make_client(username: str, password: str) -> VoipMsClient
+def set_client_factory(factory: ClientFactory) -> None   # tests and mocks
+def reset_client_factory() -> None
+```
+
+`adapter.py:137`, `adapter.py:242` and `wizard.py:199` call
+`make_client`. This is a registry seam like `register_provider`, not
+patching.
+
+**The client accepts a transport.** `VoipMsClient(username, password, *,
+http_transport: httpx.AsyncBaseTransport | None = None, timeout: float =
+DEFAULT_TIMEOUT_SECONDS)` passes both to `VoipMsTransport`, which passes
+`http_transport` to its `httpx.AsyncClient`. Defaults unchanged.
+
+**In-process** (`provider_mocks/testing.py`): `engine_transport(engine)`
+is an `httpx.MockTransport` that parses the request with the provider's
+`wire`, calls the engine, and maps wire faults to what httpx raises:
+`Hang` → `httpx.ReadTimeout` (immediately, no waiting), `Drop` →
+`httpx.RemoteProtocolError`, `HttpStatus` → that status, `EmptyBody` /
+`InvalidJson` → those bodies. In-process `latency` advances the injectable
+clock instead of sleeping.
+
+**VoIP.ms helpers** (`provider_mocks/voipms/testing.py`, for both
+repositories):
+
+- `voipms_world(scenario: str | None = None) -> VoipMsWorld`
+- `voipms_client(world, *, timeout=…) -> VoipMsClient` (real client)
+- `use_world(world)`: a context manager that sets the client factory to
+  real clients over the world's engine and resets it after, counting
+  closes.
+
+**HTTP** (`server.py`): routes from `wire.api_path` (GET, HEAD) to the
+engine; wire faults over a real connection:
+
+- `HttpStatus`, `EmptyBody`, `InvalidJson`: as named.
+- `Hang`: hold the response until the client disconnects, the server shuts
+  down, or 10 minutes pass, so the client's own timeout fires: `timeout`
+  over HTTP as in-process. Held requests are released on shutdown, so a
+  test server stops promptly.
+- `Drop`: send headers with a `content-length`, part of the body, then
+  abort, so the client sees a truncated response (`RemoteProtocolError`,
+  `connection_lost`) rather than the server's 500.
+
+`mock_app(mock, world)` gives the HTTP app for tests.
 
 ### 5.5 State model (additions)
 
 ```python
 @dataclass
 class Account:
-    username: str = ""        # empty: accept any credentials
+    username: str = ""          # empty: accept any credentials
     password: str = ""
     ip_whitelisted: bool = True
-    ip: str = "203.0.113.9"   # TEST-NET-3, never a real address
-    balance: str = "50.00"
+    ip: str = "203.0.113.9"     # TEST-NET-3
 
 @dataclass
 class Registration:
@@ -320,363 +410,362 @@ class Registration:
     register_ip: str = ""
 
 @dataclass
+class NumberForSale:
+    did: str                    # 555 numbers only
+    monthly: str = "0.85"
+    setup: str = "0.00"
+    minute: str = "0.01"
+
+@dataclass
 class Inventory:
-    states: list[str]
-    rate_centers: dict[str, list[str]]        # state or province -> centres
-    numbers: dict[tuple[str, str], list[str]] # (state, centre) -> 555 numbers
+    rate_centers: dict[str, list[str]]           # "CO" -> ["DENVER"]
+    numbers: dict[str, list[NumberForSale]]      # "CO/DENVER" -> numbers
 ```
 
-`VoipMsWorld` gains `account`, `inventory`, `registrations: dict[str,
-Registration]` (by sub-account name), `auto_register_after: float | None`
-(§7.4), `faults` (§7.3) and `plugin_state: dict[str, object]` (§8), plus
-the actions `register_line()`, `unregister_line()`, `add_call()` and
-`snapshot()`. Existing fields are unchanged.
+`VoipMsWorld` gains `account`, `inventory`, `registrations` (by
+sub-account name), `auto_register_after: float | None`, `faults`,
+`plugin_state: dict[str, PluginState]` (`PluginState` is a Pydantic
+`BaseModel` subclass each plugin defines), a `clock`, and the actions
+`register_line`, `unregister_line`, `add_call`, `snapshot`. Balances stay
+where they are today (`operator_balance`, `balances`); no second balance
+field. The inventory key is the same string (`"CO/DENVER"`) in Python and
+JSON.
 
-All example data uses 555 numbers, `example.com`, TEST-NET addresses and
-made-up names.
+Example data: 555 numbers, `example.com`, TEST-NET addresses, made-up
+names.
 
 ## 6. Scenarios
 
 ### 6.1 Files
 
-A scenario is a JSON file in `app/devtools/provider_mocks/voipms/scenarios/`,
-validated by a Pydantic model (`ScenarioFile`; unknown keys are an error):
+JSON in `voipms/scenarios/`, validated by `VoipMsScenario` (unknown keys
+are an error):
 
 ```json
 {
   "name": "fresh-account",
-  "description": "A new VoIP.ms account: no lines, no numbers, money to spend.",
-  "account": {"balance": "50.00"},
-  "inventory": {"states": ["CO"], "rate_centers": {"CO": ["DENVER"]},
-                "numbers": {"CO/DENVER": ["7205550101", "7205550102"]}},
-  "servers": [{"server_pop": "5", "server_name": "Denver", "server_hostname": "denver.voip.ms"}],
-  "sub_accounts": [], "dids": [], "e911": {}, "registrations": {},
-  "cdrs": [], "mailboxes": [], "time_conditions": [], "filters": [],
+  "description": "A new account: no lines, no numbers, money to spend.",
+  "operator_balance": "50.00",
+  "inventory": {
+    "rate_centers": {"CO": ["DENVER"]},
+    "numbers": {"CO/DENVER": [{"did": "7205550101"}, {"did": "7205550102"}]}
+  },
+  "servers": [{"server_pop": "5", "server_name": "Denver",
+               "server_hostname": "denver.voip.ms"}],
   "auto_register_after_seconds": 3,
   "faults": []
 }
 ```
 
-Entity sections use the same shapes as the world's dataclasses and the
-response models, so a scenario reads like the API's own data.
+Entity sections (`sub_accounts`, `dids`, `e911`, `cdrs`, …) are optional
+and use the world's shapes.
 
 ### 6.2 Built-in scenarios
 
 | Name | Situation | Exercises |
 |---|---|---|
 | `fresh-account` | Empty account, balance, numbers for sale; lines register 3 s after creation | The whole wizard |
-| `bad-credentials` | Account requires a username and password the developer did not enter | Connect step: `invalid_credentials` |
-| `ip-not-whitelisted` | `ip_whitelisted: false` | Connect step: `ip_not_enabled` |
-| `account-with-ready-phone` | `app_seed` through `complete`, then a week of calls (answered, missed, voicemail) | Home, Calls, Controls, Settings (§6.5) |
+| `bad-credentials` | Account requires credentials the developer did not enter | Connect: `invalid_credentials` |
+| `ip-not-whitelisted` | `ip_whitelisted: false` | Connect: `ip_not_enabled` |
+| `stuck-registration` | `fresh-account`, `auto_register_after_seconds: null` | The wizard's registration wait |
+| `low-balance` | Balance `1.25` | Purchase precheck refusal |
+| `no-numbers-in-area` | States and centres, no numbers | Number search empty state |
+| `e911-rejected` | `e911Validate` refuses the address | 911 step failure |
+| `api-degraded` | Reads slow (2 s), `orderDID` hangs once, `setSubAccount` HTTP 500 once | Indeterminate handling, read-back |
+| `account-with-ready-phone` | `app_seed` through `complete`, then a week of calls (`repeat`) | Home, Calls, Controls, Settings |
 | `unregistered-adapter` | `app_seed` through `complete`, then the line unregisters | Home "not connected" |
-| `stuck-registration` | `fresh-account` with `auto_register_after_seconds: null` | The wizard's registration wait, without seeding |
-| `low-balance` | Balance `1.25` | Purchase precheck refusal, low-balance warning |
-| `no-numbers-in-area` | Inventory has states but no numbers | Number search empty state |
-| `e911-rejected` | `e911Validate` returns a validation error | 911 step failure |
-| `api-degraded` | Faults: every read slow (2 s), `orderDID` times out once, `setSubAccount` HTTP 500 once | Indeterminate handling, read-back paths |
 
 ### 6.3 Loading
 
-- `POST /_mock/scenario/{name}` replaces the world with a fresh one built
-  from the scenario (and clears faults and the call log).
-- At start-up the mock loads `PROVIDER_MOCK_SCENARIO` (default
-  `fresh-account`), or the CLI's `--scenario`.
-- An unknown name → 404 listing the available names. A file that fails
-  validation fails start-up (built-in) or the request (plugin, §8) with the
-  validation error.
+- `POST /_mock/scenario/{name}` replaces the world (and clears faults and
+  the call log). Start-up loads `--scenario`, else `PROVIDER_MOCK_SCENARIO`,
+  else the last-scenario file, else `fresh-account`. (An explicit choice
+  always wins, so automation is not overridden by a persisted file.)
+- Unknown name → 404 with the available names. An invalid built-in file
+  fails start-up; an invalid plugin file fails its load request.
 
 ### 6.4 Restart
 
-State is memory only. The name of the last loaded scenario is written to
+Memory only. The last loaded scenario's **name** is written to
 `PROVIDER_MOCK_STATE_DIR/<provider>/last-scenario` (default
-`.provider-mocks/` under the working directory; a named volume in compose). On start the mock loads that
-name if present, else `PROVIDER_MOCK_SCENARIO`. Only the name is stored, never
-world data.
+`.provider-mocks/`, a named volume in compose) and reloaded on start.
 
-**Known mismatch.** The app's database is not reset with the mock. After a
-reset or restart, rows that name lines or numbers the mock no longer has
-behave as if they were deleted at the provider. `README` documents "reset
-both": `docker compose … down -v` or load the scenario and re-run
-`dev_seed_app.py`.
+**Separate database.** The app's database is not reset with the mock, and
+rows created against a mock must never reach real VoIP.ms:
+`docker-compose.mock.yml` gives `db` its own volume (`pgdata-mock`), and
+the docs say to use a separate `DATABASE_URL` when running outside Docker.
+A test asserts the merged compose config mounts `pgdata-mock`.
 
-### 6.5 Getting the app into a matching state: `scripts/dev_seed_app.py`
+### 6.5 App state: `python -m app.devtools.provider_mocks seed voipms <scenario>`
 
-Provider-side state is half the picture: `account-with-ready-phone` also
-needs a household in HowdyBox. There is **one route**: the script walks the
-app's own API from a fresh account, never writing the database, so the
-state is one the app could really be in. A scenario that needs app state
-says so in an `app_seed` section:
+One route, through the app's own API, never writing the database.
 
 ```json
 "app_seed": {
+  "path": "full",
   "through": "complete",
   "after": [
     {"event": "registration", "registered": false},
-    {"event": "call", "direction": "incoming", "disposition": "ANSWERED", "seconds": 42, "ago_minutes": 90}
+    {"event": "call", "direction": "incoming", "disposition": "ANSWERED",
+     "seconds": 42, "ago_minutes": 90,
+     "repeat": {"count": 7, "every_minutes": 1440}}
   ]
 }
 ```
 
-- Its provider sections must be ones the wizard can start from (an account,
-  inventory and servers; no pre-existing lines or numbers). Lines and
-  numbers come from walking the wizard.
-- `through` is any wizard step (`account_connection` … `complete`).
-- `after` is a list of control-API actions (events, faults, settings)
-  applied once the wizard has reached `through`. `account`/`did` default to
-  the line and number the walk created.
+`repeat` applies an `after` entry `count` times, `every_minutes` apart
+(further back in time for calls).
 
-```
-python scripts/dev_seed_app.py --base-url http://localhost:8000 \
-  --mock-url http://localhost:8100 --scenario account-with-ready-phone
-```
+Arguments: `--app-url` (default `http://localhost:8000`) and `--mock-url`
+(default `http://localhost:8100`).
 
 1. Loads the scenario on the mock.
-2. Registers a user with a generated `@example.com` address and password,
-   written to `.provider-mocks/dev-user.json` (never printed), and signs in.
-3. Walks the wizard API: connect (any credentials), line, first number in
-   the inventory, 911 with an example address, registration through the
-   mock's event, then the test-call answers and complete, stopping at
-   `through`.
-4. Applies `after`.
-5. Prints the sign-in address only (the password stays in the file).
+2. Registers a user (generated `@example.com` address and password,
+   written to `.provider-mocks/dev-user.json`, never printed) and signs in.
+3. Walks the wizard API in its real order (`models/wizard.py:102-124`):
+   welcome (choose `path`: `full` or `has_hardware`) → account connection
+   (any credentials) → hardware guide (full path only) → line → number
+   (first in inventory) → adapter settings → 911 (example address) → test
+   call (answers yes; registration through the mock's event first, though
+   `complete_wizard` does not require it, `services/wizard.py:1012`) →
+   complete; stopping at `through`.
+4. Applies `after` (events, faults, settings through the control API;
+   `account`/`did` default to what the walk created).
+5. Prints the sign-in address only.
 
-Running it again creates a new user; it never reuses or deletes one.
+Re-running creates a new user. Living in `app/devtools/`, it is linted and
+tested like the rest of the backend.
 
 ## 7. Control API (`/_mock`)
 
-JSON in and out, Pydantic models, no authentication (the mock listens only
-on localhost or the compose network; §9). Every endpoint has a test.
+Pydantic models, no authentication. Requests whose `Host` is not local
+(same rule as §3.2) are refused, which blunts DNS rebinding from a
+browser. Every endpoint has a test.
 
 ### 7.1 Lifecycle
 
-| Endpoint | Does |
-|---|---|
-| `GET /_mock/scenarios` | Names and descriptions (built-in and plugin) |
-| `POST /_mock/scenario/{name}` | Load (§6.3) |
-| `POST /_mock/reset` | Reload the current scenario from its file |
-| `GET /_mock/state` | The world as JSON (credentials omitted) |
-| `GET /_mock/health` | 200 |
+`GET /_mock/scenarios`, `POST /_mock/scenario/{name}`, `POST
+/_mock/reset`, `GET /_mock/state` (credentials omitted), `GET
+/_mock/health`.
 
 ### 7.2 Call log
 
-The log is the engine's one log (§5.1), the same `world.calls` tests
-assert on. `GET /_mock/calls?method=&since=` lists requests in order: `seq`, time,
-method, parameters (credentials and passwords removed, §4.3), outcome
-(status, fault applied). `DELETE /_mock/calls` clears it. Automation asserts
-on it ("orderDID was called once with `billing_type=1`").
+`GET /_mock/calls?operation=&since=` (seq, time, operation, params with
+secrets removed, outcome); `DELETE /_mock/calls`. Capped at 10 000.
 
 ### 7.3 Faults
 
-`POST /_mock/faults` with a list of:
+A fault has three independent parts plus a selector:
 
 ```json
-{"method": "orderDID", "kind": "timeout", "times": 1, "after": 0, "delay_ms": 0, "status": null}
+{
+  "match": {"operations": ["orderDID"]},
+  "apply": false,
+  "effect": {"kind": "hang"},
+  "times": 1,
+  "after": 0
+}
 ```
 
-| `kind` | Effect on the next `times` matching calls (after skipping `after`) | Client sees |
-|---|---|---|
-| `status` | Answer `{"status": <status>}` without touching state | `VoipMsError(status)` |
-| `latency` | Sleep `delay_ms`, then answer normally | slow success |
-| `timeout` | Sleep `delay_ms` (default 31 000, past the client's 30 s), then close | indeterminate `timeout` (tests use a client with a short timeout and a small `delay_ms`, so no test waits 30 s) |
-| `http_500` / `http_503` | HTTP status, no body | indeterminate `server_error` |
-| `http_403` | HTTP 403 | `http_error` |
-| `empty` / `invalid_json` | Empty body / `not json` | indeterminate `invalid_response` |
-| `drop` | Close the connection without a response | indeterminate `connection_lost` |
-| `applied_then_timeout` | Apply the call to the world, then time out | the "it happened but we don't know" case (orderDID, createSubAccount read-back) |
+- `match`: `{"operations": [...]}`, `{"kind": "read" | "write"}`, or
+  `{"all": true}`.
+- `apply`: whether the call changes the world before the effect (`true`
+  models "it happened, but the reply was lost").
+- `effect.kind`: `reply` (normal), `status` (`{"status": "<value>"}`),
+  `latency` (`ms`, then the normal reply), `hang`, `drop`, `http`
+  (`code`), `empty`, `invalid_json`.
+- `times`: an int, or `null` for every matching call; `after` skips that
+  many matches first.
 
-Faults are declared the same way in tests (`world.faults.add(...)`) and
-through this endpoint; the engine applies them in both cases (§5.2).
-`method: "*"` matches every method. `GET /_mock/faults` lists pending ones;
-`DELETE /_mock/faults` clears them. Faults in a scenario file load with it.
+In tests, `world.faults.add(Fault(..., before=callable))` also accepts a
+**test-only** `before(world, request)` hook, run under the lock just
+before the call with the parsed request (`Lossy` reads the sub-account
+from it); it cannot be sent over HTTP.
+`GET`/`POST`/`DELETE /_mock/faults`. Faults in a scenario load with it.
 
-### 7.4 Simulated events
+### 7.4 Events (VoIP.ms)
 
-| Endpoint | Does |
+| Endpoint | World action |
 |---|---|
-| `POST /_mock/events/registration` `{account, registered, server_name?, register_ip?}` | Sets a line's registration (what the wizard polls) |
-| `POST /_mock/events/call` `{did, callerid, direction, disposition, seconds, at?, account?}` | Adds a call record (`at` defaults to now; the app reads it on the next Calls fetch) |
-| `PUT /_mock/settings` `{auto_register_after_seconds}` | Lines created from now on register after N seconds (`null`: never) |
+| `POST /_mock/events/registration` `{account?, registered, server_name?, register_ip?}` | `register_line` / `unregister_line` |
+| `POST /_mock/events/call` `{did?, callerid, direction, disposition, seconds, at?, account?}` | `add_call` |
+| `PUT /_mock/settings` `{auto_register_after_seconds}` | sets it |
 
-Each endpoint calls the world action of the same name (§5.5); tests call
-those actions directly.
+Auto-register uses the injectable clock, so tests advance it instead of
+sleeping.
 
-`auto_register_after_seconds` is how the wizard reaches "connected" without
-a physical adapter: in `fresh-account` it is 3.
+## 8. Extension seam
 
-## 8. Extension seam (`plugins.py`)
-
-A deployment that calls provider methods the core does not (for example a
-different provider tenancy) extends the mock the same way it extends the
-app:
-
-- **Discovery**: entry-point group `howdybox.provider_mocks`, loaded only
-  when named in `PROVIDER_MOCK_PLUGINS` (comma-separated slugs, same slug rule and
-  same unknown/duplicate/ambiguous failures as `ENABLED_EXTENSIONS`). None
-  by default; the core ships none.
-- **Protocol**: a plugin has `name` and `register(registry)`; registration
-  happens once at mock start-up.
-- **Registry** (typed, with `reset_*` for tests):
-  Every registration names the provider it extends (`"voipms"`); naming a
-  provider mock that is not registered fails start-up.
-  - `register_method(provider, name, handler)`: for `voipms`,
-    `handler(world, params) -> BaseModel`, raising `VoipMsError` for error
-    statuses (each provider mock defines its handler signature). Registering
-    a method the core already serves raises (a plugin adds, never replaces).
-  - `register_scenario_dir(provider, path)`: more scenario files. A name clash with a
-    built-in or another plugin fails start-up.
-  - `register_state(provider, name, factory)`: the plugin's own typed state, kept in
-    `world.plugin_state[name]`, rebuilt on every scenario load.
-  - `register_scenario_section(provider, name, model, apply)`: lets plugin scenarios
-    carry an extra top-level key, validated by the plugin's Pydantic model.
-- The registry is the same one tests use: a plugin's handlers and scenarios
-  run in its repository's tests through the mock's `testing` helpers exactly as they run in
-  the mock server, so a deployment's own fake of its extra methods is
-  replaced by its plugin, not kept beside it.
-- Plugins never patch core modules (extension-architecture standard).
-- The managed-service add-on (its extra methods and scenarios) lives in its
-  own repository and is out of this spec.
+- **Loader, not copied**: the entry-point logic in `app/extensions.py`
+  (:85-149) moves to `app/entry_points.py` as `load_entry_points(group,
+  enabled)`, keeping its slug, unknown, duplicate and ambiguous rules.
+  `extensions.py` imports `app.config` (which builds `Settings()` and
+  demands the app's secrets), so the shared loader must not:
+  `entry_points.py` imports nothing from `app.config`. `extensions.py`
+  calls it with `ENABLED_EXTENSIONS`; the mock calls it with
+  `PROVIDER_MOCK_PLUGINS` (group `howdybox.provider_mocks`).
+- **Registry** (typed, `reset_*` for tests), every call naming its
+  provider; an unregistered provider fails start-up:
+  - `register_operation(provider, name, handler, kind)`: adds, never
+    replaces.
+  - `register_scenario_dir(provider, path)`: name clashes fail start-up.
+  - `register_state(provider, name, model: type[PluginState])`.
+  - `register_scenario_section(provider, name, model, apply)`.
+- The registry is the one tests use, so a deployment's own fake of its
+  extra operations is replaced by its plugin, not kept beside it.
+- No patching of core modules. The managed-service add-on is a separate
+  change in its own repository.
 
 ## 9. Running it
 
 ### 9.1 docker-compose (opt-in)
 
-`docker-compose.mock.yml`:
-
-- `voipms-mock`: same backend image, `command: python -m
-  app.devtools.provider_mocks voipms --host 0.0.0.0 --port 8100`, a named volume for
-  `.provider-mocks/`, port `8100` published on `127.0.0.1` only, healthcheck on
-  `/_mock/health`.
-- `backend` overrides: `ENVIRONMENT=development`,
-  `VOIPMS_API_URL=http://voipms-mock:8100/api/v1/rest.php`, and
-  `depends_on: voipms-mock (healthy)`.
-
 ```
 docker compose -f docker-compose.yml -f docker-compose.mock.yml up
 ```
 
-Plain `docker compose up` is unchanged and talks to the real VoIP.ms.
+`docker-compose.mock.yml`:
+
+- `voipms-mock`: backend image, `python -m app.devtools.provider_mocks
+  serve voipms --host 0.0.0.0 --port 8100`, volume for `.provider-mocks/`,
+  port published on `127.0.0.1:8100` only, healthcheck `/_mock/health`.
+- `backend`: `PROVIDER_MOCK=voipms`,
+  `PROVIDER_MOCK_URL=http://voipms-mock:8100`, depends on the mock.
+- `db`: volume `pgdata-mock` instead of `pgdata` (§6.4).
+
+Plain `docker compose up` is unchanged.
 
 ### 9.2 Without Docker
 
 ```
-backend/.venv/bin/python -m app.devtools.provider_mocks voipms --port 8100 [--scenario NAME]
-ENVIRONMENT=development VOIPMS_API_URL=http://localhost:8100/api/v1/rest.php \
+backend/.venv/bin/python -m app.devtools.provider_mocks serve voipms --port 8100
+PROVIDER_MOCK=voipms DATABASE_URL=<a dev-only database> \
   backend/.venv/bin/uvicorn app.main:app --reload
 ```
 
-The CLI binds `127.0.0.1` by default; `--host` is needed to listen wider.
+The mock does not import `app.config` or build the app's settings, so it
+needs no secrets. The CLI binds `127.0.0.1` unless `--host` is given.
 
 ### 9.3 Logging
 
-One INFO line per request: `provider_mock provider=<slug> method=<name>
-outcome=<status|fault> duration_ms=<n>`. Never parameters, credentials, numbers, addresses or
-names. Control-API calls log their endpoint only.
+`provider_mock provider=<slug> operation=<name> outcome=<status|fault>
+duration_ms=<n>`; never parameters, credentials, numbers, addresses or
+names.
 
 ## 10. Tests
 
-### 10.1 Parity (the guard against drift)
+### 10.1 Parity
 
-- **Every client method, both front ends.** `tests/provider_mocks/test_voipms_parity.py`
-  runs the real `VoipMsClient` through the in-process transport **and**
-  through the HTTP app (`httpx.ASGITransport` over `mock_app`, `api_url()`
-  pointed at it), and for every public client method asserts the call
-  succeeds, parses, and gives the same result both ways. The two front ends
-  cannot drift apart.
-- **No client method without a handler.** A companion test lists
-  `VoipMsClient`'s public methods, the VoIP.ms method each sends, and fails
-  if a handler is missing.
-- **No wire fault without both mappings.** A test enumerates the `Outcome`
-  types and checks each is mapped by the in-process transport and by the
-  HTTP app, and that the client classifies each the same way through both.
-- **No second fake.** A test fails if any module under `tests/` defines a
-  class with `VoipMsClient`'s method names (other than the scripted fake in
-  `test_provider_write_reliability.py`, named in an allow-list).
+- **Every client method, both front ends**: the real `VoipMsClient` runs
+  every public method in-process and over HTTP, with the same result.
+- **No client method without a handler**: lists the client's methods and
+  the VoIP.ms names they send.
 
-- **Provider-neutral conformance.** `tests/provider_mocks/test_conformance.py`
-  is parametrised over every registered `ProviderMock` and checks what the
-  framework promises for any provider: each wire fault reaches the client
-  as the same failure in-process and over HTTP, secret parameters never
-  appear in the call log or logs, a scenario load replaces state and clears
-  faults and the log, reset reloads, and the last-scenario file is
-  restored on restart. A second provider gets these checks by registering.
+### 10.2 Provider-neutral conformance (parametrised over registered mocks)
 
-### 10.2 Behaviour
+- Each wire fault reaches the client as the same failure **in-process and
+  over a real uvicorn** bound to port 0 (the bound port is read back), not
+  `ASGITransport`, which ignores timeouts and re-raises app errors. The
+  client timeout in these tests is 0.2 s.
+- Secret params never appear in the call log or logs.
+- Load replaces state and clears faults and log; reset reloads; the
+  last-scenario file is restored on restart.
+- `apply`/`times`/`after`/`match` semantics.
 
-- Every §4.2 change, every built-in scenario (loads, and its named
-  situation shows through the client), every fault kind (the client raises
-  the classification in §7.3), registration and call events, call-log
-  redaction, the restart reload, plugin registration rules (duplicate
-  method, scenario clash, unknown slug).
-- The existing provider tests pass on the real client over the engine, with
-  their fault subclasses replaced by fault declarations (§5.3).
+### 10.3 Fidelity
 
-### 10.3 Safety
+`voipms/recorded/` holds sanitised real responses for the methods the app
+reads most (`getBalance`, `getSubAccounts`, `getDIDsInfo`, `getCDR`,
+`getRegistrationStatus`, `getServersInfo`, `getTimeConditions`,
+`getCallerIDFiltering`, `e911Info`, plus documented examples for
+`createSubAccount` and `orderDID`). Sanitising replaces numbers with 555
+numbers, ids and accounts with made-up values, names and addresses with
+examples; a test refuses any non-555 ten-digit number in the folder. A
+test checks each handler's reply has the recorded keys with the same JSON
+types. Recording uses read-only calls only.
 
-- Settings: override refused in production; refused for a non-local host in
-  development; accepted for each allowed host form; default unset changes
-  nothing.
-- `app/` outside `app/devtools/` never imports `app.devtools` (an import
-  scan test).
-- Logs from a full wizard run against the mock contain no password, 911
-  address or phone number.
+### 10.4 Behaviour and safety
 
-### 10.4 Browser happy path (`e2e/`)
+- Every §4.2 change, every scenario, every event, `before` hooks, the
+  migrated provider tests (same assertions in meaning).
+- `PROVIDER_MOCK`: unknown slug fails; non-local origin fails for each
+  rejected form; each allowed form passes; unset changes nothing; the
+  per-call re-check refuses a non-local origin set after start-up; the
+  check runs with `TESTING` set.
+- Architecture (`tests/test_architecture.py`, extended): no module in `app/`
+  outside `app/devtools/` imports `app.devtools`; the transport does not
+  import `app.config`, `app/local_origin.py`, or `app/entry_points.py`;
+  `app.devtools` never imports `app.config`. The models package docstring
+  (`repositories/voipms/models/__init__.py`) is updated to allow the mock.
+- No class under `tests/` defines three or more of `VoipMsClient`'s method
+  names (no second client-shaped fake).
+- The mock's logger emits no parameter values in a full wizard run.
+  (Separately, `repositories/voipms/routing.py:82` stops logging the DID.)
 
-- Playwright (TypeScript) in `e2e/` with its own `package.json` and
-  lockfile (not part of the frontend build), Prettier-checked like
-  `frontend/src`. One test: sign up, walk the
-  wizard against `fresh-account` (connect, line, number, 911, adapter page,
-  registration reached via auto-register, test call answers, complete),
-  then see Home's ready state.
-- CI job `e2e`: `docker compose -f docker-compose.yml -f
-  docker-compose.mock.yml up -d --wait`, run Playwright, upload the trace on
-  failure. Runs on pull requests to `main`.
+### 10.5 Browser happy path (`e2e/`)
+
+- Playwright (TypeScript) in `e2e/` with its own `package.json`,
+  lockfile, Prettier and `tsc --noEmit` checks; Chromium pinned
+  (`playwright install --with-deps chromium`).
+- One test, real step order: sign up → welcome (full path) → connect
+  (any credentials) → hardware guide → line → number → adapter settings →
+  911 → test call (auto-registered; answers yes) → complete → Home ready.
+- CI job `e2e`: writes a `.env` from `.env.example` with generated
+  `JWT_SECRET`, `SESSION_SECRET`, `ENCRYPTION_KEY` and
+  `SECURE_COOKIES=false`; `docker compose -f docker-compose.yml -f
+  docker-compose.mock.yml up -d --wait`; runs Playwright; uploads the
+  trace on failure. Pull requests to `main`.
+- The wizard's server-IP lookup calls `api.ipify.org`
+  (`services/wizard.py:457`); when it fails, the account step hides the
+  IP panel and connecting still works (`AccountStep.tsx:145`). The test
+  does not assert on the IP, so an ipify outage cannot fail the run.
+- `quality-gate.md` and the root `lint-staged` config gain the `e2e/`
+  Prettier and `tsc` checks.
 
 ## 11. Edge cases
 
 | Case | Behaviour |
 |---|---|
-| Two backends share one mock | Supported; they share one world (as two apps on one real account would). |
-| Concurrent requests | Handled in order under one asyncio lock per request, so state changes are atomic per call. |
-| `latency`/`timeout` faults and the lock | The sleep happens outside the lock. |
-| Scenario load during in-flight calls | Waits for the lock; in-flight calls finish against the old world. |
-| Credential checking off (empty `account.username`) | Any credentials accepted, including empty ones (`missing_credentials` only when the parameters are absent). |
-| Very large call logs | Capped at 10 000 entries, oldest dropped. |
-| Backend started with the override but the mock down | Same as VoIP.ms down: health shows the provider unreachable. |
+| Two backends share one mock | One world, as two apps on one real account |
+| Concurrent calls | Serialised by the engine's lock; waits happen outside it |
+| Scenario load during calls | Waits for the lock; in-flight calls finish on the old world |
+| No credential checking (`account.username` empty) | Any credentials, including empty; `missing_credentials` only when absent |
+| Mock down while `PROVIDER_MOCK` is set | As VoIP.ms down: health shows the provider unreachable |
+| `Hang` and the client never times out | Released after 10 minutes |
 
 ## 12. Rollout (one PR each; full gate green at each)
 
-1. **One engine for the tests.** `app/devtools/provider_mocks/` (the
-   provider-neutral framework) and `provider_mocks/voipms/` with world,
-   handlers (today's fake behaviour, unchanged), params, engine, fault
-   engine, scenario loader and `testing.py`; the `http_transport` argument
-   on `VoipMsTransport`; existing tests moved onto the real client over the
-   engine, fault subclasses replaced by declarations; `tests/voipms_world.py`
+1. **Seams and one engine for the tests.** `make_client` factory (and the
+   ten patch sites moved); `http_transport`/`timeout` on `VoipMsClient`;
+   `provider_mocks/` framework (engine, outcome, faults, call log,
+   clock, scenario loader, testing helpers) and `voipms/` (world,
+   handlers with today's behaviour, params, wire); existing tests and the
+   write-reliability fake moved onto the engine; `tests/voipms_world.py`
    deleted. No change to the app's behaviour.
-2. **Server and safety.** `api_url()`, `ENVIRONMENT` and `VOIPMS_API_URL`
-   with the check, the HTTP front end, the 8 new methods and the §4.2
-   fidelity fixes, both-front-end parity tests, CLI,
-   `docker-compose.mock.yml`, logging.
-3. **Scenarios, control API, seeding.** Scenario files, restart reload,
-   `/_mock` routes over the shared pieces, plugin seam, `dev_seed_app.py`,
-   docs (`README` "Developing without VoIP.ms",
-   `docs/voipms/mock-server.md`).
-4. **Browser happy path.** `e2e/` and the CI job.
+2. **Server, safety and a usable default.** `PROVIDER_MOCK` wiring and
+   checks, `use_local_mock`, `set_api_origin` with the per-call re-check;
+   HTTP front end with real wire faults; the 8 new methods and §4.2 fixes;
+   recorded responses; scenario files for `fresh-account` and the
+   last-scenario reload; CLI `serve`; `GET /_mock/health` (the compose
+   healthcheck); `docker-compose.mock.yml` with its own database volume; parity and conformance tests; the
+   `routing.py:82` log fix.
+3. **Scenarios, control API, seeding.** Remaining scenarios, other
+   `/_mock` routes, events, Host check, `entry_points.py` loader and the
+   plugin registry, `seed`, docs (`README`
+   "Developing without VoIP.ms", `docs/voipms/mock-server.md`).
+4. **Browser happy path.** `e2e/` and its CI job.
 
-The managed-service repository then replaces its own fake of the methods it
-adds with a plugin, in its own change.
+The managed-service repository then replaces its own fake of its extra
+operations with a plugin.
 
 ## 13. Non-goals
 
-A second provider's mock (the layout and conformance tests are ready for
-one; it comes with that provider's adapter); SIP, audio or real calls; VoIP.ms methods HowdyBox doesn't call; running on
+A second provider's mock (the layout and conformance tests are ready);
+SIP, audio or real calls; VoIP.ms methods HowdyBox doesn't call; running on
 staging or production; persisting world data; more browser tests;
-reseller or billing behaviour in this repository; offline server-IP lookup.
+reseller or billing behaviour in this repository; offline server-IP
+lookup.
 
 ## 14. Open questions
 
-None blocking.
-
-- Whether the wizard's complete step needs the line registered is read from
-  the code in PR 3; `dev_seed_app.py` registers through the event before
-  completing either way.
+None.

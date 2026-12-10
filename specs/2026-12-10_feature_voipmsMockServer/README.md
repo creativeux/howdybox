@@ -1,9 +1,9 @@
-# Trace Log — VoIP.ms Mock Server
+# Trace Log — Provider Mock Server (VoIP.ms first)
 
 **Feature**: `voipmsMockServer`
 **Type**: feature (developer tooling)
 **Created**: 2026-12-10
-**Status**: Spec written and revised after persona review; standards gate passed (2026-12-10). Awaiting owner review before `/glados:implement-feature`.
+**Status**: Spec revision 3 (2026-12-10): independent review and persona re-review applied; standards gate passes. Awaiting owner approval before `/glados:implement-feature`.
 
 ## Active Personas
 
@@ -25,7 +25,8 @@ Architect, QA, Product Manager (owner choice, 2026-12-10).
   parameters in the query string; `BASE_URL` is also copied into
   `adapter.ping` (HEAD probe); the client calls 33 VoIP.ms methods, the
   test fake implements 25 (missing: 7 diagnostics reads and the advanced
-  balance) and always reports lines unregistered; no setting identifies a
+  balance; *corrected in revision 3: the client sends 40 VoIP.ms names and
+  the fake lacks 8 client methods*) and always reports lines unregistered; no setting identifies a
   development environment; the wheel ships only `app`.
 - Wrote [spec.md](spec.md).
 
@@ -49,7 +50,74 @@ Architect, QA, Product Manager (owner choice, 2026-12-10).
   `PROVIDER_MOCK_*`; plugin entry-point group `howdybox.provider_mocks`,
   registrations keyed by provider slug. Architect re-check: approve.
 
-## Persona review (spec)
+- Independent review (2026-12-10, a fresh agent reading the spec against
+  the code). Findings and how revision 2 answers them:
+  - `ENVIRONMENT` already means `staging`/`production` in `DEPLOY.md`.
+    Owner decision: **`PROVIDER_MOCK=voipms`** (plus `PROVIDER_MOCK_URL`)
+    is the switch, so later providers use the same one. Adapter gains
+    `use_local_mock()`; the check is `is_local_mock_origin()`.
+  - The in-process transport could not reach the client, and
+    `patch_voipms_clients` would have shipped patching in the wheel. Now
+    one client factory (`make_client`, three call sites) and an
+    `http_transport` argument on `VoipMsClient`.
+  - Timeout and drop cannot behave alike under uvicorn by raising; and
+    `ASGITransport` ignores timeouts. Now `Hang` holds until the client
+    gives up, `Drop` truncates a response with a declared length, and the
+    conformance tests use a real uvicorn.
+  - Counts were wrong: 40 method names (41 public methods), fake has 32.
+  - Missing `BoughtButLost`; faults could not express `Lossy` or
+    `AlwaysTaken`. Faults are now `match` + `apply` + `effect` + `times`
+    (+ `after`), with a test-only `before` hook.
+  - The write-reliability scripted fake was client-shaped with provider
+    rules; it moves onto the engine (only transport classification stays).
+  - The mock would have built the app's settings; the transport no longer
+    reads `app.config`.
+  - Safety could be skipped (`TESTING`) or changed after start-up; now not
+    behind `TESTING` and re-checked per call. Documented as an accident
+    guard, not an attack defence.
+  - Mock and real runs shared the dev database; the override now uses
+    `pgdata-mock`.
+  - Replies were dumps of the app's models; now VoIP.ms JSON types, checked
+    against sanitised recorded responses.
+  - Seed script and e2e had the wrong step order; fixed to
+    `models/wizard.py`. Open question answered: completing does not need
+    registration.
+  - PR 2 could not stand alone; `fresh-account` moves into it. The e2e job
+    writes `.env` with generated secrets and pins Chromium.
+  - The plugin loader is generalised from `app/extensions.py`, not copied.
+  - State: no second balance; one inventory key form; prices added.
+  - Minor: classification wording, `no_filter` already present,
+    `routing.py:82` stops logging a DID, seed moves under `app/devtools/`,
+    `e2e/` gets `tsc`, lazy per-engine lock, Host check on `/_mock`,
+    injectable clock, architecture test extended rather than duplicated.
+
+- Persona re-review of revision 2 (2026-12-10, fresh agent against the
+  code; verified before applying). Revision 3 answers:
+  - **Blocking** — the shared loader would pull in `app.config` (which
+    builds `Settings()` and demands secrets): it moves to
+    `app/entry_points.py`, free of `app.config`. Ten tests patch
+    `VoipMsClient` in `adapter`/`wizard` and would silently stop
+    intercepting once `make_client` exists: listed in §5.3, moved to the
+    factory, guarded by architecture assertions. `set_api_origin()` had no
+    reset: `reset_api_origin()` plus an autouse fixture. Counts: name the 8
+    missing methods instead of totals.
+  - **Architect** — `ProviderConfigurationError` moves to `base.py` (no
+    cycle); unknown slug checked in `PROVIDERS`, not `get_adapter`; the
+    origin check lives in `app/local_origin.py` (no upward import from the
+    transport); `WireAdapter` declares routes and `encode_error`, params
+    are not string-only, and a `World` protocol is defined; loader moves to
+    PR 3, `/_mock/health` to PR 2. **Approve.**
+  - **QA** — `before(world, request)`; in-process latency uses the clock;
+    held `Hang` requests released on shutdown; port 0; 0.2 s client
+    timeout; `PROVIDER_MOCK_SCENARIO` now outranks the last-scenario file;
+    e2e does not depend on ipify (the account step hides the IP panel when
+    the lookup fails, `AccountStep.tsx:145`); `AsyncMock` wording.
+    **Approve.**
+  - **Product Manager** — seed takes `--app-url`/`--mock-url`; `repeat`
+    makes "a week of calls" expressible; requirements criteria 4–5 match
+    `PROVIDER_MOCK`. **Approve.**
+
+## Persona review (spec, first pass — superseded by the re-review above)
 
 - **Product Manager**: Approve after one change. §6.5 offered two routes
   to app-side state ("adopt" or "walk"), which leaves the developer unsure
@@ -74,7 +142,7 @@ Architect, QA, Product Manager (owner choice, 2026-12-10).
   using it. No database schema change; no API contract change for the app.
   New dependency: Playwright (dev-only, `e2e/`).
 
-## Standards Gate Report (pre-implementation)
+## Standards Gate Report (first pass — superseded below)
 
 | Standard | Scope | Severity | Verdict |
 |---|---|---|---|
@@ -96,3 +164,19 @@ removing the client-shaped fake makes every provider test exercise the real
 client) and QA (tests that relied on the fake's partial call-log params are
 updated; parity across front ends added) approve; standards verdicts
 unchanged.
+
+## Standards Gate Report (revision 3)
+
+| Standard | Scope | Severity | Verdict |
+|---|---|---|---|
+| Backend layered architecture | backend | must | ✅ PASSES (transport depends only on `app/local_origin.py`, which imports nothing from the app; services and routers untouched) |
+| Frontend state management | frontend | must | ✅ PASSES (no frontend change) |
+| Type flow | api, backend, frontend | must | ✅ PASSES (control API uses Pydantic models outside the app's OpenAPI) |
+| Quality gate | all | must | ✅ PASSES (mock and seed under `app/`; `e2e/` Prettier and `tsc` added to `quality-gate.md`, `lint-staged` and CI) |
+| Auth strategy | backend, frontend, api | must | ✅ PASSES (seed and e2e use normal sign-up) |
+| Timezone strategy | backend | must | ✅ PASSES (CDR time base reproduced; summer and winter tests) |
+| Extension architecture | backend, api, frontend | must | ✅ PASSES (no patching; `reset_api_origin`, `reset_client_factory`, `reset_provider_mocks`, `reset_*` plugin registries; default-inert) |
+| Philosophy: separation of concerns | core | — | ✅ PASSES |
+| Philosophy: compliance awareness | core | — | ✅ PASSES (secrets redacted; mock logs carry no values; `routing.py:82` DID log removed; example data only) |
+
+No violations; no warnings.

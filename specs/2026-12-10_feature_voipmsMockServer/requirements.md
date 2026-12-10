@@ -35,16 +35,19 @@ while the app's real VoIP.ms client and transport run unchanged.
 5. **State lives in memory**; a restart reloads the last loaded scenario.
 6. **Run modes**: a `voipms-mock` service in `docker-compose`, and a command
    (`python -m …`) for running the backend outside Docker.
-7. **Safety**: the backend refuses to start with a non-VoIP.ms API address
-   unless it is running as local development, so the mock can never be used
-   by a deployed environment.
-8. **Extension seam**: an extension can register extra API methods and its
+7. **Safety**: a backend uses a mock only when `PROVIDER_MOCK=<provider>`
+   is set (owner's choice of name, so later providers use the same switch)
+   and the mock's address is local; otherwise it refuses to start, so a
+   deployed environment cannot use one by accident.
+8. **Extension seam**: an extension can register extra API operations and its
    own scenarios (a deployment with a different provider tenancy may call
    methods the core does not), without that detail living in this
    repository.
 9. **One end-to-end browser test**: the wizard's happy path, driven in a
    browser against the mock's `fresh-account` scenario, is part of this
    feature.
+10. **Ready for a second provider**: the provider-neutral framework lives
+   in `app/devtools/provider_mocks/`, VoIP.ms in `provider_mocks/voipms/`.
 
 ## Success criteria
 
@@ -57,10 +60,13 @@ while the app's real VoIP.ms client and transport run unchanged.
 3. The named scenarios load by name, each puts the app into the situation
    it names, and each has a test.
 4. The control API can reset, show state, list the calls the app made,
-   make a method fail or slow down for the next N calls, mark an adapter
+   make an operation fail, hang or slow down (for the next N calls or
+   every call), mark an adapter
    registered, and add an incoming call record.
-5. The backend refuses to start when the API address is not VoIP.ms's and
-   the environment is not local development; a test proves both sides.
+5. A backend uses a mock only when `PROVIDER_MOCK` names a provider and
+   the mock's address is local; it refuses to start otherwise, and refuses
+   to send a call if the address changes after start-up. Tests prove each
+   side.
 6. The existing provider tests run on the shared model, unchanged in
    meaning, and the full quality gate passes.
 7. The browser happy-path test passes locally and in CI.
