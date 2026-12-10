@@ -17,6 +17,7 @@ History lives in the dated `specs/` directories and `git log`; this page keeps o
 **Full details**: [TECH_STACK.md](TECH_STACK.md)
 
 ## Current Focus
+- **VoIP.ms mock server** — specced (`specs/2026-12-10_feature_voipmsMockServer/`): run the app and the onboarding wizard locally against an HTTP mock of the VoIP.ms API, with seedable scenarios, a control API and one browser happy-path test. Awaiting owner review; then `/glados:implement-feature` in four PRs.
 - **Provider intent contracts (WS8b)** — specced (`specs/2026-11-30_feature_providerIntentContracts/`); owner decisions pending before implementation.
 - **VoIP.ms API reliability** — every provider call logs `voipms_call method=… outcome=… duration_ms=…` (logger `app.metrics.voipms`, since v1.3.0); summarise with `scripts/voipms_api_stats.py`.
 
