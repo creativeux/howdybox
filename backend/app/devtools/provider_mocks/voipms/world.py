@@ -10,7 +10,7 @@ import itertools
 from dataclasses import dataclass, field
 
 from app.devtools.provider_mocks.calllog import CallLog
-from app.devtools.provider_mocks.clock import Clock, SystemClock
+from app.devtools.provider_mocks.clock import Clock, ManualClock
 from app.devtools.provider_mocks.concurrency import LoopLock
 from app.devtools.provider_mocks.faults import FaultEngine
 
@@ -120,7 +120,9 @@ class VoipMsWorld:
     operator_balance: str = "999.00"
     faults: FaultEngine = field(default_factory=FaultEngine)
     call_log: CallLog = field(default_factory=lambda: CallLog(SECRET_PARAMS))
-    clock: Clock = field(default_factory=SystemClock)
+    # A world built in a test never really waits: latency advances this
+    # clock. The server (``VoipMsMock.new_world``) uses real time.
+    clock: Clock = field(default_factory=ManualClock)
     lock: LoopLock = field(default_factory=LoopLock)
     _ids: itertools.count = field(default_factory=lambda: itertools.count(5000))
 

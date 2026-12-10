@@ -13,6 +13,7 @@ from app.devtools.provider_mocks import (
     WireAdapter,
     World,
 )
+from app.devtools.provider_mocks.clock import SystemClock
 from app.devtools.provider_mocks.voipms.handlers import OPERATIONS
 from app.devtools.provider_mocks.voipms.wire import VoipMsWire
 from app.devtools.provider_mocks.voipms.world import SECRET_PARAMS, VoipMsWorld
@@ -39,7 +40,8 @@ class VoipMsMock:
         return ("invalid_method", "Invalid method")
 
     def new_world(self) -> VoipMsWorld:
-        return VoipMsWorld()
+        """A world for a running server: real time, real waits."""
+        return VoipMsWorld(clock=SystemClock())
 
 
 VOIPMS_MOCK = VoipMsMock()

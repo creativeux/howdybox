@@ -162,6 +162,37 @@ Architect, QA, Product Manager (owner choice, 2026-12-10).
   behaviour in tests is reached through the real client, never a stand-in
   class (now enforced by `test_architecture.py`).
 
+- **PR #87 independent review** (subagent; nothing blocking), all applied:
+  - `no_did` lost coverage (the mock answers `invalid_did`; the reviewer
+    proved removing `no_did` from `_DID_ABSENT_STATUSES` passed every
+    test). The resubmission read-back test now runs against both replies;
+    re-checked by the same mutation, which now fails it.
+  - Test-built worlds used real time, so `F.latency` really slept (spec
+    §5.4 says it advances the clock). `VoipMsWorld` now defaults to
+    `ManualClock`; `VoipMsMock.new_world()` (the server) uses `SystemClock`.
+  - Smaller: nested `use_world` restores the outer factory
+    (`set_client_factory` returns the one it replaces); the Rejecting fault
+    refuses every call again (`times=None`); the 911 read-back test asserts
+    the read-back hung; a stale `type: ignore` removed; `LoopLock`'s
+    docstring says it orders calls within a loop only; a raising `before`
+    hook records `error:<Type>` in the call log.
+  - Guards tightened, each proven on examples: client building by
+    attribute, `partial`, or an aliased import; the adapter and wizard
+    never name the client; `patch.object` / `setattr` with the bare name;
+    a second fake now needs only two client methods.
+  - Not changed: test helpers leave clients unclosed; their transport is
+    in-process, so there is no connection to leak.
+
+- Owner decision (2026-12-10): **Mailpit for email in local development.**
+  No noop sender existed in either repository (core sends only when SMTP is
+  configured; the managed service only with a Postmark token). Mailpit
+  joins `docker-compose.mock.yml` and core's existing SMTP settings point at
+  it, so the app is unchanged and a developer can watch delivery and follow
+  confirmation and reset links locally. Confirmation does not gate sign-in
+  (`services/email_confirmation.py`), so the seed script is unaffected; the
+  browser test confirms the email through Mailpit's API. Spec §9.1, §9.2,
+  §10.5 and §12 PR 2 updated.
+
 ## Persona review (spec, first pass — superseded by the re-review above)
 
 - **Product Manager**: Approve after one change. §6.5 offered two routes

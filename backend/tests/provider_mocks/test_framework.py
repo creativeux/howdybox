@@ -266,3 +266,33 @@ async def test_use_world_records_each_built_client_and_its_closes(world) -> None
     assert [c.closes for c in clients.built] == [1, 0]
     assert "pw-a" not in repr(clients.built)
     assert type(make_client("u", "p")).__name__ == "VoipMsClient"
+
+
+async def test_a_test_built_world_never_really_waits() -> None:
+    import time
+
+    from app.devtools.provider_mocks.clock import ManualClock, SystemClock
+    from app.devtools.provider_mocks.voipms import VOIPMS_MOCK, VoipMsWorld
+
+    world = VoipMsWorld()
+    assert isinstance(world.clock, ManualClock)
+    before = world.clock.now()
+    world.faults.add(F.on("getBalance", effect=F.latency(30_000)))
+    started = time.monotonic()
+    await voipms_client(world).get_balance()
+    assert time.monotonic() - started < 1
+    assert (world.clock.now() - before).total_seconds() == 30
+    assert isinstance(VOIPMS_MOCK.new_world().clock, SystemClock)
+
+
+def test_nested_use_world_restores_the_outer_world() -> None:
+    from app.devtools.provider_mocks.voipms import VoipMsWorld
+    from app.devtools.provider_mocks.voipms.testing import use_world
+    from app.repositories.voipms.client_factory import make_client
+
+    with use_world(VoipMsWorld()) as outer:
+        with use_world(VoipMsWorld()) as inner:
+            make_client("a@example.com", "pw")
+        make_client("b@example.com", "pw")
+    assert [c.username for c in inner.built] == ["a@example.com"]
+    assert [c.username for c in outer.built] == ["b@example.com"]

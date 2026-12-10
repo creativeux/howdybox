@@ -26,9 +26,13 @@ def make_client(username: str, password: str) -> VoipMsClient:
     return _factory(username, password)
 
 
-def set_client_factory(factory: ClientFactory) -> None:
+def set_client_factory(factory: ClientFactory) -> ClientFactory:
+    """Use ``factory`` from now on; returns the one it replaces, so a
+    caller can put it back."""
     global _factory
+    previous = _factory
     _factory = factory
+    return previous
 
 
 def reset_client_factory() -> None:

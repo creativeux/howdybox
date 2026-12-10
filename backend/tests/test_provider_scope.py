@@ -482,7 +482,13 @@ async def test_check_connection_bad_deployment_credential_is_never_401() -> None
     register_credential_resolver(StaticResolver())
 
     world = _world()
-    world.faults.add(F.on("getResellerBalance", effect=F.status("invalid_credentials")))
+    world.faults.add(
+        F.on(
+            "getResellerBalance",
+            effect=F.status("invalid_credentials"),
+            times=None,
+        )
+    )
     with (
         use_world(world),
         pytest.raises(ProviderAccessUnavailableError),

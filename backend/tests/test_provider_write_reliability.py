@@ -298,7 +298,7 @@ async def _service_at_did_purchase(
         session,
         provider_factory=lambda aid: VoipMsWizardProviderRepository(
             VoipMsAccess(fake.client())
-        ),  # type: ignore[arg-type]
+        ),
         adapter=VoipMsAdapter(),
     )
     await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.HAS_HARDWARE)
@@ -386,7 +386,10 @@ class TestOrderDIDReadBack:
         assert service._phone_repo.get_by_account(ACCOUNT_ID) == []
 
     @pytest.mark.asyncio
-    async def test_resubmission_reads_back_before_ordering(self, session):
+    @pytest.mark.parametrize("absent", [None, "no_did"])
+    async def test_resubmission_reads_back_before_ordering(self, session, absent):
+        """VoIP.ms says a number is absent with ``invalid_did`` (the mock's
+        answer) or ``no_did``; both mean "not there", so the order goes on."""
         fake = _Provider()
         fake.lose_orders(bought=False)
         service = await _service_at_did_purchase(session, fake)
@@ -396,6 +399,8 @@ class TestOrderDIDReadBack:
         # The provider was healthy again and the first order never applied.
         fake.clear_calls()
         fake.heal()
+        if absent is not None:
+            fake.world.faults.add(F.on("getDIDsInfo", effect=F.status(absent)))
         result = await _purchase(service)
 
         assert result.did == DID

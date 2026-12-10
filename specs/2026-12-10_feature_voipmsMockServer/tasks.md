@@ -77,7 +77,8 @@ Branch `feat/provider-mocks-1-engine`.
       types; `voipms/recorded/` (sanitised, read-only) and the type check.
 - [ ] `fresh-account` scenario, last-scenario file, precedence;
       CLI `serve`.
-- [ ] `docker-compose.mock.yml` (own `pgdata-mock`); compose test.
+- [ ] `docker-compose.mock.yml` (own `pgdata-mock`; Mailpit with core's
+      SMTP settings, inbox on `127.0.0.1:8025`); compose test.
 - [ ] Parity (every client method, both front ends) and provider-neutral
       conformance over real uvicorn; `routing.py:82` log fix.
 - [ ] Gate + PR.
@@ -96,6 +97,7 @@ Branch `feat/provider-mocks-1-engine`.
 
 ## PR 4 — Browser happy path
 
-- [ ] `e2e/` (Playwright, own package, Prettier, `tsc`); one test.
+- [ ] `e2e/` (Playwright, own package, Prettier, `tsc`); one test,
+      including confirming the email through Mailpit's API.
 - [ ] CI job `e2e`; `quality-gate.md` and `lint-staged` updated.
 - [ ] Gate + PR.

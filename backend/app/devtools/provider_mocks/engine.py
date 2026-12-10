@@ -48,7 +48,11 @@ class MockEngine:
             record = world.call_log.record(
                 request.operation, request.params, world.clock.now()
             )
-            decision = self._decide(world, request)
+            try:
+                decision = self._decide(world, request)
+            except BaseException as exc:
+                record.outcome = f"error:{type(exc).__name__}"
+                raise
             record.outcome = outcome_label(decision.outcome)
         if decision.delay_ms:
             await world.clock.sleep(decision.delay_ms / 1000)

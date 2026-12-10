@@ -1072,6 +1072,8 @@ def test_put_e911_is_a_200_when_only_the_read_back_fails(client, session):
     assert resp.json()["address"]["street_name"] == "Sample Ave"
     assert _only(session).e911_configured is True
     assert DID in fake.world.e911
+    read_backs = [e for e in fake.world.call_log.entries if e.operation == "e911Info"]
+    assert [e.outcome for e in read_backs][-1] == "hang"
 
 
 @pytest.mark.parametrize(

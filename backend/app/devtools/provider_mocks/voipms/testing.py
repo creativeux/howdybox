@@ -19,7 +19,6 @@ from app.devtools.provider_mocks.testing import engine_transport
 from app.devtools.provider_mocks.voipms import VOIPMS_MOCK
 from app.devtools.provider_mocks.voipms.world import VoipMsWorld
 from app.repositories.voipms.client_factory import (
-    reset_client_factory,
     set_client_factory,
 )
 
@@ -72,8 +71,8 @@ def use_world(world: VoipMsWorld) -> Iterator[ClientRecorder]:
             world, username=username, password=password, on_close=closed
         )
 
-    set_client_factory(factory)
+    previous = set_client_factory(factory)
     try:
         yield recorder
     finally:
-        reset_client_factory()
+        set_client_factory(previous)
