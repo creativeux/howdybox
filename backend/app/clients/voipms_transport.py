@@ -105,10 +105,14 @@ class VoipMsTransport:
         password: str,
         *,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
+        http_transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
+        """``http_transport`` replaces the network below httpx (default: the
+        real network). A local mock or a test supplies one; the request,
+        classification and redaction paths above it are unchanged."""
         self._username = username
         self._password = password
-        self._http = httpx.AsyncClient(timeout=timeout)
+        self._http = httpx.AsyncClient(timeout=timeout, transport=http_transport)
 
     def __repr__(self) -> str:
         # Never render the credentials.

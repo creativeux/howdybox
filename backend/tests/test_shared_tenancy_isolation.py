@@ -3,9 +3,10 @@
 Two households whose ``provider_account`` rows are ``delegated`` to the same
 credential resolver with different reseller clients, on a deployment whose
 active provisioning strategy is ``SHARED``. Every router is driven over HTTP
-against one recording fake VoIP.ms account holding **both** households'
-numbers, sub-accounts, mailboxes, time conditions, filters and call records
-(``tests/voipms_world.py``; it fails open exactly where the real API does).
+against one VoIP.ms account in the provider mock holding **both**
+households' numbers, sub-accounts, mailboxes, time conditions, filters and call
+records (``app/devtools/provider_mocks/voipms/``; it fails open exactly where
+the real API does), reached through the real client.
 
 For each household, over every request:
 
@@ -39,6 +40,16 @@ from sqlmodel import Session, SQLModel, create_engine
 from app.config import settings
 from app.db import get_session
 from app.dependencies import get_current_account_id, get_current_user_id
+from app.devtools.provider_mocks.voipms.testing import use_world
+from app.devtools.provider_mocks.voipms.world import (
+    CallerIdFilter,
+    Cdr,
+    Did,
+    Mailbox,
+    SubAccount,
+    TimeCondition,
+    VoipMsWorld,
+)
 from app.encryption import encrypt
 from app.main import app
 from app.models.account import Account, AccountMembership
@@ -58,15 +69,10 @@ from app.repositories.voipms.credentials import (
     VoipMsCredentials,
     delegated_credentials_payload,
 )
-from app.repositories.voipms.models.diagnostics import (
-    VoipMsCallerIDFilter,
-    VoipMsTimeCondition,
-)
 from app.repositories.voipms.scope import DidFees, VoipMsScope, provider_today
 from app.repositories.wizard import WizardRepository
 from app.services.provisioning import register_strategy
 from tests.conftest import CSRF_HEADERS
-from tests.voipms_world import Cdr, Did, FakeVoipMs, Mailbox, SubAccount, VoipMsWorld
 
 RESOLVER = "isolation_operator"
 OPERATOR = {"api_username": "operator@example.com", "api_password": "op-pw"}
@@ -201,7 +207,7 @@ def _world(*, delegated: bool) -> VoipMsWorld:
         )
         world.mailboxes.append(Mailbox(h.mailbox))
         world.time_conditions.append(
-            VoipMsTimeCondition(
+            TimeCondition(
                 timecondition=h.tc_id,
                 name=f"HB {h.name}",
                 routing_match=f"account:{h.sub}",
@@ -215,7 +221,7 @@ def _world(*, delegated: bool) -> VoipMsWorld:
             )
         )
         world.filters.append(
-            VoipMsCallerIDFilter(
+            CallerIdFilter(
                 filtering=h.filter_id,
                 callerid=h.contact,
                 did=h.did,
@@ -288,12 +294,9 @@ def _env(tmp_path, *, delegated: bool) -> Iterator[Env]:
 
     world = _world(delegated=delegated)
 
-    def _client(username: str, password: str) -> FakeVoipMs:
-        return FakeVoipMs(world, username, password)
-
     app.dependency_overrides[get_session] = _session
     with (
-        patch("app.repositories.voipms.adapter.VoipMsClient", side_effect=_client),
+        use_world(world),
         # /api/health's unauthenticated reachability probe: no network.
         patch.object(VoipMsAdapter, "ping", AsyncMock(return_value=True)),
     ):
@@ -464,7 +467,7 @@ def test_every_router_stays_inside_the_callers_household(shared_env, caller):
     _as(caller)
 
     for method, url, kwargs in _routes(env, caller):
-        env.world.calls.clear()
+        env.world.clear_calls()
         resp = http.request(method, url, headers=CSRF_HEADERS, **kwargs)
         where = (method, url, resp.status_code, resp.text[:300])
         assert resp.status_code < 300, where
@@ -542,7 +545,7 @@ def test_snapshot_is_409_with_zero_provider_calls(shared_env, caller):
         f"/api/diagnostics/snapshot?did={caller.did}",
         "/api/diagnostics/snapshot/availability",
     ):
-        shared_env.world.calls.clear()
+        shared_env.world.clear_calls()
         resp = http.get(url, headers=CSRF_HEADERS)
         assert resp.status_code == 409, url
         assert resp.json() == {"detail": "Not available on this deployment"}
@@ -582,7 +585,7 @@ def test_dedicated_sends_no_scope_parameters(dedicated_env, caller):
     env = dedicated_env
     _as(caller)
     for method, url, kwargs in _routes(env, caller):
-        env.world.calls.clear()
+        env.world.clear_calls()
         resp = http.request(method, url, headers=CSRF_HEADERS, **kwargs)
         assert resp.status_code < 300, (method, url, resp.text[:300])
         for name, params in env.world.calls:
@@ -592,7 +595,7 @@ def test_dedicated_sends_no_scope_parameters(dedicated_env, caller):
             if name == "orderDID":
                 assert not {"monthly", "setup", "minute"} & set(params), url
     # The snapshot stays available on a dedicated deployment.
-    env.world.calls.clear()
+    env.world.clear_calls()
     resp = http.get("/api/diagnostics/snapshot/availability", headers=CSRF_HEADERS)
     assert resp.status_code == 204
     assert env.world.calls == []
@@ -612,7 +615,7 @@ def test_enable_cannot_take_over_another_households_mailbox(shared_env, caller):
 
     answers = []
     for box in (other.mailbox, "mb-nonexistent"):
-        shared_env.world.calls.clear()
+        shared_env.world.clear_calls()
         resp = http.post(
             f"{base}/enable", json={"voicemail_id": box}, headers=CSRF_HEADERS
         )
@@ -670,7 +673,7 @@ def _start_wizard_in_bravo(env: Env, user_id: uuid.UUID) -> None:
 def _assert_no_wizard_in_alpha(env: Env, user_id: uuid.UUID) -> None:
     app.dependency_overrides[get_current_account_id] = lambda: ALPHA.account_id
     app.dependency_overrides[get_current_user_id] = lambda: user_id
-    env.world.calls.clear()
+    env.world.clear_calls()
     for method, url in (
         ("GET", "/api/v1/wizard/status"),
         ("GET", "/api/v1/wizard/ata-config"),
@@ -750,7 +753,7 @@ def test_numeric_sub_account_id_is_not_an_accepted_identifier(shared_env, caller
             ),
             ("GET", f"/api/diagnostics?account={sub_id}"),
         ):
-            shared_env.world.calls.clear()
+            shared_env.world.clear_calls()
             resp = http.request(method, url, headers=CSRF_HEADERS)
             assert resp.status_code == 404, (url, resp.text)
             assert shared_env.world.calls == []

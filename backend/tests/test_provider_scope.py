@@ -9,7 +9,6 @@ import logging
 import uuid
 from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime
-from unittest.mock import patch
 
 import httpx
 import pytest
@@ -19,15 +18,28 @@ from sqlalchemy import Engine
 from sqlmodel import Session, SQLModel, create_engine
 
 from app.clients.voipms import (
-    IndeterminateReason,
     VoipMsClient,
     VoipMsError,
-    VoipMsIndeterminateError,
 )
 from app.clients.voipms_transport import VoipMsTransport
 from app.config import settings
 from app.db import get_session
 from app.dependencies import get_current_account_id, get_provider
+from app.devtools.provider_mocks import ProviderRequest, World
+from app.devtools.provider_mocks import faults as F
+from app.devtools.provider_mocks.voipms.testing import (
+    ClientRecorder,
+    use_world,
+    voipms_client,
+)
+from app.devtools.provider_mocks.voipms.world import (
+    Cdr,
+    Did,
+    Mailbox,
+    SubAccount,
+    TimeCondition,
+    VoipMsWorld,
+)
 from app.encryption import encrypt
 from app.main import app
 from app.models.provider import Provider, ProviderAccount
@@ -83,7 +95,6 @@ from app.repositories.voipms.wizard import VoipMsWizardProviderRepository
 from app.services.provisioning import register_strategy
 from app.services.wizard import WizardService
 from tests.conftest import CSRF_HEADERS
-from tests.voipms_world import Cdr, Did, FakeVoipMs, Mailbox, SubAccount, VoipMsWorld
 
 ACCOUNT = uuid.UUID("cccccccc-0000-0000-0000-000000000003")
 USER = uuid.UUID("cccccccc-0000-0000-0000-0000000000aa")
@@ -94,6 +105,18 @@ SUB_B = "100000_bravo"
 DID_A = "3035550001"
 DID_B = "3035550002"
 RESOLVER = "test_operator"
+# What the wizard sends with every new line (services/wizard.py).
+LINE_SETTINGS = {
+    "protocol": "3",
+    "auth_type": "1",
+    "device_type": "2",
+    "lock_international": "1",
+    "international_route": "1",
+    "music_on_hold": "default",
+    "allowed_codecs": "ulaw;g729",
+    "dtmf_mode": "auto",
+    "nat": "yes",
+}
 OPERATOR = {"api_username": "operator@example.com", "api_password": "op-s3cret"}
 
 http = TestClient(app)
@@ -193,7 +216,7 @@ def _access(
     boxes: frozenset[str] = frozenset(),
 ) -> VoipMsAccess:
     return VoipMsAccess(
-        FakeVoipMs(world),  # type: ignore[arg-type]
+        voipms_client(world),
         scope=scope,
         owned=OwnedProviderRefs(time_conditions=lambda: tcs, voicemails=lambda: boxes),
     )
@@ -304,24 +327,16 @@ def test_failing_resolver_never_echoes_its_message() -> None:
 
 
 @pytest.fixture
-def client_cls() -> Iterator[list[FakeVoipMs]]:
-    world = _world()
-    built: list[FakeVoipMs] = []
-
-    def _make(username: str, password: str) -> FakeVoipMs:
-        assert (username, password) == (
-            OPERATOR["api_username"],
-            OPERATOR["api_password"],
-        )
-        fake = FakeVoipMs(world, username, password)
-        built.append(fake)
-        return fake
-
-    with patch("app.repositories.voipms.adapter.VoipMsClient", side_effect=_make):
-        yield built
+def clients() -> Iterator[ClientRecorder]:
+    """Every client the app builds is served by ``_world()``; each one must be
+    built with the operator's (resolved) credentials."""
+    with use_world(_world()) as recorder:
+        yield recorder
+    operator = (OPERATOR["api_username"], OPERATOR["api_password"])
+    assert all(c == operator for c in recorder.credentials)
 
 
-def test_delegated_row_binds_scoped_under_shared(client_cls) -> None:
+def test_delegated_row_binds_scoped_under_shared(clients) -> None:
     register_credential_resolver(StaticResolver())
     bound = VoipMsAdapter().bind(
         None,  # type: ignore[arg-type]  # owned refs are read lazily
@@ -331,17 +346,17 @@ def test_delegated_row_binds_scoped_under_shared(client_cls) -> None:
     assert isinstance(bound, VoipMsBoundProvider)
     assert bound._access.scope == _scope()
     assert bound.capabilities.account_snapshot is False
-    assert len(client_cls) == 1
+    assert len(clients.built) == 1
 
 
 def test_direct_row_binds_unscoped_under_dedicated() -> None:
-    with patch("app.repositories.voipms.adapter.VoipMsClient") as cls:
+    with use_world(_world()) as clients:
         bound = VoipMsAdapter().bind(
             None,  # type: ignore[arg-type]
             _direct_row(),
             tenancy=ProviderTenancy.DEDICATED,
         )
-    cls.assert_called_once_with("me@example.com", "pw")
+    assert clients.credentials == [("me@example.com", "pw")]
     assert isinstance(bound, VoipMsBoundProvider)
     assert bound._access.scope is None
     assert bound.capabilities.account_snapshot is True
@@ -358,16 +373,16 @@ def test_direct_row_binds_unscoped_under_dedicated() -> None:
 def test_kind_tenancy_mismatch_builds_no_client(row, tenancy) -> None:
     register_credential_resolver(StaticResolver())
     with (
-        patch("app.repositories.voipms.adapter.VoipMsClient") as cls,
+        use_world(_world()) as clients,
         pytest.raises(ProviderAccessUnavailableError),
     ):
         VoipMsAdapter().bind(None, row(), tenancy=tenancy)  # type: ignore[arg-type]
-    cls.assert_not_called()
+    assert clients.built == []
 
 
 def test_unregistered_resolver_builds_no_client() -> None:
     with (
-        patch("app.repositories.voipms.adapter.VoipMsClient") as cls,
+        use_world(_world()) as clients,
         pytest.raises(ProviderAccessUnavailableError),
     ):
         VoipMsAdapter().bind(
@@ -375,7 +390,7 @@ def test_unregistered_resolver_builds_no_client() -> None:
             _delegated_row(),
             tenancy=ProviderTenancy.SHARED,
         )
-    cls.assert_not_called()
+    assert clients.built == []
 
 
 def test_resolver_mapping_of_the_wrong_shape_is_access_unavailable() -> None:
@@ -416,31 +431,30 @@ def test_access_failures_are_503_never_401(
         register_credential_resolver(StaticResolver())
     _seed(engine, row())
     app.dependency_overrides[get_current_account_id] = lambda: ACCOUNT
-    with patch("app.repositories.voipms.adapter.VoipMsClient") as cls:
+    with use_world(_world()) as clients:
         resp = http.get("/api/balance", headers=CSRF_HEADERS)
     assert resp.status_code == 503
     assert resp.json() == {
         "detail": "Phone service is not available. Please try again later."
     }
-    cls.assert_not_called()
+    assert clients.built == []
 
 
 def test_provider_rejecting_the_scope_is_503_not_retried(
-    engine, shared, client_cls
+    engine, shared, clients
 ) -> None:
     register_credential_resolver(StaticResolver())
     _seed(engine, _delegated_row(scope=_scope("999999")))  # unknown to provider
     app.dependency_overrides[get_current_account_id] = lambda: ACCOUNT
     resp = http.get("/api/balance", headers=CSRF_HEADERS)
     assert resp.status_code == 503
-    world = client_cls[0].world
-    assert world.methods() == ["getResellerBalance"]  # once, never unscoped
+    assert clients.world.methods() == ["getResellerBalance"]  # once, never unscoped
 
 
 # --- check_connection / complete_account_connection on a delegated row ----------
 
 
-async def test_check_connection_delegated_makes_one_scoped_read(client_cls) -> None:
+async def test_check_connection_delegated_makes_one_scoped_read(clients) -> None:
     register_credential_resolver(StaticResolver())
     row = _delegated_row()
     await VoipMsAdapter().check_connection(
@@ -448,12 +462,12 @@ async def test_check_connection_delegated_makes_one_scoped_read(client_cls) -> N
         row,
         tenancy=ProviderTenancy.SHARED,
     )
-    assert client_cls[0].world.calls == [("getResellerBalance", {"client": CLIENT_A})]
-    assert client_cls[0].closed == 1
+    assert clients.world.calls == [("getResellerBalance", {"client": CLIENT_A})]
+    assert [c.closes for c in clients.built] == [1]
 
 
 async def test_check_connection_rejected_scope_is_access_unavailable(
-    client_cls,
+    clients,
 ) -> None:
     register_credential_resolver(StaticResolver())
     with pytest.raises(ProviderAccessUnavailableError):
@@ -467,15 +481,10 @@ async def test_check_connection_rejected_scope_is_access_unavailable(
 async def test_check_connection_bad_deployment_credential_is_never_401() -> None:
     register_credential_resolver(StaticResolver())
 
-    class Rejecting(FakeVoipMs):
-        async def get_reseller_balance(self, client: str):  # type: ignore[override]
-            raise VoipMsError("invalid_credentials")
-
+    world = _world()
+    world.faults.add(F.on("getResellerBalance", effect=F.status("invalid_credentials")))
     with (
-        patch(
-            "app.repositories.voipms.adapter.VoipMsClient",
-            side_effect=lambda u, p: Rejecting(_world()),
-        ),
+        use_world(world),
         pytest.raises(ProviderAccessUnavailableError),
     ):
         await VoipMsAdapter().check_connection(
@@ -499,17 +508,17 @@ async def test_complete_account_connection_unregistered_resolver_is_503(
         )
         await service.start_wizard(USER, ACCOUNT, WizardPath.FULL)
         with (
-            patch("app.repositories.voipms.adapter.VoipMsClient") as cls,
+            use_world(_world()) as clients,
             pytest.raises(ProviderAccessUnavailableError),
         ):
             await service.complete_account_connection(USER, ACCOUNT, row.id)
-        cls.assert_not_called()
+        assert clients.built == []
         ws = service._wizard_repo.get_active_session(USER, ACCOUNT)
         assert ws.current_step == WizardStep.ACCOUNT_CONNECTION
 
 
 async def test_complete_account_connection_delegated_row_advances(
-    engine, shared, client_cls
+    engine, shared, clients
 ) -> None:
     register_credential_resolver(StaticResolver())
     with Session(engine) as s:
@@ -525,7 +534,7 @@ async def test_complete_account_connection_delegated_row_advances(
         status = await service.complete_account_connection(USER, ACCOUNT, row.id)
     assert status.current_step == WizardStep.HARDWARE_GUIDE
     assert status.account_username == "Managed phone service"
-    assert client_cls[0].world.methods() == ["getResellerBalance"]
+    assert clients.world.methods() == ["getResellerBalance"]
 
 
 # --- scoped repositories ---------------------------------------------------------
@@ -626,7 +635,9 @@ async def test_scoped_line_creation_carries_client_and_package(
     )
     world = _world()
     repo = VoipMsWizardProviderRepository(_access(world, _scope(package_id="77")))
-    result = await repo.create_sub_account(username="kid", password="x")
+    result = await repo.create_sub_account(
+        username="kid", password="x", **LINE_SETTINGS
+    )
     assert result.account == "100000_kid"
     create = next(p for m, p in world.calls if m == "createSubAccount")
     assert (create["reseller_client"], create["reseller_package"]) == (CLIENT_A, "77")
@@ -639,7 +650,7 @@ async def test_scoped_line_creation_carries_client_and_package(
 async def test_scoped_line_creation_without_package() -> None:
     world = _world()
     repo = VoipMsWizardProviderRepository(_access(world, _scope()))
-    await repo.create_sub_account(username="kid", password="x")
+    await repo.create_sub_account(username="kid", password="x", **LINE_SETTINGS)
     create = next(p for m, p in world.calls if m == "createSubAccount")
     assert create["reseller_client"] == CLIENT_A
     assert "reseller_package" not in create
@@ -775,22 +786,19 @@ async def test_scoped_sub_account_read_back_never_adopts_another_households() ->
     sub-account of another household adopts nothing (WS7 + WS6)."""
     world = _world()
 
-    class Lossy(FakeVoipMs):
-        async def create_sub_account(self, **params: str):  # type: ignore[override]
-            self._record("createSubAccount", **params)
-            # Meanwhile another household's same-named line exists.
-            self.world.sub_accounts.append(
-                SubAccount("9", f"100000_{params['username']}", CLIENT_B)
-            )
-            raise VoipMsIndeterminateError(
-                IndeterminateReason.EMPTY_BODY, "invalid_response", "empty"
-            )
+    def meanwhile(w: World, request: ProviderRequest) -> None:
+        # Meanwhile another household's same-named line exists.
+        assert isinstance(w, VoipMsWorld)
+        name = f"100000_{request.params['username']}"
+        w.sub_accounts.append(SubAccount("9", name, CLIENT_B))
 
-    repo = VoipMsWizardProviderRepository(
-        VoipMsAccess(Lossy(world), scope=_scope())  # type: ignore[arg-type]
+    # Every create is lost (empty answer) and creates nothing itself.
+    world.faults.add(
+        F.on("createSubAccount", effect=F.empty(), times=None), before=meanwhile
     )
+    repo = VoipMsWizardProviderRepository(_access(world, _scope()))
     with pytest.raises(ProviderWriteUnconfirmedError):
-        await repo.create_sub_account(username="kid", password="x")
+        await repo.create_sub_account(username="kid", password="x", **LINE_SETTINGS)
     listings = [p for m, p in world.calls if m == "getSubAccounts"]
     assert listings and all(p == {"account": CLIENT_A} for p in listings)
 
@@ -827,7 +835,7 @@ async def test_scoped_order_assigns_the_number_in_one_call(fees, expected) -> No
 async def test_unscoped_order_and_create_send_no_reseller_parameters() -> None:
     world = _world()
     repo = VoipMsWizardProviderRepository(_access(world))
-    await repo.create_sub_account(username="kid", password="x")
+    await repo.create_sub_account(username="kid", password="x", **LINE_SETTINGS)
     await repo.order_did(
         did="7205550199",
         routing="account:100000_kid",
@@ -854,17 +862,15 @@ async def test_repository_maps_rejected_scope_to_access_unavailable() -> None:
 
 
 def _tc_world() -> VoipMsWorld:
-    from app.repositories.voipms.models.diagnostics import VoipMsTimeCondition
-
     world = _world()
     world.dids[0].routing = "tc:11"
     world.time_conditions = [
-        VoipMsTimeCondition(
+        TimeCondition(
             timecondition="11", routing_match=f"account:{SUB_A}", routing_nomatch=""
         ),
         # Foreign under shared tenancy: another household's condition. Under
         # dedicated tenancy: one made in the provider portal (or a drifted id).
-        VoipMsTimeCondition(
+        TimeCondition(
             timecondition="22", routing_match=f"account:{SUB_B}", routing_nomatch=""
         ),
     ]
@@ -959,15 +965,11 @@ async def test_mailbox_allocation_picks_again_when_taken() -> None:
 
 
 async def test_mailbox_allocation_gives_up_after_three_attempts() -> None:
-    class AlwaysTaken(FakeVoipMs):
-        async def create_voicemail(self, digits, name, password, email=""):  # type: ignore[override]
-            self._record("createVoicemail", digits=digits)
-            raise VoipMsError("used_number")
-
     world = _world()
-    repo = VoipMsParentalControlsRepository(
-        VoipMsAccess(AlwaysTaken(world), scope=_scope())  # type: ignore[arg-type]
+    world.faults.add(
+        F.on("createVoicemail", effect=F.status("used_number"), times=None)
     )
+    repo = VoipMsParentalControlsRepository(_access(world, _scope()))
     with pytest.raises(ProviderLookupError):
         await repo.create_voicemail(digits="101", name="HB", password="pw")
     assert world.methods().count("createVoicemail") == 3
@@ -1009,14 +1011,11 @@ async def _service_at_did_purchase(
     return service
 
 
-class _LostOrder(FakeVoipMs):
-    """orderDID answers with an empty body and buys nothing."""
-
-    async def order_did(self, did: str, routing: str, **kw: object):  # type: ignore[override]
-        self._record("orderDID", did=did, routing=routing)
-        raise VoipMsIndeterminateError(
-            IndeterminateReason.EMPTY_BODY, "invalid_response", "empty"
-        )
+def _lose_orders(world: VoipMsWorld, *, bought: bool) -> VoipMsAccess:
+    """Every orderDID answers with an empty body; ``bought`` decides whether
+    the order applied anyway."""
+    world.faults.add(F.on("orderDID", effect=F.empty(), apply=bought, times=None))
+    return _access(world, _scope())
 
 
 async def test_shared_read_back_of_another_households_number_is_not_adopted(
@@ -1026,9 +1025,7 @@ async def test_shared_read_back_of_another_households_number_is_not_adopted(
     sub-account: ``DIDNotAvailableError``, no ``phone`` row, the other
     household's row untouched."""
     world = _world()
-    repo = VoipMsWizardProviderRepository(
-        VoipMsAccess(_LostOrder(world), scope=_scope())  # type: ignore[arg-type]
-    )
+    repo = VoipMsWizardProviderRepository(_lose_orders(world, bought=False))
     with Session(engine) as s:
         service = await _service_at_did_purchase(s, repo, SharedStrategy())
         with pytest.raises(DIDNotAvailableError):
@@ -1042,15 +1039,7 @@ async def test_shared_read_back_of_another_households_number_is_not_adopted(
 
 async def test_shared_read_back_of_this_sessions_number_is_adopted(engine) -> None:
     world = _world()
-
-    class BoughtButLost(_LostOrder):
-        async def order_did(self, did: str, routing: str, **kw: object):  # type: ignore[override]
-            self.world.dids.append(Did(did, routing, CLIENT_A))
-            await super().order_did(did, routing, **kw)
-
-    repo = VoipMsWizardProviderRepository(
-        VoipMsAccess(BoughtButLost(world), scope=_scope())  # type: ignore[arg-type]
-    )
+    repo = VoipMsWizardProviderRepository(_lose_orders(world, bought=True))
     with Session(engine) as s:
         s.add(_delegated_row())
         service = await _service_at_did_purchase(s, repo, SharedStrategy())

@@ -22,7 +22,7 @@ from typing import NoReturn
 import httpx
 from sqlmodel import Session
 
-from app.clients.voipms import BASE_URL, VoipMsClient
+from app.clients.voipms import BASE_URL
 from app.models.provider import Provider, ProviderAccount
 from app.models.provisioning import ProviderTenancy
 from app.models.wizard import InvalidCredentialsError, IpNotWhitelistedError
@@ -48,6 +48,7 @@ from app.repositories.protocols import (
 )
 from app.repositories.voipms.balance import VoipMsBalanceRepository
 from app.repositories.voipms.cdr import VoipMsCdrRepository
+from app.repositories.voipms.client_factory import make_client
 from app.repositories.voipms.credentials import (
     VoipMsCredentials,
     VoipMsDelegatedCredentials,
@@ -134,7 +135,7 @@ def get_voipms_access(
     ``bind``). The WS1 ownership hard-fail for a DID has already run in
     ``app.dependencies.get_provider``, which picked this row."""
     creds, scope = _resolve(account, tenancy)
-    client = VoipMsClient(creds.api_username, creds.api_password)
+    client = make_client(creds.api_username, creds.api_password)
     return VoipMsAccess(client=client, scope=scope, owned=owned_refs(session, account))
 
 
@@ -239,7 +240,7 @@ class VoipMsAdapter(ProviderAdapter):
         # credential failure is not the household's to fix (→ 503, never 401).
         provider = VoipMsWizardProviderRepository(
             VoipMsAccess(
-                VoipMsClient(creds.api_username, creds.api_password), scope=scope
+                make_client(creds.api_username, creds.api_password), scope=scope
             )
         )
         try:

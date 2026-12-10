@@ -3,7 +3,7 @@
 **Feature**: `voipmsMockServer`
 **Type**: feature (developer tooling)
 **Created**: 2026-12-10
-**Status**: Spec revision 3 (2026-12-10): independent review and persona re-review applied; standards gate passes. Awaiting owner approval before `/glados:implement-feature`.
+**Status**: Spec approved and merged (PR #86, 2026-12-10). Implementation started: PR 1 of 4.
 
 ## Active Personas
 
@@ -116,6 +116,51 @@ Architect, QA, Product Manager (owner choice, 2026-12-10).
   - **Product Manager** — seed takes `--app-url`/`--mock-url`; `repeat`
     makes "a week of calls" expressible; requirements criteria 4–5 match
     `PROVIDER_MOCK`. **Approve.**
+
+### 2026-12-10 — implementation, PR 1 (Claude)
+
+- Resumed for `/glados:implement-feature` on branch
+  `feat/provider-mocks-1-engine`. Active capabilities: GitHub CLI (PRs,
+  checks), subagents (independent review), Playwright (PR 4), Railway MCP
+  (read-only; not needed).
+- Wrote [tasks.md](tasks.md): PR 1 in detail (1.1–1.10), PRs 2–4 outlined;
+  owner approved the breakdown.
+- **PR 1 implemented**:
+  - Seams: `VoipMsTransport`/`VoipMsClient` take `http_transport` (and the
+    client `timeout`); `app/repositories/voipms/client_factory.py`
+    (`make_client`, `set_client_factory`, `reset_client_factory`), used at
+    the three construction sites in `adapter.py` and `wizard.py`.
+  - Framework `app/devtools/provider_mocks/`: `__init__.py` (protocols,
+    registry), `outcome.py`, `clock.py`, `calllog.py`, `faults.py`,
+    `concurrency.py` (`LoopLock`), `engine.py`, `testing.py`.
+  - VoIP.ms `provider_mocks/voipms/`: `__init__.py` (`VOIPMS_MOCK`),
+    `world.py`, `handlers.py` (33 methods, today's behaviour, VoIP.ms JSON),
+    `wire.py`, `testing.py` (`voipms_client`, `use_world`).
+  - Tests moved: `test_provider_scope.py` (fault subclasses → faults; six
+    patch sites → `use_world`), `test_shared_tenancy_isolation.py`,
+    `test_phone_settings.py` (911 `AsyncMock` failures → faults),
+    `test_provider_write_reliability.py` (its fake → engine + faults),
+    `test_tenancy_isolation.py` and `test_provider_adapter.py` (patch →
+    `set_client_factory`); `tests/conftest.py` resets the factory;
+    `tests/voipms_world.py` and `tests/test_voipms_world.py` deleted; new
+    `tests/provider_mocks/` (world semantics, framework, seams);
+    `tests/test_architecture.py` guards extended; models package docstring.
+  - Findings while moving: (1) four provider-scope tests called
+    `create_sub_account` with only a username and password, which the real
+    client refuses (the old fake accepted anything); they now send the
+    wizard's full line settings. (2) `world.calls.clear()` became a silent
+    no-op once `calls` is a view of the call log; tests use
+    `clear_calls()` and the view now refuses `clear()`.
+  - Moved to PR 2: `scenarios.py` (nothing to load until `fresh-account`)
+    and per-method `params.py` (with the fidelity fixes). To PR 3:
+    `World.snapshot()`. Spec §12 and tasks updated.
+  - Gate: ruff check and format; backend 1,805 passed in a copy with no
+    `.env` and CI's environment; frontend Prettier, ESLint, typecheck, 794
+    tests.
+- Patterns observed: module-level registries always come with a `reset_*`
+  and an autouse conftest fixture (now also the client factory); provider
+  behaviour in tests is reached through the real client, never a stand-in
+  class (now enforced by `test_architecture.py`).
 
 ## Persona review (spec, first pass — superseded by the re-review above)
 

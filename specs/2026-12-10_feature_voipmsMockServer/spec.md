@@ -738,19 +738,19 @@ types. Recording uses read-only calls only.
 1. **Seams and one engine for the tests.** `make_client` factory (and the
    ten patch sites moved); `http_transport`/`timeout` on `VoipMsClient`;
    `provider_mocks/` framework (engine, outcome, faults, call log,
-   clock, scenario loader, testing helpers) and `voipms/` (world,
-   handlers with today's behaviour, params, wire); existing tests and the
+   clock, testing helpers) and `voipms/` (world, handlers with today's
+   behaviour, wire); existing tests and the
    write-reliability fake moved onto the engine; `tests/voipms_world.py`
    deleted. No change to the app's behaviour.
 2. **Server, safety and a usable default.** `PROVIDER_MOCK` wiring and
    checks, `use_local_mock`, `set_api_origin` with the per-call re-check;
    HTTP front end with real wire faults; the 8 new methods and §4.2 fixes;
-   recorded responses; scenario files for `fresh-account` and the
-   last-scenario reload; CLI `serve`; `GET /_mock/health` (the compose
+   recorded responses; per-method parameter models (`params.py`); the
+   scenario loader, `fresh-account` and the last-scenario reload; CLI `serve`; `GET /_mock/health` (the compose
    healthcheck); `docker-compose.mock.yml` with its own database volume; parity and conformance tests; the
    `routing.py:82` log fix.
-3. **Scenarios, control API, seeding.** Remaining scenarios, other
-   `/_mock` routes, events, Host check, `entry_points.py` loader and the
+3. **Scenarios, control API, seeding.** Remaining scenarios,
+   `World.snapshot()`, other `/_mock` routes, events, Host check, `entry_points.py` loader and the
    plugin registry, `seed`, docs (`README`
    "Developing without VoIP.ms", `docs/voipms/mock-server.md`).
 4. **Browser happy path.** `e2e/` and its CI job.

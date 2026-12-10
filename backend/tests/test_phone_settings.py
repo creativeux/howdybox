@@ -739,6 +739,10 @@ from app.clients.voipms import (  # noqa: E402
     IndeterminateReason,
     VoipMsIndeterminateError,
 )
+from app.devtools.provider_mocks import faults as F  # noqa: E402
+from app.devtools.provider_mocks.faults import FaultEffect  # noqa: E402
+from app.devtools.provider_mocks.voipms.testing import voipms_client  # noqa: E402
+from app.devtools.provider_mocks.voipms.world import VoipMsWorld  # noqa: E402
 from app.models.wizard import (  # noqa: E402
     E911SaveUnconfirmedError,
     InvalidCredentialsError,
@@ -746,7 +750,6 @@ from app.models.wizard import (  # noqa: E402
 )
 from app.repositories.protocols import E911WriteUnconfirmedError  # noqa: E402
 from tests.provider_fakes import patch_get_provider  # noqa: E402
-from tests.voipms_world import FakeVoipMs, VoipMsWorld  # noqa: E402
 
 
 def _indeterminate(reason: IndeterminateReason) -> VoipMsIndeterminateError:
@@ -898,14 +901,27 @@ E911_URL = f"/api/v1/phones/{DID}/e911"
 GENERIC_502 = "Unable to reach phone service. Please try again later."
 
 
-def _fake_client(**on_file: str) -> FakeVoipMs:
+class _Provider:
+    """The provider mock's world for one test; requests are served by the
+    real client over it."""
+
+    def __init__(self, world: VoipMsWorld) -> None:
+        self.world = world
+
+    def fail(self, method: str, effect: FaultEffect, **kw: int | None) -> None:
+        """``method`` answers with ``effect`` (every time, unless ``times``)."""
+        self.world.faults.add(F.on(method, effect=effect, **{"times": None, **kw}))
+
+
+def _fake_client(**on_file: str) -> _Provider:
     world = VoipMsWorld()
     if on_file:
         world.e911[DID] = on_file
-    return FakeVoipMs(world)
+    return _Provider(world)
 
 
-def _put(client: TestClient, provider_client: object, body: dict | None = None):
+def _put(client: TestClient, provider: _Provider, body: dict | None = None):
+    provider_client = voipms_client(provider.world)
     with patch_get_provider("app.routers.phones.get_provider", provider_client):
         return client.put(
             E911_URL,
@@ -914,7 +930,8 @@ def _put(client: TestClient, provider_client: object, body: dict | None = None):
         )
 
 
-def _get(client: TestClient, provider_client: object):
+def _get(client: TestClient, provider: _Provider):
+    provider_client = voipms_client(provider.world)
     with patch_get_provider("app.routers.phones.get_provider", provider_client):
         return client.get(E911_URL)
 
@@ -967,7 +984,7 @@ def test_put_e911_replacing_an_address_clears_its_unit(client, session):
 def test_put_e911_refused_address_is_a_422(client, session):
     _wizard_phone(session, e911_configured=True)
     fake = _fake_client(**ADDRESS.model_dump())
-    fake.e911_validate = AsyncMock(side_effect=VoipMsError("invalid_zip_code"))
+    fake.fail("e911Validate", F.status("invalid_zip_code"))
     resp = _put(client, fake)
     assert resp.status_code == 422
     assert "wasn't accepted" in resp.json()["detail"]
@@ -977,18 +994,19 @@ def test_put_e911_refused_address_is_a_422(client, session):
 @pytest.mark.parametrize(
     "failure",
     [
-        VoipMsError("invalid_did"),
-        VoipMsError("api_limit_exceeded"),
-        _indeterminate(IndeterminateReason.SERVER_ERROR),
-        _indeterminate(IndeterminateReason.EMPTY_BODY),
-        VoipMsError("invalid_credentials", "Username or password is incorrect"),
-        VoipMsError("ip_not_enabled", "This IP is not enabled for API use"),
+        F.status("invalid_did"),
+        F.status("api_limit_exceeded"),
+        F.http(500),
+        F.empty(),
+        F.status("invalid_credentials", "Username or password is incorrect"),
+        F.status("ip_not_enabled", "This IP is not enabled for API use"),
     ],
+    ids=["invalid_did", "rate_limited", "http_500", "empty", "creds", "ip"],
 )
 def test_put_e911_provider_failure_is_a_generic_502(client, session, failure):
     _wizard_phone(session, e911_configured=True)
     fake = _fake_client(**ADDRESS.model_dump())
-    fake.e911_validate = AsyncMock(side_effect=failure)
+    fake.fail("e911Validate", failure)
     resp = _put(client, fake)
     assert resp.status_code == 502
     assert resp.json() == {"detail": GENERIC_502}
@@ -998,16 +1016,17 @@ def test_put_e911_provider_failure_is_a_generic_502(client, session, failure):
 @pytest.mark.parametrize(
     "failure",
     [
-        VoipMsError("invalid_did"),
-        _indeterminate(IndeterminateReason.TIMEOUT),
-        VoipMsError("invalid_credentials", "Username or password is incorrect"),
-        VoipMsError("ip_not_enabled", "This IP is not enabled for API use"),
+        F.status("invalid_did"),
+        F.hang(),
+        F.status("invalid_credentials", "Username or password is incorrect"),
+        F.status("ip_not_enabled", "This IP is not enabled for API use"),
     ],
+    ids=["invalid_did", "timeout", "creds", "ip"],
 )
 def test_get_e911_provider_failure_is_a_generic_502(client, session, failure):
     _wizard_phone(session, e911_configured=True)
     fake = _fake_client()
-    fake.e911_info = AsyncMock(side_effect=failure)
+    fake.fail("e911Info", failure)
     resp = _get(client, fake)
     assert resp.status_code == 502
     assert resp.json() == {"detail": GENERIC_502}
@@ -1017,7 +1036,7 @@ def test_get_e911_provider_failure_is_a_generic_502(client, session, failure):
 def test_put_e911_failed_read_before_the_write_is_a_502(client, session):
     _wizard_phone(session, e911_configured=True)
     fake = _fake_client(**ADDRESS.model_dump())
-    fake.e911_info = AsyncMock(side_effect=VoipMsError("api_limit_exceeded"))
+    fake.fail("e911Info", F.status("api_limit_exceeded"))
     resp = _put(client, fake)
     assert resp.status_code == 502
     assert "e911Update" not in [m for m, _ in fake.world.calls]
@@ -1026,7 +1045,7 @@ def test_put_e911_failed_read_before_the_write_is_a_502(client, session):
 def test_put_e911_turned_down_write_is_a_502_that_says_so(client, session):
     _wizard_phone(session, e911_configured=True)
     fake = _fake_client(**ADDRESS.model_dump())
-    fake.e911_update = AsyncMock(side_effect=VoipMsError("invalid_did"))
+    fake.fail("e911Update", F.status("invalid_did"))
     resp = _put(client, fake)
     assert resp.status_code == 502
     assert "couldn't be saved" in resp.json()["detail"]
@@ -1035,9 +1054,7 @@ def test_put_e911_turned_down_write_is_a_502_that_says_so(client, session):
 def test_put_e911_write_with_an_unknown_outcome_is_a_504(client, session):
     _wizard_phone(session, e911_configured=True)
     fake = _fake_client(**ADDRESS.model_dump())
-    fake.e911_update = AsyncMock(
-        side_effect=_indeterminate(IndeterminateReason.TIMEOUT)
-    )
+    fake.fail("e911Update", F.hang())
     resp = _put(client, fake)
     assert resp.status_code == 504
     assert "couldn't confirm" in resp.json()["detail"]
@@ -1046,12 +1063,9 @@ def test_put_e911_write_with_an_unknown_outcome_is_a_504(client, session):
 def test_put_e911_is_a_200_when_only_the_read_back_fails(client, session):
     _adopted_phone(session)
     fake = _fake_client()
-    fake.e911_info = AsyncMock(
-        side_effect=[
-            VoipMsError("e911_disable"),  # before the write: none on file
-            _indeterminate(IndeterminateReason.TIMEOUT),  # the read-back
-        ]
-    )
+    # Before the write none is on file (the mock's own answer); the
+    # read-back after it times out.
+    fake.fail("e911Info", F.hang(), times=1, after=1)
     resp = _put(client, fake)
     assert resp.status_code == 200
     assert resp.json()["configured"] is True
@@ -1111,12 +1125,8 @@ async def test_a_save_the_provider_does_not_show_yet_is_still_on_file(session):
 def test_put_e911_answers_configured_when_the_read_back_lags(client, session):
     _adopted_phone(session)
     provider_client = _fake_client()
-
-    async def lagging(did: str) -> None:
-        provider_client._record("e911Info", did=did)
-        raise VoipMsError("e911_disable")
-
-    provider_client.e911_info = lagging
+    # The provider keeps answering "none on file" after the write.
+    provider_client.fail("e911Info", F.status("e911_disable"))
     resp = _put(client, provider_client)
 
     assert resp.status_code == 200
@@ -1204,11 +1214,7 @@ async def test_a_failed_911_read_logs_the_method_and_status_only(caplog, stamped
 def test_a_failed_911_save_over_http_logs_no_provider_words(client, session, caplog):
     _adopted_phone(session)
     provider_client = _fake_client()
-
-    async def refuse(did: str, **addr: str) -> None:
-        raise _stamped("e911Provision", "invalid_did")
-
-    provider_client.e911_provision = refuse
+    provider_client.fail("e911Provision", F.status("invalid_did", SECRET_MESSAGE))
     with caplog.at_level(logging.DEBUG):
         resp = _put(client, provider_client)
 

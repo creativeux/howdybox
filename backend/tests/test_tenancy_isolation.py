@@ -28,6 +28,7 @@ from app.models.wizard import BillingType, PhoneStatus
 from app.repositories.parental_controls import ParentalControlsRepository
 from app.repositories.phone import PhoneRepository
 from app.repositories.provider_account import ProviderAccountRepository
+from app.repositories.voipms.client_factory import set_client_factory
 from app.repositories.voipms.credentials import VoipMsCredentials
 from tests.conftest import CSRF_HEADERS
 
@@ -110,8 +111,9 @@ def fake_client_cls() -> Iterator[MagicMock]:
     """Stands in for VoipMsClient; records construction and every call."""
     cls = MagicMock(name="VoipMsClient")
     cls.return_value = AsyncMock(spec=VoipMsClient)
-    with patch("app.repositories.voipms.adapter.VoipMsClient", cls):
-        yield cls
+    # The factory every VoIP.ms client is made through (reset by conftest).
+    set_client_factory(cls)
+    yield cls
 
 
 def _as(account_id: uuid.UUID) -> None:

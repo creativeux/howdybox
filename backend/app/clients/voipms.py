@@ -5,6 +5,7 @@ import httpx
 
 from app.clients.voipms_transport import (
     BASE_URL,
+    DEFAULT_TIMEOUT_SECONDS,
     IndeterminateReason,
     VoipMsError,
     VoipMsIndeterminateError,
@@ -94,8 +95,13 @@ class VoipMsClient:
         self,
         username: str,
         password: str,
+        *,
+        http_transport: httpx.AsyncBaseTransport | None = None,
+        timeout: float = DEFAULT_TIMEOUT_SECONDS,
     ):
-        self._transport = VoipMsTransport(username, password)
+        self._transport = VoipMsTransport(
+            username, password, timeout=timeout, http_transport=http_transport
+        )
 
     @property
     def _http(self) -> httpx.AsyncClient:

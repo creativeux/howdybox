@@ -21,7 +21,7 @@ import re
 from collections.abc import Awaitable, Callable
 from typing import NoReturn
 
-from app.clients.voipms import VoipMsClient, VoipMsError, VoipMsIndeterminateError
+from app.clients.voipms import VoipMsError, VoipMsIndeterminateError
 from app.models.wizard import (
     AvailableNumber,
     DIDNotAvailableError,
@@ -47,6 +47,7 @@ from app.repositories.protocols import (
     ProviderWriteUnconfirmedError,
     WizardProviderRepository,
 )
+from app.repositories.voipms.client_factory import make_client
 from app.repositories.voipms.errors import (
     classify_provider_error,
     describe_provider_error,
@@ -196,7 +197,7 @@ class VoipMsWizardProviderRepository(WizardProviderRepository):
     ) -> "VoipMsWizardProviderRepository":
         """Build a repository over a transient client for the given credentials
         (used to validate unsaved credentials during account connection)."""
-        return cls(VoipMsAccess(VoipMsClient(username, password)))
+        return cls(VoipMsAccess(make_client(username, password)))
 
     async def close(self) -> None:
         if self._owns_client:
