@@ -99,7 +99,7 @@ Branch `feat/provider-mocks-1-engine`.
 
 ## PR 4 — Browser happy path
 
-- [ ] `e2e/` (Playwright, own package, Prettier, `tsc`); one test,
+- [x] `e2e/` (Playwright, own package, Prettier, `tsc`); one test,
       including confirming the email through Mailpit's API.
-- [ ] CI job `e2e`; `quality-gate.md` and `lint-staged` updated.
+- [x] CI job `e2e`; `quality-gate.md` and `lint-staged` updated.
 - [ ] Gate + PR.

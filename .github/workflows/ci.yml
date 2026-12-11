@@ -104,3 +104,86 @@ jobs:
 
       - name: Test
         run: pnpm run test
+
+  e2e:
+    # The browser happy path (e2e/) against the whole stack and the VoIP.ms
+    # mock: sign up, confirm the email through Mailpit, the setup wizard,
+    # Home. Nothing leaves the runner except image and package downloads.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Write .env (generated, test-only secrets)
+        run: |
+          python3 - <<'PY'
+          import base64
+          import os
+          import secrets
+
+          generated = {
+              "JWT_SECRET": secrets.token_urlsafe(48),
+              "SESSION_SECRET": secrets.token_urlsafe(48),
+              "ENCRYPTION_KEY": base64.urlsafe_b64encode(os.urandom(32)).decode(),
+              "SECURE_COOKIES": "false",
+          }
+          lines = [
+              line
+              for line in open(".env.example").read().splitlines()
+              if line.split("=", 1)[0] not in generated
+          ]
+          lines += [f"{key}={value}" for key, value in generated.items()]
+          open(".env", "w").write("\n".join(lines) + "\n")
+          PY
+
+      - name: Start the stack with the VoIP.ms mock
+        run: >
+          docker compose -f docker-compose.yml -f docker-compose.mock.yml
+          up -d --build --wait --wait-timeout 300
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: e2e/pnpm-lock.yaml
+
+      - name: Install dependencies and Chromium
+        working-directory: e2e
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+
+      - name: Format check
+        working-directory: e2e
+        run: pnpm exec prettier --check '**/*.ts'
+
+      - name: Type check
+        working-directory: e2e
+        run: pnpm exec tsc --noEmit
+
+      - name: Browser test
+        working-directory: e2e
+        run: pnpm test
+
+      - name: Stack logs
+        if: failure()
+        run: >
+          docker compose -f docker-compose.yml -f docker-compose.mock.yml
+          logs --no-color > e2e/stack.log 2>&1 || true
+
+      - name: Upload the trace and logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results
+          path: |
+            e2e/test-results/
+            e2e/playwright-report/
+            e2e/stack.log
+          retention-days: 7
