@@ -75,8 +75,9 @@ def _check_client(world: VoipMsWorld, client: str | None) -> None:
 def get_balance(world: VoipMsWorld, p: Params) -> Payload:
     if p.get("advanced") != "true":
         return {"balance": {"current_balance": world.operator_balance}}
-    today = world.clock.now().date()
-    todays = [c for c in world.cdrs if c.at.date() == today]
+    # "Today" is VoIP.ms's day, in US Eastern (as its call records are).
+    today = world.clock.now().astimezone(_US_EASTERN).date()
+    todays = [c for c in world.cdrs if c.at.astimezone(_US_EASTERN).date() == today]
     # VoIP.ms's own mix of types (recorded 2026-12-10): spent_total a
     # float, spent_today and time_today ints, time_total a string.
     return {

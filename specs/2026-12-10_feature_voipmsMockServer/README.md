@@ -259,6 +259,38 @@ Branch `feat/provider-mocks-2-server`.
   merge check, which needs a `.env`) in a copy with no `.env` and CI's
   environment; frontend Prettier, ESLint, typecheck.
 
+### 2026-12-10 — PR 2 review fixes (Claude)
+
+An independent agent reviewed PR #88. All findings fixed:
+
+- **Blank query values** were dropped by the HTTP front end
+  (`parse_qsl` default) and kept in-process, so `setSubAccount` with a
+  blank field (the app writes fields back as read; blank `reseller_client`
+  means no client) cleared it in-process only. `keep_blank_values=True`;
+  the parity sequence now sends a blank value (mutation-checked).
+- **Names that leave the machine**: a single-label name can gain a search
+  domain, and glibc sends `*.localhost` to DNS, so a typo could reach a
+  wildcard record with the API credentials. Start-up now also resolves the
+  host (`local_origin.resolves_locally`) and requires every address to be
+  loopback, RFC 1918, IPv6 unique-local or link-local (an explicit list:
+  Python's `is_private` also covers documentation ranges). Spelling rules
+  unchanged; the per-call re-check stays syntactic.
+- **Recorded-shape test** compared types only for success replies; it now
+  always compares `status` (mutation-checked with the reviewer's case).
+- **`MockServer.released`** was never reset, so a restarted server
+  answered held calls at once; `bind_loop` makes a fresh event (test).
+- Unset `PROVIDER_MOCK` now clears a mock set by an earlier `create_app`
+  in the process (`ProviderAdapter.stop_local_mock`).
+- Example numbers: scenarios accept only NXX-555-0100..0199; the scan
+  also finds 11-digit and formatted numbers.
+- Advanced balance counts "today" in US Eastern (mutation-checked).
+- `Account.password` is kept out of `repr`.
+- Not changed (pre-existing, outside this PR): the base compose file
+  publishes db, backend and frontend on all interfaces.
+- Also run: the full stack with `docker-compose.mock.yml` on Docker (all
+  healthy; sign-up email in Mailpit; wizard account, rate centres, numbers
+  and the empty-area fix through the backend; no credential in any log).
+
 ## Persona review (spec, first pass — superseded by the re-review above)
 
 - **Product Manager**: Approve after one change. §6.5 offered two routes

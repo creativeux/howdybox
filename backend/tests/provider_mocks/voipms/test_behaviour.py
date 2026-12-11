@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from app.clients.voipms import VoipMsError
+from app.devtools.provider_mocks.clock import ManualClock
 from app.devtools.provider_mocks.voipms.testing import voipms_client
 from app.devtools.provider_mocks.voipms.world import (
     Account,
@@ -75,6 +76,26 @@ async def test_advanced_balance_counts_calls(world) -> None:
     # VoIP.ms sends time_today as a number of seconds (recorded).
     assert (detail.time_total, detail.time_today) == ("00:02:00", "90")
     assert world.calls[-1] == ("getBalance", {"advanced": "true"})
+
+
+async def test_today_is_voipms_day_in_us_eastern(world) -> None:
+    """02:00 UTC on 16 July is 22:00 on the 15th in New York: a call at 20:00
+    UTC on the 15th is today, one at 03:00 UTC on the 15th is not."""
+    world.clock = ManualClock(datetime(2026, 7, 16, 2, tzinfo=UTC))
+    for hour in (20, 3):
+        world.add_call(
+            callerid="3035550100",
+            destination="7205550199",
+            at=datetime(2026, 7, 15, hour, tzinfo=UTC),
+        )
+    detail = (await voipms_client(world).get_balance_advanced()).balance
+    assert detail.calls_today == 1
+
+
+def test_the_account_password_is_kept_out_of_repr() -> None:
+    world = VoipMsWorld()
+    world.account.password = "scenario-secret"
+    assert "scenario-secret" not in repr(world)
 
 
 # --- §4.2 ---------------------------------------------------------------------

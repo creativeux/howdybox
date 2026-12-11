@@ -140,8 +140,8 @@ async def test_the_mock_answers_like_the_recording(name: str) -> None:
     recorded = json.loads((RECORDED / f"{name}.json").read_text())
     mock = await _answer(_populated(), CALLS[name])
     assert isinstance(mock, dict)
-    if recorded["status"] != "success":
-        assert mock["status"] == recorded["status"]
+    # Types alone would pass "invalid_state" for "success" (both strings).
+    assert mock["status"] == recorded["status"]
     assert _differences(recorded, mock) == []
 
 
@@ -152,16 +152,40 @@ def test_the_comparison_catches_a_wrong_type() -> None:
     assert _differences({"a": "x"}, {}) == [".a: missing"]
 
 
-_TEN_DIGITS = re.compile(r"(?<!\d)\d{10}(?!\d)")
+# A North American number however it is written: 7205550100, 17205550100,
+# +1 720 555 0100, (720) 555-0100, 720.555.0100.
+_PHONE = re.compile(
+    r"(?<![\d.])(?:\+?1[ .-]?)?\(?(\d{3})\)?[ .-]?(\d{3})[ .-]?(\d{4})(?![\d.])"
+)
+
+
+def _phone_numbers(text: str) -> list[str]:
+    return ["".join(m) for m in _PHONE.findall(text)]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "7205550199",
+        "17205550199",
+        "+1 720 555 0199",
+        "(720) 555-0199",
+        "720.555.0199",
+        '"did": "1-720-555-0199"',
+    ],
+)
+def test_the_scan_finds_a_number_however_written(text: str) -> None:
+    assert _phone_numbers(text) == ["7205550199"]
 
 
 @pytest.mark.parametrize("folder", ["recorded", "scenarios"])
 def test_only_example_numbers_are_kept(folder: str) -> None:
-    """Public repository: no real phone number may be committed here."""
+    """Public repository: no real phone number may be committed here. Only
+    NXX-555-0100 to 0199 are reserved for fiction."""
     offenders = [
         f"{path.name}: {number}"
         for path in sorted((PACKAGE / folder).glob("*"))
-        for number in _TEN_DIGITS.findall(path.read_text())
-        if number[3:6] != "555"
+        for number in _phone_numbers(path.read_text())
+        if number[3:8] != "55501"
     ]
     assert offenders == []

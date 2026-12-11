@@ -38,7 +38,7 @@ async def test_fresh_account_has_numbers_to_buy_and_registers_lines() -> None:
     client = voipms_client(world)
     assert (await client.get_balance()).balance["current_balance"] == "50.00"
     numbers = (await client.get_dids_usa("CO", ratecenter="DENVER")).dids
-    assert numbers and all(d.did[3:6] == "555" for d in numbers)
+    assert numbers and all(d.did[3:8] == "55501" for d in numbers)
     created = await client.create_sub_account(username="kitchen", **LINE)
     assert (await client.get_registration_status(created.account)).registered == "no"
     world.clock.advance(3)
@@ -87,6 +87,14 @@ def test_loading_arms_the_scenarios_faults(tmp_path: Path) -> None:
                 "inventory": {"numbers": {"CO/DENVER": [{"did": "3035550000x"}]}},
             },
             "not ten digits",
+        ),
+        (
+            {
+                "name": "bad",
+                "description": "x",
+                "dids": [{"did": "3035559999", "routing": "sys:hangup"}],
+            },
+            "a 555 number outside 0100-0199",
         ),
         (
             {

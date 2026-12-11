@@ -69,8 +69,14 @@ CALLS: list[tuple[str, Call]] = [
     ("get_sub_accounts", lambda c: c.get_sub_accounts(account=LINE)),
     (
         "set_sub_account",
-        lambda c: c.set_sub_account(id="5001", max_expiry="120", **LINE_SETTINGS),
+        lambda c: c.set_sub_account(
+            id="5001", max_expiry="120", description="Kitchen", **LINE_SETTINGS
+        ),
     ),
+    # A blank value is sent, not dropped: the app writes back a field it read
+    # blank, and blank means "clear it".
+    ("set_sub_account", lambda c: c.set_sub_account(id="5001", description="")),
+    ("get_sub_accounts", lambda c: c.get_sub_accounts(account=LINE)),
     ("get_registration_status", lambda c: c.get_registration_status(LINE)),
     (
         "order_did",

@@ -262,6 +262,9 @@ class VoipMsAdapter(ProviderAdapter):
     def use_local_mock(self, origin: str) -> None:
         voipms_transport.set_api_origin(origin)
 
+    def stop_local_mock(self) -> None:
+        voipms_transport.reset_api_origin()
+
     async def ping(self) -> bool:
         try:
             async with httpx.AsyncClient(timeout=_PING_TIMEOUT_SECONDS) as http:

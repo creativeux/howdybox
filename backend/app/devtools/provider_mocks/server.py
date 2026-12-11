@@ -105,8 +105,11 @@ class MockServer:
             loop.call_soon_threadsafe(self.released.set)
 
     def bind_loop(self) -> None:
-        """Called on start-up, in the loop that serves requests."""
+        """Called on start-up, in the loop that serves requests. A fresh
+        ``released``: an earlier run's release must not answer this run's
+        held requests."""
         self._loop = asyncio.get_running_loop()
+        self.released = asyncio.Event()
 
     def _load(self, name: str) -> World:
         return load_world(self.mock, name, self.clock, self.extra_scenario_dirs)
@@ -129,7 +132,12 @@ class _ProviderApi:
             await _send(send, RawResponse(200, b""), head=True)
             return
         body = await _read_body(receive)
-        query = dict(parse_qsl(scope["query_string"].decode("latin-1")))
+        # Blank values are kept: the app sends a field it read back blank
+        # (``reseller_client=`` means "no client"), as the in-process
+        # transport passes it.
+        query = dict(
+            parse_qsl(scope["query_string"].decode("latin-1"), keep_blank_values=True)
+        )
         raw = RawRequest(scope["method"], scope["path"], query, body)
         wire = self.server.mock.wire
         outcome = await self.server.engine.handle(wire.parse(raw))

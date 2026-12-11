@@ -262,3 +262,8 @@ class ProviderAdapter(ABC):
         ``is_local_mock_origin``; an adapter must check it again where it
         sends. The default: this provider has no mock."""
         raise ProviderConfigurationError(f"{self.slug} has no local mock")
+
+    def stop_local_mock(self) -> None:
+        """Send this provider's API calls to the real provider again. The
+        default (no mock): nothing to undo."""
+        return None

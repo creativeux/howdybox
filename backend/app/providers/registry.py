@@ -11,7 +11,7 @@ promised contract until WS8b (see ``app/providers/base.py``).
 
 import logging
 
-from app.local_origin import host_of, is_local_mock_origin
+from app.local_origin import host_of, is_local_mock_origin, resolves_locally
 from app.models.provisioning import ProviderTenancy
 from app.providers.base import (
     ProviderAccessUnavailableError,
@@ -53,9 +53,14 @@ def configure_provider_mock(slug: str | None, url: str | None) -> None:
 
     Nothing happens when ``slug`` is unset. Otherwise ``slug`` must name a
     registered adapter that has a mock, and the URL must be a local address
-    (``app.local_origin``), or start-up fails. Not skipped under ``TESTING``.
+    (``app.local_origin``) whose host resolves only to loopback or private
+    addresses, or start-up fails. Not skipped under ``TESTING``. Unset, any
+    mock an earlier ``create_app`` in this process set is cleared.
     """
     if not slug:
+        # A previous create_app in this process may have set one.
+        for registered in PROVIDERS.values():
+            registered.stop_local_mock()
         return
     adapter = PROVIDERS.get(slug)
     if adapter is None:
@@ -71,6 +76,13 @@ def configure_provider_mock(slug: str | None, url: str | None) -> None:
             "PROVIDER_MOCK_URL must be a local address: http(s) to localhost, "
             "127.0.0.1, ::1, a *.localhost name or a single-label service "
             "name, with no credentials, path, query or fragment"
+        )
+        raise ProviderConfigurationError(msg)
+    if not resolves_locally(origin):
+        msg = (
+            f"PROVIDER_MOCK_URL's host {host_of(origin)!r} does not resolve to "
+            "a loopback or private address (is the mock running, and is the "
+            "name spelled as in docker-compose.mock.yml?)"
         )
         raise ProviderConfigurationError(msg)
     adapter.use_local_mock(origin)

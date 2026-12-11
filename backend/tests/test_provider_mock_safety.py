@@ -6,6 +6,7 @@ import logging
 import httpx
 import pytest
 
+from app import local_origin
 from app.clients import voipms_transport
 from app.clients.voipms import VoipMsClient
 from app.clients.voipms_transport import (
@@ -16,7 +17,7 @@ from app.clients.voipms_transport import (
     set_api_origin,
 )
 from app.config import settings
-from app.local_origin import host_of, is_local_mock_origin
+from app.local_origin import host_of, is_local_mock_origin, resolves_locally
 from app.main import create_app
 from app.providers.base import ProviderConfigurationError
 from app.providers.registry import (
@@ -162,6 +163,53 @@ async def test_ping_asks_the_transport_where_to_go(monkeypatch) -> None:
 # --- start-up ----------------------------------------------------------------
 
 
+@pytest.fixture
+def dns(monkeypatch) -> dict[str, list[str]]:
+    """A stand-in for this machine's resolver: name → addresses (a name not
+    in it does not resolve)."""
+    table: dict[str, list[str]] = {
+        "localhost": ["127.0.0.1", "::1"],
+        "voipms-mock": ["172.18.0.3"],
+    }
+
+    def resolve(host: str) -> list[str]:
+        if host not in table:
+            raise OSError("no such host")
+        return table[host]
+
+    monkeypatch.setattr(local_origin, "resolve_host", resolve)
+    return table
+
+
+@pytest.mark.parametrize(
+    ("addresses", "local"),
+    [
+        (["127.0.0.1"], True),
+        (["::1"], True),
+        (["172.18.0.3"], True),  # a compose network
+        (["10.0.0.5", "fd12::5"], True),
+        (["fe80::1%eth0"], True),
+        (["::ffff:127.0.0.1"], True),
+        (["192.0.2.1"], False),  # Python's is_private says True
+        (["100.64.0.1"], False),  # carrier-grade NAT: not this network
+        (["203.0.113.7"], False),  # a search domain's wildcard record
+        (["172.18.0.3", "8.8.8.8"], False),  # any public address refuses
+        ([], False),
+    ],
+)
+def test_resolves_locally(dns, addresses: list[str], local: bool) -> None:
+    dns["voipms-mock"] = addresses
+    assert resolves_locally("http://voipms-mock:8100") is local
+
+
+def test_a_name_that_does_not_resolve_is_not_local(dns) -> None:
+    assert resolves_locally("http://voipms-mokc:8100") is False
+
+
+def test_the_system_resolver_finds_localhost() -> None:
+    assert resolves_locally("http://localhost:8100")
+
+
 def test_the_error_class_is_re_exported() -> None:
     assert ReExported is ProviderConfigurationError
 
@@ -169,6 +217,14 @@ def test_the_error_class_is_re_exported() -> None:
 def test_unset_changes_nothing() -> None:
     configure_provider_mock(None, "https://anything.example.com")
     configure_provider_mock("", None)
+    assert api_url() == BASE_URL
+
+
+def test_unset_clears_an_earlier_mock(dns) -> None:
+    """A second create_app in one process without PROVIDER_MOCK talks to the
+    provider again."""
+    configure_provider_mock("voipms", "http://voipms-mock:8100")
+    configure_provider_mock(None, None)
     assert api_url() == BASE_URL
 
 
@@ -180,6 +236,27 @@ def test_unknown_slug_fails() -> None:
 @pytest.mark.parametrize("url", REFUSED[:6])
 def test_a_non_local_url_fails_start_up(url: str) -> None:
     with pytest.raises(ProviderConfigurationError, match="local address"):
+        configure_provider_mock("voipms", url)
+    assert api_url() == BASE_URL
+
+
+@pytest.mark.parametrize(
+    ("url", "addresses"),
+    [
+        ("http://voipms-mock:8100", ["203.0.113.7"]),
+        ("http://mock.localhost:8100", ["203.0.113.7"]),
+        ("http://voipms-mokc:8100", None),  # a typo: does not resolve
+    ],
+)
+def test_a_name_resolving_off_machine_fails_start_up(
+    dns, url: str, addresses: list[str] | None
+) -> None:
+    host = host_of(url)
+    if addresses is None:
+        dns.pop(host, None)
+    else:
+        dns[host] = addresses
+    with pytest.raises(ProviderConfigurationError, match="does not resolve"):
         configure_provider_mock("voipms", url)
     assert api_url() == BASE_URL
 
@@ -199,7 +276,7 @@ def test_an_adapter_without_a_mock_fails() -> None:
         ProviderAdapter.use_local_mock(adapter, "http://localhost:8100")
 
 
-def test_create_app_wires_it_even_when_testing(monkeypatch) -> None:
+def test_create_app_wires_it_even_when_testing(monkeypatch, dns) -> None:
     monkeypatch.setattr(settings, "testing", True)  # not skipped for tests
     monkeypatch.setattr(settings, "provider_mock", "voipms")
     monkeypatch.setattr(settings, "provider_mock_url", "http://voipms-mock:8100")

@@ -2,7 +2,8 @@
 
 Validated by ``VoipMsScenario`` (unknown keys are an error). Every section is
 optional; what is left out is an empty account with a balance. Example data
-only: phone numbers must be 555 numbers.
+only: phone numbers must be in 555-0100 to 555-0199, the range reserved
+for fictional use.
 """
 
 import re
@@ -22,12 +23,13 @@ from app.devtools.provider_mocks.voipms.world import (
     VoipMsWorld,
 )
 
-_EXAMPLE_NUMBER = re.compile(r"^\d{3}555\d{4}$")
+# NXX-555-0100..0199: the only 555 numbers reserved for fiction.
+_EXAMPLE_NUMBER = re.compile(r"^\d{3}55501\d{2}$")
 
 
 def _example_number(value: str) -> str:
     if not _EXAMPLE_NUMBER.match(value):
-        raise ValueError("example numbers only: ten digits with 555 as digits 4-6")
+        raise ValueError("example numbers only: ten digits, NXX-555-0100 to 0199")
     return value
 
 

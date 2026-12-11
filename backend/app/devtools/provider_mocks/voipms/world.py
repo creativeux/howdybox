@@ -130,7 +130,7 @@ class Account:
     """The API user. An empty ``username`` accepts any credentials."""
 
     username: str = ""
-    password: str = ""
+    password: str = field(default="", repr=False)
     ip_whitelisted: bool = True
     ip: str = "203.0.113.9"  # TEST-NET-3: the address VoIP.ms sees
 

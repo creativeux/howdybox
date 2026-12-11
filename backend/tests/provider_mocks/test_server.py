@@ -159,6 +159,31 @@ def test_stopping_releases_held_requests(server: MockServer) -> None:
     assert time.monotonic() - started < 10
 
 
+def test_a_restarted_server_holds_again(server: MockServer) -> None:
+    """The last run's release must not answer the next run's held calls."""
+    _world(server).faults.add(F.on("getBalance", effect=F.hang(), times=None))
+    with running_server(server):
+        pass  # stopping releases (none held)
+
+    async def call(url: str) -> str:
+        async with httpx.AsyncClient(timeout=1) as http:
+            try:
+                await http.get(
+                    f"{url}/api/v1/rest.php",
+                    params={
+                        "api_username": "u",
+                        "api_password": "p",
+                        "method": "getBalance",
+                    },
+                )
+            except httpx.ReadTimeout:
+                return "held"
+            return "answered"
+
+    with running_server(server) as url:
+        assert asyncio.run(call(url)) == "held"
+
+
 # --- scenarios on a running server --------------------------------------------
 
 
