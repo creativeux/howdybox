@@ -196,6 +196,8 @@ docker compose -f docker-compose.yml -f docker-compose.mock.yml up
   printed; the password is in `backend/.provider-mocks/dev-user.json`).
 - The mock stack has its own database volume, so nothing made against the mock
   sits beside data for a real account. Plain `docker compose up` is unchanged.
+- A browser test of the whole first run (sign-up to a ready Home) runs against
+  this stack: see [e2e/README.md](e2e/README.md).
 
 Scenarios, the control API, simulated failures and running it without Docker:
 [docs/voipms/mock-server.md](docs/voipms/mock-server.md).

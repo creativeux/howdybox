@@ -28,7 +28,7 @@ React SPA (Vite) → FastAPI (Python 3.12+) → PostgreSQL (SQLModel + Alembic)
 | Database | PostgreSQL, SQLModel, Alembic (code-first migrations) |
 | Auth | FastAPI authlib: JWT in httpOnly cookies; email/password, Google, Facebook |
 | Lint/format | Ruff (88 cols); ESLint + Prettier |
-| Tests | pytest; Vitest |
+| Tests | pytest; Vitest; Playwright (`e2e/`, against the VoIP.ms mock) |
 | Codegen | orval (`cd frontend && pnpm run generate-api`) |
 | CI | GitHub Actions (`.github/workflows/ci.yml`); production deploys on a GitHub release |
 
@@ -43,6 +43,7 @@ Run from the repo root. These match the pre-commit hook (husky + lint-staged) an
 - `frontend/node_modules/.bin/eslint --config frontend/eslint.config.js frontend/src/`
 - `cd frontend && pnpm run typecheck`
 - `cd frontend && pnpm test`
+- `e2e/node_modules/.bin/prettier --check --config e2e/.prettierrc "e2e/**/*.ts"` and `cd e2e && node_modules/.bin/tsc --noEmit` (the browser test itself, `cd e2e && pnpm test`, needs the mock stack: `e2e/README.md`)
 
 Local setup is in `README.md`; `docker-compose up` runs the full stack. Deployment is in `DEPLOY.md`.
 

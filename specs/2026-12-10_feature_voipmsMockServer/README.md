@@ -385,6 +385,53 @@ on the branch, each with a test (and the guards mutation-checked):
   number-retry error counts the refusals. The ready-phone scenario's
   outgoing number (3035550199) is no longer one for sale.
 
+### 2026-12-10 — implementation, PR 4 (Claude)
+
+Branch `feat/provider-mocks-4-e2e`.
+
+- `e2e/`: its own pnpm package (Playwright pinned at 1.65.1, Prettier,
+  `tsc --noEmit`); one test in the spec's step order. Sign-up lands on
+  Home ("Let's set up your phone"); the confirmation link is read from
+  Mailpit's API, and only its path and fragment are used (the token is
+  in `#token=`; the link's origin is `FRONTEND_URL`). Then welcome (full
+  path), connect, hardware guide, line, number, adapter settings, 911, the
+  three test-call checks (the line auto-registers in `fresh-account`),
+  complete, Home showing "Kitchen phone", "No calls yet." and the rules.
+  No assertion on the server IP (ipify).
+- **Number choice**: the mock is reset before the test, the app's
+  database is not, and the app keeps one owner per number. The test buys
+  the first number the app takes, deciding from the purchase response
+  (409: taken, try the next). Reading the screen raced: the previous
+  attempt's notice stays up while the next request is in flight. A
+  database lasts three runs (Denver's numbers); then the test says to
+  start a fresh stack. CI always starts fresh.
+- Playwright 1.66.0 was released today; pnpm's minimum release age
+  refused it, so 1.65.1 is pinned rather than bypassing the policy.
+- CI job `e2e` (pull requests to `main`): `.env` from `.env.example` with
+  generated secrets and `SECURE_COOKIES=false`, the mock stack with
+  `--wait`, Chromium with its dependencies, Prettier, `tsc`, the test; on
+  failure uploads the trace, the report and the stack's logs.
+- `lint-staged` runs Prettier and `tsc` on changed `e2e/` files;
+  `quality-gate.md`, `CLAUDE.md` and the README list the checks.
+- Ran locally against a fresh Docker mock stack: three consecutive passes
+  (about 9 s each).
+- After watching it run headed: the adapter steps went by without being
+  looked at. The test now opens each of the hardware guide's five parts
+  (checking each one's text), and on the adapter settings checks every
+  value against the line the mock holds (`/_mock/state`), copies them
+  with "Copy all" and reads the clipboard back, and checks the six
+  instructions. `E2E_SLOW_MO` (default 0) slows each action for a headed
+  run.
+- Review of #90 (nothing blocking), fixed: Home now asserts the phone's
+  status line ("Your phone is ready to use.", mutation-checked: a dropped
+  registration fails it) and that the rules loaded; the Complete step
+  shows the number that was bought; a 409 is retried only with the app's
+  "no longer available" message; the welcome choice is asserted; the
+  clipboard read-back replaces the 2-second "Copied" check; the Mailpit
+  helper retries until its deadline. CI artifacts (public for 7 days) hold
+  only per-run test data; `main` has no branch protection, so the job is
+  advisory like the others.
+
 ## Persona review (spec, first pass — superseded by the re-review above)
 
 - **Product Manager**: Approve after one change. §6.5 offered two routes

@@ -1,0 +1,16 @@
+{
+  "name": "howdybox-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "typecheck": "tsc --noEmit",
+    "format:check": "prettier --check \"**/*.ts\""
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@types/node": "^22.0.0",
+    "prettier": "^3.8.1",
+    "typescript": "~5.9.3"
+  }
+}

@@ -28,6 +28,13 @@ All commands run from the repo root. These match the precommit hooks (husky + li
 | Format | `frontend/node_modules/.bin/prettier --check --config frontend/.prettierrc "frontend/src/**/*.{ts,tsx}"` |
 | Tests | `cd frontend && pnpm test` |
 
+### Browser tests (`e2e/`)
+| Check | Command |
+|-------|---------|
+| Format | `e2e/node_modules/.bin/prettier --check --config e2e/.prettierrc "e2e/**/*.ts"` |
+| Types | `cd e2e && node_modules/.bin/tsc --noEmit` |
+| Tests | `cd e2e && pnpm test`, against a fresh mock stack (see `e2e/README.md`); CI's `e2e` job runs it on every pull request to `main` |
+
 ## Enforcement
 
 - Run all applicable checks as a **final step** of implementation, not as an afterthought.
