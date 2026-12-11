@@ -2,8 +2,7 @@
 
 ``MockServer`` holds the engine and the scenario state; ``build_app`` makes
 the ASGI app: the provider's API at its real paths (from ``wire.routes``)
-and the control routes under ``/_mock`` (``health`` here; the rest in
-``control.py``).
+and the control routes under ``/_mock`` (``control.py``).
 
 Wire faults over a real connection, so a client sees what it would see from
 the real provider:
@@ -23,13 +22,12 @@ from urllib.parse import parse_qsl
 
 import uvicorn
 from starlette.applications import Starlette
-from starlette.requests import Request
-from starlette.responses import JSONResponse
 from starlette.routing import BaseRoute, Route
 from starlette.types import Receive, Scope, Send
 
 from app.devtools.provider_mocks import ProviderMock, RawRequest, World
 from app.devtools.provider_mocks.clock import Clock, SystemClock
+from app.devtools.provider_mocks.control import control_routes
 from app.devtools.provider_mocks.engine import MockEngine
 from app.devtools.provider_mocks.outcome import (
     INVALID_JSON_BODY,
@@ -233,21 +231,11 @@ async def _drop(send: Send, raw: RawResponse) -> None:
 
 def build_app(server: MockServer, extra_routes: Iterable[BaseRoute] = ()) -> Starlette:
     api = _ProviderApi(server)
-
-    async def health(request: Request) -> JSONResponse:
-        return JSONResponse(
-            {
-                "status": "ok",
-                "provider": server.mock.slug,
-                "scenario": server.scenario,
-            }
-        )
-
     routes: list[BaseRoute] = [
         Route(route.path, api, methods=list(route.methods))
         for route in server.mock.wire.routes
     ]
-    routes.append(Route("/_mock/health", health, methods=["GET"]))
+    routes.extend(control_routes(server))
     routes.extend(extra_routes)
 
     @asynccontextmanager

@@ -466,6 +466,14 @@ def test_local_origin_imports_nothing_from_the_app() -> None:
     assert not offenders, offenders
 
 
+def test_the_entry_point_loader_never_imports_the_apps_settings() -> None:
+    """The mock loads its plugins with it and runs without the app's
+    secrets."""
+    path = APP / "entry_points.py"
+    offenders = [t for _, t in _imported_modules(path) if _under(t, "app")]
+    assert not offenders, offenders
+
+
 def test_the_transport_never_imports_the_apps_settings() -> None:
     """The mock process imports the client; the transport must not build the
     app's settings (or need its secrets) to know where to send."""
@@ -473,6 +481,8 @@ def test_the_transport_never_imports_the_apps_settings() -> None:
     offenders = [
         t
         for _, t in _imported_modules(path)
-        if _under(t, "app.config") or _under(t, "app.main")
+        if _under(t, "app.config")
+        or _under(t, "app.main")
+        or _under(t, "app.entry_points")
     ]
     assert not offenders, offenders

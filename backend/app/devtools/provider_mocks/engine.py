@@ -23,6 +23,7 @@ from app.devtools.provider_mocks.outcome import (
     StatusError,
     outcome_label,
 )
+from app.devtools.provider_mocks.plugins import operations_for
 
 # One line per call: provider, operation, outcome, time. Never parameters,
 # credentials, numbers, addresses or names; an operation the mock does not
@@ -56,7 +57,7 @@ class MockEngine:
             "provider_mock provider=%s operation=%s outcome=%s duration_ms=%d",
             self.mock.slug,
             request.operation
-            if request.operation in self.mock.operations
+            if request.operation in operations_for(self.mock)
             else "unknown",
             outcome_label(outcome),
             round((time.perf_counter() - started) * 1000),
@@ -88,7 +89,7 @@ class MockEngine:
         refused = self.mock.check_credentials(world, request)
         if refused is not None:
             return _Decision(StatusError(*refused))
-        operation = self.mock.operations.get(request.operation)
+        operation = operations_for(self.mock).get(request.operation)
         if operation is None:
             return _Decision(
                 StatusError(*self.mock.unknown_operation(request.operation))

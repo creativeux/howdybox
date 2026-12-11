@@ -28,7 +28,7 @@ import copy
 import uuid
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -79,7 +79,10 @@ OPERATOR = {"api_username": "operator@example.com", "api_password": "op-pw"}
 
 http = TestClient(app)
 
-_RECENT = datetime.now(UTC) - timedelta(hours=1)
+# Noon today on this machine's calendar: the call history's default window
+# ends at today's local date, and an hour ago in UTC is already tomorrow's
+# date there during a US evening.
+_RECENT = datetime.combine(date.today(), time(12)).astimezone(UTC)
 
 
 @dataclass(frozen=True)
@@ -231,7 +234,7 @@ def _world(*, delegated: bool) -> VoipMsWorld:
             )
         )
         world.cdrs += [
-            # An hour ago: inside the call history's default look-back.
+            # Today: inside the call history's default look-back.
             Cdr(h.cdr_in, h.client_id, "incoming", h.did, h.contact, at=_RECENT),
             Cdr(h.cdr_out, h.client_id, "outgoing", h.contact, h.did, h.sub, _RECENT),
         ]

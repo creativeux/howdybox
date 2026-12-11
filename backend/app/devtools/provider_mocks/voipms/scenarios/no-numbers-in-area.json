@@ -1,0 +1,34 @@
+{
+  "name": "no-numbers-in-area",
+  "description": "States, provinces and rate centres, but no numbers for sale anywhere: the number search's empty state.",
+  "operator_balance": "50.00",
+  "inventory": {
+    "rate_centers": {
+      "CO": [
+        "DENVER",
+        "BOULDER"
+      ],
+      "ON": [
+        "TORONTO"
+      ]
+    },
+    "numbers": {},
+    "provinces": [
+      "ON"
+    ]
+  },
+  "servers": [
+    {
+      "server_pop": "5",
+      "server_name": "Denver",
+      "server_hostname": "denver.voip.ms"
+    },
+    {
+      "server_pop": "1",
+      "server_name": "Chicago",
+      "server_hostname": "chicago.voip.ms"
+    }
+  ],
+  "auto_register_after_seconds": 3,
+  "faults": []
+}

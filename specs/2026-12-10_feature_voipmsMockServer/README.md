@@ -291,6 +291,64 @@ An independent agent reviewed PR #88. All findings fixed:
   healthy; sign-up email in Mailpit; wizard account, rate centres, numbers
   and the empty-area fix through the backend; no credential in any log).
 
+### 2026-12-10 — implementation, PR 3 (Claude)
+
+Branch `feat/provider-mocks-3-control`.
+
+- **Scenarios**: the nine remaining built-ins (§6.2), each with a test of
+  what its row says. `app_seed` (path, through, `after` steps of exactly
+  one of event, fault or settings, with `repeat`) lives in the neutral
+  `ScenarioBase`; start-up checks each step's event and fields against the
+  provider. `e911-rejected` answers `invalid_e911`, a status the app reads
+  as a refusal (asserted).
+- **`World.snapshot()`**: `VoipMsSnapshot`, credentials and passwords left
+  out; registrations as they are now (auto-registration included).
+- **Control API** (`control.py`): every §7 route, Pydantic bodies (422),
+  404s that list names, 409 for an event that cannot apply, changes under
+  the world's lock; Host check on every `/_mock` route (403; the provider
+  API is not checked, so the compose service name still reaches it). A
+  test per route; the Host check mutation-checked.
+- **Events and settings** are data on the `ProviderMock` (`events`,
+  `settings`: model + apply), served by the neutral control API, instead of
+  a provider `APIRouter` (deviation from §1.1: the mock server is Starlette,
+  and this keeps routing in one place). VoIP.ms's are in `voipms/events.py`.
+- **Extension seam**: `app/entry_points.py` (the loader moved out of
+  `extensions.py`, same rules and messages; imports nothing from `app`);
+  `plugins.py` (`register_operation` adds only, `register_scenario_dir`,
+  `register_state`, `register_scenario_section`, `reset_plugins`,
+  `PROVIDER_MOCK_PLUGINS`); the engine, scenario discovery and validation
+  read through it. A plugin's own `PluginError` is kept; any other error
+  is named by type only.
+- **`seed`** (`seed.py`, CLI `seed`): through the app's API only; tested
+  against the real app on in-memory SQLite and the mock on a real port:
+  the whole wizard, calls a day apart, the user file (0600), a new user
+  each run, a refusal naming its step, no values in the mock's log over a
+  full wizard run. A scenario without `app_seed` gets a user only.
+- **Compose**: `docker-compose.mock.yml` names its own project
+  (`howdybox-mock`), so the mock stack's containers and volumes never mix
+  with the plain stack's.
+- **Docs**: README "Developing without VoIP.ms"; `docs/voipms/mock-server.md`.
+- **Run on Docker** (the `howdybox-mock` stack): `seed voipms
+  account-with-ready-phone` walked the real app; the mock then held one
+  line (registered), one number, its 911 address and 10 calls; the new user
+  signed in through the frontend and the app's call history listed all 10.
+  No password in the mock's or the backend's log.
+- **Found while running it**:
+  - A second `seed` failed: loading the scenario resets the mock but not
+    the app's database, which keeps one owner per number, so the first
+    number for sale was refused (409). `seed` now buys the first number the
+    app accepts (test: two runs, two numbers).
+  - The CLI must run from `backend/` (the docs and spec §9.2 said the repo
+    root); fixed.
+  - httpx's request log printed in `seed`'s output; quieted (it prints the
+    sign-in address only).
+  - `test_shared_tenancy_isolation` (PR 2) dated its calls an hour ago in
+    UTC, but the call history's default window ends at today's *local*
+    date: it failed every US evening on a developer's machine (CI runs in
+    UTC). Calls now at local noon today; passes under UTC, UTC-7, UTC+14.
+  - The seed tests need `ENCRYPTION_KEY` (connecting stores the
+    credentials encrypted); the local `.env` hid it. They set their own.
+
 ## Persona review (spec, first pass — superseded by the re-review above)
 
 - **Product Manager**: Approve after one change. §6.5 offered two routes

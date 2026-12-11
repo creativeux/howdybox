@@ -29,6 +29,13 @@ def test_the_database_gets_its_own_volume() -> None:
     assert "pgdata-mock" in _load(MOCK)["volumes"]
 
 
+def test_it_is_its_own_project() -> None:
+    """Its containers and volumes never mix with the plain stack's: stopping
+    or ``down -v`` on one never acts on the other."""
+    assert _load(MOCK)["name"] == "howdybox-mock"
+    assert "name" not in _load(BASE)
+
+
 def test_the_backend_uses_the_mock_and_mailpit() -> None:
     env = _load(MOCK)["services"]["backend"]["environment"]
     assert env["PROVIDER_MOCK"] == "voipms"
@@ -82,5 +89,6 @@ def test_docker_compose_merges_it_that_way() -> None:
     if result.returncode != 0:
         pytest.skip("docker compose config is unavailable here")
     config = json.loads(result.stdout)
+    assert config["name"] == "howdybox-mock"
     [volume] = config["services"]["db"]["volumes"]
     assert (volume["source"], volume["target"]) == ("pgdata-mock", DB_DATA)

@@ -1,0 +1,86 @@
+{
+  "name": "account-with-ready-phone",
+  "description": "A household with one working phone: the seed command walks the whole wizard, then adds a week of answered calls (one a day). For Home, Calls, Controls and Settings.",
+  "operator_balance": "50.00",
+  "inventory": {
+    "rate_centers": {
+      "CO": [
+        "DENVER",
+        "BOULDER"
+      ],
+      "ON": [
+        "TORONTO"
+      ]
+    },
+    "numbers": {
+      "CO/DENVER": [
+        {
+          "did": "7205550101"
+        },
+        {
+          "did": "7205550102"
+        },
+        {
+          "did": "7205550103"
+        }
+      ],
+      "CO/BOULDER": [
+        {
+          "did": "3035550104"
+        }
+      ],
+      "ON/TORONTO": [
+        {
+          "did": "4165550105"
+        }
+      ]
+    },
+    "provinces": [
+      "ON"
+    ]
+  },
+  "servers": [
+    {
+      "server_pop": "5",
+      "server_name": "Denver",
+      "server_hostname": "denver.voip.ms"
+    },
+    {
+      "server_pop": "1",
+      "server_name": "Chicago",
+      "server_hostname": "chicago.voip.ms"
+    }
+  ],
+  "auto_register_after_seconds": 3,
+  "faults": [],
+  "app_seed": {
+    "path": "full",
+    "through": "complete",
+    "after": [
+      {
+        "event": "call",
+        "callerid": "3035550100",
+        "direction": "incoming",
+        "disposition": "ANSWERED",
+        "seconds": 42,
+        "ago_minutes": 90,
+        "repeat": {
+          "count": 7,
+          "every_minutes": 1440
+        }
+      },
+      {
+        "event": "call",
+        "callerid": "3035550104",
+        "direction": "outgoing",
+        "disposition": "ANSWERED",
+        "seconds": 120,
+        "ago_minutes": 300,
+        "repeat": {
+          "count": 3,
+          "every_minutes": 2880
+        }
+      }
+    ]
+  }
+}

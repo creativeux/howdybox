@@ -15,6 +15,11 @@
 # Plain `docker compose up` is unchanged. See
 # specs/2026-12-10_feature_voipmsMockServer/spec.md (§9).
 
+# Its own project (containers and volumes named howdybox-mock*): starting,
+# stopping or `down -v` here never acts on the plain stack's containers or
+# its database volume, and switching stacks never reuses the other's.
+name: howdybox-mock
+
 services:
   voipms-mock:
     build: ./backend

@@ -87,15 +87,15 @@ Branch `feat/provider-mocks-1-engine`.
 
 ## PR 3 — Scenarios, control API, seeding
 
-- [ ] `World.snapshot()` (for `GET /_mock/state`).
-- [ ] Remaining built-in scenarios; `/_mock` lifecycle, calls, faults,
+- [x] `World.snapshot()` (for `GET /_mock/state`).
+- [x] Remaining built-in scenarios; `/_mock` lifecycle, calls, faults,
       events, settings; Host check.
-- [ ] `app/entry_points.py` (shared loader; `extensions.py` uses it);
+- [x] `app/entry_points.py` (shared loader; `extensions.py` uses it);
       plugin registry and `PROVIDER_MOCK_PLUGINS`.
-- [ ] CLI `seed` (`--app-url`, `--mock-url`, `repeat`).
-- [ ] Docs: README "Developing without VoIP.ms",
+- [x] CLI `seed` (`--app-url`, `--mock-url`, `repeat`).
+- [x] Docs: README "Developing without VoIP.ms",
       `docs/voipms/mock-server.md`.
-- [ ] Gate + PR.
+- [x] Gate + PR.
 
 ## PR 4 — Browser happy path
 
