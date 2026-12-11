@@ -237,6 +237,24 @@ def test_the_call_log_keeps_the_newest_up_to_its_cap() -> None:
 # --- the registry -----------------------------------------------------------------
 
 
+def test_the_voipms_call_log_never_keeps_a_password() -> None:
+    """Every password a VoIP.ms call can carry, signupClient's confirmation
+    included (an add-on's reseller methods send it)."""
+    log = VoipMsWorld().call_log
+    entry = log.record(
+        "signupClient",
+        {
+            "api_username": "dev@example.com",
+            "api_password": "api-secret",
+            "password": "client-secret",
+            "confirm_password": "client-secret",
+            "email": "family@example.com",
+        },
+        ManualClock().now(),
+    )
+    assert entry.params == {"email": "family@example.com"}
+
+
 def test_registry_refuses_a_duplicate_and_resets() -> None:
     reset_provider_mocks()
     try:

@@ -21,8 +21,11 @@ from app.devtools.provider_mocks.faults import FaultEngine
 MAIN_ACCOUNT = "100000"
 
 # Never recorded: the API credentials and any password a call carries
-# (createSubAccount, createVoicemail, setSubAccount).
-SECRET_PARAMS = frozenset({"api_username", "api_password", "password"})
+# (createSubAccount, createVoicemail, setSubAccount; signupClient also sends
+# it again as ``confirm_password``).
+SECRET_PARAMS = frozenset(
+    {"api_username", "api_password", "password", "confirm_password"}
+)
 
 # The address fields e911Info reports.
 E911_FIELDS = (
