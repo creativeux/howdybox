@@ -132,7 +132,8 @@ jobs:
           lines = [
               line
               for line in open(".env.example").read().splitlines()
-              if line.split("=", 1)[0] not in generated
+              if line.removeprefix("export ").split("=", 1)[0].strip()
+              not in generated
           ]
           lines += [f"{key}={value}" for key, value in generated.items()]
           open(".env", "w").write("\n".join(lines) + "\n")

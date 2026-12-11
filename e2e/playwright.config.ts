@@ -13,7 +13,7 @@ export default defineConfig({
     baseURL: process.env.E2E_BASE_URL ?? "http://localhost:3000",
     trace: "retain-on-failure",
     ...devices["Desktop Chrome"],
-    // E2E_SLOW_MO=600 with --headed: slow enough to watch.
+    // E2E_SLOW_MO=1500 with --headed: slow enough to watch.
     launchOptions: { slowMo: Number(process.env.E2E_SLOW_MO ?? 0) },
   },
 });

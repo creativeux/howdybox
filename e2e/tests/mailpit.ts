@@ -31,13 +31,21 @@ export async function latestEmailTo(
   const query = encodeURIComponent(`to:"${address}"`);
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    const found = await getJson<Search>(`/api/v1/search?query=${query}`);
-    const newest = found.messages[0];
-    if (newest) {
-      return (await getJson<Message>(`/api/v1/message/${newest.ID}`)).Text;
+    let lastError = "";
+    try {
+      const found = await getJson<Search>(`/api/v1/search?query=${query}`);
+      const newest = found.messages[0];
+      if (newest) {
+        return (await getJson<Message>(`/api/v1/message/${newest.ID}`)).Text;
+      }
+    } catch (error) {
+      // Mailpit not answering yet: keep trying until the deadline.
+      lastError = ` (last error: ${String(error)})`;
     }
     if (Date.now() > deadline) {
-      throw new Error(`no email to ${address} within ${timeoutMs} ms`);
+      throw new Error(
+        `no email to ${address} within ${timeoutMs} ms${lastError}`,
+      );
     }
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
@@ -48,7 +56,7 @@ export async function latestEmailTo(
  * be the address the test reaches the app at, so only the rest is kept. */
 export function linkPath(text: string, path: string): string {
   const match = text.match(/https?:\/\/\S+/g)?.find((url) => {
-    return new URL(url).pathname === path;
+    return URL.canParse(url) && new URL(url).pathname === path;
   });
   if (!match) {
     throw new Error(`no ${path} link in the email`);

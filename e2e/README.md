@@ -15,7 +15,7 @@ Nothing reaches VoIP.ms or sends real email.
 
 From the repository root, start a fresh mock stack. Each run buys a number
 in the app's database, which keeps one owner per number, so a database
-lasts a few runs:
+lasts three runs (the scenario's three Denver numbers):
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.mock.yml down -v
@@ -45,5 +45,6 @@ A failed run keeps a trace: `pnpm exec playwright show-trace
 test-results/<test>/trace.zip`. CI (`e2e` job, pull requests to `main`)
 uploads it with the stack's logs.
 
-Checks: `pnpm exec prettier --check '**/*.ts'` and `pnpm exec tsc --noEmit`
-(also run by the pre-commit hook on changed files).
+Checks: `pnpm exec prettier --check '**/*.ts'` and `pnpm exec tsc --noEmit`.
+The pre-commit hook runs both on changed files here, so run `pnpm install`
+in `e2e/` before committing to it.

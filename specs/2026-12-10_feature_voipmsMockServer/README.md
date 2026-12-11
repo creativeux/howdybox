@@ -422,6 +422,15 @@ Branch `feat/provider-mocks-4-e2e`.
   with "Copy all" and reads the clipboard back, and checks the six
   instructions. `E2E_SLOW_MO` (default 0) slows each action for a headed
   run.
+- Review of #90 (nothing blocking), fixed: Home now asserts the phone's
+  status line ("Your phone is ready to use.", mutation-checked: a dropped
+  registration fails it) and that the rules loaded; the Complete step
+  shows the number that was bought; a 409 is retried only with the app's
+  "no longer available" message; the welcome choice is asserted; the
+  clipboard read-back replaces the 2-second "Copied" check; the Mailpit
+  helper retries until its deadline. CI artifacts (public for 7 days) hold
+  only per-run test data; `main` has no branch protection, so the job is
+  advisory like the others.
 
 ## Persona review (spec, first pass — superseded by the re-review above)
 

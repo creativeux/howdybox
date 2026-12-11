@@ -22,12 +22,16 @@ async function continueWith(page: Page, name: string | RegExp): Promise<void> {
  * for each run but the app's database is not, and the app keeps one owner
  * per number: a number an earlier local run bought is refused, so the next
  * one is tried. (CI starts from an empty database.) */
-async function getAFreeNumber(page: Page): Promise<void> {
+async function getAFreeNumber(page: Page): Promise<string> {
   // The scenario's numbers are all 555-01xx (reserved for fiction).
   const rows = page.getByRole("button", { name: /555.?01\d\d/ });
   await expect(rows.first()).toBeVisible();
   const count = await rows.count();
   for (let i = 0; i < count; i++) {
+    const shown = (await rows.nth(i).textContent())?.match(
+      /\(\d{3}\) \d{3}-\d{4}/,
+    )?.[0];
+    expect(shown, "each row shows its number").toBeTruthy();
     await rows.nth(i).click();
     await page.getByRole("radio", { name: /^Per minute/ }).check();
     // Decide from the app's answer, not the screen: an earlier attempt's
@@ -42,9 +46,13 @@ async function getAFreeNumber(page: Page): Promise<void> {
           name: "Enter these settings in your adapter",
         }),
       ).toBeVisible();
-      return;
+      return shown as string;
     }
-    expect(answer.status(), "only a taken number is tried again").toBe(409);
+    // Only "already taken" is tried again; any other refusal is a failure.
+    expect(answer.status()).toBe(409);
+    expect(JSON.stringify(await answer.json())).toContain(
+      "That number is no longer available",
+    );
     await continueWith(page, "Choose a different number");
   }
   throw new Error(
@@ -95,6 +103,7 @@ test.beforeEach(async ({ request }) => {
 test("a new family sets up a phone from scratch", async ({ page, request }) => {
   const email = `e2e-${Date.now()}@example.com`;
   const password = `e2e-${crypto.randomUUID()}`;
+  let bought = "";
 
   await test.step("sign up", async () => {
     await page.goto("/register");
@@ -116,7 +125,9 @@ test("a new family sets up a phone from scratch", async ({ page, request }) => {
   });
 
   await test.step("welcome: starting from scratch", async () => {
-    await page.getByText("Starting from scratch").click();
+    const scratch = page.getByRole("radio", { name: /Starting from scratch/ });
+    await scratch.check();
+    await expect(scratch).toBeChecked();
     await continueWith(page, "Begin setup");
   });
 
@@ -159,7 +170,7 @@ test("a new family sets up a phone from scratch", async ({ page, request }) => {
   await test.step("choose a number", async () => {
     await page.getByLabel("State").selectOption({ label: "Colorado" });
     await page.getByLabel("City or area").selectOption({ index: 1 });
-    await getAFreeNumber(page);
+    bought = await getAFreeNumber(page);
   });
 
   await test.step("adapter settings: the line just made", async () => {
@@ -182,8 +193,11 @@ test("a new family sets up a phone from scratch", async ({ page, request }) => {
     }
 
     // Copy all, as someone would before opening the adapter's own page.
+    // The clipboard is the proof; the button's "Copied" lasts 2 s only.
     await page.getByRole("button", { name: "Copy all settings" }).click();
-    await expect(page.getByText("Copied", { exact: true })).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toContain(`SIP User ID: ${line}`);
     const copied = await page.evaluate(() => navigator.clipboard.readText());
     expect(copied).toContain(`SIP User ID: ${line}`);
     expect(copied).toContain("STUN Server: stun.voip.ms");
@@ -234,12 +248,22 @@ test("a new family sets up a phone from scratch", async ({ page, request }) => {
       page.getByRole("heading", { name: "Your phone is ready" }),
     ).toBeVisible();
     await expect(page.getByText("Kitchen phone")).toBeVisible();
+    // The number the app set up is the one bought.
+    await expect(
+      page.locator(".fa-kv", { hasText: "Phone number" }),
+    ).toContainText(bought);
     await page.getByRole("link", { name: "Go to Home" }).click();
     // Home is the phone's own page now, not "Let's set up your phone".
     await expect(
       page.getByRole("heading", { level: 1, name: "Kitchen phone" }),
     ).toBeVisible();
+    // The phone's status, worked out from the line, the routing and the
+    // rules: not "isn't connected" or "calls aren't getting through".
+    await expect(page.getByText("Your phone is ready to use.")).toBeVisible();
     await expect(page.getByText("No calls yet.")).toBeVisible();
-    await expect(page.getByText("Who can call")).toBeVisible();
+    // The rules loaded (the row says "Checking…" until they do).
+    const rules = page.getByRole("link", { name: /Who can call/ });
+    await expect(rules).toBeVisible();
+    await expect(rules).not.toContainText("Checking");
   });
 });
