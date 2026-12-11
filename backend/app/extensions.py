@@ -22,14 +22,14 @@ per request.
 """
 
 import re
-from collections.abc import Callable, Sequence
-from importlib.metadata import EntryPoint, entry_points
+from collections.abc import Sequence
 from typing import Protocol, runtime_checkable
 
 from fastapi import FastAPI
 
 from app import config
 from app.config import Settings
+from app.entry_points import load_entry_points
 
 ENTRY_POINT_GROUP = "howdybox.extensions"
 
@@ -82,57 +82,30 @@ def validate_extensions(
     return tuple(extensions)
 
 
-def _available_entry_points() -> dict[str, list[EntryPoint]]:
-    found: dict[str, list[EntryPoint]] = {}
-    for ep in entry_points(group=ENTRY_POINT_GROUP):
-        found.setdefault(ep.name, []).append(ep)
-    return found
-
-
-def _load_one(name: str, candidates: list[EntryPoint]) -> HowdyBoxExtension:
-    if len(candidates) > 1:
-        sources = ", ".join(sorted(ep.value for ep in candidates))
-        raise ExtensionLoadError(
-            f"Extension {name!r} is provided by more than one entry point "
-            f"({sources}); uninstall all but one"
-        )
-    entry = candidates[0]
-    try:
-        factory: Callable[[], HowdyBoxExtension] = entry.load()
-        ext = factory()
-    except Exception as exc:
-        raise ExtensionLoadError(
-            f"Extension {name!r} ({entry.value}) failed to load: {type(exc).__name__}"
-        ) from exc
-    if not isinstance(ext, HowdyBoxExtension):
-        raise ExtensionLoadError(
-            f"Entry point {name!r} ({entry.value}) did not return a HowdyBox extension"
-        )
-    if ext.name != name:
-        raise ExtensionLoadError(
-            f"Entry point {name!r} returned an extension named {ext.name!r}; "
-            "the entry-point name must equal the extension name"
-        )
-    return ext
-
-
 def load_extensions(names: Sequence[str]) -> tuple[HowdyBoxExtension, ...]:
-    """Resolve each enabled slug against the ``howdybox.extensions`` group.
-
-    Only listed slugs are loaded, in the order given. An unknown slug raises
-    :class:`ExtensionLoadError`.
-    """
-    if not names:
-        return ()
-    available = _available_entry_points()
-    unknown = [name for name in names if name not in available]
-    if unknown:
-        installed = ", ".join(sorted(available)) or "none"
-        raise ExtensionLoadError(
-            "ENABLED_EXTENSIONS lists unknown extension(s): "
-            f"{', '.join(unknown)} (installed: {installed})"
-        )
-    return validate_extensions([_load_one(name, available[name]) for name in names])
+    """Resolve each enabled slug against the ``howdybox.extensions`` group
+    (``app.entry_points``: only listed slugs, in the order given; an unknown
+    slug raises :class:`ExtensionLoadError`)."""
+    loaded = load_entry_points(
+        ENTRY_POINT_GROUP,
+        names,
+        noun="extension",
+        setting="ENABLED_EXTENSIONS",
+        error=ExtensionLoadError,
+    )
+    extensions: list[HowdyBoxExtension] = []
+    for name, ext, source in loaded:
+        if not isinstance(ext, HowdyBoxExtension):
+            raise ExtensionLoadError(
+                f"Entry point {name!r} ({source}) did not return a HowdyBox extension"
+            )
+        if ext.name != name:
+            raise ExtensionLoadError(
+                f"Entry point {name!r} returned an extension named {ext.name!r}; "
+                "the entry-point name must equal the extension name"
+            )
+        extensions.append(ext)
+    return validate_extensions(extensions)
 
 
 # --- Edition feature flags (WS4) ---------------------------------------------

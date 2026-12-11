@@ -9,6 +9,8 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from app.devtools.provider_mocks import (
+    MockEvent,
+    MockSettings,
     Operation,
     ProviderRequest,
     WireAdapter,
@@ -16,6 +18,7 @@ from app.devtools.provider_mocks import (
 )
 from app.devtools.provider_mocks.clock import Clock, SystemClock
 from app.devtools.provider_mocks.scenarios import ScenarioBase
+from app.devtools.provider_mocks.voipms.events import EVENTS, SETTINGS
 from app.devtools.provider_mocks.voipms.handlers import OPERATIONS
 from app.devtools.provider_mocks.voipms.scenario import (
     VoipMsScenario,
@@ -34,6 +37,8 @@ class VoipMsMock:
     secret_params: frozenset[str] = SECRET_PARAMS
     scenario_dir: Path = Path(__file__).parent / "scenarios"
     scenario_model: type[ScenarioBase] = VoipMsScenario
+    events: Mapping[str, MockEvent] = EVENTS
+    settings: MockSettings | None = SETTINGS
 
     def check_credentials(
         self, world: World, request: ProviderRequest

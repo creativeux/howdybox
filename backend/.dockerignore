@@ -1,0 +1,10 @@
+# Never in an image built from backend/: local environments, caches, and
+# files with credentials or passwords (seed's dev-user.json lives under
+# .provider-mocks/).
+.venv/
+.env
+.env.*
+.provider-mocks/
+**/__pycache__/
+.pytest_cache/
+.ruff_cache/

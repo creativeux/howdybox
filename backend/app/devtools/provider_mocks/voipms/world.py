@@ -6,9 +6,12 @@ are each tagged with the client they belong to. The behaviour over it is in
 ``handlers.py``; the test suite and the mock server share both.
 """
 
+import dataclasses
 import itertools
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+
+from pydantic import BaseModel, ConfigDict, JsonValue
 
 from app.devtools.provider_mocks.calllog import CallLog
 from app.devtools.provider_mocks.clock import Clock, ManualClock
@@ -184,6 +187,62 @@ def default_servers() -> list[Server]:
 DEFAULT_REGISTER_IP = "203.0.113.10"
 
 
+class VoipMsSnapshot(BaseModel):
+    """The world as ``GET /_mock/state`` shows it. Credentials and passwords
+    are left out; ``account`` says only whether credentials are checked."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    operator_balance: str
+    balances: dict[str, str]
+    known_clients: list[str]
+    account: dict[str, JsonValue]
+    inventory: dict[str, JsonValue]
+    servers: list[dict[str, JsonValue]]
+    sub_accounts: list[dict[str, JsonValue]]
+    registrations: dict[str, dict[str, JsonValue]]
+    dids: list[dict[str, JsonValue]]
+    mailboxes: list[dict[str, JsonValue]]
+    time_conditions: list[dict[str, JsonValue]]
+    filters: list[dict[str, JsonValue]]
+    cdrs: list[dict[str, JsonValue]]
+    e911: dict[str, dict[str, str]]
+    auto_register_after_seconds: float | None
+    e911_refusal: str | None
+    plugin_state: dict[str, JsonValue]
+
+
+_HIDDEN = frozenset({"password"})
+
+
+def _plain(value: object) -> JsonValue:
+    """JSON for a world value: dataclasses as objects (passwords dropped),
+    times as ISO 8601, sets sorted."""
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return {
+            f.name: _plain(getattr(value, f.name))
+            for f in dataclasses.fields(value)
+            if f.name not in _HIDDEN
+        }
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, BaseModel):
+        return value.model_dump(mode="json")
+    if isinstance(value, dict):
+        return {str(k): _plain(v) for k, v in value.items()}
+    if isinstance(value, set | frozenset):
+        return sorted(_plain(v) for v in value)  # type: ignore[type-var]
+    if isinstance(value, list | tuple):
+        return [_plain(v) for v in value]
+    if value is None or isinstance(value, str | int | float | bool):
+        return value
+    raise TypeError(f"no JSON for {type(value).__name__}")
+
+
+def _rows(values: list[object]) -> list[dict[str, JsonValue]]:
+    return [_plain(v) for v in values]  # type: ignore[misc]
+
+
 @dataclass
 class VoipMsWorld:
     known_clients: set[str] = field(default_factory=set)
@@ -206,6 +265,8 @@ class VoipMsWorld:
     auto_register_after: float | None = None
     # e911Validate refuses every address with this status (a scenario).
     e911_refusal: str | None = None
+    # State a plugin (spec §8) keeps in the world, by the name it registered.
+    plugin_state: dict[str, BaseModel] = field(default_factory=dict)
     faults: FaultEngine = field(default_factory=FaultEngine)
     call_log: CallLog = field(default_factory=lambda: CallLog(SECRET_PARAMS))
     # A world built in a test never really waits: latency advances this
@@ -230,6 +291,36 @@ class VoipMsWorld:
 
     def clear_calls(self) -> None:
         self.call_log.clear()
+
+    def snapshot(self) -> VoipMsSnapshot:
+        lines = [s.account for s in self.sub_accounts]
+        return VoipMsSnapshot(
+            operator_balance=self.operator_balance,
+            balances=dict(self.balances),
+            known_clients=sorted(self.known_clients),
+            account={
+                "checks_credentials": bool(self.account.username),
+                "ip_whitelisted": self.account.ip_whitelisted,
+                "ip": self.account.ip,
+            },
+            inventory=_plain(self.inventory),  # type: ignore[arg-type]
+            servers=_rows(list(self.servers)),
+            sub_accounts=_rows(list(self.sub_accounts)),
+            # Every line's registration now (auto-registration included).
+            registrations={
+                a: _plain(self.registration_of(a))  # type: ignore[misc]
+                for a in lines
+            },
+            dids=_rows(list(self.dids)),
+            mailboxes=_rows(list(self.mailboxes)),
+            time_conditions=_rows(list(self.time_conditions)),
+            filters=_rows(list(self.filters)),
+            cdrs=_rows(list(self.cdrs)),
+            e911={k: dict(v) for k, v in self.e911.items()},
+            auto_register_after_seconds=self.auto_register_after,
+            e911_refusal=self.e911_refusal,
+            plugin_state=_plain(self.plugin_state),  # type: ignore[arg-type]
+        )
 
     def client_for_sub_account(self, account: str) -> str:
         for sub in self.sub_accounts:

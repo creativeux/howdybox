@@ -174,6 +174,32 @@ pnpm dev
 
 The frontend runs at `http://localhost:5173` and proxies `/api` and `/auth` requests to the backend at `:8000`.
 
+### Developing without VoIP.ms
+
+A local mock of the VoIP.ms API lets you run the whole app, setup wizard
+included, without a VoIP.ms account and without creating anything at VoIP.ms.
+Email goes to [Mailpit](https://mailpit.axllent.org/), a local inbox, instead
+of being sent.
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.mock.yml up
+```
+
+- The app is at http://localhost:3000; connect any VoIP.ms credentials in the
+  wizard. Read the app's email at http://127.0.0.1:8025.
+- The mock starts in the `fresh-account` scenario. Switch with
+  `curl -X POST http://localhost:8100/_mock/scenario/low-balance`; list them with
+  `curl http://localhost:8100/_mock/scenarios`.
+- Skip the wizard: from `backend/`, `.venv/bin/python -m
+  app.devtools.provider_mocks seed voipms account-with-ready-phone` signs up a
+  new user with one working phone and a week of calls (the address is
+  printed; the password is in `backend/.provider-mocks/dev-user.json`).
+- The mock stack has its own database volume, so nothing made against the mock
+  sits beside data for a real account. Plain `docker compose up` is unchanged.
+
+Scenarios, the control API, simulated failures and running it without Docker:
+[docs/voipms/mock-server.md](docs/voipms/mock-server.md).
+
 ### IDE Setup (IntelliJ)
 
 Run configurations are included in `.idea/runConfigurations/`:
@@ -326,7 +352,7 @@ See [product-knowledge/ROADMAP.md](product-knowledge/ROADMAP.md) for the release
 - [product-knowledge/ROADMAP.md](product-knowledge/ROADMAP.md) — Release milestones and feature backlog
 - [DEPLOY.md](DEPLOY.md) — Railway deployment guide
 - [CONTRIBUTING.md](CONTRIBUTING.md) — how to contribute; [SECURITY.md](SECURITY.md) — reporting vulnerabilities
-- [docs/voipms/](docs/voipms/) — VoIP.ms API reference
+- [docs/voipms/](docs/voipms/) — VoIP.ms API reference and the [local mock](docs/voipms/mock-server.md)
 
 ## License
 

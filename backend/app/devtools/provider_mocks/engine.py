@@ -2,7 +2,7 @@
 
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app.devtools.provider_mocks import (
     Operation,
@@ -23,6 +23,7 @@ from app.devtools.provider_mocks.outcome import (
     StatusError,
     outcome_label,
 )
+from app.devtools.provider_mocks.plugins import operations_for
 
 # One line per call: provider, operation, outcome, time. Never parameters,
 # credentials, numbers, addresses or names; an operation the mock does not
@@ -56,7 +57,7 @@ class MockEngine:
             "provider_mock provider=%s operation=%s outcome=%s duration_ms=%d",
             self.mock.slug,
             request.operation
-            if request.operation in self.mock.operations
+            if request.operation in operations_for(self.mock)
             else "unknown",
             outcome_label(outcome),
             round((time.perf_counter() - started) * 1000),
@@ -88,17 +89,19 @@ class MockEngine:
         refused = self.mock.check_credentials(world, request)
         if refused is not None:
             return _Decision(StatusError(*refused))
-        operation = self.mock.operations.get(request.operation)
+        operation = operations_for(self.mock).get(request.operation)
         if operation is None:
             return _Decision(
                 StatusError(*self.mock.unknown_operation(request.operation))
             )
-        armed = world.faults.take(operation.name, operation.kind)
-        if armed is not None and armed.before is not None:
-            armed.before(world, request)
-        if armed is None:
-            return _Decision(_run(operation, world, request))
-        return _with_fault(armed, operation, world, request)
+        taken = world.faults.take(operation.name, operation.kind)
+        for before in taken.before:
+            before(world, request)
+        if taken.fault is None:
+            decision = _Decision(_run(operation, world, request))
+        else:
+            decision = _with_fault(taken.fault, operation, world, request)
+        return replace(decision, delay_ms=decision.delay_ms + taken.latency_ms)
 
 
 def _run(operation: Operation, world: World, request: ProviderRequest) -> Outcome:
@@ -115,8 +118,6 @@ def _with_fault(
     effect = fault.effect
     if effect.kind == EffectKind.REPLY:
         return _Decision(_run(operation, world, request))
-    if effect.kind == EffectKind.LATENCY:
-        return _Decision(_run(operation, world, request), effect.ms or 0)
     if fault.apply:
         _run(operation, world, request)
     return _Decision(

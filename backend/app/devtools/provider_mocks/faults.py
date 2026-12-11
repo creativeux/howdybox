@@ -16,7 +16,7 @@ be sent over HTTP.
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Self
 
@@ -113,6 +113,16 @@ class ArmedFault:
         return self.fault.times is not None and self.fired >= self.fault.times
 
 
+@dataclass
+class Taken:
+    """The faults one call met: latency summed, at most one other effect, and
+    the ``before`` hooks of every fault that fired, in order."""
+
+    latency_ms: int = 0
+    fault: ArmedFault | None = None
+    before: list[BeforeHook] = field(default_factory=list)
+
+
 class FaultEngine:
     """The faults armed on one world, matched in the order they were added."""
 
@@ -138,8 +148,14 @@ class FaultEngine:
     def armed(self) -> list[ArmedFault]:
         return list(self._armed)
 
-    def take(self, operation: str, kind: OperationKind) -> ArmedFault | None:
-        """The fault that applies to this call, counting it as used."""
+    def take(self, operation: str, kind: OperationKind) -> Taken:
+        """What applies to this call, counting each fault used.
+
+        Faults are tried in the order they were added. Latency adds up and
+        does not stop the search: a slow-reads fault never hides a later
+        fault on one of those reads. Any other effect is the call's answer,
+        and the search stops there."""
+        taken = Taken()
         for armed in self._armed:
             if armed.exhausted or not armed.fault.match.matches(operation, kind):
                 continue
@@ -147,8 +163,14 @@ class FaultEngine:
             if armed.seen <= armed.fault.after:
                 continue
             armed.fired += 1
-            return armed
-        return None
+            if armed.before is not None:
+                taken.before.append(armed.before)
+            if armed.fault.effect.kind == EffectKind.LATENCY:
+                taken.latency_ms += armed.fault.effect.ms or 0
+                continue
+            taken.fault = armed
+            break
+        return taken
 
 
 # --- shorthands for tests and scenario code ----------------------------------

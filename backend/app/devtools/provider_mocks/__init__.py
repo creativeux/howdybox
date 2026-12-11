@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
-from pydantic import JsonValue
+from pydantic import BaseModel, JsonValue
 
 from app.devtools.provider_mocks.calllog import CallLog
 from app.devtools.provider_mocks.clock import Clock
@@ -78,6 +78,12 @@ class World(Protocol):
     call_log: CallLog
     clock: Clock
     lock: LoopLock
+    # Plugins' state, by the name each registered (``plugins.py``).
+    plugin_state: dict[str, BaseModel]
+
+    def snapshot(self) -> BaseModel:
+        """The whole state for ``GET /_mock/state``, credentials omitted."""
+        ...
 
 
 Handler = Callable[[World, ProviderRequest], Payload]
@@ -90,6 +96,31 @@ class Operation:
     handler: Handler
 
 
+class EventError(ValueError):
+    """An event cannot be applied to this world (an unknown line, say). The
+    control API answers 409 with the message."""
+
+
+@dataclass(frozen=True)
+class MockEvent:
+    """Something that happens at the provider without an API call (an
+    adapter registers, a call is made): ``POST /_mock/events/<name>`` and a
+    scenario's ``app_seed`` steps. ``apply`` runs under the world's lock and
+    returns what it did, as JSON."""
+
+    name: str
+    model: type[BaseModel]
+    apply: Callable[[World, BaseModel], JsonValue]
+
+
+@dataclass(frozen=True)
+class MockSettings:
+    """The world's adjustable behaviour: ``PUT /_mock/settings``."""
+
+    model: type[BaseModel]
+    apply: Callable[[World, BaseModel], JsonValue]
+
+
 class ProviderMock(Protocol):
     slug: str  # equals the app's provider adapter slug
     wire: WireAdapter
@@ -98,6 +129,8 @@ class ProviderMock(Protocol):
     # The provider's scenario files and the model that validates them.
     scenario_dir: Path
     scenario_model: "type[ScenarioBase]"
+    events: Mapping[str, MockEvent]
+    settings: MockSettings | None
 
     def world_from_scenario(self, scenario: "ScenarioBase", clock: Clock) -> World:
         """A fresh world in this scenario (its faults are armed by the

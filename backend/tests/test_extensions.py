@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from starlette.responses import Response
 
 import app.main as main_module
-from app import extensions as ext_module
+from app import entry_points as entry_points_module
 from app.config import Settings
 from app.extensions import (
     ENTRY_POINT_GROUP,
@@ -84,7 +84,7 @@ def _install(monkeypatch: pytest.MonkeyPatch, *eps: _FakeEntryPoint) -> None:
         assert group == ENTRY_POINT_GROUP
         return list(eps)
 
-    monkeypatch.setattr(ext_module, "entry_points", fake_entry_points)
+    monkeypatch.setattr(entry_points_module, "entry_points", fake_entry_points)
 
 
 # --- create_app -----------------------------------------------------------
@@ -229,7 +229,7 @@ class TestDiscovery:
         def explode(*, group: str) -> list[_FakeEntryPoint]:
             raise AssertionError("entry points must not be scanned")
 
-        monkeypatch.setattr(ext_module, "entry_points", explode)
+        monkeypatch.setattr(entry_points_module, "entry_points", explode)
         assert load_extensions([]) == ()
 
     def test_installed_but_not_enabled_is_not_loaded(

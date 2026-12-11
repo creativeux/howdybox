@@ -97,8 +97,9 @@ class ProviderMock(Protocol):
     handlers: Mapping[str, Handler]           # operation name -> handler
     scenario_model: type[ScenarioBase]
     secret_params: frozenset[str]
-    event_routes: APIRouter
-    def new_world(self, scenario: ScenarioBase | None, clock: Clock) -> World: ...
+    events: Mapping[str, MockEvent]           # POST /_mock/events/<name>
+    settings: MockSettings | None             # PUT /_mock/settings
+    def world_from_scenario(self, scenario: ScenarioBase, clock: Clock) -> World: ...
 
 class WireAdapter(Protocol):
     routes: Sequence[WireRoute]                # path + HTTP methods served
@@ -482,8 +483,11 @@ and use the world's shapes.
   the call log). Start-up loads `--scenario`, else `PROVIDER_MOCK_SCENARIO`,
   else the last-scenario file, else `fresh-account`. (An explicit choice
   always wins, so automation is not overridden by a persisted file.)
-- Unknown name → 404 with the available names. An invalid built-in file
-  fails start-up; an invalid plugin file fails its load request.
+- Unknown name → 404 with the available names. An invalid file fails
+  start-up, a plugin's included (they are all known at start-up; a
+  failing load request would leave a broken scenario to find later). A
+  scenario must also name only operations, events and settings the
+  provider has, and an `app_seed.through` on its path.
 
 ### 6.4 Restart
 
@@ -655,10 +659,12 @@ reach Mailpit with the plain-text emails.
 
 ### 9.2 Without Docker
 
+From `backend/`:
+
 ```
-backend/.venv/bin/python -m app.devtools.provider_mocks serve voipms --port 8100
+.venv/bin/python -m app.devtools.provider_mocks serve voipms --port 8100
 PROVIDER_MOCK=voipms DATABASE_URL=<a dev-only database> \
-  backend/.venv/bin/uvicorn app.main:app --reload
+  .venv/bin/uvicorn app.main:app --reload
 ```
 
 For email, run Mailpit too (`docker run -p 127.0.0.1:1025:1025 -p

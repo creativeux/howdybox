@@ -18,6 +18,7 @@ from app.clients.voipms import VoipMsClient
 from app.clients.voipms_transport import DEFAULT_TIMEOUT_SECONDS
 from app.devtools.provider_mocks.clock import ManualClock
 from app.devtools.provider_mocks.engine import MockEngine
+from app.devtools.provider_mocks.plugins import prepare_world
 from app.devtools.provider_mocks.scenarios import load_world
 from app.devtools.provider_mocks.testing import engine_transport
 from app.devtools.provider_mocks.voipms import VOIPMS_MOCK
@@ -34,7 +35,9 @@ def voipms_world(scenario: str | None = None) -> VoipMsWorld:
     """An empty world, or one in ``scenario``; time moves only when the test
     advances ``world.clock``."""
     if scenario is None:
-        return VoipMsWorld()
+        empty = VoipMsWorld()
+        prepare_world(VOIPMS_MOCK, empty, None)  # plugins' state
+        return empty
     world = load_world(VOIPMS_MOCK, scenario, ManualClock())
     if not isinstance(world, VoipMsWorld):
         raise TypeError("the VoIP.ms mock made another provider's world")
