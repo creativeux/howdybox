@@ -1,4 +1,10 @@
-import { expect, test, type Page } from "@playwright/test";
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 
 import { latestEmailTo, linkPath } from "./mailpit";
 
@@ -48,13 +54,45 @@ async function getAFreeNumber(page: Page): Promise<void> {
   );
 }
 
+// The hardware guide's five parts, each with a phrase from its text.
+const HARDWARE_GUIDE = [
+  { title: "Equipment overview", says: "Grandstream HT801 adapter" },
+  { title: "Network setup", says: "INTERNET port" },
+  { title: "Phone connection", says: "HT801 (PHONE port)" },
+  { title: "Wiring guide (rotary phones)", says: "Yellow wire: ringer" },
+  { title: "Power on", says: "POWER LED to be solid green" },
+];
+
+/** One adapter setting's value, in the row with its own copy button. */
+function settingValue(page: Page, label: string): Locator {
+  return page
+    .locator(".fa-kv", {
+      has: page.getByRole("button", { name: `Copy ${label}`, exact: true }),
+    })
+    .locator(".hb-mono");
+}
+
+/** The line the wizard made, as the mock holds it. */
+async function theOnlyLine(request: APIRequestContext): Promise<string> {
+  const state = await request.get(`${MOCK}/_mock/state`);
+  expect(state.ok()).toBe(true);
+  const lines = (
+    (await state.json()) as { sub_accounts: { account: string }[] }
+  ).sub_accounts;
+  expect(lines).toHaveLength(1);
+  return lines[0].account;
+}
+
+// "Copy all" writes to the clipboard; the test reads it back.
+test.use({ permissions: ["clipboard-read", "clipboard-write"] });
+
 test.beforeEach(async ({ request }) => {
   // A known starting state: fresh-account, no faults, an empty call log.
   const loaded = await request.post(`${MOCK}/_mock/scenario/fresh-account`);
   expect(loaded.ok()).toBe(true);
 });
 
-test("a new family sets up a phone from scratch", async ({ page }) => {
+test("a new family sets up a phone from scratch", async ({ page, request }) => {
   const email = `e2e-${Date.now()}@example.com`;
   const password = `e2e-${crypto.randomUUID()}`;
 
@@ -91,7 +129,22 @@ test("a new family sets up a phone from scratch", async ({ page }) => {
     ).toBeVisible();
   });
 
-  await test.step("hardware guide", async () => {
+  await test.step("hardware guide: all five parts", async () => {
+    // Each part opens on its own (opening one closes the last); read them
+    // in order, as the page asks, before saying it is done.
+    for (const [i, part] of HARDWARE_GUIDE.entries()) {
+      const toggle = page.getByRole("button", {
+        name: `${i + 1}. ${part.title}`,
+      });
+      if ((await toggle.getAttribute("aria-expanded")) !== "true") {
+        await toggle.click();
+      }
+      await expect(toggle).toHaveAttribute("aria-expanded", "true");
+      const panel = page.locator(
+        `#${await toggle.getAttribute("aria-controls")}`,
+      );
+      await expect(panel).toContainText(part.says);
+    }
     await continueWith(page, "I've completed this");
   });
 
@@ -109,7 +162,39 @@ test("a new family sets up a phone from scratch", async ({ page }) => {
     await getAFreeNumber(page);
   });
 
-  await test.step("adapter settings", async () => {
+  await test.step("adapter settings: the line just made", async () => {
+    // The settings name the line the wizard created at the mock.
+    const line = await theOnlyLine(request);
+    const expected: Record<string, string | RegExp> = {
+      "Primary SIP Server": /\.voip\.ms$/,
+      "SIP User ID": line,
+      "Authenticate ID": line,
+      "Authenticate Password": /^\S{8,}$/,
+      "NAT Traversal": "Keep-Alive",
+      "STUN Server": "stun.voip.ms",
+      "Use Random SIP Port": "Yes",
+      "Use Random RTP Port": "Yes",
+    };
+    for (const [label, value] of Object.entries(expected)) {
+      const shown = settingValue(page, label);
+      await shown.scrollIntoViewIfNeeded();
+      await expect(shown).toHaveText(value);
+    }
+
+    // Copy all, as someone would before opening the adapter's own page.
+    await page.getByRole("button", { name: "Copy all settings" }).click();
+    await expect(page.getByText("Copied", { exact: true })).toBeVisible();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied).toContain(`SIP User ID: ${line}`);
+    expect(copied).toContain("STUN Server: stun.voip.ms");
+
+    // The six instructions for entering them in the HT801.
+    const instructions = page
+      .getByRole("list")
+      .filter({ hasText: "FXS Port" })
+      .getByRole("listitem");
+    await expect(instructions).toHaveCount(6);
+    await instructions.last().scrollIntoViewIfNeeded();
     await continueWith(page, "I've entered the settings");
   });
 

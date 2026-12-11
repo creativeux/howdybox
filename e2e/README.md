@@ -4,8 +4,10 @@ One Playwright test of the whole first-run journey, in Chromium, against
 the app with the VoIP.ms mock (`docs/voipms/mock-server.md`):
 
 sign up → confirm the email (the link read from Mailpit) → setup wizard on
-the full path (connect the account, hardware guide, line, number, adapter
-settings, 911, test call) → Home showing the new phone.
+the full path → Home showing the new phone. On the way it opens each of
+the hardware guide's five parts, and checks the adapter settings against
+the line the wizard made at the mock (copying them with "Copy all" and
+reading the clipboard back).
 
 Nothing reaches VoIP.ms or sends real email.
 
@@ -37,6 +39,7 @@ the plain stack's is untouched.
 | `E2E_BASE_URL` | `http://localhost:3000` | the app |
 | `E2E_MOCK_URL` | `http://localhost:8100` | the mock (reset to `fresh-account` before the test) |
 | `MAILPIT_URL` | `http://127.0.0.1:8025` | Mailpit's API |
+| `E2E_SLOW_MO` | `0` | milliseconds added to each action; with `--headed`, to watch it (`E2E_SLOW_MO=1500 pnpm exec playwright test --headed`) |
 
 A failed run keeps a trace: `pnpm exec playwright show-trace
 test-results/<test>/trace.zip`. CI (`e2e` job, pull requests to `main`)

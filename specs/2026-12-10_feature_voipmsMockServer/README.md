@@ -415,6 +415,13 @@ Branch `feat/provider-mocks-4-e2e`.
   `quality-gate.md`, `CLAUDE.md` and the README list the checks.
 - Ran locally against a fresh Docker mock stack: three consecutive passes
   (about 9 s each).
+- After watching it run headed: the adapter steps went by without being
+  looked at. The test now opens each of the hardware guide's five parts
+  (checking each one's text), and on the adapter settings checks every
+  value against the line the mock holds (`/_mock/state`), copies them
+  with "Copy all" and reads the clipboard back, and checks the six
+  instructions. `E2E_SLOW_MO` (default 0) slows each action for a headed
+  run.
 
 ## Persona review (spec, first pass — superseded by the re-review above)
 
