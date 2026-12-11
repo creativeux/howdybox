@@ -115,8 +115,9 @@ For working on the code directly, run the backend and frontend natively with hot
 - Python 3.12+
 - Node.js 22+
 - pnpm 9+
-- PostgreSQL 16 (or Docker for just the database)
-- A [VoIP.ms](https://voip.ms) account with API access enabled
+- PostgreSQL 16, or Docker (needed for the mock)
+- A [VoIP.ms](https://voip.ms) account with API access enabled (not needed
+  with the mock: see [Hot reload against the mock](#hot-reload-against-the-mock))
 
 ### 1. Clone and configure
 
@@ -139,9 +140,11 @@ pip install -r requirements-dev.txt
 ### 3. Frontend setup
 
 ```bash
-cd frontend
+cd ../frontend
 pnpm install
 ```
+
+No VoIP.ms account? Skip to [Hot reload against the mock](#hot-reload-against-the-mock).
 
 ### 4. Start the database
 
@@ -202,34 +205,39 @@ docker compose -f docker-compose.yml -f docker-compose.mock.yml up
 ### Hot reload against the mock
 
 The usual loop for working on the code: Docker runs only the database, the
-mock and Mailpit; the backend and frontend run here with hot reload. Do
-steps 1–3 above first.
+mock and Mailpit; the backend and frontend run on this machine with hot
+reload. No VoIP.ms account is needed. Do steps 1–3 above first (in `.env`,
+only the three secrets matter here).
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.mock.yml \
   up -d db voipms-mock mailpit
 ```
 
-The database is at `localhost:5432` as usual, on the mock stack's own volume
-(no real-account data). Leave `.env` as it is and give the mock's settings on
-the command line, so they never end up in it. From `backend/`:
+Ports 5432 and 8000 must be free: stop the plain stack's database
+(`docker compose stop db`) and, if you ran the whole mock stack, its backend
+and frontend (`docker compose -f docker-compose.yml -f docker-compose.mock.yml
+stop backend frontend`).
+
+From `backend/`, [`scripts/with-mock`](backend/scripts/with-mock) runs a
+command with the mock's settings (its database, the mock, Mailpit), over
+`.env`:
 
 ```bash
-mock() {
-  PROVIDER_MOCK=voipms PROVIDER_MOCK_URL=http://localhost:8100 \
-  SECURE_COOKIES=false FRONTEND_URL=http://localhost:5173 \
-  SMTP_HOST=localhost SMTP_PORT=1025 SMTP_TLS=none \
-  SMTP_USERNAME= SMTP_PASSWORD= SMTP_FROM="HowdyBox <howdybox@example.com>" \
-  "$@"
-}
-mock .venv/bin/alembic upgrade head
-mock .venv/bin/uvicorn app.main:app --reload --port 8000
+scripts/with-mock .venv/bin/alembic upgrade head
+scripts/with-mock .venv/bin/uvicorn app.main:app --reload --port 8000
 ```
 
-and from `frontend/`, `pnpm dev` (http://localhost:5173). Sign up there;
-the confirmation email is at http://127.0.0.1:8025. The scenario, `seed` and
-the control API work as above. Stop the services with the same compose
-files and `stop` (or `down -v` to start over with an empty database).
+Then, from `frontend/`, run `pnpm dev` and open http://localhost:5173. Sign
+up; the confirmation email is at http://127.0.0.1:8025. The scenario, `seed`
+and the control API work as above.
+
+- Stop: `docker compose -f docker-compose.yml -f docker-compose.mock.yml stop`
+  (`down -v` instead empties the mock's database and state; start the
+  services and run the migration again after it).
+- Back to a real account: stop these, start the plain database
+  (`docker compose up -d db`) and run uvicorn without `scripts/with-mock`.
+- After changing the mock's own code: `up -d --build voipms-mock`.
 
 Scenarios, the control API, simulated failures and running it without Docker:
 [docs/voipms/mock-server.md](docs/voipms/mock-server.md).
