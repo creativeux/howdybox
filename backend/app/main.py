@@ -29,7 +29,10 @@ from app.providers.base import (
     CapabilityUnavailableError,
     ProviderAccessUnavailableError,
 )
-from app.providers.registry import check_provider_configuration
+from app.providers.registry import (
+    check_provider_configuration,
+    configure_provider_mock,
+)
 from app.rate_limit import limiter
 from app.repositories.protocols import (
     NumberOrderUnconfirmedError,
@@ -246,6 +249,7 @@ def create_app(extensions: Sequence[HowdyBoxExtension] = ()) -> FastAPI:
     # loop, never at import time, or an extension registers too late.
     strategy = check_provisioning_configuration(settings.provisioning_strategy)
     check_provider_configuration(settings.provider, strategy.provider_tenancy)
+    configure_provider_mock(settings.provider_mock, settings.provider_mock_url)
     # Frozen here: the edition response is static for the app's lifetime.
     app.state.edition = describe_edition()
     app.state.extensions = tuple(ext.name for ext in enabled)

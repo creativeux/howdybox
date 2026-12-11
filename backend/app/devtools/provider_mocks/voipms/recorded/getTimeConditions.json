@@ -1,0 +1,17 @@
+{
+  "status": "success",
+  "timecondition": [
+    {
+      "endhour": "example",
+      "endminute": "example",
+      "name": "example",
+      "routing_match": "example",
+      "routing_nomatch": "example",
+      "starthour": "example",
+      "startminute": "example",
+      "timecondition": "example",
+      "weekdayend": "example",
+      "weekdaystart": "example"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "filtering": [
+    {
+      "callerid": "7205550100",
+      "did": "7205550100",
+      "failover_busy": "example",
+      "failover_noanswer": "example",
+      "failover_unreachable": "example",
+      "filtering": "example",
+      "note": "example",
+      "routing": "example"
+    }
+  ],
+  "status": "success"
+}

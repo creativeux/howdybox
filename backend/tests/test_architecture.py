@@ -455,3 +455,24 @@ def test_the_client_method_scan_sees_the_client() -> None:
     names = _client_method_names()
     assert {"get_balance", "order_did", "e911_info"} <= names
     assert "close" not in names
+
+
+# --- the mock origin check sits below everything that uses it -----------------
+
+
+def test_local_origin_imports_nothing_from_the_app() -> None:
+    path = APP / "local_origin.py"
+    offenders = [t for _, t in _imported_modules(path) if _under(t, "app")]
+    assert not offenders, offenders
+
+
+def test_the_transport_never_imports_the_apps_settings() -> None:
+    """The mock process imports the client; the transport must not build the
+    app's settings (or need its secrets) to know where to send."""
+    path = APP / "clients" / "voipms_transport.py"
+    offenders = [
+        t
+        for _, t in _imported_modules(path)
+        if _under(t, "app.config") or _under(t, "app.main")
+    ]
+    assert not offenders, offenders

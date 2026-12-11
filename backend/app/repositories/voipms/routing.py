@@ -78,6 +78,10 @@ async def resolve_did_to_sub_account(access: VoipMsAccess, did: str) -> str | No
                         acct = extract_sub_account_from_routing(branch)
                         if acct:
                             return acct
-    except (httpx.HTTPError, VoipMsError):
-        logger.warning("Failed to resolve DID %s to sub-account", did, exc_info=True)
+    except (httpx.HTTPError, VoipMsError) as exc:
+        # Never the number (a family's phone number is personal data); the
+        # error type is enough to tell an outage from a refusal.
+        logger.warning(
+            "Failed to resolve a number to its sub-account (%s)", type(exc).__name__
+        )
     return None

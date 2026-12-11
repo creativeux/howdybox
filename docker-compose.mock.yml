@@ -1,0 +1,65 @@
+# Local development without VoIP.ms (and without sending real email):
+#
+#   docker compose -f docker-compose.yml -f docker-compose.mock.yml up
+#
+# - voipms-mock: a stand-in for the VoIP.ms API, in the scenario
+#   fresh-account (change it with PROVIDER_MOCK_SCENARIO). Its port is
+#   published on this machine only.
+# - backend: sends its VoIP.ms calls to the mock (PROVIDER_MOCK); start-up
+#   fails if the mock's address is not local.
+# - db: a separate volume (pgdata-mock), so rows made against the mock never
+#   sit beside rows for a real VoIP.ms account.
+# - mailpit: catches every email the app sends; read them at
+#   http://127.0.0.1:8025. Nothing leaves the machine.
+#
+# Plain `docker compose up` is unchanged. See
+# specs/2026-12-10_feature_voipmsMockServer/spec.md (§9).
+
+services:
+  voipms-mock:
+    build: ./backend
+    command: >
+      python -m app.devtools.provider_mocks serve voipms --host 0.0.0.0 --port 8100
+    environment:
+      PROVIDER_MOCK_STATE_DIR: /var/lib/provider-mocks
+      PROVIDER_MOCK_SCENARIO: ${PROVIDER_MOCK_SCENARIO:-}
+    ports:
+      - "127.0.0.1:8100:8100"
+    volumes:
+      - provider-mocks:/var/lib/provider-mocks
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8100/_mock/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    environment:
+      PROVIDER_MOCK: voipms
+      PROVIDER_MOCK_URL: http://voipms-mock:8100
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_TLS: none
+      SMTP_USERNAME: ""
+      SMTP_PASSWORD: ""
+      SMTP_FROM: HowdyBox <howdybox@example.com>
+    depends_on:
+      voipms-mock:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+
+  db:
+    volumes:
+      - pgdata-mock:/var/lib/postgresql/data
+
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    # SMTP (1025) stays inside the compose network; the inbox is on this
+    # machine only.
+    ports:
+      - "127.0.0.1:8025:8025"
+
+volumes:
+  pgdata-mock:
+  provider-mocks:

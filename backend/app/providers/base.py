@@ -36,6 +36,10 @@ from app.repositories.protocols import (
 # --- Errors -------------------------------------------------------------------
 
 
+class ProviderConfigurationError(RuntimeError):
+    """The deployment's provider configuration is unusable (start-up check)."""
+
+
 class ProviderAccessUnavailableError(Exception):
     """Provider access cannot be established for a stored row (→ 503).
 
@@ -251,3 +255,15 @@ class ProviderAdapter(ABC):
     async def ping(self) -> bool:
         """Unauthenticated reachability of the provider, for ``/health``."""
         ...
+
+    def use_local_mock(self, origin: str) -> None:
+        """Send this provider's API calls to a mock at ``origin`` (local
+        development, ``PROVIDER_MOCK``). ``origin`` has already passed
+        ``is_local_mock_origin``; an adapter must check it again where it
+        sends. The default: this provider has no mock."""
+        raise ProviderConfigurationError(f"{self.slug} has no local mock")
+
+    def stop_local_mock(self) -> None:
+        """Send this provider's API calls to the real provider again. The
+        default (no mock): nothing to undo."""
+        return None

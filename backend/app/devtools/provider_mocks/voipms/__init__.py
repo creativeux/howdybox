@@ -6,6 +6,7 @@ secret. Its slug is the app's VoIP.ms adapter slug.
 """
 
 from collections.abc import Mapping
+from pathlib import Path
 
 from app.devtools.provider_mocks import (
     Operation,
@@ -13,8 +14,13 @@ from app.devtools.provider_mocks import (
     WireAdapter,
     World,
 )
-from app.devtools.provider_mocks.clock import SystemClock
+from app.devtools.provider_mocks.clock import Clock, SystemClock
+from app.devtools.provider_mocks.scenarios import ScenarioBase
 from app.devtools.provider_mocks.voipms.handlers import OPERATIONS
+from app.devtools.provider_mocks.voipms.scenario import (
+    VoipMsScenario,
+    world_from_scenario,
+)
 from app.devtools.provider_mocks.voipms.wire import VoipMsWire
 from app.devtools.provider_mocks.voipms.world import SECRET_PARAMS, VoipMsWorld
 
@@ -26,18 +32,35 @@ class VoipMsMock:
     wire: WireAdapter = VoipMsWire()
     operations: Mapping[str, Operation] = OPERATIONS
     secret_params: frozenset[str] = SECRET_PARAMS
+    scenario_dir: Path = Path(__file__).parent / "scenarios"
+    scenario_model: type[ScenarioBase] = VoipMsScenario
 
     def check_credentials(
         self, world: World, request: ProviderRequest
     ) -> tuple[str, str] | None:
         if request.credentials is None:
             return ("missing_credentials", "Missing API credentials")
+        if not isinstance(world, VoipMsWorld):
+            raise TypeError("the VoIP.ms mock serves a VoipMsWorld")
+        account = world.account
+        if account.username and (
+            request.credentials.username != account.username
+            or request.credentials.password != account.password
+        ):
+            return ("invalid_credentials", "Username or password is incorrect")
+        if not account.ip_whitelisted:
+            return ("ip_not_enabled", "This IP is not enabled for API use")
         return None
 
     def unknown_operation(self, operation: str) -> tuple[str, str]:
         if not operation:
             return ("missing_method", "Missing method")
         return ("invalid_method", "Invalid method")
+
+    def world_from_scenario(self, scenario: ScenarioBase, clock: Clock) -> VoipMsWorld:
+        if not isinstance(scenario, VoipMsScenario):
+            raise TypeError("a VoIP.ms world comes from a VoipMsScenario")
+        return world_from_scenario(scenario, clock)
 
     def new_world(self) -> VoipMsWorld:
         """A world for a running server: real time, real waits."""

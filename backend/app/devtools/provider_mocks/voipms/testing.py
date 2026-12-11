@@ -1,5 +1,7 @@
 """VoIP.ms test helpers, for core's tests and a deployment's.
 
+- ``voipms_world(scenario)``: a world in a named scenario (or an empty
+  one), on a clock the test controls.
 - ``voipms_client(world)``: the real ``VoipMsClient``, served by the mock
   in-process.
 - ``use_world(world)``: every VoIP.ms client the app builds (adapter, wizard)
@@ -14,7 +16,9 @@ from dataclasses import dataclass, field
 
 from app.clients.voipms import VoipMsClient
 from app.clients.voipms_transport import DEFAULT_TIMEOUT_SECONDS
+from app.devtools.provider_mocks.clock import ManualClock
 from app.devtools.provider_mocks.engine import MockEngine
+from app.devtools.provider_mocks.scenarios import load_world
 from app.devtools.provider_mocks.testing import engine_transport
 from app.devtools.provider_mocks.voipms import VOIPMS_MOCK
 from app.devtools.provider_mocks.voipms.world import VoipMsWorld
@@ -24,6 +28,17 @@ from app.repositories.voipms.client_factory import (
 
 TEST_USERNAME = "operator@example.com"
 TEST_PASSWORD = "mock-password"
+
+
+def voipms_world(scenario: str | None = None) -> VoipMsWorld:
+    """An empty world, or one in ``scenario``; time moves only when the test
+    advances ``world.clock``."""
+    if scenario is None:
+        return VoipMsWorld()
+    world = load_world(VOIPMS_MOCK, scenario, ManualClock())
+    if not isinstance(world, VoipMsWorld):
+        raise TypeError("the VoIP.ms mock made another provider's world")
+    return world
 
 
 def voipms_client(

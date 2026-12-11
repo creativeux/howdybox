@@ -1,0 +1,20 @@
+{
+  "info": [
+    {
+      "address_number": "example",
+      "address_type": "example",
+      "city": "example",
+      "country": "example",
+      "did": "7205550100",
+      "email": "example",
+      "full_name": "example",
+      "language": "example",
+      "other_info": "example",
+      "state": "example",
+      "street_name": "example",
+      "street_number": "example",
+      "zip_code": "example"
+    }
+  ],
+  "status": "success"
+}

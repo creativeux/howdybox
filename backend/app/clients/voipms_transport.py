@@ -32,6 +32,7 @@ from typing import Any
 import httpx
 
 from app.clients.log_redaction import install_http_log_redaction
+from app.local_origin import is_local_mock_origin
 
 # The request URL carries api_password: never let httpx/httpcore log it, in
 # any process that uses this transport (not only one that imported app.main).
@@ -48,8 +49,48 @@ logger = logging.getLogger(__name__)
 metrics_logger = logging.getLogger("app.metrics.voipms")
 
 BASE_URL = "https://voip.ms/api/v1/rest.php"
+API_PATH = "/api/v1/rest.php"
+
+# A provider mock's origin (``PROVIDER_MOCK``), or None for VoIP.ms itself.
+# Set only through ``set_api_origin``, which accepts local addresses only;
+# ``api_url`` checks it again before every call, so a value that reached here
+# some other way can never carry real credentials off the machine.
+_api_origin: str | None = None
 
 DEFAULT_TIMEOUT_SECONDS = 30.0
+
+
+class ApiOriginRefusedError(ValueError):
+    """A provider mock origin that is not a local address."""
+
+
+def set_api_origin(origin: str) -> None:
+    """Send every call to a provider mock at ``origin`` (local only)."""
+    if not is_local_mock_origin(origin):
+        raise ApiOriginRefusedError(
+            "A VoIP.ms mock must be on this machine or its compose network"
+        )
+    global _api_origin
+    _api_origin = origin.rstrip("/")
+
+
+def reset_api_origin() -> None:
+    """Send calls to VoIP.ms again (tests)."""
+    global _api_origin
+    _api_origin = None
+
+
+def api_url() -> str:
+    """Where calls go now: VoIP.ms, or a local provider mock.
+
+    Reads ``BASE_URL`` when no mock is set, so a test that replaces the module
+    constant still controls it.
+    """
+    if _api_origin is None:
+        return BASE_URL
+    if not is_local_mock_origin(_api_origin):
+        raise ApiOriginRefusedError("Refusing to send to a non-local VoIP.ms mock")
+    return f"{_api_origin}{API_PATH}"
 
 
 class VoipMsError(Exception):
@@ -155,8 +196,9 @@ class VoipMsTransport:
             "method": method,
             **params,
         }
+        url = api_url()  # before anything is sent: a refusal sends nothing
         try:
-            response = await self._http.get(BASE_URL, params=params_with_auth)
+            response = await self._http.get(url, params=params_with_auth)
         except (httpx.ReadTimeout, httpx.WriteTimeout):
             raise VoipMsIndeterminateError(
                 IndeterminateReason.TIMEOUT,

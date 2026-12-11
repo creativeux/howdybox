@@ -1,0 +1,20 @@
+{
+  "dids": [
+    {
+      "did": "7205550100",
+      "flat_minute": "example",
+      "flat_monthly": "example",
+      "flat_setup": "example",
+      "has_port_out_pin": 0,
+      "mms": 0,
+      "perminute_minute": "example",
+      "perminute_monthly": "example",
+      "perminute_setup": "example",
+      "ratecenter": "example",
+      "sms": 0,
+      "state": "example",
+      "state_description": "example"
+    }
+  ],
+  "status": "success"
+}

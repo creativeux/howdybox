@@ -63,25 +63,27 @@ Branch `feat/provider-mocks-1-engine`.
 
 ## PR 2 — Server, safety and a usable default
 
-- [ ] `scenarios.py` (loader, name rules, last-scenario file) and
+- [x] `scenarios.py` (loader, name rules, last-scenario file) and
       `voipms/scenarios/` with `fresh-account`; `voipms_world(scenario)`.
-- [ ] `voipms/params.py`: one typed model per method; missing required
-      parameters answer VoIP.ms's documented status.
-- [ ] `ProviderConfigurationError` → `providers/base.py` (re-exported);
+- [~] `voipms/params.py`: **not built** (deviation, see the trace). The
+      handlers already answer `missing_<name>` for a missing required
+      parameter; forty parameter models would be upkeep with no check the
+      handlers and the recorded shapes do not already make.
+- [x] `ProviderConfigurationError` → `providers/base.py` (re-exported);
       `ProviderAdapter.use_local_mock()`; `app/local_origin.py`.
-- [ ] Settings `provider_mock`, `provider_mock_url`; `create_app` wiring.
-- [ ] Transport `set_api_origin`/`reset_api_origin`, per-call re-check, no
+- [x] Settings `provider_mock`, `provider_mock_url`; `create_app` wiring.
+- [x] Transport `set_api_origin`/`reset_api_origin`, per-call re-check, no
       `app.config` import; `adapter.ping` asks the transport for its URL.
-- [ ] `server.py` with real-connection Hang and Drop; `/_mock/health`.
-- [ ] The 8 new methods; §4.2 fidelity fixes; replies in VoIP.ms JSON
+- [x] `server.py` with real-connection Hang and Drop; `/_mock/health`.
+- [x] The 8 new methods; §4.2 fidelity fixes; replies in VoIP.ms JSON
       types; `voipms/recorded/` (sanitised, read-only) and the type check.
-- [ ] `fresh-account` scenario, last-scenario file, precedence;
+- [x] `fresh-account` scenario, last-scenario file, precedence;
       CLI `serve`.
-- [ ] `docker-compose.mock.yml` (own `pgdata-mock`; Mailpit with core's
+- [x] `docker-compose.mock.yml` (own `pgdata-mock`; Mailpit with core's
       SMTP settings, inbox on `127.0.0.1:8025`); compose test.
-- [ ] Parity (every client method, both front ends) and provider-neutral
+- [x] Parity (every client method, both front ends) and provider-neutral
       conformance over real uvicorn; `routing.py:82` log fix.
-- [ ] Gate + PR.
+- [x] Gate + PR.
 
 ## PR 3 — Scenarios, control API, seeding
 
