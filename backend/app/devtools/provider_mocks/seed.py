@@ -33,27 +33,20 @@ from pydantic import JsonValue
 from app.devtools.provider_mocks import ProviderMock
 from app.devtools.provider_mocks.plugins import scenario_dirs_for, scenario_model_for
 from app.devtools.provider_mocks.scenarios import (
+    FULL_STEPS,
+    HAS_HARDWARE_STEPS,
+    REPEAT_FIELD,
     AfterStep,
     AppSeed,
     ScenarioBase,
+    ScenarioError,
+    check_scenario,
     discover,
     read_scenario,
 )
+from app.local_origin import is_local_mock_origin
 
-# The wizard's steps, in order (``app.models.wizard``; a test keeps them in
-# step). The hardware guide is on the full path only.
-FULL_STEPS = (
-    "welcome",
-    "account_connection",
-    "hardware_guide",
-    "sub_account",
-    "did_purchase",
-    "ata_config",
-    "e911_setup",
-    "test_call",
-    "complete",
-)
-HAS_HARDWARE_STEPS = tuple(s for s in FULL_STEPS if s != "hardware_guide")
+__all__ = ["FULL_STEPS", "HAS_HARDWARE_STEPS", "SeedError", "SeedResult", "seed"]
 
 DEV_USER_FILE = "dev-user.json"
 WIZARD = "/api/v1/wizard"
@@ -88,38 +81,47 @@ class SeedResult:
 
 
 def read_app_seed(mock: ProviderMock, name: str) -> AppSeed | None:
+    """The scenario's ``app_seed``, fully checked before anything is done
+    (a bad one would leave a half-seeded user)."""
     files = discover(scenario_dirs_for(mock))
     if name not in files:
         raise SeedError(f"No scenario {name!r}; available: {', '.join(sorted(files))}")
     model = scenario_model_for(mock)
     assert issubclass(model, ScenarioBase)
-    return read_scenario(files[name], model).app_seed
+    scenario = read_scenario(files[name], model)
+    check_scenario(mock, files[name], scenario)
+    return scenario.app_seed
 
 
-def steps_through(seed: AppSeed) -> list[str]:
-    steps = FULL_STEPS if seed.path == "full" else HAS_HARDWARE_STEPS
-    if seed.through not in steps:
-        raise SeedError(
-            f"app_seed.through {seed.through!r} is not a step on the "
-            f"{seed.path} path ({', '.join(steps)})"
-        )
-    return list(steps[: steps.index(seed.through) + 1])
+def check_local(url: str, what: str) -> None:
+    """``seed`` only drives an app and a mock on this machine: it signs up
+    users and sends made-up account credentials."""
+    if not is_local_mock_origin(url):
+        raise SeedError(f"{what} {url!r} is not a local address")
+
+
+def _detail(response: httpx.Response) -> str:
+    try:
+        body = response.json()
+    except ValueError:
+        return ""
+    detail = body.get("detail") if isinstance(body, dict) else None
+    return detail if isinstance(detail, str) else ""
 
 
 def _check(response: httpx.Response, what: str) -> httpx.Response:
     if response.is_success:
         return response
-    try:
-        detail = response.json().get("detail")
-    except ValueError:
-        detail = None
     raise SeedError(
-        f"{what} failed: HTTP {response.status_code} {detail or ''}".strip()
+        f"{what} failed: HTTP {response.status_code} {_detail(response)}".strip()
     )
 
 
 def _json(response: httpx.Response) -> dict[str, JsonValue]:
-    body = response.json()
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
     if not isinstance(body, dict):
         raise SeedError(f"unexpected reply from {response.request.url.path}")
     return body
@@ -160,7 +162,17 @@ class _Walk:
         actions[name]()
 
     def welcome(self) -> None:
-        self.post("/start", "starting the wizard", {"path": self.seed.path})
+        response = self.app.post(
+            f"{WIZARD}/start", json={"path": self.seed.path}, headers=APP_HEADERS
+        )
+        if response.status_code == 401 and self.app.base_url.scheme == "http":
+            # Signed up, yet not signed in: the session cookie is Secure, and
+            # an http client never sends it back.
+            raise SeedError(
+                "the app did not see the new user's session: over http it "
+                "needs SECURE_COOKIES=false (as in .env.example)"
+            )
+        _check(response, "starting the wizard")
 
     def account_connection(self) -> None:
         self.post("/connect-account", "connecting the account", CONNECT)
@@ -181,6 +193,7 @@ class _Walk:
         one owner per number across users, and loading a scenario resets the
         mock but not the app's database: a number an earlier run bought is
         refused (409), so the next is tried."""
+        refused = 0
         for did in self._numbers_for_sale():
             response = self.app.post(
                 f"{WIZARD}/purchase-number",
@@ -192,13 +205,16 @@ class _Walk:
                 headers=APP_HEADERS,
             )
             if response.status_code == 409:
+                refused += 1
                 continue
             _check(response, "buying the number")
             self.did = did
             return
+        if refused == 0:
+            raise SeedError("no number is for sale in this scenario")
         raise SeedError(
-            "no number is for sale in this scenario that the app does not "
-            "already have (load it fresh, or use a new database)"
+            f"the app refused all {refused} numbers for sale as unavailable "
+            "(an earlier run may have bought them: use a new database)"
         )
 
     def _numbers_for_sale(self) -> Iterator[str]:
@@ -249,6 +265,8 @@ def _after(
     count = step.repeat.count if step.repeat else 1
     every = step.repeat.every_minutes if step.repeat else 0
     for i in range(count):
+        # Only events repeat (``AfterStep``); a fault or settings step is
+        # sent once.
         if step.fault is not None:
             _check(
                 mock.post("/_mock/faults", json=step.fault.model_dump(mode="json")),
@@ -262,9 +280,11 @@ def _after(
                 body.setdefault("account", line)
             if did is not None and step.event == "call":
                 body.setdefault("did", did)
-            ago = body.get("ago_minutes")
-            if isinstance(ago, int):
-                body["ago_minutes"] = ago + i * every
+            if step.repeat is not None:
+                ago = body.get(REPEAT_FIELD, 0)
+                if not isinstance(ago, int | float):
+                    raise SeedError(f"{REPEAT_FIELD} is not a number")
+                body[REPEAT_FIELD] = int(ago) + i * every
             _check(
                 mock.post(f"/_mock/events/{step.event}", json=body),
                 f"the {step.event} event",
@@ -290,17 +310,30 @@ def _new_user(app: httpx.Client) -> tuple[str, str]:
 
 
 def write_dev_user(state_dir: Path, result: SeedResult, app_url: str) -> Path:
-    """The new user's sign-in, readable by this user only."""
+    """The new user's sign-in, readable by this user only: an earlier file
+    of any mode is replaced, and a link in its place is not followed."""
     path = state_dir / DEV_USER_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as out:
-        json.dump(
-            {"email": result.email, "password": result.password, "app_url": app_url},
-            out,
-            indent=2,
-        )
-        out.write("\n")
+    temporary = path.with_name(f".{DEV_USER_FILE}.{secrets.token_hex(4)}")
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    os.fchmod(fd, 0o600)  # whatever the umask
+    try:
+        with os.fdopen(fd, "w") as out:
+            json.dump(
+                {
+                    "email": result.email,
+                    "password": result.password,
+                    "app_url": app_url,
+                },
+                out,
+                indent=2,
+            )
+            out.write("\n")
+        # Replaces the name itself: a link there is replaced, not followed.
+        os.replace(temporary, path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
     return path
 
 
@@ -315,7 +348,13 @@ def seed(
 ) -> SeedResult:
     """Run ``scenario``'s ``app_seed`` against the app and the mock (clients
     whose base URLs are theirs)."""
-    app_seed = read_app_seed(mock, scenario)
+    try:
+        app_seed = read_app_seed(mock, scenario)
+    except ScenarioError as exc:
+        raise SeedError(str(exc)) from None
+    health = _json(_check(mock_api.get("/_mock/health"), "reaching the mock"))
+    if health.get("provider") != mock.slug:
+        raise SeedError(f"the mock at {mock_api.base_url} is not the {mock.slug} mock")
     response = mock_api.post(f"/_mock/scenario/{scenario}")
     _check(response, f"loading {scenario!r} on the mock")
     email, password = _new_user(app)
@@ -324,7 +363,7 @@ def seed(
     if app_seed is None:
         return result
     walk = _Walk(app, mock_api, app_seed)
-    for name in steps_through(app_seed):
+    for name in app_seed.steps():
         walk.step(name)
         result.steps.append(name)
     result.line, result.did = walk.line, walk.did

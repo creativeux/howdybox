@@ -146,3 +146,98 @@ def test_start_up_precedence(explicit, env, last, expected) -> None:
     assert (
         choose_start_scenario(explicit=explicit, environment=env, last=last) == expected
     )
+
+
+# --- what a scenario names must exist ----------------------------------------------
+
+
+def _scenario(tmp_path: Path, **extra: object) -> Path:
+    return _write(tmp_path, "checked", {"name": "checked", "description": "x", **extra})
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        (
+            {
+                "faults": [
+                    {"match": {"operations": ["nope"]}, "effect": {"kind": "hang"}}
+                ]
+            },
+            "does not serve: nope",
+        ),
+        ({"app_seed": {"through": "nope"}}, "not a step on the full path"),
+        (
+            {"app_seed": {"path": "has_hardware", "through": "hardware_guide"}},
+            "not a step on the has_hardware path",
+        ),
+        (
+            {
+                "app_seed": {
+                    "after": [
+                        {
+                            "fault": {
+                                "match": {"all": True},
+                                "effect": {"kind": "hang"},
+                            },
+                            "repeat": {"count": 2, "every_minutes": 1},
+                        }
+                    ]
+                }
+            },
+            "repeat is for events only",
+        ),
+        (
+            {
+                "app_seed": {
+                    "after": [
+                        {
+                            "event": "call",
+                            "callerid": "3035550100",
+                            "at": "2026-12-01T12:00:00Z",
+                            "repeat": {"count": 2, "every_minutes": 1},
+                        }
+                    ]
+                }
+            },
+            "use it, not at",
+        ),
+        (
+            {
+                "app_seed": {
+                    "after": [
+                        {
+                            "event": "registration",
+                            "registered": False,
+                            "repeat": {"count": 2, "every_minutes": 1},
+                        }
+                    ]
+                }
+            },
+            "repeat needs an event with ago_minutes",
+        ),
+        (
+            {
+                "app_seed": {
+                    "after": [
+                        {
+                            "fault": {
+                                "match": {"operations": ["nope"]},
+                                "effect": {"kind": "hang"},
+                            }
+                        }
+                    ]
+                }
+            },
+            "does not serve: nope",
+        ),
+    ],
+)
+def test_start_up_and_loading_refuse_what_cannot_apply(
+    tmp_path: Path, extra: dict, message: str
+) -> None:
+    _scenario(tmp_path, **extra)
+    with pytest.raises(ScenarioError, match=message):
+        validate_all(VOIPMS_MOCK, [tmp_path])
+    with pytest.raises(ScenarioError, match=message):
+        load_world(VOIPMS_MOCK, "checked", ManualClock(), [tmp_path])

@@ -78,6 +78,54 @@ def test_other_hosts_are_refused(
     assert server.world is world  # nothing was reset
 
 
+@pytest.mark.parametrize("host", ["", "LOCALHOST:8100"])
+def test_a_missing_host_is_refused_and_case_does_not_matter(
+    api: TestClient, host: str
+) -> None:
+    expected = 403 if host == "" else 200
+    assert api.get("/_mock/health", headers={"host": host}).status_code == expected
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"origin": "https://evil.example.com"},
+        {"origin": "null"},
+        {"sec-fetch-site": "cross-site"},
+    ],
+)
+def test_a_page_on_another_site_is_refused(
+    api: TestClient, server: MockServer, headers: dict[str, str]
+) -> None:
+    """A page elsewhere can post to localhost from the developer's browser;
+    the Host is then local, but the Origin (or Sec-Fetch-Site) is not."""
+    world = server.world
+    response = api.post("/_mock/scenario/bad-credentials", headers=headers)
+    assert response.status_code == 403
+    assert server.world is world and server.scenario == "fresh-account"
+
+
+def test_the_apps_own_pages_and_tools_are_served(api: TestClient) -> None:
+    for headers in (
+        {"origin": "http://localhost:3000", "sec-fetch-site": "same-site"},
+        {},  # curl, seed, tests
+    ):
+        assert api.post("/_mock/reset", headers=headers).status_code == 200
+
+
+def test_a_body_that_is_not_json_typed_is_refused(
+    api: TestClient, server: MockServer
+) -> None:
+    """``text/plain`` is what a page can send without a preflight."""
+    response = api.post(
+        "/_mock/faults",
+        content='{"match": {"all": true}, "effect": {"kind": "hang"}}',
+        headers={"content-type": "text/plain"},
+    )
+    assert response.status_code == 415
+    assert server.world.faults.armed() == []
+
+
 def test_the_provider_api_is_not_host_checked(api: TestClient) -> None:
     """The backend reaches the mock by its compose service name; the API keeps
     VoIP.ms's own behaviour."""
@@ -226,11 +274,29 @@ def test_a_bad_fault_is_422(api: TestClient, body: dict) -> None:
 
 
 def test_a_body_that_is_not_json_is_422(api: TestClient) -> None:
-    response = api.post("/_mock/faults", content=b"{nope")
+    response = api.post(
+        "/_mock/faults",
+        content=b"{nope",
+        headers={"content-type": "application/json"},
+    )
     assert (response.status_code, response.json()["detail"]) == (
         422,
         "the body is not JSON",
     )
+
+
+def test_a_fault_on_an_operation_the_mock_does_not_serve_is_422(
+    api: TestClient, server: MockServer
+) -> None:
+    """It would never fire."""
+    response = api.post(
+        "/_mock/faults",
+        json={"match": {"operations": ["getBalanse"]}, "effect": {"kind": "hang"}},
+    )
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert "getBalanse" in detail["message"] and "getBalance" in detail["available"]
+    assert server.world.faults.armed() == []
 
 
 def test_removing_one_fault_and_all(api: TestClient) -> None:

@@ -262,6 +262,8 @@ def test_the_mock_loads_without_building_settings() -> None:
         "import sys\n"
         "import app.devtools.provider_mocks.engine\n"
         "import app.devtools.provider_mocks.voipms.testing\n"
+        # The CLI pulls in the server, the control API, plugins and seed.
+        "import app.devtools.provider_mocks.__main__\n"
         "assert 'app.config' not in sys.modules, sorted(sys.modules)\n"
     )
     env = {k: v for k, v in os.environ.items() if k not in ("JWT_SECRET",)}

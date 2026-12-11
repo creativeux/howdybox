@@ -483,8 +483,11 @@ and use the world's shapes.
   the call log). Start-up loads `--scenario`, else `PROVIDER_MOCK_SCENARIO`,
   else the last-scenario file, else `fresh-account`. (An explicit choice
   always wins, so automation is not overridden by a persisted file.)
-- Unknown name → 404 with the available names. An invalid built-in file
-  fails start-up; an invalid plugin file fails its load request.
+- Unknown name → 404 with the available names. An invalid file fails
+  start-up, a plugin's included (they are all known at start-up; a
+  failing load request would leave a broken scenario to find later). A
+  scenario must also name only operations, events and settings the
+  provider has, and an `app_seed.through` on its path.
 
 ### 6.4 Restart
 

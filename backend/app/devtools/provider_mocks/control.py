@@ -2,11 +2,21 @@
 faults, events and settings. Provider-neutral; a provider's events and
 settings come from its ``ProviderMock``.
 
-No authentication: the mock is for one developer's machine. Every route
-refuses a request whose ``Host`` is not local (the same rule as
-``PROVIDER_MOCK_URL``), which blunts DNS rebinding from a web page in the
-developer's browser. Bodies are validated with Pydantic; a bad one is 422.
-Changes to the world run under its lock, between calls.
+No authentication: the mock is for one developer's machine. A web page open
+in that developer's browser must not drive it, so every route refuses:
+
+- a ``Host`` that is not local (the same rule as ``PROVIDER_MOCK_URL``):
+  DNS rebinding;
+- an ``Origin`` that is not local, or ``Sec-Fetch-Site: cross-site``: a
+  page elsewhere posting to ``localhost`` (the browser sends the right
+  ``Host`` then);
+- a body that is not ``application/json``: such a request needs a CORS
+  preflight, which the mock never answers, so a page cannot send it even
+  from a browser that sends neither header above.
+
+``seed``, curl and tests send no ``Origin``. Bodies are validated with
+Pydantic; a bad one is 422. Changes to the world run under its lock,
+between calls.
 """
 
 import json
@@ -20,7 +30,12 @@ from starlette.routing import BaseRoute, Route
 
 from app.devtools.provider_mocks import EventError
 from app.devtools.provider_mocks.faults import Fault
-from app.devtools.provider_mocks.scenarios import ScenarioError, UnknownScenarioError
+from app.devtools.provider_mocks.plugins import operations_for
+from app.devtools.provider_mocks.scenarios import (
+    ScenarioError,
+    UnknownScenarioError,
+    unknown_operations,
+)
 from app.local_origin import is_local_mock_origin
 
 if TYPE_CHECKING:
@@ -29,11 +44,16 @@ if TYPE_CHECKING:
 Endpoint = Callable[[Request], Awaitable[Response]]
 
 
-def _local_host_only(endpoint: Endpoint) -> Endpoint:
+def _local_only(endpoint: Endpoint) -> Endpoint:
     async def checked(request: Request) -> Response:
         host = request.headers.get("host", "")
         if not host or not is_local_mock_origin(f"http://{host}"):
-            return JSONResponse({"detail": "Host is not local"}, status_code=403)
+            return _problem(403, "Host is not local")
+        origin = request.headers.get("origin")
+        if origin is not None and not is_local_mock_origin(origin):
+            return _problem(403, "Origin is not local")
+        if request.headers.get("sec-fetch-site") == "cross-site":
+            return _problem(403, "cross-site request")
         return await endpoint(request)
 
     return checked
@@ -44,8 +64,11 @@ def _problem(status: int, detail: object) -> JSONResponse:
 
 
 async def _body[M: BaseModel](request: Request, model: type[M]) -> M | JSONResponse:
+    raw = await request.body()
+    content_type = request.headers.get("content-type", "")
+    if raw and content_type.split(";")[0].strip().lower() != "application/json":
+        return _problem(415, "the body must be application/json")
     try:
-        raw = await request.body()
         return model.model_validate(json.loads(raw or b"{}"))
     except json.JSONDecodeError:
         return _problem(422, "the body is not JSON")
@@ -143,6 +166,16 @@ def control_routes(server: "MockServer") -> list[BaseRoute]:
         fault = await _body(request, Fault)
         if isinstance(fault, JSONResponse):
             return fault
+        unknown = unknown_operations(server.mock, fault)
+        if unknown:
+            return _problem(
+                422,
+                {
+                    "message": f"{server.mock.slug} has no operation "
+                    f"{', '.join(unknown)}",
+                    "available": sorted(operations_for(server.mock)),
+                },
+            )
         async with server.world.lock.get():
             fault_id = server.world.faults.add(fault)
         return JSONResponse({"id": fault_id}, status_code=201)
@@ -153,10 +186,7 @@ def control_routes(server: "MockServer") -> list[BaseRoute]:
         return Response(status_code=204)
 
     async def remove_fault(request: Request) -> Response:
-        try:
-            fault_id = int(request.path_params["fault_id"])
-        except ValueError:
-            return _problem(404, "No such fault")
+        fault_id: int = request.path_params["fault_id"]
         async with server.world.lock.get():
             removed = server.world.faults.remove(fault_id)
         return Response(status_code=204) if removed else _problem(404, "No such fault")
@@ -206,11 +236,11 @@ def control_routes(server: "MockServer") -> list[BaseRoute]:
         ("/_mock/faults", faults, "GET"),
         ("/_mock/faults", add_fault, "POST"),
         ("/_mock/faults", clear_faults, "DELETE"),
-        ("/_mock/faults/{fault_id}", remove_fault, "DELETE"),
+        ("/_mock/faults/{fault_id:int}", remove_fault, "DELETE"),
         ("/_mock/events/{name}", event, "POST"),
         ("/_mock/settings", settings, "PUT"),
     ]
     return [
-        Route(path, _local_host_only(endpoint), methods=[method])
+        Route(path, _local_only(endpoint), methods=[method])
         for path, endpoint, method in table
     ]

@@ -35,7 +35,11 @@ docker compose -f docker-compose.yml -f docker-compose.mock.yml down -v
 The override names its own Compose project (`howdybox-mock`), so its
 containers and volumes are separate from the plain stack's: nothing done to
 the mock stack, `down -v` included, acts on the plain stack or its database.
-The two stacks publish the same ports, so run one at a time.
+The two stacks publish the same ports, so run one at a time. A mock stack
+started before the override named its project shared the plain stack's
+project: stop it with plain `docker compose down` (no `-v`, which would
+delete the plain stack's database), and remove its `…_pgdata-mock` volume
+with `docker volume rm` if you no longer need it.
 
 ### Without Docker
 
@@ -65,7 +69,8 @@ The mock needs none of the app's settings or secrets. It listens on
 | `PROVIDER_MOCK_URL` | backend | the mock's address (default `http://localhost:8100`) |
 | `PROVIDER_MOCK_SCENARIO` | mock | the scenario to start in |
 | `PROVIDER_MOCK_STATE_DIR` | mock, `seed` | where the last scenario and `dev-user.json` are kept (default `.provider-mocks/`) |
-| `PROVIDER_MOCK_PLUGINS` | mock | plugins to load (see [Plugins](#plugins)) |
+| `PROVIDER_MOCK_PLUGINS` | mock, `seed` | plugins to load (see [Plugins](#plugins)) |
+| `SECURE_COOKIES` | backend | must be `false` when the app is served over plain http, as here (the mock stack sets it; `.env.example` has it) |
 
 **Safety.** With `PROVIDER_MOCK` set, the backend refuses to start unless
 `PROVIDER_MOCK_URL` is a local address, meaning one of:
@@ -120,13 +125,16 @@ From `backend/`, with the app and the mock running:
 ```
 
 `seed` works through the app's own API and never writes to the database
-itself:
+itself. Both addresses must be local; it refuses anything else.
 
-1. It loads the scenario on the mock.
-2. It signs up a new user (`dev-xxxx@example.com`).
-3. It walks the setup wizard as the scenario's `app_seed` says, buying the
-   first number for sale.
-4. It applies the scenario's `after` steps.
+1. It checks the whole scenario first, so a mistake never leaves a
+   half-seeded user.
+2. It loads the scenario on the mock.
+3. It signs up a new user (`dev-xxxx@example.com`).
+4. It walks the setup wizard as the scenario's `app_seed` says, buying the
+   first number for sale that the app accepts. The app keeps one owner per
+   number, and an earlier run's number is still in its database.
+5. It applies the scenario's `after` steps.
 
 It prints the sign-in address. The password is in
 `backend/.provider-mocks/dev-user.json` (or under
@@ -134,7 +142,8 @@ It prints the sign-in address. The password is in
 a new user. A scenario without `app_seed` gets a user and no wizard.
 
 Sign-up must be open (not invitation-only) with password sign-in on, as in
-a default local setup.
+a default local setup. Over plain http the app needs `SECURE_COOKIES=false`:
+a Secure session cookie never comes back, and `seed` says so.
 
 ```json
 "app_seed": {
@@ -152,13 +161,24 @@ a default local setup.
 
 - `path` is `full` or `has_hardware`.
 - `through` is the last wizard step to do.
+- `through` is the last wizard step to do; it must be on `path`.
 - `after` events default to the line and number the wizard made.
-- `repeat` runs a step `count` times, each `every_minutes` further back.
+- `repeat` (events with `ago_minutes` only, so `call`) sends the event
+  `count` times, each `every_minutes` further back. A missing `ago_minutes`
+  counts as 0; `at` cannot be combined with it.
 
 ## The control API (`/_mock`)
 
-The control API has no authentication. Any request whose `Host` is not a
-local address is refused with 403.
+The control API has no authentication. To keep web pages open in your
+browser from driving it, it refuses:
+
+- a `Host` that is not a local address (403);
+- an `Origin` that is not local, or `Sec-Fetch-Site: cross-site` (403);
+- a body that is not `application/json` (415).
+
+curl, `seed` and tests send none of these, so they are unaffected. The
+VoIP.ms API path itself is not checked (the backend reaches it by its
+Compose name), so a page could read the mock's made-up data through it.
 
 | Request | Does |
 |---|---|
@@ -175,7 +195,8 @@ local address is refused with 403.
 | `PUT /_mock/settings` | `{auto_register_after_seconds}` (`null`: never on their own) |
 
 Leaving out `account` or `did` means the only line or number. An event
-that cannot apply (no such line, say) is 409. A malformed body is 422.
+that cannot apply (no such line, say) is 409. A malformed body is 422, and
+so is a fault naming an operation the mock does not serve.
 
 ### Faults
 
@@ -207,6 +228,11 @@ curl -X POST localhost:8100/_mock/faults -H 'content-type: application/json' -d 
 - **`times`**: how many matching calls are affected (`null`: all of them).
   **`after`**: how many matching calls to let through first.
 
+Faults are tried in the order they were added. Latency adds up and does not
+stop the search, so `api-degraded`'s slow reads never hide a fault you add
+on one of those reads. The first fault with any other effect decides the
+answer.
+
 ## Plugins
 
 Another package can add to the mock without changing it. It advertises an
@@ -217,7 +243,7 @@ it adds, using these functions from `app.devtools.provider_mocks.plugins`:
 - `register_operation("voipms", name, handler, kind)`: a method the mock
   does not serve. A plugin can only add methods, never replace one.
 - `register_scenario_dir("voipms", path)`: more scenarios. A name that is
-  already taken fails start-up.
+  already taken, or an invalid file, fails start-up.
 - `register_state("voipms", name, Model)`: a Pydantic model kept in every
   world as `world.plugin_state[name]`, and shown in `/_mock/state`.
 - `register_scenario_section("voipms", name, Model, apply)`: the plugin's

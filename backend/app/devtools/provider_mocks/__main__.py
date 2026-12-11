@@ -37,7 +37,12 @@ from app.devtools.provider_mocks.scenarios import (
     read_last_scenario,
     scenario_names,
 )
-from app.devtools.provider_mocks.seed import DEV_USER_FILE, SeedError, seed
+from app.devtools.provider_mocks.seed import (
+    DEV_USER_FILE,
+    SeedError,
+    check_local,
+    seed,
+)
 from app.devtools.provider_mocks.server import (
     MockServer,
     MockUvicornServer,
@@ -84,6 +89,8 @@ def _parser() -> argparse.ArgumentParser:
 def _seed(mock: ProviderMock, args: argparse.Namespace, state_dir: Path) -> int:
     timeout = httpx.Timeout(30.0)
     try:
+        check_local(args.app_url, "--app-url")
+        check_local(args.mock_url, "--mock-url")
         with (
             httpx.Client(base_url=args.app_url, timeout=timeout) as app,
             httpx.Client(base_url=args.mock_url, timeout=timeout) as mock_api,

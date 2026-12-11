@@ -123,6 +123,38 @@ async def test_latency_waits_on_the_worlds_clock(world) -> None:
     assert (clock.now() - started).total_seconds() == 2.5
 
 
+async def test_latency_does_not_hide_a_later_fault(world) -> None:
+    """Slow reads (as in ``api-degraded``) and then a failure on one read:
+    the read is slow and fails; both faults count it."""
+    clock = ManualClock()
+    world.clock = clock
+    started = clock.now()
+    slow = world.faults.add(
+        Fault(
+            match=FaultMatch(kind=OperationKind.READ),
+            effect=F.latency(2000),
+            times=None,
+        )
+    )
+    failing = world.faults.add(F.on("getBalance", effect=F.status("x")))
+    with pytest.raises(VoipMsError) as info:
+        await voipms_client(world).get_balance()
+    assert info.value.status == "x"
+    assert (clock.now() - started).total_seconds() == 2.0
+    fired = {a.id: a.fired for a in world.faults.armed()}
+    assert fired == {slow: 1, failing: 1}
+
+
+async def test_latencies_add_up(world) -> None:
+    clock = ManualClock()
+    world.clock = clock
+    started = clock.now()
+    world.faults.add(F.on("getBalance", effect=F.latency(1000)))
+    world.faults.add(F.on("getBalance", effect=F.latency(500)))
+    await voipms_client(world).get_balance()
+    assert (clock.now() - started).total_seconds() == 1.5
+
+
 async def test_removed_and_cleared_faults_stop_applying(world) -> None:
     fid = world.faults.add(F.on("getBalance", effect=F.status("x"), times=None))
     assert world.faults.remove(fid)

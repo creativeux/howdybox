@@ -10,6 +10,7 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
@@ -17,14 +18,17 @@ from app.clients.voipms_transport import set_api_origin
 from app.db import get_session
 from app.dependencies import get_current_account_id, get_current_user_id
 from app.devtools.provider_mocks.__main__ import main
-from app.devtools.provider_mocks.scenarios import AppSeed
+from app.devtools.provider_mocks.plugins import register_scenario_dir, reset_plugins
+from app.devtools.provider_mocks.scenarios import AfterStep, AppSeed
 from app.devtools.provider_mocks.seed import (
     DEV_USER_FILE,
     FULL_STEPS,
     HAS_HARDWARE_STEPS,
     SeedError,
+    _after,
+    check_local,
     seed,
-    steps_through,
+    write_dev_user,
 )
 from app.devtools.provider_mocks.server import MockServer
 from app.devtools.provider_mocks.testing import running_server
@@ -108,16 +112,16 @@ def test_the_wizard_steps_match_the_app() -> None:
     ]
 
 
-def test_steps_through_stops_where_asked() -> None:
-    assert steps_through(AppSeed(through="sub_account")) == [
+def test_the_walk_stops_where_asked() -> None:
+    assert AppSeed(through="sub_account").steps() == [
         "welcome",
         "account_connection",
         "hardware_guide",
         "sub_account",
     ]
-    assert "hardware_guide" not in steps_through(AppSeed(path="has_hardware"))
-    with pytest.raises(SeedError, match="not a step on the has_hardware path"):
-        steps_through(AppSeed(path="has_hardware", through="hardware_guide"))
+    assert "hardware_guide" not in AppSeed(path="has_hardware").steps()
+    with pytest.raises(ValidationError, match="not a step on the has_hardware path"):
+        AppSeed(path="has_hardware", through="hardware_guide")
 
 
 def test_ready_phone_walks_the_whole_wizard_then_adds_calls(
@@ -281,3 +285,130 @@ def test_a_full_wizard_run_logs_no_values(
         "mock-api-password",
     ):
         assert value not in text
+
+
+# --- review fixes --------------------------------------------------------------------
+
+
+def test_over_http_a_secure_session_cookie_is_named(
+    app_client, mock_api, monkeypatch, tmp_path: Path
+) -> None:
+    """The app's default Secure cookie never comes back over plain http:
+    the error says which setting to change. (``app_client`` sets up the
+    database; this test makes its own http client.)"""
+    from app import cookie
+
+    monkeypatch.setattr(cookie.settings, "secure_cookies", True)
+    with TestClient(app, base_url="http://localhost") as plain:
+        with pytest.raises(SeedError, match="SECURE_COOKIES=false"):
+            seed(
+                VOIPMS_MOCK,
+                "account-with-ready-phone",
+                app=plain,
+                mock_api=mock_api,
+                state_dir=tmp_path,
+                app_url="http://localhost:8000",
+            )
+
+
+@pytest.fixture
+def _plugin_scenarios(tmp_path: Path) -> Iterator[Path]:
+    folder = tmp_path / "plugin-scenarios"
+    folder.mkdir()
+    reset_plugins()
+    register_scenario_dir("voipms", folder)
+    yield folder
+    reset_plugins()
+
+
+def test_a_bad_scenario_fails_before_anything_is_done(
+    app_client,
+    mock_api,
+    mock_server: MockServer,
+    _plugin_scenarios: Path,
+    tmp_path: Path,
+) -> None:
+    (_plugin_scenarios / "half-done.json").write_text(
+        json.dumps(
+            {
+                "name": "half-done",
+                "description": "A step the mock cannot apply.",
+                "app_seed": {"after": [{"event": "nope"}]},
+            }
+        )
+    )
+    with pytest.raises(SeedError, match="no event 'nope'"):
+        _seed("half-done", app_client, mock_api, tmp_path)
+    assert mock_server.scenario == "fresh-account"  # not even loaded
+    assert not (tmp_path / "state" / DEV_USER_FILE).exists()
+
+
+@pytest.mark.parametrize(
+    "url", ["https://app.example.com", "http://203.0.113.5:8000", "http://10.0.0.1"]
+)
+def test_seed_only_drives_local_addresses(url: str) -> None:
+    with pytest.raises(SeedError, match="is not a local address"):
+        check_local(url, "--app-url")
+
+
+def test_the_cli_refuses_a_remote_app(capsys) -> None:
+    assert (
+        main(["seed", "voipms", "low-balance", "--app-url", "https://example.com"]) == 1
+    )
+    assert "is not a local address" in capsys.readouterr().err
+
+
+def test_a_repeated_call_goes_back_in_time_without_ago_minutes() -> None:
+    sent: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, json={})
+
+    with httpx.Client(
+        transport=httpx.MockTransport(handler), base_url="http://localhost:8100"
+    ) as mock:
+        step = AfterStep.model_validate(
+            {
+                "event": "call",
+                "callerid": "3035550100",
+                "repeat": {"count": 3, "every_minutes": 60},
+            }
+        )
+        assert _after(mock, step, "100000_kitchen", "7205550101") == 3
+    assert [b["ago_minutes"] for b in sent] == [0, 60, 120]
+    assert {b["did"] for b in sent} == {"7205550101"}
+
+
+def test_the_user_file_is_private_even_when_one_was_there(tmp_path: Path) -> None:
+    from app.devtools.provider_mocks.seed import SeedResult
+
+    path = tmp_path / DEV_USER_FILE
+    path.write_text("{}")
+    path.chmod(0o644)
+    write_dev_user(tmp_path, SeedResult("dev@example.com", "pw"), "http://x")
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert json.loads(path.read_text())["password"] == "pw"
+
+
+def test_the_user_file_never_follows_a_link(tmp_path: Path) -> None:
+    from app.devtools.provider_mocks.seed import SeedResult
+
+    elsewhere = tmp_path / "elsewhere.txt"
+    elsewhere.write_text("untouched")
+    (tmp_path / DEV_USER_FILE).symlink_to(elsewhere)
+    path = write_dev_user(tmp_path, SeedResult("dev@example.com", "pw"), "http://x")
+    assert elsewhere.read_text() == "untouched"
+    assert not path.is_symlink()
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert [p.name for p in tmp_path.iterdir() if p.name.startswith(".")] == []
+
+
+def test_an_unreadable_reply_is_a_seed_error() -> None:
+    from app.devtools.provider_mocks.seed import _check, _json
+
+    request = httpx.Request("GET", "http://localhost:8000/x")
+    with pytest.raises(SeedError, match="HTTP 500"):
+        _check(httpx.Response(500, json=["odd"], request=request), "x")
+    with pytest.raises(SeedError, match="unexpected reply"):
+        _json(httpx.Response(200, content=b"not json", request=request))

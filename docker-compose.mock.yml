@@ -42,6 +42,9 @@ services:
     environment:
       PROVIDER_MOCK: voipms
       PROVIDER_MOCK_URL: http://voipms-mock:8100
+      # The app is served over plain http here: a Secure session cookie
+      # would never come back (from the browser or from `seed`).
+      SECURE_COOKIES: "false"
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
       SMTP_TLS: none

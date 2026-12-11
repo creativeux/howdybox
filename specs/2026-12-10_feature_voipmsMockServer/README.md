@@ -349,6 +349,42 @@ Branch `feat/provider-mocks-3-control`.
   - The seed tests need `ENCRYPTION_KEY` (connecting stores the
     credentials encrypted); the local `.env` hid it. They set their own.
 
+### 2026-12-10 — PR 3 review fixes (Claude)
+
+An independent review of #89 found nothing blocking, plus these, all fixed
+on the branch, each with a test (and the guards mutation-checked):
+
+- **`seed` over http**: the app's default Secure session cookie never
+  comes back, so the first wizard step was a bare 401. The mock stack now
+  sets `SECURE_COOKIES=false`; `seed` names the setting on that 401
+  (tested over http with Secure cookies).
+- **Cross-site requests**: the Host check stops DNS rebinding, not a page
+  elsewhere posting to `localhost` from the developer's browser. The
+  control API now also refuses a non-local `Origin`,
+  `Sec-Fetch-Site: cross-site`, and a body that is not `application/json`
+  (415; such a request needs a preflight the mock never answers).
+- **`dev-user.json`**: written to a temporary file with `O_EXCL|O_NOFOLLOW`
+  and `fchmod` 0600, then renamed over the name: an earlier 0644 file or a
+  link in its place no longer matters. New `backend/.dockerignore` keeps
+  `.provider-mocks/`, `.env*`, `.venv` and caches out of every image built
+  from `backend/` (the `.venv` had been copied into images too).
+- **`repeat`**: events only, and only those with `ago_minutes` (a missing
+  one counts as 0; `at` refused); checked at start-up and by `seed`.
+- **Faults**: latency adds up and no longer stops the search, so
+  `api-degraded`'s slow reads never hide a fault added on a read. A fault
+  naming an operation the mock does not serve is refused (422 from the
+  API; start-up and load for scenario files).
+- **Checked before anything is done**: `seed` validates the whole scenario
+  (events, faults, `through` on its path, now an `AppSeed` rule) before it
+  loads it, signs up or writes a file, then checks the mock's health and
+  provider; `--app-url` and `--mock-url` must be local.
+- An invalid plugin scenario file fails start-up (spec §6.3 now says so;
+  it said "its load request").
+- Architecture test imports the CLI too (server, control API, plugins,
+  seed) with `app.config` absent. Clean replies on odd error bodies; the
+  number-retry error counts the refusals. The ready-phone scenario's
+  outgoing number (3035550199) is no longer one for sale.
+
 ## Persona review (spec, first pass — superseded by the re-review above)
 
 - **Product Manager**: Approve after one change. §6.5 offered two routes
