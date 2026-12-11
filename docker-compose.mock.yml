@@ -12,6 +12,12 @@
 # - mailpit: catches every email the app sends; read them at
 #   http://127.0.0.1:8025. Nothing leaves the machine.
 #
+# For hot reload, start only the services and run the backend and frontend
+# on this machine (README, "Hot reload against the mock"):
+#
+#   docker compose -f docker-compose.yml -f docker-compose.mock.yml \
+#     up -d db voipms-mock mailpit
+#
 # Plain `docker compose up` is unchanged. See
 # specs/2026-12-10_feature_voipmsMockServer/spec.md (§9).
 
@@ -63,10 +69,11 @@ services:
 
   mailpit:
     image: axllent/mailpit:v1.34.1
-    # SMTP (1025) stays inside the compose network; the inbox is on this
-    # machine only.
+    # The inbox (8025) and SMTP (1025, for a backend run outside Docker) are
+    # on this machine only.
     ports:
       - "127.0.0.1:8025:8025"
+      - "127.0.0.1:1025:1025"
 
 volumes:
   pgdata-mock:

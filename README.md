@@ -199,6 +199,38 @@ docker compose -f docker-compose.yml -f docker-compose.mock.yml up
 - A browser test of the whole first run (sign-up to a ready Home) runs against
   this stack: see [e2e/README.md](e2e/README.md).
 
+### Hot reload against the mock
+
+The usual loop for working on the code: Docker runs only the database, the
+mock and Mailpit; the backend and frontend run here with hot reload. Do
+steps 1–3 above first.
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.mock.yml \
+  up -d db voipms-mock mailpit
+```
+
+The database is at `localhost:5432` as usual, on the mock stack's own volume
+(no real-account data). Leave `.env` as it is and give the mock's settings on
+the command line, so they never end up in it. From `backend/`:
+
+```bash
+mock() {
+  PROVIDER_MOCK=voipms PROVIDER_MOCK_URL=http://localhost:8100 \
+  SECURE_COOKIES=false FRONTEND_URL=http://localhost:5173 \
+  SMTP_HOST=localhost SMTP_PORT=1025 SMTP_TLS=none \
+  SMTP_USERNAME= SMTP_PASSWORD= SMTP_FROM="HowdyBox <howdybox@example.com>" \
+  "$@"
+}
+mock .venv/bin/alembic upgrade head
+mock .venv/bin/uvicorn app.main:app --reload --port 8000
+```
+
+and from `frontend/`, `pnpm dev` (http://localhost:5173). Sign up there;
+the confirmation email is at http://127.0.0.1:8025. The scenario, `seed` and
+the control API work as above. Stop the services with the same compose
+files and `stop` (or `down -v` to start over with an empty database).
+
 Scenarios, the control API, simulated failures and running it without Docker:
 [docs/voipms/mock-server.md](docs/voipms/mock-server.md).
 

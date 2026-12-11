@@ -41,6 +41,13 @@ project: stop it with plain `docker compose down` (no `-v`, which would
 delete the plain stack's database), and remove its `…_pgdata-mock` volume
 with `docker volume rm` if you no longer need it.
 
+### Services in Docker, the app with hot reload
+
+`up -d db voipms-mock mailpit` with the same two compose files starts the
+database, the mock and Mailpit only; the backend and frontend then run on
+this machine. The settings and commands are in the README, "Hot reload
+against the mock".
+
 ### Without Docker
 
 From `backend/`:
