@@ -588,19 +588,25 @@ async def test_scoped_balance_is_the_clients_ledger() -> None:
     assert await wizard.get_balance() == "56.78"
 
 
+def _utc(*parts: int) -> datetime:
+    return datetime(*parts, tzinfo=UTC)
+
+
 async def test_scoped_call_history_uses_reseller_cdr_normalized_to_utc() -> None:
     """Same normalization as getCDR across a DST boundary (unverified live for
     getResellerCDR — see the README's open live check)."""
     world = _world()
     world.cdrs = [
         # Summer (EDT): timezone=0 reads UTC+1 → 13:00Z.
-        Cdr("s", CLIENT_A, "incoming", DID_A, "5551110000", date="2026-07-15 14:00:00"),
+        Cdr("s", CLIENT_A, "incoming", DID_A, "5551110000", at=_utc(2026, 7, 15, 13)),
         # Winter (EST): timezone=0 is UTC.
-        Cdr("w", CLIENT_A, "incoming", DID_A, "5551110000", date="2026-01-15 14:00:00"),
+        Cdr("w", CLIENT_A, "incoming", DID_A, "5551110000", at=_utc(2026, 1, 15, 14)),
         Cdr("foreign", CLIENT_B, "incoming", DID_B, "5552220000"),
     ]
     repo = VoipMsCdrRepository(_access(world, _scope()))
-    calls = await repo.fetch_calls(date_from="d", date_to="d", did=None)
+    calls = await repo.fetch_calls(
+        date_from="2026-01-01", date_to="2026-12-31", did=None
+    )
     assert {c.id: c.date for c in calls} == {
         "s": "2026-07-15T13:00:00Z",
         "w": "2026-01-15T14:00:00Z",
@@ -613,7 +619,10 @@ async def test_scoped_call_history_uses_reseller_cdr_normalized_to_utc() -> None
 async def test_scoped_call_history_with_no_calls_is_empty() -> None:
     world = _world()
     repo = VoipMsCdrRepository(_access(world, _scope()))
-    assert await repo.fetch_calls(date_from="d", date_to="d", did=None) == []
+    assert (
+        await repo.fetch_calls(date_from="2026-01-01", date_to="2026-12-31", did=None)
+        == []
+    )
 
 
 async def test_scoped_diagnostics_never_lists_every_sub_account() -> None:
@@ -906,7 +915,7 @@ async def test_dedicated_call_log_scopes_outgoing_cdrs_via_unrecorded_tc() -> No
     world = _tc_world()
     world.dids[0].routing = "tc:22"
     repo = VoipMsCdrRepository(_access(world, None, tcs=frozenset()))
-    await repo.fetch_calls(date_from="d", date_to="d", did=DID_A)
+    await repo.fetch_calls(date_from="2026-01-01", date_to="2026-12-31", did=DID_A)
     outgoing = [
         p for m, p in world.calls if m == "getCDR" and p["calltype"] == "outgoing"
     ]
@@ -1140,7 +1149,11 @@ async def test_client_additions_send_the_documented_parameters(captured) -> None
     client, sent = captured
     await client.get_dids_info(client=CLIENT_A)
     await client.get_reseller_cdr(
-        client=CLIENT_A, date_from="a", date_to="b", timezone=0, calltype="incoming"
+        client=CLIENT_A,
+        date_from="2026-01-01",
+        date_to="2026-12-31",
+        timezone=0,
+        calltype="incoming",
     )
     with pytest.raises(Exception):  # noqa: B017 — balance body absent
         await client.get_reseller_balance(CLIENT_A)

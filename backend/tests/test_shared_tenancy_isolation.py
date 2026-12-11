@@ -28,7 +28,7 @@ import copy
 import uuid
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
-from datetime import time
+from datetime import UTC, datetime, time, timedelta
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -78,6 +78,8 @@ RESOLVER = "isolation_operator"
 OPERATOR = {"api_username": "operator@example.com", "api_password": "op-pw"}
 
 http = TestClient(app)
+
+_RECENT = datetime.now(UTC) - timedelta(hours=1)
 
 
 @dataclass(frozen=True)
@@ -229,8 +231,9 @@ def _world(*, delegated: bool) -> VoipMsWorld:
             )
         )
         world.cdrs += [
-            Cdr(h.cdr_in, h.client_id, "incoming", h.did, h.contact),
-            Cdr(h.cdr_out, h.client_id, "outgoing", h.contact, h.did, h.sub),
+            # An hour ago: inside the call history's default look-back.
+            Cdr(h.cdr_in, h.client_id, "incoming", h.did, h.contact, at=_RECENT),
+            Cdr(h.cdr_out, h.client_id, "outgoing", h.contact, h.did, h.sub, _RECENT),
         ]
         world.balances[h.client_id] = "10.00"
     return world
@@ -591,7 +594,11 @@ def test_dedicated_sends_no_scope_parameters(dedicated_env, caller):
         for name, params in env.world.calls:
             assert name not in SCOPED_LISTINGS, (name, url)
             assert "client" not in params, (name, url)
-            assert not any(k.startswith("reseller_") for k in params), (name, url)
+            # A line read back carries VoIP.ms's blank reseller fields and is
+            # sent back as read; a dedicated deployment never fills them.
+            assert not any(
+                k.startswith("reseller_") and v for k, v in params.items()
+            ), (name, url)
             if name == "orderDID":
                 assert not {"monthly", "setup", "minute"} & set(params), url
     # The snapshot stays available on a dedicated deployment.

@@ -193,6 +193,72 @@ Architect, QA, Product Manager (owner choice, 2026-12-10).
   browser test confirms the email through Mailpit's API. Spec §9.1, §9.2,
   §10.5 and §12 PR 2 updated.
 
+### 2026-12-10 — implementation, PR 2 (Claude)
+
+Branch `feat/provider-mocks-2-server`.
+
+- **Safety**: `app/local_origin.py` (`is_local_mock_origin`: loopback,
+  `*.localhost`, single-label service names; refuses dotted names, other
+  IPs, integer and `0x` IPv4 forms, credentials, path, query, fragment);
+  transport `set_api_origin` / `reset_api_origin` / `api_url` with the
+  per-call re-check (a refusal sends nothing, `ApiOriginRefusedError`);
+  `adapter.ping` uses `api_url()`; `ProviderConfigurationError` moved to
+  `providers/base.py` (re-exported); `ProviderAdapter.use_local_mock`
+  (default raises); settings `provider_mock`, `provider_mock_url`;
+  `configure_provider_mock` in `create_app` after the extension loop (not
+  skipped under `TESTING`); autouse `reset_api_origin` fixture.
+- **World and handlers**: account (credentials, IP whitelist), inventory,
+  servers, registrations with auto-register on the world clock, CDRs stored
+  in true UTC and reported on VoIP.ms's time base (UTC + Eastern DST at
+  `timezone=0`), date range and disposition filters, `call_logs`;
+  `setSubAccount` applies fields; 8 new methods; `e911_refusal`.
+- **Scenarios**: neutral `scenarios.py` (discovery, name rule, duplicate
+  names, file/name match, last-scenario file, precedence); VoIP.ms
+  `scenario.py` (`VoipMsScenario`, strict, 555 numbers only);
+  `fresh-account.json`; `voipms_world(scenario)`.
+- **Server**: `server.py` (raw ASGI API route so `Hang` holds until the
+  client leaves / shutdown / 10 min and `Drop` truncates; HEAD is
+  reachability only, not a call; `/_mock/health`); `MockUvicornServer`
+  releases held requests on exit; `running_server` test helper (real
+  uvicorn, port 0); CLI `serve`; one log line per call with no values.
+- **Recorded shapes** (`voipms/recorded/`, read-only `get*` calls against
+  the cloud account; keys and JSON types only, every value replaced; no
+  real value printed or kept). What the recordings changed:
+  - **App bug fixed**: an area with nothing for sale answers `{"status":
+    "success"}` with no `dids` key, which `VoipMsAvailableDIDsResponse`
+    rejected; `dids` now defaults to `[]`.
+  - A bad CDR date is `invalid_date` (not `invalid_date_from`).
+  - An unregistered line has no `registrations` key; `from_server_pop` and
+    `rerouted` are ints.
+  - Advanced balance: `spent_total` float, `spent_today`/`time_today` ints.
+  - Every line carries `reseller_client`/`_package`/`_nextbilling`, blank
+    when unused (counted live: 4 of 4 lines); the mock had reported them
+    only when set. The dedicated-scope isolation test now allows blank
+    reseller fields sent back as read (what production already sends) and
+    still refuses any filled one.
+  - `getSubAccounts` reports the SIP password; `getDIDsInfo`,
+    `getSubAccounts`, `getCDR`, `getCallerIDFiltering`, `getDIDsUSA`
+    carry many more fields: the mock fills them with VoIP.ms's types.
+  - The seven diagnostics "none" statuses confirmed as the mock had them.
+  - `e911Info` is not `get*`, so its shape is the documented one.
+- **Compose**: `docker-compose.mock.yml` (mock, backend env, `pgdata-mock`,
+  Mailpit `v1.34.1`, both ports on 127.0.0.1); tests parse it and, where
+  Docker and a `.env` exist, check Compose's merge.
+- **Found while running it**: uvicorn's access log wrote request URLs,
+  which carry `api_password`; the mock's server runs without it
+  (`server_config`), checked by a test and by grepping a live run's log.
+- **Parity**: every client method (41) gives identical results in-process
+  and over a real uvicorn; every VoIP.ms method name the client sends has
+  a handler; each wire fault is the same failure both ways.
+- `routing.py` no longer logs the number (error type only), with a test.
+- CI's wheel check also asserts the scenario files ship;
+  `requirements-dev.txt` declares PyYAML; `.env.example` documents the
+  settings; `.provider-mocks/` ignored.
+- **Deviation**: `params.py` not built (see tasks.md).
+- Gate: ruff check/format; backend 1,986 passed (1 skipped: the Compose
+  merge check, which needs a `.env`) in a copy with no `.env` and CI's
+  environment; frontend Prettier, ESLint, typecheck.
+
 ## Persona review (spec, first pass — superseded by the re-review above)
 
 - **Product Manager**: Approve after one change. §6.5 offered two routes

@@ -1,0 +1,14 @@
+{
+  "servers": [
+    {
+      "server_country": "example",
+      "server_hostname": "example",
+      "server_ip": "example",
+      "server_name": "example",
+      "server_pop": "example",
+      "server_recommended": "example",
+      "server_shortname": "example"
+    }
+  ],
+  "status": "success"
+}

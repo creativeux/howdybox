@@ -36,9 +36,10 @@ jobs:
           source .venv/bin/activate
           ruff format --check app/ tests/
 
-      - name: Wheel ships Alembic migrations
+      - name: Wheel ships Alembic migrations and mock scenarios
         # tests/test_packaging.py only parses pyproject; build the real wheel
-        # and check core's migrations are inside it (app/alembic/).
+        # and check core's migrations are inside it (app/alembic/), and the
+        # provider mock's scenario files (a deployment extends the mock).
         run: |
           source .venv/bin/activate
           pip wheel . --no-deps --quiet -w "$RUNNER_TEMP/wheel"
@@ -54,7 +55,9 @@ jobs:
               if n.startswith("app/alembic/versions/") and n.endswith(".py")
           ]
           assert versions, "no app/alembic/versions/*.py in the wheel"
-          print(f"wheel OK: env.py + {len(versions)} migration files")
+          scenario = "app/devtools/provider_mocks/voipms/scenarios/fresh-account.json"
+          assert scenario in names, f"{scenario} missing"
+          print(f"wheel OK: env.py + {len(versions)} migration files + scenarios")
           PY
 
       - name: Test

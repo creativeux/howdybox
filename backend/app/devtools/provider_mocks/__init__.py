@@ -13,7 +13,8 @@ See ``specs/2026-12-10_feature_voipmsMockServer/spec.md``.
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Protocol
+from pathlib import Path
+from typing import TYPE_CHECKING, Protocol
 
 from pydantic import JsonValue
 
@@ -22,6 +23,9 @@ from app.devtools.provider_mocks.clock import Clock
 from app.devtools.provider_mocks.concurrency import LoopLock
 from app.devtools.provider_mocks.faults import FaultEngine, OperationKind
 from app.devtools.provider_mocks.outcome import Payload, RawResponse, Reply
+
+if TYPE_CHECKING:
+    from app.devtools.provider_mocks.scenarios import ScenarioBase
 
 
 @dataclass(frozen=True)
@@ -91,6 +95,14 @@ class ProviderMock(Protocol):
     wire: WireAdapter
     operations: Mapping[str, Operation]
     secret_params: frozenset[str]
+    # The provider's scenario files and the model that validates them.
+    scenario_dir: Path
+    scenario_model: "type[ScenarioBase]"
+
+    def world_from_scenario(self, scenario: "ScenarioBase", clock: Clock) -> World:
+        """A fresh world in this scenario (its faults are armed by the
+        loader)."""
+        ...
 
     def check_credentials(
         self, world: World, request: ProviderRequest

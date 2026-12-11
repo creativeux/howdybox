@@ -1,0 +1,20 @@
+{
+  "name": "fresh-account",
+  "description": "A new account: no lines, no numbers, money to spend. Lines register 3 s after they are created.",
+  "operator_balance": "50.00",
+  "inventory": {
+    "rate_centers": {"CO": ["DENVER", "BOULDER"], "ON": ["TORONTO"]},
+    "numbers": {
+      "CO/DENVER": [{"did": "7205550101"}, {"did": "7205550102"}, {"did": "7205550103"}],
+      "CO/BOULDER": [{"did": "3035550104"}],
+      "ON/TORONTO": [{"did": "4165550105"}]
+    },
+    "provinces": ["ON"]
+  },
+  "servers": [
+    {"server_pop": "5", "server_name": "Denver", "server_hostname": "denver.voip.ms"},
+    {"server_pop": "1", "server_name": "Chicago", "server_hostname": "chicago.voip.ms"}
+  ],
+  "auto_register_after_seconds": 3,
+  "faults": []
+}

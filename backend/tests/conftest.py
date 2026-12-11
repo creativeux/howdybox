@@ -4,6 +4,7 @@ from unittest.mock import MagicMock
 import pytest
 from sqlmodel import Session
 
+from app.clients.voipms_transport import reset_api_origin
 from app.db import get_session
 from app.dependencies import get_current_account_id, get_current_user_id
 from app.email import reset_email_sender
@@ -88,6 +89,15 @@ def _voipms_client_factory():
     reset_client_factory()
     yield
     reset_client_factory()
+
+
+@pytest.fixture(autouse=True)
+def _voipms_api_origin():
+    """A mock origin set by one test (``create_app`` with ``PROVIDER_MOCK``)
+    never reaches the next."""
+    reset_api_origin()
+    yield
+    reset_api_origin()
 
 
 @pytest.fixture(autouse=True)

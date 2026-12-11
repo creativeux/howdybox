@@ -9,19 +9,24 @@ The registry is keyed by string, so an extension *can* call
 promised contract until WS8b (see ``app/providers/base.py``).
 """
 
+import logging
+
+from app.local_origin import host_of, is_local_mock_origin
 from app.models.provisioning import ProviderTenancy
-from app.providers.base import ProviderAccessUnavailableError, ProviderAdapter
+from app.providers.base import (
+    ProviderAccessUnavailableError,
+    ProviderAdapter,
+    ProviderConfigurationError,
+)
 from app.repositories.voipms.adapter import VoipMsAdapter
+
+logger = logging.getLogger(__name__)
 
 PROVIDERS: dict[str, ProviderAdapter] = {}
 
 
 class ProviderRegistrationError(ValueError):
     """An adapter could not be registered (duplicate slug)."""
-
-
-class ProviderConfigurationError(RuntimeError):
-    """The deployment's provider configuration is unusable (start-up check)."""
 
 
 def register_provider(adapter: ProviderAdapter) -> None:
@@ -38,6 +43,42 @@ def get_adapter(slug: str) -> ProviderAdapter:
     if adapter is None:
         raise ProviderAccessUnavailableError(slug)
     return adapter
+
+
+DEFAULT_PROVIDER_MOCK_URL = "http://localhost:8100"
+
+
+def configure_provider_mock(slug: str | None, url: str | None) -> None:
+    """Point ``slug``'s adapter at a local mock (``PROVIDER_MOCK``).
+
+    Nothing happens when ``slug`` is unset. Otherwise ``slug`` must name a
+    registered adapter that has a mock, and the URL must be a local address
+    (``app.local_origin``), or start-up fails. Not skipped under ``TESTING``.
+    """
+    if not slug:
+        return
+    adapter = PROVIDERS.get(slug)
+    if adapter is None:
+        known = ", ".join(sorted(PROVIDERS)) or "none"
+        msg = (
+            f"PROVIDER_MOCK={slug!r} names no registered provider adapter "
+            f"(registered: {known})"
+        )
+        raise ProviderConfigurationError(msg)
+    origin = url or DEFAULT_PROVIDER_MOCK_URL
+    if not is_local_mock_origin(origin):
+        msg = (
+            "PROVIDER_MOCK_URL must be a local address: http(s) to localhost, "
+            "127.0.0.1, ::1, a *.localhost name or a single-label service "
+            "name, with no credentials, path, query or fragment"
+        )
+        raise ProviderConfigurationError(msg)
+    adapter.use_local_mock(origin)
+    logger.warning(
+        "Provider API mocked for local development (provider=%s host=%s)",
+        slug,
+        host_of(origin),
+    )
 
 
 def check_provider_configuration(

@@ -296,3 +296,29 @@ def test_nested_use_world_restores_the_outer_world() -> None:
         make_client("b@example.com", "pw")
     assert [c.username for c in inner.built] == ["a@example.com"]
     assert [c.username for c in outer.built] == ["b@example.com"]
+
+
+async def test_the_call_log_line_carries_no_values(caplog) -> None:
+    import logging
+
+    from app.devtools.provider_mocks.voipms import VoipMsWorld
+
+    world = VoipMsWorld()
+    client = voipms_client(world, username="private@example.com", password="s3cret")
+    with caplog.at_level(logging.INFO, logger="app.devtools.provider_mocks.calls"):
+        await client.e911_validate("7205550123", street_name="Elm Street")
+        with pytest.raises(VoipMsError):
+            await client._call("deleteEverything7205550123")
+    lines = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "app.devtools.provider_mocks.calls"
+    ]
+    assert lines[0].startswith(
+        "provider_mock provider=voipms operation=e911Validate outcome=success "
+    )
+    assert "operation=unknown outcome=invalid_method" in lines[1]
+    text = "\n".join(lines)
+    for value in ("7205550123", "Elm Street", "private@example.com", "s3cret"):
+        assert value not in text
+    await client.close()

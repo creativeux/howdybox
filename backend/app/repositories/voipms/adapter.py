@@ -22,7 +22,7 @@ from typing import NoReturn
 import httpx
 from sqlmodel import Session
 
-from app.clients.voipms import BASE_URL
+from app.clients import voipms_transport
 from app.models.provider import Provider, ProviderAccount
 from app.models.provisioning import ProviderTenancy
 from app.models.wizard import InvalidCredentialsError, IpNotWhitelistedError
@@ -259,10 +259,13 @@ class VoipMsAdapter(ProviderAdapter):
             return ConnectionSummary(label=_DELEGATED_LABEL)
         return ConnectionSummary(label=stored.api_username)
 
+    def use_local_mock(self, origin: str) -> None:
+        voipms_transport.set_api_origin(origin)
+
     async def ping(self) -> bool:
         try:
             async with httpx.AsyncClient(timeout=_PING_TIMEOUT_SECONDS) as http:
-                resp = await http.head(BASE_URL)
+                resp = await http.head(voipms_transport.api_url())
                 resp.raise_for_status()
         except (httpx.HTTPError, httpx.TimeoutException) as exc:
             # One line, no traceback: a slow first connection after start-up

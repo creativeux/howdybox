@@ -7,7 +7,11 @@ own request building, parsing and error classification all run. Wire faults
 become what httpx raises for them on a real connection.
 """
 
-from collections.abc import Callable
+import threading
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import TYPE_CHECKING
 
 import httpx
 
@@ -25,6 +29,9 @@ from app.devtools.provider_mocks.outcome import (
     Reply,
     StatusError,
 )
+
+if TYPE_CHECKING:
+    from app.devtools.provider_mocks.server import MockServer
 
 
 class EngineTransport(httpx.AsyncBaseTransport):
@@ -91,3 +98,34 @@ def engine_transport(
     engine: MockEngine, *, on_close: Callable[[], None] | None = None
 ) -> EngineTransport:
     return EngineTransport(engine, on_close=on_close)
+
+
+# --- a real server, for tests that need a real connection -----------------------
+
+
+@contextmanager
+def running_server(server: "MockServer") -> Iterator[str]:
+    """Serve ``server`` with uvicorn on 127.0.0.1, on a free port, in a
+    background thread; yields its origin (``http://127.0.0.1:<port>``).
+
+    A real server, not ``httpx.ASGITransport``, which ignores timeouts and
+    re-raises the app's errors: wire faults must look as they do live.
+    """
+    from app.devtools.provider_mocks.server import MockUvicornServer, server_config
+
+    config = server_config(server, host="127.0.0.1", port=0, log_level="warning")
+    uv = MockUvicornServer(config, server)
+    thread = threading.Thread(target=uv.run, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 10
+    while not uv.started:
+        if not thread.is_alive() or time.monotonic() > deadline:
+            raise RuntimeError("provider mock server did not start")
+        time.sleep(0.01)
+    port = uv.servers[0].sockets[0].getsockname()[1]
+    try:
+        yield f"http://127.0.0.1:{port}"
+    finally:
+        server.release_held()
+        uv.should_exit = True
+        thread.join(timeout=10)

@@ -27,3 +27,6 @@ dist/
 # GLaDOS commands — externally managed (installed/updated by GLaDOS), not
 # source-controlled here. Used by the repo but lives outside its version history.
 .claude/commands/glados/
+
+# Provider mock state (the last scenario loaded)
+.provider-mocks/

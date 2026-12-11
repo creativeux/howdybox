@@ -18,6 +18,8 @@ does, so a test cannot pass by acting on an object that does not exist.
 
 from collections.abc import Callable, Mapping
 from dataclasses import asdict
+from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from pydantic import JsonValue
 
@@ -28,6 +30,7 @@ from app.devtools.provider_mocks.voipms.world import (
     E911_FIELDS,
     MAIN_ACCOUNT,
     CallerIdFilter,
+    Cdr,
     Did,
     Mailbox,
     SubAccount,
@@ -70,7 +73,27 @@ def _check_client(world: VoipMsWorld, client: str | None) -> None:
 
 
 def get_balance(world: VoipMsWorld, p: Params) -> Payload:
-    return {"balance": {"current_balance": world.operator_balance}}
+    if p.get("advanced") != "true":
+        return {"balance": {"current_balance": world.operator_balance}}
+    today = world.clock.now().date()
+    todays = [c for c in world.cdrs if c.at.date() == today]
+    # VoIP.ms's own mix of types (recorded 2026-12-10): spent_total a
+    # float, spent_today and time_today ints, time_total a string.
+    return {
+        "balance": {
+            "current_balance": world.operator_balance,
+            "spent_total": 0.0,
+            "calls_total": len(world.cdrs),
+            "time_total": _hms(sum(c.seconds for c in world.cdrs)),
+            "spent_today": 0,
+            "calls_today": len(todays),
+            "time_today": sum(c.seconds for c in todays),
+        }
+    }
+
+
+def _hms(seconds: int) -> str:
+    return f"{seconds // 3600:02d}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}"
 
 
 def get_reseller_balance(world: VoipMsWorld, p: Params) -> Payload:
@@ -85,69 +108,168 @@ def get_reseller_balance(world: VoipMsWorld, p: Params) -> Payload:
     }
 
 
-def _cdr(
-    world: VoipMsWorld, client: str | None, calltype: str | None, account: str | None
-) -> Payload:
-    rows = [
-        r
-        for r in world.cdrs
-        if (client is None or r.client == client)
-        and (calltype is None or r.direction == calltype)
-        and (account is None or r.account == account)
-    ]
+_US_EASTERN = ZoneInfo("America/New_York")
+_CDR_DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
+# getCDR's disposition switches: a call is listed when its kind is asked for.
+_DISPOSITION_SWITCH = {
+    "ANSWERED": "answered",
+    "NOANSWER": "noanswer",
+    "BUSY": "busy",
+    "FAILED": "failed",
+}
+
+
+def cdr_wire_date(at: datetime, timezone: int) -> datetime:
+    """A call's time as getCDR reports it at ``timezone``.
+
+    VoIP.ms's offsets are not relative to UTC: ``timezone=0`` is UTC plus the
+    US-Eastern daylight-saving amount in effect (UTC+1 in summer, UTC in
+    winter), seen live in 2026-06 (``repositories/voipms/cdr.py``). The mock
+    reproduces it, so the app's correction is exercised.
+    """
+    utc = at.astimezone(UTC)
+    dst = utc.astimezone(_US_EASTERN).dst() or timedelta(0)
+    return (utc + dst + timedelta(hours=timezone)).replace(tzinfo=None)
+
+
+def _date_param(p: Params, key: str) -> date:
+    raw = p.require(key)
+    try:
+        return datetime.strptime(raw, "%Y-%m-%d").date()
+    except ValueError:
+        # Recorded live 2026-12-10 (with a message).
+        raise ProviderStatus("invalid_date", f"Invalid {key}") from None
+
+
+def _cdr(world: VoipMsWorld, client: str | None, p: Params) -> Payload:
+    date_from = _date_param(p, "date_from")
+    date_to = _date_param(p, "date_to")
+    try:
+        timezone = int(p.get_or("timezone", "0"))
+    except ValueError:
+        raise ProviderStatus("invalid_timezone") from None
+    calltype = p.get("calltype")
+    account = p.get("account")
+    wanted = {k for k, switch in _DISPOSITION_SWITCH.items() if p.get(switch) == "1"}
+
+    def listed(r: Cdr) -> bool:
+        local = cdr_wire_date(r.at, timezone).date()
+        return (
+            (client is None or r.client == client)
+            and (calltype is None or r.direction == calltype)
+            and (account is None or r.account == account)
+            and date_from <= local <= date_to
+            and r.disposition in wanted
+        )
+
+    rows = sorted((r for r in world.cdrs if listed(r)), key=lambda r: r.at)
     if not rows:
         raise ProviderStatus("no_cdr")
     return {
         "cdr": [
             {
-                "date": r.date,
+                "date": cdr_wire_date(r.at, timezone).strftime(_CDR_DATE_FORMAT),
                 "callerid": r.callerid,
                 "destination": r.destination,
                 "description": "",
                 "account": r.account,
-                "disposition": "ANSWERED",
-                "duration": "00:00:30",
-                "seconds": "30",
+                "disposition": r.disposition,
+                "duration": _hms(r.seconds),
+                "seconds": str(r.seconds),
                 "rate": "0.01",
                 "total": "0.01",
                 "uniqueid": r.uniqueid,
+                "call_logs": r.call_logs,
+                "destination_type": "",
+                "ip": "",
+                "useragent": "",
             }
-            for r in rows
+            for r in reversed(rows)  # newest first, as VoIP.ms lists them
         ]
     }
 
 
 def get_cdr(world: VoipMsWorld, p: Params) -> Payload:
-    return _cdr(world, None, p.get("calltype"), p.get("account"))
+    return _cdr(world, None, p)
 
 
 def get_reseller_cdr(world: VoipMsWorld, p: Params) -> Payload:
     client = p.require("client")
     _check_client(world, client)
-    return _cdr(world, client, p.get("calltype"), p.get("account"))
+    return _cdr(world, client, p)
 
 
 def get_registration_status(world: VoipMsWorld, p: Params) -> Payload:
-    p.require("account")
-    return {"registered": "no", "registrations": []}
+    reg = world.registration_of(p.require("account"))
+    if not reg.registered:
+        # As recorded 2026-12-10: no ``registrations`` key at all.
+        return {"registered": "no", "from_server_pop": 0, "rerouted": 0}
+    server = next((s for s in world.servers if s.server_name == reg.server_name), None)
+    expiry = world.clock.now() + timedelta(seconds=120)
+    return {
+        "registered": "yes",
+        "from_server_pop": 0,
+        "rerouted": 0,
+        "registrations": [
+            {
+                "server_name": reg.server_name,
+                "server_shortname": reg.server_name.lower(),
+                "server_hostname": server.server_hostname if server else "",
+                "server_ip": "",
+                "server_country": server.server_country if server else "",
+                "server_pop": server.server_pop if server else "",
+                "register_ip": reg.register_ip,
+                "register_port": "5060",
+                "register_next": expiry.strftime(_CDR_DATE_FORMAT),
+                "register_expiry": expiry.strftime(_CDR_DATE_FORMAT),
+                "register_protocol": "SIP",
+                "register_transport": "UDP",
+                "register_useragent": "Mock ATA",
+            }
+        ],
+    }
+
+
+# Every other field getSubAccounts reports (recorded 2026-12-10), with
+# VoIP.ms's types: two are numbers.
+_SUB_ACCOUNT_DEFAULTS: dict[str, JsonValue] = {
+    **dict.fromkeys(
+        (
+            "allow225 allowed_codecs auth_type call_pickup_behavior canada_routing"
+            " default_e911 description device_type dialing_mode dtmf_mode"
+            " enable_internal_cnam enable_ip_restriction enable_pop_restriction"
+            " internal_dialtime internal_extension internal_extension_location"
+            " internal_voicemail international_route ip ip_restriction language"
+            " lock_international music_on_hold nat parking_lot password"
+            " pop_restriction protocol record_calls rtp_hold_timeout rtp_timeout"
+            " tfcarrier transcription_email transcription_locale"
+            " transcription_redaction transcription_sentiment"
+            " transcription_start_delay transcription_summary"
+        ).split(),
+        "",
+    ),
+    "sip_traffic": 0,
+    "transcribe": 0,
+}
 
 
 def _sub_account_json(s: SubAccount) -> dict[str, JsonValue]:
     row: dict[str, JsonValue] = {
+        **_SUB_ACCOUNT_DEFAULTS,
+        **s.settings,
         "id": s.id,
         "account": s.account,
         "username": s.account.split("_", 1)[-1],
         "callerid_number": s.callerid_number,
         "max_expiry": s.max_expiry,
     }
-    # getSubAccounts reports a line's reseller fields when it has them.
-    for key, value in (
-        ("reseller_client", s.client),
-        ("reseller_package", s.package),
-        ("reseller_nextbilling", s.nextbilling),
-    ):
-        if value:
-            row[key] = value
+    # Every line reports its reseller fields, blank when it has none
+    # (counted live 2026-12-10: all lines carry the keys).
+    row["reseller_client"] = s.client
+    row["reseller_package"] = s.package
+    row["reseller_nextbilling"] = s.nextbilling
+    if s.password:
+        row["password"] = s.password  # VoIP.ms reports it
     return row
 
 
@@ -168,15 +290,22 @@ def get_sub_accounts(world: VoipMsWorld, p: Params) -> Payload:
 
 
 def get_servers_info(world: VoipMsWorld, p: Params) -> Payload:
+    pop = p.get("server_pop")
+    servers = [s for s in world.servers if pop is None or s.server_pop == pop]
+    if pop is not None and not servers:
+        raise ProviderStatus("invalid_server_pop")
     return {
         "servers": [
             {
-                "server_name": "Denver",
-                "server_hostname": "denver.voip.ms",
-                "server_pop": "5",
-                "server_country": "USA",
-                "server_recommended": "yes",
+                "server_name": s.server_name,
+                "server_shortname": s.server_name.lower(),
+                "server_hostname": s.server_hostname,
+                "server_ip": "",
+                "server_country": s.server_country,
+                "server_pop": s.server_pop,
+                "server_recommended": "yes" if i == 0 else "no",
             }
+            for i, s in enumerate(servers)
         ]
     }
 
@@ -192,7 +321,42 @@ def get_dids_info(world: VoipMsWorld, p: Params) -> Payload:
         rows = [d for d in rows if d.did == did]
         if not rows:
             raise ProviderStatus("invalid_did")
-    return {"dids": [{"did": d.did, "routing": d.routing, "pop": "5"} for d in rows]}
+    if not rows:
+        # An empty listing is an error status (seen live 2026-12-07).
+        raise ProviderStatus("no_did")
+    return {
+        "dids": [{**_DID_DEFAULTS, "did": d.did, "routing": d.routing} for d in rows]
+    }
+
+
+# Every other field getDIDsInfo reports (recorded 2026-12-10), with
+# VoIP.ms's types.
+_DID_DEFAULTS: dict[str, JsonValue] = {
+    **dict.fromkeys(
+        (
+            "billing_type callerid_prefix cnam description dialtime e911"
+            " failover_busy failover_noanswer failover_unreachable"
+            " inbound_dialing_mode next_billing note order_date port_out_pin"
+            " record_calls reseller_account reseller_minute reseller_monthly"
+            " reseller_next_billing reseller_setup smpp_pass smpp_url smpp_user"
+            " sms_email sms_enabled sms_forward sms_sipaccount sms_url_callback"
+            " transcribe transcription_email transcription_locale"
+            " transcription_redaction transcription_sentiment"
+            " transcription_start_delay transcription_summary voicemail"
+            " voicemail_threshold webhook"
+        ).split(),
+        "",
+    ),
+    "pop": "5",
+    **dict.fromkeys(
+        (
+            "dialmode mms_available smpp_enabled sms_available sms_email_enabled"
+            " sms_forward_enabled sms_sipaccount_enabled sms_url_callback_enabled"
+            " sms_url_callback_retry webhook_enabled"
+        ).split(),
+        0,
+    ),
+}
 
 
 def get_caller_id_filtering(world: VoipMsWorld, p: Params) -> Payload:
@@ -200,7 +364,10 @@ def get_caller_id_filtering(world: VoipMsWorld, p: Params) -> Payload:
     rows = [f for f in world.filters if did is None or f.did == did]
     if not rows:
         raise ProviderStatus("no_filter")
-    return {"filtering": [asdict(f) for f in rows]}
+    failover = dict.fromkeys(
+        ("failover_busy", "failover_noanswer", "failover_unreachable"), ""
+    )
+    return {"filtering": [{**failover, **asdict(f)} for f in rows]}
 
 
 def get_time_conditions(world: VoipMsWorld, p: Params) -> Payload:
@@ -209,6 +376,16 @@ def get_time_conditions(world: VoipMsWorld, p: Params) -> Payload:
         raise ProviderStatus("no_timecondition")
     # VoIP.ms names the list with the singular key.
     return {"timecondition": [asdict(tc) for tc in world.time_conditions]}
+
+
+def _none(status: str) -> Callable[[VoipMsWorld, Params], Payload]:
+    """A diagnostics listing the app reads but never creates: VoIP.ms answers
+    an account with none of them with this status."""
+
+    def handler(world: VoipMsWorld, p: Params) -> Payload:
+        raise ProviderStatus(status)
+
+    return handler
 
 
 def get_voicemails(world: VoipMsWorld, p: Params) -> Payload:
@@ -222,7 +399,41 @@ def get_voicemails(world: VoipMsWorld, p: Params) -> Payload:
 # --- writes -------------------------------------------------------------------
 
 
+# Parameters a line's reported settings never echo.
+_NOT_A_SETTING = frozenset(
+    {"id", "username", "password", "account", "callerid_number", "max_expiry"}
+    | {"reseller_client", "reseller_package", "reseller_nextbilling"}
+)
+
+
+def _apply_line_fields(world: VoipMsWorld, sub: SubAccount, p: Params) -> None:
+    for key, value in p.without(*_NOT_A_SETTING).items():
+        sub.settings[key] = value
+    if (callerid := p.get("callerid_number")) is not None:
+        sub.callerid_number = callerid
+    if (password := p.get("password")) is not None:
+        sub.password = password
+    if (expiry := p.get("max_expiry")) is not None:
+        sub.max_expiry = expiry
+    if (package := p.get("reseller_package")) is not None:
+        sub.package = package
+    if (nextbilling := p.get("reseller_nextbilling")) is not None:
+        sub.nextbilling = nextbilling
+
+
 def set_sub_account(world: VoipMsWorld, p: Params) -> Payload:
+    # Applies the fields it is given (the real API replaces every setting;
+    # the app always sends them all).
+    sub_id = p.require("id")
+    sub = next((s for s in world.sub_accounts if s.id == sub_id), None)
+    if sub is None:
+        raise ProviderStatus("invalid_id")
+    if (client := p.get("reseller_client")) is not None:
+        # Blank (a line on no client, sent back as read) is no client.
+        if client:
+            _check_client(world, client)
+        sub.client = client
+    _apply_line_fields(world, sub, p)
     return {}
 
 
@@ -309,50 +520,109 @@ def create_voicemail(world: VoipMsWorld, p: Params) -> Payload:
 
 
 def get_ip(world: VoipMsWorld, p: Params) -> Payload:
-    return {"ip": "203.0.113.9"}  # TEST-NET-3
+    return {"ip": world.account.ip}
+
+
+_REGION_NAMES = {
+    "CO": "COLORADO",
+    "CA": "CALIFORNIA",
+    "NY": "NEW YORK",
+    "TX": "TEXAS",
+    "ON": "ONTARIO",
+    "QC": "QUEBEC",
+    "BC": "BRITISH COLUMBIA",
+}
+
+
+def _regions(world: VoipMsWorld, *, canada: bool) -> list[str]:
+    codes = world.inventory.rate_centers
+    return sorted(c for c in codes if (c in world.inventory.provinces) == canada)
 
 
 def get_states(world: VoipMsWorld, p: Params) -> Payload:
-    return {"states": [{"state": "CO", "description": "COLORADO"}]}
-
-
-def get_provinces(world: VoipMsWorld, p: Params) -> Payload:
-    return {"provinces": []}
-
-
-def get_rate_centers_usa(world: VoipMsWorld, p: Params) -> Payload:
-    p.require("state")
-    return {"ratecenters": [{"ratecenter": "DENVER", "available": "yes"}]}
-
-
-def get_rate_centers_can(world: VoipMsWorld, p: Params) -> Payload:
-    p.require("province")
-    return {"ratecenters": []}
-
-
-def get_dids_usa(world: VoipMsWorld, p: Params) -> Payload:
-    p.require("state")
     return {
-        "dids": [
-            {
-                "did": "7205550199",
-                "ratecenter": "DENVER",
-                "state": "CO",
-                "perminute_monthly": "0.85",
-                "perminute_minute": "0.01",
-                "perminute_setup": "0.00",
-                "flat_monthly": "4.25",
-                "flat_minute": "0.00",
-                "flat_setup": "0.00",
-                "sms": 1,
-            }
+        "states": [
+            {"state": c, "description": _REGION_NAMES.get(c, c)}
+            for c in _regions(world, canada=False)
         ]
     }
 
 
+def get_provinces(world: VoipMsWorld, p: Params) -> Payload:
+    return {
+        "provinces": [
+            {"province": c, "description": _REGION_NAMES.get(c, c)}
+            for c in _regions(world, canada=True)
+        ]
+    }
+
+
+def _rate_centers(world: VoipMsWorld, code: str, *, canada: bool) -> Payload:
+    if code not in _regions(world, canada=canada):
+        raise ProviderStatus("invalid_province" if canada else "invalid_state")
+    return {
+        "ratecenters": [
+            {
+                "ratecenter": rc,
+                # Whether the centre takes orders; an empty one still lists.
+                "available": "yes",
+            }
+            for rc in world.inventory.rate_centers[code]
+        ]
+    }
+
+
+def get_rate_centers_usa(world: VoipMsWorld, p: Params) -> Payload:
+    return _rate_centers(world, p.require("state"), canada=False)
+
+
+def get_rate_centers_can(world: VoipMsWorld, p: Params) -> Payload:
+    return _rate_centers(world, p.require("province"), canada=True)
+
+
+def _numbers(world: VoipMsWorld, p: Params, *, canada: bool) -> Payload:
+    key = "province" if canada else "state"
+    code = p.require(key)
+    if code not in _regions(world, canada=canada):
+        raise ProviderStatus(f"invalid_{key}")
+    centers = world.inventory.rate_centers[code]
+    wanted = p.get("ratecenter")
+    owned = {d.did for d in world.dids}
+    rows: list[JsonValue] = []
+    for rc in [wanted] if wanted is not None else centers:
+        # An unknown rate centre is not an error: nothing is for sale there.
+        for n in world.inventory.numbers.get(f"{code}/{rc}", []):
+            if n.did in owned:
+                continue  # bought: no longer for sale
+            rows.append(
+                {
+                    "did": n.did,
+                    "ratecenter": rc,
+                    key: code,
+                    f"{key}_description": _REGION_NAMES.get(code, code),
+                    "has_port_out_pin": 0,
+                    "mms": 1,
+                    "perminute_monthly": n.monthly,
+                    "perminute_minute": n.minute,
+                    "perminute_setup": n.setup,
+                    "flat_monthly": "4.25",
+                    "flat_minute": "0.00",
+                    "flat_setup": n.setup,
+                    "sms": 1,
+                }
+            )
+    if not rows:
+        # Nothing for sale: success with no ``dids`` key (recorded 2026-12-10).
+        return {}
+    return {"dids": rows}
+
+
+def get_dids_usa(world: VoipMsWorld, p: Params) -> Payload:
+    return _numbers(world, p, canada=False)
+
+
 def get_dids_can(world: VoipMsWorld, p: Params) -> Payload:
-    p.require("province")
-    return {"dids": []}
+    return _numbers(world, p, canada=True)
 
 
 def order_did(world: VoipMsWorld, p: Params) -> Payload:
@@ -378,9 +648,9 @@ def create_sub_account(world: VoipMsWorld, p: Params) -> Payload:
         id=world.next_id(),
         account=name,
         client=client,
-        package=p.get_or("reseller_package", ""),
-        nextbilling=p.get_or("reseller_nextbilling", ""),
+        created_at=world.clock.now(),
     )
+    _apply_line_fields(world, sub, p)
     world.sub_accounts.append(sub)
     # VoIP.ms answers the new id as a number.
     return {"id": int(sub.id), "account": sub.account}
@@ -395,11 +665,15 @@ def del_sub_account(world: VoipMsWorld, p: Params) -> Payload:
 
 
 def e911_address_types(world: VoipMsWorld, p: Params) -> Payload:
-    return {"types": [{"value": "APT", "description": "APARTMENT"}]}
+    # ``value`` and ``description`` are the same word (docs/voipms reference).
+    words = ("Apartment", "Building", "Suite", "Unit")
+    return {"types": [{"value": w, "description": w} for w in words]}
 
 
 def e911_validate(world: VoipMsWorld, p: Params) -> Payload:
     p.require("did")
+    if world.e911_refusal is not None:
+        raise ProviderStatus(world.e911_refusal)
     return {}
 
 
@@ -424,7 +698,8 @@ def e911_info(world: VoipMsWorld, p: Params) -> Payload:
     if on_file is None:
         # The real API's answer for a number with no 911 service.
         raise ProviderStatus("e911_disable")
-    fields = {k: v for k, v in on_file.items() if k in E911_FIELDS}
+    # Every address field, blank when not on file (documented reply).
+    fields = {k: on_file.get(k, "") for k in E911_FIELDS}
     return {"info": [{**fields, "did": did}]}
 
 
@@ -445,6 +720,13 @@ _TABLE: tuple[tuple[str, OperationKind, VoipMsHandler], ...] = (
     ("getCallerIDFiltering", _READ, get_caller_id_filtering),
     ("getTimeConditions", _READ, get_time_conditions),
     ("getVoicemails", _READ, get_voicemails),
+    ("getRingGroups", _READ, _none("no_ringgroup")),
+    ("getIVRs", _READ, _none("no_ivr")),
+    ("getForwardings", _READ, _none("no_forwarding")),
+    ("getCallHuntings", _READ, _none("no_callhunting")),
+    ("getQueues", _READ, _none("no_queue")),
+    ("getDISAs", _READ, _none("no_disa")),
+    ("getSIPURIs", _READ, _none("no_sipuri")),
     ("setSubAccount", _WRITE, set_sub_account),
     ("setCallerIDFiltering", _WRITE, set_caller_id_filtering),
     ("delCallerIDFiltering", _WRITE, del_caller_id_filtering),

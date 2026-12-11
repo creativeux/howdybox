@@ -1,5 +1,7 @@
 """The one entry point for every mocked call, from every front end."""
 
+import logging
+import time
 from dataclasses import dataclass
 
 from app.devtools.provider_mocks import (
@@ -22,6 +24,11 @@ from app.devtools.provider_mocks.outcome import (
     outcome_label,
 )
 
+# One line per call: provider, operation, outcome, time. Never parameters,
+# credentials, numbers, addresses or names; an operation the mock does not
+# serve is logged as ``unknown`` (its name came from the caller).
+logger = logging.getLogger("app.devtools.provider_mocks.calls")
+
 
 @dataclass(frozen=True)
 class _Decision:
@@ -43,6 +50,20 @@ class MockEngine:
         self.world = world
 
     async def handle(self, request: ProviderRequest) -> Outcome:
+        started = time.perf_counter()
+        outcome = await self._handle(request)
+        logger.info(
+            "provider_mock provider=%s operation=%s outcome=%s duration_ms=%d",
+            self.mock.slug,
+            request.operation
+            if request.operation in self.mock.operations
+            else "unknown",
+            outcome_label(outcome),
+            round((time.perf_counter() - started) * 1000),
+        )
+        return outcome
+
+    async def _handle(self, request: ProviderRequest) -> Outcome:
         world = self.world
         async with world.lock.get():
             record = world.call_log.record(

@@ -1,0 +1,12 @@
+{
+  "balance": {
+    "calls_today": 0,
+    "calls_total": 0,
+    "current_balance": "example",
+    "spent_today": 0,
+    "spent_total": 0.0,
+    "time_today": 0,
+    "time_total": "example"
+  },
+  "status": "success"
+}

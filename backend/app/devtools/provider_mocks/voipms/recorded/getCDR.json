@@ -1,0 +1,22 @@
+{
+  "cdr": [
+    {
+      "account": "example",
+      "call_logs": "example",
+      "callerid": "7205550100",
+      "date": "example",
+      "description": "example",
+      "destination": "7205550100",
+      "destination_type": "example",
+      "disposition": "example",
+      "duration": "example",
+      "ip": "example",
+      "rate": "example",
+      "seconds": "example",
+      "total": "example",
+      "uniqueid": "example",
+      "useragent": "example"
+    }
+  ],
+  "status": "success"
+}

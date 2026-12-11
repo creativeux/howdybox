@@ -67,6 +67,15 @@ class Settings(BaseSettings):
     # account-level access. Must name a registered adapter (start-up check).
     provider: str = "voipms"
 
+    # Local development only: send one provider's API calls to a mock of it
+    # (``app/devtools/provider_mocks``) instead of the real provider. Env
+    # ``PROVIDER_MOCK`` is the provider's slug (``voipms``); unset, which is
+    # every deployment, changes nothing. ``PROVIDER_MOCK_URL`` is the mock's
+    # origin (default ``http://localhost:8100``) and must be a local address,
+    # or start-up fails.
+    provider_mock: str | None = None
+    provider_mock_url: str | None = None
+
     # Provisioning strategy slug (env ``PROVISIONING_STRATEGY``): how a
     # household's provider account comes to exist. Exactly one per deployment,
     # so one provider tenancy. Must name a registered strategy (start-up check).

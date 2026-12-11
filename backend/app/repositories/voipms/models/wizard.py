@@ -62,7 +62,8 @@ class VoipMsAvailableDID(BaseModel):
 
 class VoipMsAvailableDIDsResponse(BaseModel):
     status: str
-    dids: list[VoipMsAvailableDID]
+    # VoIP.ms leaves the key out when nothing is for sale (seen 2026-12-10).
+    dids: list[VoipMsAvailableDID] = []
 
 
 # --- DID Ordering ---

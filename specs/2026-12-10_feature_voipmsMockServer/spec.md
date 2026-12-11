@@ -41,7 +41,7 @@ backend/app/devtools/provider_mocks/   new package (ships in the wheel; inert)
     __init__.py     registers the `voipms` ProviderMock
     world.py        VoIP.ms state + world actions
     handlers.py     one handler per VoIP.ms method name (read/write tagged)
-    params.py       typed request models, one per method
+    scenario.py     VoIP.ms scenario model (validated JSON)
     wire.py         VoIP.ms request parsing and reply encoding
     events.py       /_mock/events/* for VoIP.ms (registration, calls)
     scenarios/      VoIP.ms scenario model and files (*.json)
@@ -255,10 +255,10 @@ Each is a fidelity fix needed by a running app; each gets a test.
 
 ### 4.3 Requests and replies
 
-- `voipms/params.py`: one Pydantic model per method parses the query
-  strings into typed fields with the API's names (`filter`, not the
-  client's `filtering`). A missing required parameter answers the status
-  VoIP.ms documents for it.
+- Handlers read the query strings with the API's names (`filter`, not the
+  client's `filtering`); a missing required parameter answers
+  `missing_<name>`. (Revised in PR 2: no per-method `params.py` models;
+  see the trace.)
 - **Replies are built in VoIP.ms's own JSON types** by the handlers (ints
   where VoIP.ms sends ints, strings where it sends strings), not by dumping
   the app's response models: the app's models coerce (`wizard.py:85` turns
@@ -282,7 +282,7 @@ in-process. Nothing else is written twice.
 |---|---|---|---|
 | State and actions (`register_line`, `add_call`, …) | `voipms/world.py` | direct calls | `/_mock/events/*` |
 | Behaviour | `voipms/handlers.py` | engine | engine |
-| Parameter parsing, reply encoding | `voipms/params.py`, `voipms/wire.py` | in-process transport | HTTP routes |
+| Parameter parsing, reply encoding | `voipms/handlers.py`, `voipms/wire.py` | in-process transport | HTTP routes |
 | Credentials, IP | `voipms/handlers.py` hook, run by the engine | engine | engine |
 | Faults | `faults.py` | `world.faults.add(...)` | `/_mock/faults` |
 | Call log | `calllog.py` (`world.calls`) | assertions | `/_mock/calls` |
@@ -769,8 +769,7 @@ types. Recording uses read-only calls only.
 2. **Server, safety and a usable default.** `PROVIDER_MOCK` wiring and
    checks, `use_local_mock`, `set_api_origin` with the per-call re-check;
    HTTP front end with real wire faults; the 8 new methods and §4.2 fixes;
-   recorded responses; per-method parameter models (`params.py`); the
-   scenario loader, `fresh-account` and the last-scenario reload; CLI
+   recorded responses; the scenario loader, `fresh-account` and the last-scenario reload; CLI
    `serve`; `GET /_mock/health` (the compose healthcheck);
    `docker-compose.mock.yml` with its own database volume and Mailpit;
    parity and conformance tests; the `routing.py:82` log fix.

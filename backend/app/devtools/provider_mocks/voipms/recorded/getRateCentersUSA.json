@@ -1,0 +1,9 @@
+{
+  "ratecenters": [
+    {
+      "available": "example",
+      "ratecenter": "example"
+    }
+  ],
+  "status": "success"
+}
