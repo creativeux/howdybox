@@ -36,7 +36,7 @@ the plain stack's is untouched.
 
 | Variable | Default | |
 |---|---|---|
-| `E2E_BASE_URL` | `http://localhost:3000` | the app |
+| `E2E_BASE_URL` | `http://localhost:3000` | the app (`http://localhost:5173` against the hot-reload loop in the README) |
 | `E2E_MOCK_URL` | `http://localhost:8100` | the mock (reset to `fresh-account` before the test) |
 | `MAILPIT_URL` | `http://127.0.0.1:8025` | Mailpit's API |
 | `E2E_SLOW_MO` | `0` | milliseconds added to each action; with `--headed`, to watch it (`E2E_SLOW_MO=1500 pnpm exec playwright test --headed`) |

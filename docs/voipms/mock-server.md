@@ -41,6 +41,13 @@ project: stop it with plain `docker compose down` (no `-v`, which would
 delete the plain stack's database), and remove its `…_pgdata-mock` volume
 with `docker volume rm` if you no longer need it.
 
+### Services in Docker, the app with hot reload
+
+`up -d db voipms-mock mailpit` with the same two compose files starts the
+database, the mock and Mailpit only; the backend and frontend then run on
+this machine, the backend through `backend/scripts/with-mock` (README, "Hot
+reload against the mock").
+
 ### Without Docker
 
 From `backend/`:
@@ -55,8 +62,7 @@ PROVIDER_MOCK=voipms DATABASE_URL=<a dev-only database> \
 
 For email, run Mailpit too
 (`docker run -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit`)
-and add `SMTP_HOST=localhost SMTP_PORT=1025 SMTP_TLS=none
-SMTP_FROM="HowdyBox <howdybox@example.com>"`.
+and take the SMTP settings from `backend/scripts/with-mock`.
 
 The mock needs none of the app's settings or secrets. It listens on
 127.0.0.1 unless you pass `--host`.
@@ -160,7 +166,6 @@ a Secure session cookie never comes back, and `seed` says so.
 ```
 
 - `path` is `full` or `has_hardware`.
-- `through` is the last wizard step to do.
 - `through` is the last wizard step to do; it must be on `path`.
 - `after` events default to the line and number the wizard made.
 - `repeat` (events with `ago_minutes` only, so `call`) sends the event
