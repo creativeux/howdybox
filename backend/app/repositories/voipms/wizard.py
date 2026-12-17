@@ -77,6 +77,7 @@ from app.repositories.voipms.write_reliability import (
     require_snapshot,
     retry_once_if_indeterminate,
     snapshot_ids,
+    update_confirmed,
 )
 from app.utils.phone import format_phone_number
 
@@ -502,11 +503,35 @@ class VoipMsWizardProviderRepository(WizardProviderRepository):
                 # setSubAccount replaces every setting: name the household's
                 # client and package again, or the line would leave them.
                 params = await self._with_reseller_fields(params, scope)
-            await retry_once_if_indeterminate(
-                "setSubAccount", lambda: self._client.set_sub_account(**params)
+            await update_confirmed(
+                "setSubAccount",
+                lambda: self._client.set_sub_account(**params),
+                lambda: self._has_settings(params),
             )
         except Exception as exc:
             _translate(exc)
+
+    async def _has_settings(self, params: dict[str, str]) -> bool:
+        """Whether the sub-account reports every setting in ``params`` (which
+        include its id and password) as sent."""
+        for line in await self._list_sub_accounts():
+            if line.id == params.get("id"):
+                stored = line.model_dump()
+                return all(str(stored.get(k)) == v for k, v in params.items())
+        return False
+
+    async def find_sub_account(
+        self, *, username: str, password: str
+    ) -> SubAccountCreateResult | None:
+        try:
+            lines = await self._list_sub_accounts()
+        except Exception as exc:
+            _translate(exc)
+        for line in lines:
+            named = line.account == username or line.account.endswith(f"_{username}")
+            if line.id and named and line.model_dump().get("password") == password:
+                return SubAccountCreateResult(id=line.id, account=line.account)
+        return None
 
     async def _with_reseller_fields(
         self, params: dict[str, str], scope: VoipMsScope

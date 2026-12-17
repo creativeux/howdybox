@@ -376,7 +376,20 @@ class WizardProviderRepository(ABC):
         ...
 
     @abstractmethod
-    async def configure_sub_account(self, **params: str) -> None: ...
+    async def find_sub_account(
+        self, *, username: str, password: str
+    ) -> SubAccountCreateResult | None:
+        """The sub-account with this username **and** password (``None`` if
+        there is none). The password, made up for one create, is what proves
+        it came from that create: a name alone could be another line's."""
+        ...
+
+    @abstractmethod
+    async def configure_sub_account(self, **params: str) -> None:
+        """Replace a sub-account's settings. An indeterminate outcome is
+        resolved by reading them back, and repeated once if they did not
+        take."""
+        ...
 
     @abstractmethod
     async def validate_e911(self, *, did: str, **addr: str) -> None:

@@ -41,6 +41,7 @@ from app.models.wizard import (
     RegistrationStatusResponse,
     ServerIPResponse,
     ServersResponse,
+    SubAccountCreateResult,
     SubAccountResponse,
     SubAccountUsernameTakenError,
     WizardCompleteResponse,
@@ -61,7 +62,11 @@ from app.repositories.protocols import (
     WizardProviderRepository,
 )
 from app.repositories.provider_account import ProviderAccountRepository
-from app.repositories.wizard import PENDING_DID_ORDER_KEY, WizardRepository
+from app.repositories.wizard import (
+    PENDING_DID_ORDER_KEY,
+    PENDING_SUB_ACCOUNT_KEY,
+    WizardRepository,
+)
 from app.services.balance import is_low_balance
 from app.services.e911 import E911Service
 from app.services.phones import adapter_settings
@@ -266,6 +271,7 @@ class WizardService:
                 else data
             )
             for step, data in raw.items()
+            if step != PENDING_SUB_ACCOUNT_KEY
         }
 
     def _build_status(
@@ -871,24 +877,7 @@ class WizardService:
                 server_pop = s.pop
                 break
 
-        password = _generate_password()
-
-        # Retry with a fresh random name on username collision
-        max_attempts = 3
-        for attempt in range(max_attempts):
-            try:
-                result = await provider.create_sub_account(
-                    username=username,
-                    **_LINE_SETTINGS,
-                    password=password,
-                )
-                break
-            except SubAccountUsernameTakenError:
-                if attempt < max_attempts - 1:
-                    username = f"phone{secrets.randbelow(9999):04d}"
-                    logger.info("Username taken, retrying with %s", username)
-                    continue
-                raise
+        result, password = await self._create_line(ws, provider, username)
 
         await provider.configure_sub_account(
             id=result.id,
@@ -911,6 +900,7 @@ class WizardService:
                 "friendly_name": friendly_name,
             },
         )
+        self._wizard_repo.set_pending_sub_account(ws.id, None)
         next_step = self._next_step(ws)
         self._wizard_repo.set_current_step(ws.id, next_step)
         self._session.commit()
@@ -921,6 +911,43 @@ class WizardService:
             sip_password=password,
             pop_server=pop_server,
         )
+
+    async def _create_line(
+        self, ws: WizardSession, provider: WizardProviderRepository, username: str
+    ) -> tuple[SubAccountCreateResult, str]:
+        """The line at the provider, and its password. Its name and password
+        are stored first: an earlier attempt may have created it and stopped
+        before it was set up, and is then carried on with the same line."""
+        password = _generate_password()
+        pending = (ws.step_data or {}).get(PENDING_SUB_ACCOUNT_KEY)
+        if pending:
+            earlier = decrypt(pending["encrypted_password"])
+            found = await provider.find_sub_account(
+                username=pending["username"], password=earlier
+            )
+            if found is not None:
+                logger.info("Carrying on with the line an earlier attempt created")
+                return found, earlier
+
+        # Retry with a fresh random name on username collision
+        max_attempts = 3
+        for attempt in range(max_attempts):
+            self._wizard_repo.set_pending_sub_account(
+                ws.id,
+                {"username": username, "encrypted_password": encrypt(password)},
+            )
+            self._session.commit()
+            try:
+                result = await provider.create_sub_account(
+                    username=username, **_LINE_SETTINGS, password=password
+                )
+                return result, password
+            except SubAccountUsernameTakenError:
+                if attempt == max_attempts - 1:
+                    raise
+                username = f"phone{secrets.randbelow(9999):04d}"
+                logger.info("Username taken, retrying with %s", username)
+        raise AssertionError("unreachable")
 
     # --- Step 6: ATA Config ---
 

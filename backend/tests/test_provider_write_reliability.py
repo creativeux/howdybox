@@ -67,7 +67,7 @@ from app.repositories.voipms.parental_controls import (
 )
 from app.repositories.voipms.scope import VoipMsAccess, VoipMsScope
 from app.repositories.voipms.wizard import VoipMsWizardProviderRepository
-from app.repositories.wizard import PENDING_DID_ORDER_KEY
+from app.repositories.wizard import PENDING_DID_ORDER_KEY, PENDING_SUB_ACCOUNT_KEY
 from app.schedule_timezone import Weekday, WeeklyRange
 from app.services.wizard import WizardService
 from tests.conftest import CSRF_HEADERS
@@ -770,6 +770,157 @@ class TestLineSettings:
         sent = client.set_sub_account.await_args.kwargs
         assert sent["callerid_number"] == DID
         self._assert_rings(sent)
+
+
+class TestCarryingOnWithALine:
+    """VoIP.ms can apply a write and not answer in time. One attempt gets
+    through that, and a later one continues with the line already made."""
+
+    @staticmethod
+    async def _at_line_step(session, fake: _Provider) -> WizardService:
+        service = WizardService(
+            session,
+            provider_factory=lambda aid: VoipMsWizardProviderRepository(
+                VoipMsAccess(fake.client())
+            ),
+            adapter=VoipMsAdapter(),
+        )
+        await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.HAS_HARDWARE)
+        return service
+
+    @staticmethod
+    def _lose(fake: _Provider, method: str, *, applied: bool) -> None:
+        lost = _LOST[IndeterminateReason.TIMEOUT]
+        fake.world.faults.add(F.on(method, effect=lost, apply=applied, times=None))
+
+    @staticmethod
+    def _step_data(service: WizardService) -> dict:
+        return service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID).step_data
+
+    @staticmethod
+    async def _create(service: WizardService):
+        return await service.create_sub_account(USER_ID, ACCOUNT_ID)
+
+    @pytest.mark.asyncio
+    async def test_settings_saved_without_an_answer_are_enough(self, session):
+        fake = _Provider()
+        service = await self._at_line_step(session, fake)
+        self._lose(fake, "setSubAccount", applied=True)
+
+        made = await self._create(service)
+
+        (line,) = fake.world.sub_accounts
+        assert (line.account, line.password) == (
+            made.sub_account_name,
+            made.sip_password,
+        )
+        assert line.max_expiry == "120"
+        assert fake.calls.count("setSubAccount") == 1  # not sent again
+        assert PENDING_SUB_ACCOUNT_KEY not in self._step_data(service)
+
+    @pytest.mark.asyncio
+    async def test_settings_that_did_not_take_are_sent_once_more(self, session):
+        fake = _Provider()
+        service = await self._at_line_step(session, fake)
+        self._lose(fake, "setSubAccount", applied=False)
+
+        with pytest.raises(ProviderLookupError):
+            await self._create(service)
+
+        assert fake.calls.count("setSubAccount") == 2
+
+    @pytest.mark.asyncio
+    async def test_the_next_attempt_uses_the_same_line(self, session):
+        fake = _Provider()
+        service = await self._at_line_step(session, fake)
+        self._lose(fake, "setSubAccount", applied=False)
+        with pytest.raises(ProviderLookupError):
+            await self._create(service)
+        fake.heal()
+
+        made = await self._create(service)
+
+        (line,) = fake.world.sub_accounts
+        assert (line.account, line.password) == (
+            made.sub_account_name,
+            made.sip_password,
+        )
+        assert line.max_expiry == "120"
+        assert self._step_data(service)["sub_account"]["sub_account_id"] == line.id
+        assert PENDING_SUB_ACCOUNT_KEY not in self._step_data(service)
+
+    @pytest.mark.asyncio
+    async def test_a_create_that_could_not_be_confirmed_is_found(self, session):
+        fake = _Provider()
+        service = await self._at_line_step(session, fake)
+        self._lose(fake, "createSubAccount", applied=True)
+        self._lose(fake, "getSubAccounts", applied=False)
+        with pytest.raises(ProviderWriteUnconfirmedError):
+            await self._create(service)
+        fake.heal()
+
+        made = await self._create(service)
+
+        (line,) = fake.world.sub_accounts
+        assert line.account == made.sub_account_name
+
+    @pytest.mark.asyncio
+    async def test_nothing_is_created_while_the_earlier_one_is_unknown(self, session):
+        fake = _Provider()
+        service = await self._at_line_step(session, fake)
+        self._lose(fake, "setSubAccount", applied=False)
+        with pytest.raises(ProviderLookupError):
+            await self._create(service)
+        self._lose(fake, "getSubAccounts", applied=False)
+
+        with pytest.raises(ProviderLookupError):
+            await self._create(service)
+
+        assert fake.calls.count("createSubAccount") == 1
+
+    @pytest.mark.asyncio
+    async def test_a_line_deleted_meanwhile_is_made_anew(self, session):
+        fake = _Provider()
+        service = await self._at_line_step(session, fake)
+        self._lose(fake, "setSubAccount", applied=False)
+        with pytest.raises(ProviderLookupError):
+            await self._create(service)
+        fake.heal()
+        fake.world.sub_accounts.clear()
+
+        made = await self._create(service)
+
+        (line,) = fake.world.sub_accounts
+        assert line.account == made.sub_account_name
+
+    @pytest.mark.asyncio
+    async def test_only_a_line_with_its_own_password_is_taken_up(self, session):
+        fake = _Provider()
+        service = await self._at_line_step(session, fake)
+        self._lose(fake, "setSubAccount", applied=False)
+        with pytest.raises(ProviderLookupError):
+            await self._create(service)
+        fake.heal()
+        (other,) = fake.world.sub_accounts
+        other.password = "someone-elses"
+
+        made = await self._create(service)
+
+        assert made.sub_account_name != other.account
+        assert other.password == "someone-elses"
+
+    @pytest.mark.asyncio
+    async def test_the_unfinished_line_is_never_shown(self, session):
+        fake = _Provider()
+        service = await self._at_line_step(session, fake)
+        self._lose(fake, "setSubAccount", applied=False)
+        with pytest.raises(ProviderLookupError):
+            await self._create(service)
+        assert PENDING_SUB_ACCOUNT_KEY in self._step_data(service)
+
+        shown = service._sanitize_step_data(self._step_data(service))
+
+        assert PENDING_SUB_ACCOUNT_KEY not in shown
 
 
 def _filters(*pairs: tuple[str, str]) -> VoipMsCallerIDFilteringResponse:

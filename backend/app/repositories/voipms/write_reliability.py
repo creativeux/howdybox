@@ -15,6 +15,9 @@ These helpers hold the policy the repositories apply:
   another environment) and must never be taken over.
 - **Idempotent writes** (updates by ID, deletes, routing) are simply retried
   once; repeating them cannot double-apply anything.
+- **Slow updates** (a line's settings) are read back first, and repeated only
+  when they did not take: VoIP.ms can apply one and still not answer in time,
+  every time it is sent.
 
 Number orders use neither: they are never retried (see the wizard repository).
 """
@@ -120,3 +123,40 @@ async def retry_once_if_indeterminate[T](
             exc.reason,
         )
     return await write()
+
+
+async def update_confirmed(
+    operation: str,
+    write: Callable[[], Awaitable[object]],
+    applied: Callable[[], Awaitable[bool]],
+) -> None:
+    """Run an idempotent update, resolving an indeterminate outcome by reading
+    back whether it was ``applied``; otherwise it is repeated once. A second
+    unresolved outcome propagates, as in ``retry_once_if_indeterminate``."""
+    for attempt in (1, 2):
+        try:
+            await write()
+            return
+        except VoipMsIndeterminateError as exc:
+            logger.warning(
+                "VoIP.ms %s outcome indeterminate (%s); reading back",
+                operation,
+                exc.reason,
+            )
+            if await _was_applied(operation, applied):
+                logger.info("VoIP.ms %s confirmed by read-back", operation)
+                return
+            if attempt == 2:
+                raise
+            logger.warning("VoIP.ms %s not confirmed; retrying once", operation)
+
+
+async def _was_applied(operation: str, applied: Callable[[], Awaitable[bool]]) -> bool:
+    """False when the read fails: repeating the update is safe."""
+    try:
+        return await applied()
+    except Exception as exc:
+        logger.warning(
+            "VoIP.ms %s read-back failed (%s)", operation, type(exc).__name__
+        )
+        return False
