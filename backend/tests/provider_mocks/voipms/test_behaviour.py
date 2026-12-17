@@ -16,7 +16,7 @@ from app.devtools.provider_mocks.voipms.world import (
 )
 
 LINE = {
-    "protocol": "3",
+    "protocol": "1",
     "auth_type": "1",
     "password": "line-secret",
     "device_type": "2",

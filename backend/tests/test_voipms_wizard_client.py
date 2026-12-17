@@ -249,7 +249,7 @@ async def test_create_sub_account_success(client, monkeypatch):
     )
     result = await client.create_sub_account(
         username="kids-phone",
-        protocol="3",
+        protocol="1",
         auth_type="1",
         password="secret123",
         device_type="1",

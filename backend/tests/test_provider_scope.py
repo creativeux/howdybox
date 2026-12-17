@@ -107,7 +107,7 @@ DID_B = "3035550002"
 RESOLVER = "test_operator"
 # What the wizard sends with every new line (services/wizard.py).
 LINE_SETTINGS = {
-    "protocol": "3",
+    "protocol": "1",
     "auth_type": "1",
     "device_type": "2",
     "lock_international": "1",
@@ -1172,7 +1172,7 @@ async def test_client_additions_send_the_documented_parameters(captured) -> None
     with pytest.raises(Exception):  # noqa: B017 — id/account absent
         await client.create_sub_account(
             username="kid",
-            protocol="3",
+            protocol="1",
             auth_type="1",
             password="p",
             device_type="2",

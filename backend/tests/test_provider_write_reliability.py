@@ -11,7 +11,7 @@ live calls.
 
 import uuid
 from datetime import time
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import pytest
@@ -718,6 +718,58 @@ class TestSubAccountCreate:
         client.create_sub_account.assert_awaited_once()
         ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
         assert ws.step_data["sub_account"]["sub_account_id"] == "42"
+
+
+class TestLineSettings:
+    """What the line is set up with decides whether it rings, and
+    ``setSubAccount`` puts back the default for anything left out."""
+
+    @staticmethod
+    def _assert_rings(sent: dict[str, str]) -> None:
+        assert sent["protocol"] == "1"  # SIP; 3 is IAX2
+        assert sent["max_expiry"] == "120"
+
+    @pytest.mark.asyncio
+    async def test_new_line(self, session):
+        client = AsyncMock()
+        client.get_servers_info = AsyncMock(
+            return_value=VoipMsServersInfoResponse(status="success", servers=[])
+        )
+        client.get_sub_accounts = AsyncMock(return_value=_subs())
+        client.create_sub_account = AsyncMock(
+            return_value=VoipMsCreateSubAccountResponse(
+                status="success", id="42", account="100000_kitchen"
+            )
+        )
+        service = WizardService(
+            session,
+            provider_factory=lambda aid: VoipMsWizardProviderRepository(
+                VoipMsAccess(client)
+            ),
+            adapter=VoipMsAdapter(),
+        )
+        await service.start_wizard(USER_ID, ACCOUNT_ID, WizardPath.HAS_HARDWARE)
+
+        await service.create_sub_account(USER_ID, ACCOUNT_ID, "kitchen")
+
+        # The protocol can't be changed later, so it counts at the create.
+        assert client.create_sub_account.await_args.kwargs["protocol"] == "1"
+        self._assert_rings(client.set_sub_account.await_args.kwargs)
+
+    @pytest.mark.asyncio
+    async def test_setting_the_caller_id_keeps_them(self, session):
+        client = _Provider().client()
+        client.set_sub_account = AsyncMock(
+            return_value=VoipMsSetSubAccountResponse(status="success")
+        )
+        fake = MagicMock(client=lambda: client)
+        service = await _service_at_did_purchase(session, fake)
+
+        await _purchase(service)
+
+        sent = client.set_sub_account.await_args.kwargs
+        assert sent["callerid_number"] == DID
+        self._assert_rings(sent)
 
 
 def _filters(*pairs: tuple[str, str]) -> VoipMsCallerIDFilteringResponse:

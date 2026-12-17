@@ -167,7 +167,7 @@ class TestToSubAccountStatus:
                     account="100000_VoIP",
                     username="100000_VoIP",
                     description="HowdyBox Phone",
-                    protocol="3",
+                    protocol="1",
                     device_type="ATA / IP Phone",
                     nat="yes",
                     allowed_codecs="ulaw;g729",
