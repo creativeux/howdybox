@@ -38,6 +38,8 @@ from app.models.wizard import (
     IpNotWhitelistedError,
     LocationsResponse,
     NoActiveSessionError,
+    NumberOrderResponse,
+    NumberOrderState,
     PurchaseNumberRequest,
     PurchaseNumberResponse,
     RateCentersResponse,
@@ -392,6 +394,24 @@ async def purchase_number(
                     " Please select a different number."
                 ),
             ) from exc
+
+
+@router.post("/confirm-number-order", response_model=NumberOrderResponse)
+async def confirm_number_order(
+    session: Session = Depends(get_session),
+    user_id: uuid.UUID = Depends(get_current_user_id),
+    account_id: uuid.UUID = Depends(get_current_account_id),
+) -> NumberOrderResponse:
+    """Look for the number of an order whose answer never came, and record it
+    if it was bought. Orders nothing, so a client may repeat it."""
+    async with _wizard_service(session) as service:
+        try:
+            state = await service.confirm_number_order(user_id, account_id)
+        except NoActiveSessionError as exc:
+            raise HTTPException(404, detail="No active setup wizard") from exc
+        except DIDNotAvailableError:
+            state = NumberOrderState.NONE  # the number is someone else's
+        return NumberOrderResponse(state=state)
 
 
 # --- Step 5: Sub-Account ---

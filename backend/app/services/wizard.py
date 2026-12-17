@@ -4,7 +4,7 @@ import secrets
 import string
 import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import httpx
 from sqlmodel import Session
@@ -33,6 +33,7 @@ from app.models.wizard import (
     IpNotWhitelistedError,
     LocationsResponse,
     NoActiveSessionError,
+    NumberOrderState,
     Phone,
     PhoneStatus,
     ProvisionedDID,
@@ -57,6 +58,7 @@ from app.providers.base import ProviderAccessUnavailableError, ProviderAdapter
 from app.repositories.phone import DidAlreadyRecordedError, PhoneRepository
 from app.repositories.protocols import (
     BalanceRepository,
+    NumberOrderUnconfirmedError,
     ProviderLookupError,
     ProviderWriteUnconfirmedError,
     WizardProviderRepository,
@@ -93,6 +95,10 @@ MIN_BALANCE_ESTIMATE = LOW_BALANCE_THRESHOLD
 # the per-minute default, whatever the billing type). Not sent to the
 # provisioning strategy, which gets ``None`` (unknown) until WS6's DidFees.
 MONTHLY_COST = "0.85"
+
+# A number has shown up at VoIP.ms about half a minute after its order timed
+# out. One that is still missing after this long was not bought.
+_ORDER_SETTLES_AFTER = timedelta(minutes=10)
 
 PASSWORD_CHARS = string.ascii_letters + string.digits + "!#$%&*[]_:.,{}+-"
 PASSWORD_SPECIALS = "!#$%&*[]_:.,{}+-"
@@ -132,6 +138,16 @@ def _generate_password() -> str:
             and any(c in PASSWORD_SPECIALS for c in pw)
         ):
             return pw
+
+
+def _may_still_arrive(pending: dict) -> bool:
+    """Whether an order not seen at the provider was placed too recently to
+    call it failed. False for one recorded without its time."""
+    try:
+        ordered_at = datetime.fromisoformat(pending["ordered_at"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    return datetime.now(UTC) - ordered_at < _ORDER_SETTLES_AFTER
 
 
 def _earlier_order_terms(
@@ -612,7 +628,6 @@ class WizardService:
     ) -> PurchaseNumberResponse:
         ws = self._get_active_session(user_id, account_id)
         provider = self._provider_for(account_id)
-        monthly_cost = MONTHLY_COST
 
         # Read sub-account info from previous step
         sub_data = ws.step_data.get("sub_account", {})
@@ -626,33 +641,27 @@ class WizardService:
         if not friendly_name and isinstance(earlier_name, str):
             friendly_name = earlier_name
 
-        # A previous order in this session was sent but never confirmed:
-        # resolve it by reading provider state before ever ordering again
-        # (a second order spends money).
-        read_back: ProvisionedDID | None = None
+        # A previous order in this session was never confirmed: resolve it by
+        # reading provider state before ever ordering again (a second order
+        # spends money).
         adopted_earlier_order = False
-        pending = (ws.step_data or {}).get(PENDING_DID_ORDER_KEY)
-        if isinstance(pending, dict) and pending.get("did"):
-            pending_did = str(pending["did"])
-            read_back = await provider.find_did(pending_did)
-            if read_back is not None:
-                if pending_did != did:
-                    # The earlier order did buy its number: record that one
-                    # rather than buy a second, and say so in the response.
-                    logger.warning(
-                        "Unconfirmed earlier order was bought; adopting it "
-                        "instead of the newly requested number"
-                    )
-                    adopted_earlier_order = True
-                did = pending_did
-                billing_type, friendly_name = _earlier_order_terms(
-                    pending,
-                    billing_type,
-                    friendly_name,
-                    adopted_other_number=adopted_earlier_order,
+        pending, read_back = await self._earlier_order(ws, provider)
+        if pending is not None and read_back is not None:
+            if read_back.did != did:
+                # The earlier order did buy its number: record that one
+                # rather than buy a second, and say so in the response.
+                logger.warning(
+                    "Unconfirmed earlier order was bought; adopting it "
+                    "instead of the newly requested number"
                 )
-            else:
-                self._wizard_repo.set_pending_did_order(ws.id, None)
+                adopted_earlier_order = True
+            did = read_back.did
+            billing_type, friendly_name = _earlier_order_terms(
+                pending,
+                billing_type,
+                friendly_name,
+                adopted_other_number=adopted_earlier_order,
+            )
 
         if read_back is None:
             # ``phone.did`` is unique: never buy a number another household
@@ -669,8 +678,16 @@ class WizardService:
             )
 
             # Order DID — route to sub-account (raises DIDNotAvailableError if
-            # taken). Never retried; an unconfirmed outcome is remembered so a
-            # re-submission reads back first.
+            # taken). Never retried. The order is recorded before it is sent,
+            # so a reload or a second request meanwhile sees it, and cleared
+            # again only when the provider definitely refused it.
+            self._wizard_repo.set_pending_did_order(
+                ws.id,
+                did,
+                billing_type=billing_type.value,
+                friendly_name=friendly_name,
+            )
+            self._session.commit()
             bt_code = 1 if billing_type == BillingType.PER_MINUTE else 2
             try:
                 order = await provider.order_did(
@@ -682,15 +699,105 @@ class WizardService:
                     billing_type=bt_code,
                 )
             except ProviderWriteUnconfirmedError:
-                self._wizard_repo.set_pending_did_order(
-                    ws.id,
-                    did,
-                    billing_type=billing_type.value,
-                    friendly_name=friendly_name,
-                )
+                raise
+            except Exception:
+                self._wizard_repo.set_pending_did_order(ws.id, None)
                 self._session.commit()
                 raise
             read_back = order.read_back
+
+        return await self._record_number(
+            ws,
+            account_id,
+            provider,
+            did=did,
+            billing_type=billing_type,
+            friendly_name=friendly_name,
+            read_back=read_back,
+            adopted_earlier_order=adopted_earlier_order,
+        )
+
+    async def confirm_number_order(
+        self, user_id: uuid.UUID, account_id: uuid.UUID
+    ) -> NumberOrderState:
+        """Finish a number order whose answer never came, once the provider
+        shows the number. Never orders anything, and is safe to repeat."""
+        ws = self._get_active_session(user_id, account_id)
+        provider = self._provider_for(account_id)
+        try:
+            pending, read_back = await self._earlier_order(ws, provider)
+        except ProviderWriteUnconfirmedError:
+            return NumberOrderState.CONFIRMING
+        if pending is None or read_back is None:
+            self._session.commit()
+            return NumberOrderState.NONE
+        sub_data = ws.step_data.get("sub_account", {})
+        billing_type, friendly_name = _earlier_order_terms(
+            pending,
+            BillingType.PER_MINUTE,
+            "",
+            adopted_other_number=False,
+        )
+        await self._record_number(
+            ws,
+            account_id,
+            provider,
+            did=read_back.did,
+            billing_type=billing_type,
+            friendly_name=friendly_name or sub_data.get("friendly_name") or "",
+            read_back=read_back,
+        )
+        return NumberOrderState.BOUGHT
+
+    async def _earlier_order(
+        self, ws: WizardSession, provider: WizardProviderRepository
+    ) -> tuple[dict | None, ProvisionedDID | None]:
+        """This session's order that was never confirmed, and its number if
+        the provider has it now; ``(None, None)`` when there is none.
+
+        A number can show up well after its order. Until the order has had
+        time to settle, one that is not there is still unconfirmed
+        (``NumberOrderUnconfirmedError``); after that it did not go through,
+        and is forgotten."""
+        pending = (ws.step_data or {}).get(PENDING_DID_ORDER_KEY)
+        if not isinstance(pending, dict) or not pending.get("did"):
+            return None, None
+        read_back = await provider.find_did(str(pending["did"]))
+        if read_back is None:
+            if _may_still_arrive(pending):
+                raise NumberOrderUnconfirmedError()
+            self._wizard_repo.set_pending_did_order(ws.id, None)
+            return None, None
+        return pending, read_back
+
+    async def _record_number(
+        self,
+        ws: WizardSession,
+        account_id: uuid.UUID,
+        provider: WizardProviderRepository,
+        *,
+        did: str,
+        billing_type: BillingType,
+        friendly_name: str,
+        read_back: ProvisionedDID | None,
+        adopted_earlier_order: bool = False,
+    ) -> PurchaseNumberResponse:
+        """Record a bought number as the household's phone and move on."""
+        # Another request may have recorded this same order meanwhile.
+        self._session.refresh(ws)
+        recorded = (ws.step_data or {}).get(WizardStep.DID_PURCHASE.value) or {}
+        if ws.phone_id is not None and recorded.get("did") == did:
+            return PurchaseNumberResponse(
+                did=did,
+                display_number=format_phone_number(did),
+                monthly_cost=MONTHLY_COST,
+                billing_type=BillingType(recorded["billing_type"]),
+                phone_id=str(ws.phone_id),
+                adopted_earlier_order=adopted_earlier_order,
+            )
+        sub_data = ws.step_data.get("sub_account", {})
+        sub_account_name = sub_data.get("sub_account_name", "")
+        monthly_cost = MONTHLY_COST
 
         if read_back is not None:
             # Confirmed by reading provider state, not by the order's answer:

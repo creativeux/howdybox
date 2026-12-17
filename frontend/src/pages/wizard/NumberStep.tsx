@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import {
   Button,
   Card,
@@ -9,10 +9,13 @@ import {
   SegmentedControl,
 } from "../../components/ui";
 import {
+  useConfirmNumberOrder,
+  useWaitingNumber,
   useWizardNumbers,
   type NumberArea,
 } from "../../hooks/useWizardNumbers";
 import type { AvailableNumber, BillingType } from "../../types/wizard";
+import { formatPhoneNumber } from "../../utils/phone";
 import { BackButton, SelectField, StepSkeleton } from "./parts";
 
 const COUNTRIES = [
@@ -57,6 +60,36 @@ function NumberRow({
   );
 }
 
+const CARRIER_SLOW =
+  "The phone company is slow to answer right now. This can take a minute or two.";
+
+/** An order was placed and its answer never came: wait for the number rather
+ * than offer others. */
+function ConfirmingNumber({
+  did,
+  onNotBought,
+}: {
+  did: string;
+  onNotBought: () => void;
+}) {
+  useConfirmNumberOrder(onNotBought);
+  return (
+    <>
+      <h1 className="fa-h1-lg">Confirming your number</h1>
+      <p className="fa-lead">
+        We asked the phone company for{" "}
+        <span style={{ whiteSpace: "nowrap" }}>{formatPhoneNumber(did)}</span>,
+        and we&apos;re waiting for them to confirm it. There&apos;s nothing you
+        need to do.
+      </p>
+      <StepSkeleton
+        label="Waiting for the phone company"
+        slowNote="This can take a few minutes. The page moves on by itself, and you can leave and come back."
+      />
+    </>
+  );
+}
+
 interface NumberStepProps {
   /**
    * Ask for the phone's name here. Only for a setup whose line step did not
@@ -74,12 +107,31 @@ interface NumberStepProps {
   fixedBillingType?: BillingType;
 }
 
-export function NumberStep({
+export function NumberStep(props: NumberStepProps = {}) {
+  const waitingFor = useWaitingNumber();
+  const [notBought, setNotBought] = useState(false);
+  const onNotBought = useCallback(() => setNotBought(true), []);
+  // A purchase sent from this page says itself how it went.
+  const [isBuying, setIsBuying] = useState(false);
+  if (waitingFor && !isBuying) {
+    return <ConfirmingNumber did={waitingFor} onNotBought={onNotBought} />;
+  }
+  return (
+    <ChooseNumber {...props} notBought={notBought} onBuying={setIsBuying} />
+  );
+}
+
+function ChooseNumber({
+  notBought,
+  onBuying,
   askForName = false,
   initialArea,
   areaLabel = "Area",
   fixedBillingType,
-}: NumberStepProps = {}) {
+}: NumberStepProps & {
+  notBought: boolean;
+  onBuying: (buying: boolean) => void;
+}) {
   const {
     country,
     setCountry,
@@ -119,6 +171,12 @@ export function NumberStep({
     (rc) => rc.value === rateCenter,
   )?.label;
 
+  const near = initialArea?.city.trim();
+  const isNear =
+    isFindingArea || rateCenterLabel?.toLowerCase() === near?.toLowerCase();
+  const findingNumbers =
+    near && isNear ? `Finding numbers near ${near}` : "Finding numbers";
+
   const digits = numberFilter.replace(/\D/g, "");
   const filteredNumbers = digits
     ? numbers.filter((n) => n.did.includes(digits))
@@ -129,6 +187,7 @@ export function NumberStep({
   async function handlePurchase() {
     if (!selectedDid) return;
     resetPurchase();
+    onBuying(true);
     try {
       await purchaseNumber({
         did: selectedDid,
@@ -137,6 +196,8 @@ export function NumberStep({
       });
     } catch {
       // The hook reports the failure as purchaseError.
+    } finally {
+      onBuying(false);
     }
   }
 
@@ -150,8 +211,19 @@ export function NumberStep({
           : "Pick the area it should be from, then a number you like."}
       </p>
 
+      {notBought && !selectedNumber && (
+        <Notice title="That number didn't go through">
+          The phone company didn&apos;t give us the number you picked, and you
+          don&apos;t have it. Please choose another.
+        </Notice>
+      )}
+
       {isFindingArea ? (
-        <StepSkeleton label="Loading numbers" height={220} />
+        <StepSkeleton
+          label={findingNumbers}
+          height={220}
+          slowNote={CARRIER_SLOW}
+        />
       ) : isCollapsed ? (
         <Card
           className="fa-line"
@@ -219,7 +291,11 @@ export function NumberStep({
 
       {rateCenter &&
         (isLoadingNumbers ? (
-          <StepSkeleton label="Loading numbers" height={220} />
+          <StepSkeleton
+            label={findingNumbers}
+            height={220}
+            slowNote={CARRIER_SLOW}
+          />
         ) : numbers.length === 0 ? (
           <Notice title="No numbers are available in this area">
             Try a different city or area.
@@ -276,6 +352,13 @@ export function NumberStep({
               </Notice>
             )}
 
+            {isPurchasing && (
+              <StepSkeleton
+                label="Getting your number"
+                slowNote="This can take a minute or two. Please keep this page open."
+              />
+            )}
+
             <p className="fa-small">
               Once you get this number it is yours and can&apos;t be returned.
               You&apos;ll still need to finish the remaining setup steps.
@@ -289,9 +372,11 @@ export function NumberStep({
             >
               {isPurchasing ? "Getting your number…" : "Get this number"}
             </Button>
-            <BackButton onClick={() => setSelectedDid("")}>
-              Choose a different number
-            </BackButton>
+            {!isPurchasing && (
+              <BackButton onClick={() => setSelectedDid("")}>
+                Choose a different number
+              </BackButton>
+            )}
           </>
         ) : (
           <>

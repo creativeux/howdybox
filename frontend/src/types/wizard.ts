@@ -71,6 +71,11 @@ export interface AvailableNumbersResponse {
   total: number;
 }
 
+/** Where a number order stands whose answer has not come yet. */
+export interface NumberOrderResponse {
+  state: "none" | "confirming" | "bought";
+}
+
 export interface PurchaseNumberResponse {
   did: string;
   display_number: string;

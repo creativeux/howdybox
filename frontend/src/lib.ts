@@ -49,6 +49,7 @@ export * from "./hooks/usePhoneHealth";
 export * from "./hooks/usePhoneSchedule";
 export * from "./hooks/useRemediation";
 export * from "./hooks/useSelectedPhone";
+export * from "./hooks/useSlow";
 export * from "./hooks/useSnapshot";
 export * from "./hooks/useSnapshots";
 export * from "./hooks/useWizard";

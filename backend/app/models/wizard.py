@@ -280,6 +280,16 @@ class PurchaseNumberResponse(BaseModel):
     adopted_earlier_order: bool = False
 
 
+class NumberOrderState(StrEnum):
+    NONE = "none"  # no order is waiting: none was placed, or it did not go through
+    CONFIRMING = "confirming"  # placed, and not seen at the provider yet
+    BOUGHT = "bought"
+
+
+class NumberOrderResponse(BaseModel):
+    state: NumberOrderState
+
+
 class ServerOption(BaseModel):
     hostname: str
     name: str

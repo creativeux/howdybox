@@ -80,8 +80,8 @@ class E911WriteUnconfirmedError(ProviderWriteUnconfirmedError):
 
 class NumberOrderUnconfirmedError(ProviderWriteUnconfirmedError):
     """A number order whose outcome could not be confirmed. Distinct so the
-    response can tell the user that retrying is safe (the order is checked
-    first and never placed twice)."""
+    response can tell the user it is still being confirmed (the order is
+    checked first and never placed twice)."""
 
 
 class CallLookupError(ProviderLookupError):

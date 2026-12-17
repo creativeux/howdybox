@@ -555,7 +555,10 @@ class VoipMsWizardProviderRepository(WizardProviderRepository):
 
     async def validate_e911(self, *, did: str, **addr: str) -> None:
         try:
-            await self._client.e911_validate(did=did, **addr)
+            # Only a check: asking again changes and costs nothing.
+            await retry_once_if_indeterminate(
+                "e911Validate", lambda: self._client.e911_validate(did=did, **addr)
+            )
         except Exception as exc:
             if _is_e911_address_refusal(exc):
                 # Status only: the message could repeat the home address.

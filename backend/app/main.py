@@ -131,8 +131,8 @@ async def number_order_unconfirmed_handler(
         status_code=503,
         content={
             "detail": (
-                "We couldn't confirm your number purchase. Try again — we'll "
-                "check first and won't buy it twice."
+                "We're still confirming your number with the phone company. "
+                "We won't buy another one until we know."
             )
         },
     )

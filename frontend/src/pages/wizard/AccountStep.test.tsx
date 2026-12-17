@@ -289,7 +289,7 @@ describe("AccountStep", () => {
 
     it("renders neither while the edition is loading", () => {
       renderAccountStep({}, true);
-      expect(screen.getByLabelText("Loading")).toBeInTheDocument();
+      expect(screen.getByText("Loading…")).toBeInTheDocument();
       expect(screen.queryByLabelText("API password")).not.toBeInTheDocument();
       expect(
         screen.queryByText("Setting up your phone service"),
@@ -358,7 +358,7 @@ describe("AccountStep — externalProvisioningStep slot (S4)", () => {
 
   it("keeps the loading placeholder even when a component is supplied", () => {
     renderAccountStep(managed, true, { externalProvisioningStep: CustomStep });
-    expect(screen.getByLabelText("Loading")).toBeInTheDocument();
+    expect(screen.getByText("Loading…")).toBeInTheDocument();
     expect(
       screen.queryByText("Custom connection step"),
     ).not.toBeInTheDocument();
