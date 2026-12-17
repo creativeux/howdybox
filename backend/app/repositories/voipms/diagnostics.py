@@ -33,6 +33,7 @@ from app.models.diagnostics import (
     SubAccountStatus,
 )
 from app.repositories.protocols import DiagnosticsRepository
+from app.repositories.voipms import reference_data
 from app.repositories.voipms.models.diagnostics import (
     VoipMsDIDsInfoResponse,
     VoipMsRegistrationStatusResponse,
@@ -246,7 +247,7 @@ class VoipMsDiagnosticsRepository(DiagnosticsRepository):
             self._client.get_registration_status(sub_account),
             self._client.get_sub_accounts(sub_accounts_key),
             self._did_info(did),
-            self._client.get_servers_info(),
+            reference_data.servers(self._client),
             return_exceptions=True,
         )
 

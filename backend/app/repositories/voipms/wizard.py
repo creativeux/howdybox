@@ -47,6 +47,7 @@ from app.repositories.protocols import (
     ProviderWriteUnconfirmedError,
     WizardProviderRepository,
 )
+from app.repositories.voipms import reference_data
 from app.repositories.voipms.client_factory import make_client
 from app.repositories.voipms.errors import (
     classify_provider_error,
@@ -244,9 +245,9 @@ class VoipMsWizardProviderRepository(WizardProviderRepository):
     async def list_locations(self, country: str) -> list[LocationOption]:
         try:
             raw = (
-                await self._client.get_states()
+                await reference_data.states(self._client)
                 if country == "US"
-                else await self._client.get_provinces()
+                else await reference_data.provinces(self._client)
             )
         except Exception as exc:
             _translate(exc)
@@ -256,11 +257,7 @@ class VoipMsWizardProviderRepository(WizardProviderRepository):
         self, country: str, location: str
     ) -> list[RateCenterOption]:
         try:
-            raw = (
-                await self._client.get_rate_centers_usa(location)
-                if country == "US"
-                else await self._client.get_rate_centers_can(location)
-            )
+            raw = await reference_data.rate_centers(self._client, country, location)
         except Exception as exc:
             _translate(exc)
         return [
@@ -284,7 +281,7 @@ class VoipMsWizardProviderRepository(WizardProviderRepository):
 
     async def list_servers(self) -> list[ServerOption]:
         try:
-            raw = await self._client.get_servers_info()
+            raw = await reference_data.servers(self._client)
         except Exception as exc:
             _translate(exc)
         return [self._map_server(s) for s in raw.servers if not _is_fax_server(s)]
@@ -508,6 +505,12 @@ class VoipMsWizardProviderRepository(WizardProviderRepository):
                 lambda: self._client.set_sub_account(**params),
                 lambda: self._has_settings(params),
             )
+        except Exception as exc:
+            _translate(exc)
+
+    async def sub_account_has(self, **params: str) -> bool:
+        try:
+            return await self._has_settings(params)
         except Exception as exc:
             _translate(exc)
 

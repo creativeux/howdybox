@@ -22,9 +22,11 @@ ${REAL_IP_FROM}
     # client sends in it must never get through. Using a variable in
     # proxy_pass forces nginx to use the resolver directive instead of
     # caching DNS from config load time.
+    # A slow phone carrier can hold a request well past nginx's 60 s default.
     location /api/ {
         set $backend http://${BACKEND_URL};
         proxy_pass $backend;
+        proxy_read_timeout 300s;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $remote_addr;

@@ -16,6 +16,7 @@ from app.providers.credentials import reset_credential_resolvers
 from app.providers.registry import reset_registry
 from app.rate_limit import limiter, reset_keyed_limits
 from app.repositories.voipms.client_factory import reset_client_factory
+from app.repositories.voipms.reference_data import reset_reference_data
 from app.services.provisioning import reset_strategies
 
 TEST_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
@@ -90,6 +91,14 @@ def _voipms_client_factory():
     reset_client_factory()
     yield
     reset_client_factory()
+
+
+@pytest.fixture(autouse=True)
+def _voipms_reference_data():
+    """VoIP.ms lists kept in memory: none survives a test."""
+    reset_reference_data()
+    yield
+    reset_reference_data()
 
 
 @pytest.fixture(autouse=True)

@@ -3,7 +3,8 @@ import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from sqlalchemy.engine import Connection, Engine
 from sqlmodel import Session
 from starlette.responses import Response
 
@@ -24,6 +25,7 @@ from app.models.wizard import (
     AccountNotConnectedError,
     ATAConfigResponse,
     AvailableNumbersResponse,
+    CallerIdUnconfirmedError,
     ConfigureE911Request,
     ConnectAccountRequest,
     CreateSubAccountRequest,
@@ -121,6 +123,45 @@ async def _wizard_service(
             raise HTTPException(409, detail=str(exc)) from exc
 
 
+def _save_caller_id_later(
+    background_tasks: BackgroundTasks,
+    session: Session,
+    user_id: uuid.UUID,
+    account_id: uuid.UUID,
+    *,
+    check_first: bool = True,
+) -> None:
+    """Save the caller ID once this request is answered, if that is still to
+    be done. The request's own session is closed now: it would otherwise hold
+    its connection until the task ends, which can take minutes."""
+    bind = session.get_bind()
+    session.close()
+    background_tasks.add_task(
+        _save_caller_id_detached, bind, user_id, account_id, check_first
+    )
+
+
+async def _save_caller_id_detached(
+    bind: Engine | Connection,
+    user_id: uuid.UUID,
+    account_id: uuid.UUID,
+    check_first: bool,
+) -> None:
+    """``save_caller_id`` in its own database session. Never raises: the next
+    step tries again, and finishing setup needs it done."""
+    try:
+        with Session(bind) as session:
+            async with open_wizard_service(session) as service:
+                await service.save_caller_id(
+                    user_id, account_id, check_first=check_first
+                )
+    except Exception as exc:  # a background task has no caller to raise to
+        logger.warning(
+            "Caller ID not saved yet (%s); the next setup step tries again",
+            type(exc).__name__,
+        )
+
+
 def _require_manual_credentials() -> None:
     """The connect-account endpoints are the ``byo_credentials`` strategy's
     surface; under any other strategy they do not exist (409)."""
@@ -185,6 +226,8 @@ async def complete_wizard(
             return visible_completion(
                 await service.complete_wizard(user_id, account_id)
             )
+        except CallerIdUnconfirmedError as exc:
+            raise HTTPException(502, detail=str(exc)) from exc
         except NoActiveSessionError as exc:
             raise HTTPException(404, detail="No active setup wizard") from exc
 
@@ -358,13 +401,14 @@ async def get_available_numbers(
 )
 async def purchase_number(
     body: PurchaseNumberRequest,
+    background_tasks: BackgroundTasks,
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> PurchaseNumberResponse:
     async with _wizard_service(session) as service:
         try:
-            return await service.purchase_number(
+            bought = await service.purchase_number(
                 user_id,
                 account_id,
                 body.did,
@@ -394,10 +438,15 @@ async def purchase_number(
                     " Please select a different number."
                 ),
             ) from exc
+    _save_caller_id_later(
+        background_tasks, session, user_id, account_id, check_first=False
+    )
+    return bought
 
 
 @router.post("/confirm-number-order", response_model=NumberOrderResponse)
 async def confirm_number_order(
+    background_tasks: BackgroundTasks,
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
     account_id: uuid.UUID = Depends(get_current_account_id),
@@ -411,7 +460,11 @@ async def confirm_number_order(
             raise HTTPException(404, detail="No active setup wizard") from exc
         except DIDNotAvailableError:
             state = NumberOrderState.NONE  # the number is someone else's
-        return NumberOrderResponse(state=state)
+    if state == NumberOrderState.BOUGHT:
+        _save_caller_id_later(
+            background_tasks, session, user_id, account_id, check_first=False
+        )
+    return NumberOrderResponse(state=state)
 
 
 # --- Step 5: Sub-Account ---
@@ -477,19 +530,22 @@ async def get_ata_config(
     response_model=WizardStatusResponse,
 )
 async def ata_complete(
+    background_tasks: BackgroundTasks,
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> WizardStatusResponse:
     async with _wizard_service(session) as service:
         try:
-            return await service.mark_step_complete(
+            answer = await service.mark_step_complete(
                 user_id,
                 account_id,
                 WizardStep.ATA_CONFIG,
             )
         except NoActiveSessionError as exc:
             raise HTTPException(404, detail="No active setup wizard") from exc
+    _save_caller_id_later(background_tasks, session, user_id, account_id)
+    return answer
 
 
 # --- Step 7: E911 ---
@@ -514,13 +570,14 @@ async def get_e911_address_types(
 )
 async def configure_e911(
     body: ConfigureE911Request,
+    background_tasks: BackgroundTasks,
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> E911ConfigResponse:
     async with _wizard_service(session) as service:
         try:
-            return await service.configure_e911(
+            answer = await service.configure_e911(
                 user_id,
                 account_id,
                 body,
@@ -541,6 +598,8 @@ async def configure_e911(
                 detail="The address checked out but couldn't be saved. "
                 "Please try again.",
             ) from exc
+    _save_caller_id_later(background_tasks, session, user_id, account_id)
+    return answer
 
 
 @router.post(
@@ -549,6 +608,7 @@ async def configure_e911(
 )
 async def skip_e911(
     body: SkipE911Request,
+    background_tasks: BackgroundTasks,
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
     account_id: uuid.UUID = Depends(get_current_account_id),
@@ -560,9 +620,11 @@ async def skip_e911(
         )
     async with _wizard_service(session) as service:
         try:
-            return await service.skip_e911(user_id, account_id)
+            answer = await service.skip_e911(user_id, account_id)
         except NoActiveSessionError as exc:
             raise HTTPException(404, detail="No active setup wizard") from exc
+    _save_caller_id_later(background_tasks, session, user_id, account_id)
+    return answer
 
 
 # --- Step 8: Test Call ---
