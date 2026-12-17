@@ -128,11 +128,11 @@ describe("Settings", () => {
     state.health = {
       kind: "carrier_unreachable",
       tone: "external",
-      title: "We can't reach the phone carrier right now.",
+      title: "The phone carrier isn't answering right now.",
     } satisfies PhoneHealth;
     renderSettings();
     expect(row(/Help and troubleshooting/)).toHaveTextContent(
-      "We can't reach the phone carrier right now.",
+      "The phone carrier isn't answering right now.",
     );
     expect(screen.queryByText("Needs attention")).not.toBeInTheDocument();
   });

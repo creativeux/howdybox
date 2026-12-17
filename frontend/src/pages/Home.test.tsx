@@ -338,14 +338,26 @@ describe("Home", () => {
   });
 
   it("explains a carrier outage without blaming the family", async () => {
-    stubHome({ "/api/health": { ...HEALTHY, provider: "unavailable" } });
+    stubHome({
+      "/api/health": { ...HEALTHY, provider: "unavailable" },
+      "/api/diagnostics": { status: 502 },
+    });
     renderApp(<Home />);
     const status = await screen.findByText(
-      "We can't reach the phone carrier right now.",
+      "The phone carrier isn't answering right now.",
     );
     expect(status.closest("[role=status]")).toHaveTextContent(
-      "You did nothing wrong.",
+      "you did nothing wrong.",
     );
+  });
+
+  it("keeps the phone's status while the carrier is only slow", async () => {
+    stubHome({ "/api/health": { ...HEALTHY, provider: "unavailable" } });
+    renderApp(<Home />);
+    expect(
+      await screen.findByText("Your phone is ready to use."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/isn't answering/)).not.toBeInTheDocument();
   });
 
   it("offers to try again when the app cannot reach its server", async () => {

@@ -59,7 +59,7 @@ function CarrierAccount() {
               server.data.provider === "reachable" ? (
                 <StatusBadge tone="success">Connected</StatusBadge>
               ) : (
-                <StatusBadge tone="external">Can&apos;t be reached</StatusBadge>
+                <StatusBadge tone="external">Slow or unavailable</StatusBadge>
               )
             ) : (
               server.isLoading && <StatusBadge>Checking</StatusBadge>
