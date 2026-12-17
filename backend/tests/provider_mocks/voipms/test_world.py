@@ -104,7 +104,7 @@ async def test_secrets_never_reach_the_call_log(world):
     await client.create_voicemail(digits="101", name="HB", password="1234")
     await client.create_sub_account(
         username="kid",
-        protocol="3",
+        protocol="1",
         auth_type="1",
         password="line-secret",
         device_type="2",

@@ -19,7 +19,7 @@ from app.devtools.provider_mocks.voipms.testing import voipms_client, voipms_wor
 from app.devtools.provider_mocks.voipms.world import VoipMsWorld
 
 LINE_SETTINGS = {
-    "protocol": "3",
+    "protocol": "1",
     "auth_type": "1",
     "password": "line-pw",
     "device_type": "2",

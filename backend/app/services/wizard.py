@@ -94,6 +94,29 @@ PASSWORD_SPECIALS = "!#$%&*[]_:.,{}+-"
 PASSWORD_LENGTH = 20
 
 
+# Every line's settings at the provider. ``setSubAccount`` replaces them all:
+# one that is left out goes back to the provider's default, so each write sends
+# the full set.
+_LINE_SETTINGS = {
+    # SIP. 3 is IAX2, which adapters don't speak: the line can still call out,
+    # but never rings. It can't be changed once the line exists.
+    "protocol": "1",
+    "auth_type": "1",
+    "device_type": "2",
+    "lock_international": "1",
+    "international_route": "1",
+    "music_on_hold": "default",
+    "allowed_codecs": "ulaw;g729",
+    "dtmf_mode": "auto",
+    "nat": "yes",
+    "canada_routing": "1",
+}
+# Seconds between the adapter's registrations (the default is an hour): short
+# enough that the router keeps the way in open. The create call has no
+# parameter for it here, so it is set right after.
+_LINE_MAX_EXPIRY = "120"
+
+
 def _generate_password() -> str:
     """Generate a password satisfying VoIP.ms complexity requirements."""
     while True:
@@ -739,17 +762,9 @@ class WizardService:
         try:
             await provider.configure_sub_account(
                 id=sub_account_id,
-                protocol="3",
-                auth_type="1",
+                **_LINE_SETTINGS,
+                max_expiry=_LINE_MAX_EXPIRY,
                 password=sub_password,
-                device_type="2",
-                lock_international="1",
-                international_route="1",
-                music_on_hold="default",
-                allowed_codecs="ulaw;g729",
-                dtmf_mode="auto",
-                nat="yes",
-                canada_routing="1",
                 callerid_number=did,
             )
         except _PROVIDER_FAILURES:
@@ -864,17 +879,8 @@ class WizardService:
             try:
                 result = await provider.create_sub_account(
                     username=username,
-                    protocol="3",
-                    auth_type="1",
+                    **_LINE_SETTINGS,
                     password=password,
-                    device_type="2",
-                    lock_international="1",
-                    international_route="1",
-                    music_on_hold="default",
-                    allowed_codecs="ulaw;g729",
-                    dtmf_mode="auto",
-                    nat="yes",
-                    canada_routing="1",
                 )
                 break
             except SubAccountUsernameTakenError:
@@ -884,22 +890,11 @@ class WizardService:
                     continue
                 raise
 
-        # Set max_expiry to 120s so NAT pinhole stays open
-        # setSubAccount requires the same mandatory fields as createSubAccount
         await provider.configure_sub_account(
             id=result.id,
-            protocol="3",
-            auth_type="1",
+            **_LINE_SETTINGS,
+            max_expiry=_LINE_MAX_EXPIRY,
             password=password,
-            device_type="2",
-            lock_international="1",
-            international_route="1",
-            music_on_hold="default",
-            allowed_codecs="ulaw;g729",
-            dtmf_mode="auto",
-            nat="yes",
-            canada_routing="1",
-            max_expiry="120",
         )
 
         # Store sub-account info in step_data (no phone record yet)

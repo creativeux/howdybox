@@ -130,7 +130,7 @@ async def test_get_sub_accounts_success(client, monkeypatch):
                     "account": "100000_VoIP",
                     "username": "100000_VoIP",
                     "description": "HowdyBox Phone",
-                    "protocol": "3",
+                    "protocol": "1",
                     "device_type": "ATA / IP Phone",
                 }
             ],
