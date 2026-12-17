@@ -1,14 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
 import type {
   AvailableNumbersResponse,
   BillingType,
   LocationsResponse,
+  NumberOrderResponse,
   PurchaseNumberResponse,
   RateCentersResponse,
 } from "../types/wizard";
-import { WIZARD_STATUS_KEY } from "./useWizard";
+import { useWizard, WIZARD_STATUS_KEY } from "./useWizard";
 
 /** Where to start looking for numbers: a state (or province) and a city. */
 export interface NumberArea {
@@ -88,6 +89,10 @@ export function useWizardNumbers(initialArea?: NumberArea) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: WIZARD_STATUS_KEY });
     },
+    // The order may have gone through all the same: the status says whether
+    // one is waiting to be confirmed. Read before the failure is shown.
+    onError: () =>
+      queryClient.invalidateQueries({ queryKey: WIZARD_STATUS_KEY }),
   });
 
   return {
@@ -117,4 +122,44 @@ export function useWizardNumbers(initialArea?: NumberArea) {
     purchaseError: purchaseMutation.error,
     resetPurchase: purchaseMutation.reset,
   };
+}
+
+/** Ask this often whether the number of a waiting order has arrived. */
+export const CONFIRM_INTERVAL_MS = 5_000;
+
+/** The number ordered in this setup that is not confirmed yet, if any. */
+export function useWaitingNumber(): string | null {
+  const { status } = useWizard();
+  const order = status?.step_data?.pending_did_order as
+    | { did?: string }
+    | undefined;
+  return order?.did ?? null;
+}
+
+/**
+ * Keep asking whether a waiting order went through, until it is settled; then
+ * read the setup again, which moves on if the number was bought. `onNotBought`
+ * is called if it did not go through.
+ */
+export function useConfirmNumberOrder(onNotBought: () => void) {
+  const queryClient = useQueryClient();
+  const { data } = useQuery({
+    queryKey: ["wizard", "number-order"],
+    queryFn: () =>
+      apiFetch<NumberOrderResponse>("/api/v1/wizard/confirm-number-order", {
+        method: "POST",
+      }),
+    retry: false,
+    gcTime: 0,
+    refetchInterval: (query) =>
+      query.state.data && query.state.data.state !== "confirming"
+        ? false
+        : CONFIRM_INTERVAL_MS,
+  });
+  const state = data?.state;
+  useEffect(() => {
+    if (!state || state === "confirming") return;
+    if (state === "none") onNotBought();
+    void queryClient.invalidateQueries({ queryKey: WIZARD_STATUS_KEY });
+  }, [state, onNotBought, queryClient]);
 }

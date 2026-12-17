@@ -5,7 +5,7 @@ from sqlmodel import Session, select
 
 from app.models.wizard import WizardPath, WizardSession, WizardStep
 
-# step_data key holding a number order whose outcome was never confirmed.
+# step_data key holding a number order that is not confirmed yet.
 PENDING_DID_ORDER_KEY = "pending_did_order"
 # step_data key holding the line being created, until it is created and set up.
 PENDING_SUB_ACCOUNT_KEY = "pending_sub_account"
@@ -98,9 +98,9 @@ class WizardRepository:
         billing_type: str | None = None,
         friendly_name: str | None = None,
     ) -> None:
-        """Record (or clear, with ``None``) a number order whose outcome is
-        unconfirmed, so the next purchase attempt reads provider state before
-        ordering again.
+        """Record (or clear, with ``None``) a number order that is not
+        confirmed yet, and when it was placed, so nothing is ordered again
+        before provider state has been read.
 
         ``billing_type`` and ``friendly_name`` record what the order was placed
         with, so adopting it later records *that* order, not a newer request.
@@ -111,7 +111,7 @@ class WizardRepository:
         if did is None:
             current_data.pop(PENDING_DID_ORDER_KEY, None)
         else:
-            pending: dict[str, str] = {"did": did}
+            pending = {"did": did, "ordered_at": datetime.now(UTC).isoformat()}
             if billing_type is not None:
                 pending["billing_type"] = billing_type
             if friendly_name is not None:

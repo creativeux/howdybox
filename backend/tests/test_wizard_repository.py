@@ -120,7 +120,9 @@ class TestPendingDidOrder:
             ws.id, "3035551234", billing_type="flat", friendly_name="Kitchen"
         )
         session.commit()
-        assert ws.step_data[PENDING_DID_ORDER_KEY] == {
+        pending = dict(ws.step_data[PENDING_DID_ORDER_KEY])
+        assert pending.pop("ordered_at")
+        assert pending == {
             "did": "3035551234",
             "billing_type": "flat",
             "friendly_name": "Kitchen",
@@ -136,4 +138,4 @@ class TestPendingDidOrder:
         ws = repo.create_session(USER_ID, ACCOUNT_ID, WizardPath.FULL)
         repo.set_pending_did_order(ws.id, "3035551234")
         session.commit()
-        assert ws.step_data[PENDING_DID_ORDER_KEY] == {"did": "3035551234"}
+        assert ws.step_data[PENDING_DID_ORDER_KEY].keys() == {"did", "ordered_at"}

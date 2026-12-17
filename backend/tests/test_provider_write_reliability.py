@@ -10,7 +10,7 @@ live calls.
 """
 
 import uuid
-from datetime import time
+from datetime import UTC, datetime, time, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -33,6 +33,7 @@ from app.models.provider import Provider
 from app.models.wizard import (
     BillingType,
     DIDNotAvailableError,
+    NumberOrderState,
     SubAccountUsernameTakenError,
     WizardPath,
     WizardStep,
@@ -333,6 +334,20 @@ async def _purchase(service: WizardService, did: str = DID):
     )
 
 
+def _age_order(service: WizardService, minutes: int = 11) -> None:
+    """Make the waiting order one placed ``minutes`` ago."""
+    ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
+    data = dict(ws.step_data)
+    placed = datetime.now(UTC) - timedelta(minutes=minutes)
+    data[PENDING_DID_ORDER_KEY] = {
+        **data[PENDING_DID_ORDER_KEY],
+        "ordered_at": placed.isoformat(),
+    }
+    ws.step_data = data
+    service._session.add(ws)
+    service._session.commit()
+
+
 class TestOrderDIDReadBack:
     @pytest.mark.asyncio
     async def test_indeterminate_and_present_advances_and_persists(self, session):
@@ -366,7 +381,9 @@ class TestOrderDIDReadBack:
         ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
         assert ws.current_step == WizardStep.DID_PURCHASE
         assert ws.phone_id is None
-        assert ws.step_data[PENDING_DID_ORDER_KEY] == {
+        pending = dict(ws.step_data[PENDING_DID_ORDER_KEY])
+        assert datetime.fromisoformat(pending.pop("ordered_at")).tzinfo is not None
+        assert pending == {
             "did": DID,
             "billing_type": "per_minute",
             "friendly_name": "Kitchen",
@@ -397,6 +414,7 @@ class TestOrderDIDReadBack:
             await _purchase(service)
 
         # The provider was healthy again and the first order never applied.
+        _age_order(service)
         fake.clear_calls()
         fake.heal()
         if absent is not None:
@@ -512,6 +530,145 @@ class TestOrderDIDReadBack:
         assert "getDIDsInfo" not in fake.calls
 
 
+class TestAddressCheck:
+    @pytest.mark.asyncio
+    async def test_is_asked_again_after_a_timeout(self):
+        fake = _Provider()
+        fake.world.faults.add(
+            F.on("e911Validate", effect=_LOST[IndeterminateReason.TIMEOUT])
+        )
+        repo = VoipMsWizardProviderRepository(VoipMsAccess(fake.client()))
+
+        await repo.validate_e911(did=DID, city="Denver")
+
+        assert fake.calls == ["e911Validate", "e911Validate"]
+
+
+class TestConfirmingANumberOrder:
+    """A number can show up well after its order timed out (2026-12-17)."""
+
+    @staticmethod
+    async def _confirm(service: WizardService) -> NumberOrderState:
+        return await service.confirm_number_order(USER_ID, ACCOUNT_ID)
+
+    @staticmethod
+    def _session_row(service: WizardService):
+        return service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
+
+    async def _unconfirmed(self, session) -> tuple[_Provider, WizardService]:
+        fake = _Provider()
+        fake.lose_orders(IndeterminateReason.TIMEOUT, bought=False)
+        service = await _service_at_did_purchase(session, fake, line_name="Den")
+        with pytest.raises(NumberOrderUnconfirmedError):
+            await _purchase(service)
+        return fake, service
+
+    @pytest.mark.asyncio
+    async def test_the_number_is_recorded_once_it_shows_up(self, session):
+        fake, service = await self._unconfirmed(session)
+        assert await self._confirm(service) == NumberOrderState.CONFIRMING
+        assert self._session_row(service).current_step == WizardStep.DID_PURCHASE
+
+        fake.hold(DID, f"account:{SUB_ACCOUNT}")
+        assert await self._confirm(service) == NumberOrderState.BOUGHT
+
+        ws = self._session_row(service)
+        assert ws.current_step == WizardStep.ATA_CONFIG
+        assert PENDING_DID_ORDER_KEY not in ws.step_data
+        [phone] = service._phone_repo.get_by_account(ACCOUNT_ID)
+        assert (phone.did, phone.friendly_name) == (DID, "Kitchen")
+        assert fake.calls.count("orderDID") == 1
+        # Nothing is left to confirm.
+        assert await self._confirm(service) == NumberOrderState.NONE
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("did", [DID, "3035559999"], ids=["same", "another"])
+    async def test_nothing_else_is_ordered_meanwhile(self, session, did):
+        fake, service = await self._unconfirmed(session)
+        fake.heal()
+
+        with pytest.raises(NumberOrderUnconfirmedError):
+            await _purchase(service, did)
+
+        assert fake.calls.count("orderDID") == 1
+
+    @pytest.mark.asyncio
+    async def test_an_order_that_never_shows_up_is_given_up(self, session):
+        fake, service = await self._unconfirmed(session)
+        _age_order(service)
+
+        assert await self._confirm(service) == NumberOrderState.NONE
+
+        assert PENDING_DID_ORDER_KEY not in self._session_row(service).step_data
+
+    @pytest.mark.asyncio
+    async def test_not_given_up_while_the_provider_cannot_be_read(self, session):
+        fake, service = await self._unconfirmed(session)
+        _age_order(service)
+        fake.fail_read_backs(IndeterminateReason.TIMEOUT)
+
+        assert await self._confirm(service) == NumberOrderState.CONFIRMING
+
+    @pytest.mark.asyncio
+    async def test_the_order_is_recorded_before_it_is_sent(self, session):
+        """So a page reloaded meanwhile finds it."""
+        fake = _Provider()
+        service = await _service_at_did_purchase(session, fake)
+        seen: list[bool] = []
+        real = VoipMsWizardProviderRepository.order_did
+
+        async def order(repo, **params):
+            data = self._session_row(service).step_data
+            seen.append(PENDING_DID_ORDER_KEY in data)
+            return await real(repo, **params)
+
+        with patch.object(VoipMsWizardProviderRepository, "order_did", order):
+            await _purchase(service)
+
+        assert seen == [True]
+        assert PENDING_DID_ORDER_KEY not in self._session_row(service).step_data
+
+    @pytest.mark.asyncio
+    async def test_a_refused_order_is_not_waited_for(self, session):
+        fake = _Provider()
+        fake.refuse_orders("did_not_available")
+        service = await _service_at_did_purchase(session, fake)
+
+        with pytest.raises(DIDNotAvailableError):
+            await _purchase(service)
+
+        assert PENDING_DID_ORDER_KEY not in self._session_row(service).step_data
+
+    @pytest.mark.asyncio
+    async def test_confirmed_while_the_order_is_still_running(self, session):
+        """Both finish the same purchase: one phone, one step forward."""
+        fake = _Provider()
+        service = await _service_at_did_purchase(session, fake)
+        real = VoipMsWizardProviderRepository.order_did
+
+        async def order(repo, **params):
+            result = await real(repo, **params)
+            assert await self._confirm(service) == NumberOrderState.BOUGHT
+            return result
+
+        with patch.object(VoipMsWizardProviderRepository, "order_did", order):
+            result = await _purchase(service)
+
+        [phone] = service._phone_repo.get_by_account(ACCOUNT_ID)
+        assert (result.did, result.phone_id) == (DID, str(phone.id))
+        assert self._session_row(service).current_step == WizardStep.ATA_CONFIG
+
+    @patch("app.dependencies.WizardService")
+    def test_over_http(self, mock_cls):
+        svc = AsyncMock()
+        svc.confirm_number_order.return_value = NumberOrderState.CONFIRMING
+        mock_cls.return_value = svc
+        resp = TestClient(app).post(
+            "/api/v1/wizard/confirm-number-order", headers=CSRF_HEADERS
+        )
+        assert (resp.status_code, resp.json()) == (200, {"state": "confirming"})
+
+
 class TestUnconfirmedHttpMapping:
     def _post_purchase(self, mock_cls, exc: Exception):
         svc = AsyncMock()
@@ -530,8 +687,8 @@ class TestUnconfirmedHttpMapping:
         assert resp.status_code == 503
         assert resp.json() == {
             "detail": (
-                "We couldn't confirm your number purchase. Try again — we'll "
-                "check first and won't buy it twice."
+                "We're still confirming your number with the phone company. "
+                "We won't buy another one until we know."
             )
         }
         assert DID not in resp.text

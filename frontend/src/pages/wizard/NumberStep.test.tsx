@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SLOW_AFTER_MS } from "../../hooks/useSlow";
 import { NumberStep } from "./NumberStep";
 
 const mockLocations = {
@@ -316,5 +317,127 @@ describe("NumberStep", () => {
     expect(
       await screen.findByText("Number no longer available"),
     ).toBeInTheDocument();
+  });
+
+  describe("while the phone company is slow", () => {
+    const WAITING = { step_data: { pending_did_order: { did: "3035551234" } } };
+    type Answer = { status?: number; body: unknown } | Promise<never>;
+
+    /** Answers by URL; anything not listed is answered as usual. */
+    function answer(routes: Record<string, () => Answer>) {
+      const usual = fetch as unknown as (url: string) => Promise<unknown>;
+      const mock = vi.fn().mockImplementation(async (url: string) => {
+        const key = Object.keys(routes).find((k) => String(url).includes(k));
+        if (!key) return usual(url);
+        const { status = 200, body } = await routes[key]();
+        return { ok: status < 400, status, json: () => Promise.resolve(body) };
+      });
+      vi.stubGlobal("fetch", mock);
+      return (part: string) =>
+        mock.mock.calls.filter((c) => String(c[0]).includes(part)).length;
+    }
+    const managed = {
+      initialArea: { location: "CO", city: "Denver" },
+      fixedBillingType: "per_minute",
+    } as const;
+    const never = () => new Promise<never>(() => {});
+
+    it("shows that it is finding the area, then the numbers", async () => {
+      answer({ "rate-centers": never });
+      renderNumberStep(false, managed);
+      expect(await screen.findByRole("status")).toHaveTextContent(
+        "Finding numbers near Denver…",
+      );
+    });
+
+    it("shows that it is finding numbers, and says when it is slow", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const calls = answer({ "available-numbers": never });
+        const { container } = renderNumberStep(false, managed);
+        // The area is found first, under the same words.
+        await waitFor(() => expect(calls("available-numbers")).toBe(1));
+        expect(screen.getByText("Finding numbers near Denver…")).toBeVisible();
+        expect(container.querySelector(".animate-spin")).not.toBeNull();
+        expect(screen.queryByText(/slow to answer/)).toBeNull();
+        await act(() => vi.advanceTimersByTimeAsync(SLOW_AFTER_MS));
+        expect(screen.getByText(/slow to answer/)).toBeVisible();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("offers no other number while one is being confirmed", async () => {
+      const calls = answer({
+        "wizard/status": () => ({ body: WAITING }),
+        "confirm-number-order": () => ({ body: { state: "confirming" } }),
+      });
+      renderNumberStep(false, managed);
+      expect(
+        await screen.findByRole("heading", { name: "Confirming your number" }),
+      ).toBeInTheDocument();
+      expect(screen.getByText(/\(303\) 555-1234/)).toBeInTheDocument();
+      expect(screen.queryByText("(303) 555-5678")).toBeNull();
+      await waitFor(() => expect(calls("confirm-number-order")).toBe(1));
+    });
+
+    it("turns to confirming when a purchase gets no answer", async () => {
+      const user = userEvent.setup();
+      let ordered = false;
+      const calls = answer({
+        "wizard/status": () => ({ body: ordered ? WAITING : {} }),
+        "confirm-number-order": () => ({ body: { state: "confirming" } }),
+        "purchase-number": () => {
+          ordered = true;
+          return { status: 503, body: { detail: "Still confirming" } };
+        },
+      });
+      renderNumberStep(false, managed);
+      await user.click(await screen.findByText("(303) 555-1234"));
+      await user.click(screen.getByRole("button", { name: "Get this number" }));
+      expect(
+        await screen.findByRole("heading", { name: "Confirming your number" }),
+      ).toBeInTheDocument();
+      expect(calls("purchase-number")).toBe(1);
+    });
+
+    it("reads the setup again once the number is bought", async () => {
+      const calls = answer({
+        "wizard/status": () => ({ body: WAITING }),
+        "confirm-number-order": () => ({ body: { state: "bought" } }),
+      });
+      renderNumberStep(false, managed);
+      await waitFor(() => expect(calls("wizard/status")).toBe(2));
+    });
+
+    it("offers numbers again when the order did not go through", async () => {
+      let waiting = true;
+      answer({
+        "wizard/status": () => ({ body: waiting ? WAITING : {} }),
+        "confirm-number-order": () => {
+          waiting = false;
+          return { body: { state: "none" } };
+        },
+      });
+      renderNumberStep(false, managed);
+      expect(
+        await screen.findByText("That number didn't go through"),
+      ).toBeInTheDocument();
+      expect(await screen.findByText("(303) 555-5678")).toBeInTheDocument();
+    });
+
+    it("asks to keep the page open while buying", async () => {
+      const user = userEvent.setup();
+      answer({ "purchase-number": never });
+      renderNumberStep(false, managed);
+      await user.click(await screen.findByText("(303) 555-1234"));
+      await user.click(screen.getByRole("button", { name: "Get this number" }));
+      expect(await screen.findByRole("status")).toHaveTextContent(
+        "Getting your number…",
+      );
+      expect(
+        screen.queryByRole("button", { name: "Choose a different number" }),
+      ).toBeNull();
+    });
   });
 });
