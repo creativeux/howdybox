@@ -7,6 +7,8 @@ from app.models.wizard import WizardPath, WizardSession, WizardStep
 
 # step_data key holding a number order whose outcome was never confirmed.
 PENDING_DID_ORDER_KEY = "pending_did_order"
+# step_data key holding the line being created, until it is created and set up.
+PENDING_SUB_ACCOUNT_KEY = "pending_sub_account"
 
 
 class WizardRepository:
@@ -115,6 +117,25 @@ class WizardRepository:
             if friendly_name is not None:
                 pending["friendly_name"] = friendly_name
             current_data[PENDING_DID_ORDER_KEY] = pending
+        wizard_session.step_data = current_data
+        wizard_session.updated_at = datetime.now(UTC)
+        self._session.add(wizard_session)
+        self._session.flush()
+
+    def set_pending_sub_account(
+        self, session_id: uuid.UUID, pending: dict[str, str] | None
+    ) -> None:
+        """Record (or clear, with ``None``) the line being created: its
+        ``username`` and ``encrypted_password``. An attempt that stops part way
+        is then carried on by the next one, not started over with another
+        line."""
+        stmt = select(WizardSession).where(WizardSession.id == session_id)
+        wizard_session = self._session.exec(stmt).one()
+        current_data = dict(wizard_session.step_data or {})
+        if pending is None:
+            current_data.pop(PENDING_SUB_ACCOUNT_KEY, None)
+        else:
+            current_data[PENDING_SUB_ACCOUNT_KEY] = pending
         wizard_session.step_data = current_data
         wizard_session.updated_at = datetime.now(UTC)
         self._session.add(wizard_session)
