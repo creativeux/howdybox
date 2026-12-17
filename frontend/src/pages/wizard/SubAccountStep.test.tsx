@@ -41,13 +41,21 @@ vi.mock("../../hooks/useWizardSubAccount", () => ({
   useWizardSubAccount: () => subAccountMock,
 }));
 
-function renderSubAccountStep(tenancy: "dedicated" | "shared" = "dedicated") {
+function renderSubAccountStep(
+  tenancy: "dedicated" | "shared" = "dedicated",
+  lineCredentialsManaged = false,
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <TestEditionProvider edition={{ provider_tenancy: tenancy }}>
+      <TestEditionProvider
+        edition={{
+          provider_tenancy: tenancy,
+          line_credentials_managed: lineCredentialsManaged,
+        }}
+      >
         <MemoryRouter>
           <SubAccountStep />
         </MemoryRouter>
@@ -169,6 +177,19 @@ describe("SubAccountStep", () => {
     expect(screen.getByText("s3cr3tpass")).toBeInTheDocument();
     expect(screen.getByText("Carrier server")).toBeInTheDocument();
     expect(screen.getByText(/Save this password/)).toBeInTheDocument();
+  });
+
+  it("lists no credentials where the deployment manages them", () => {
+    subAccountMock.subAccountResult = {
+      sub_account_name: null,
+      sip_username: null,
+      sip_password: null,
+      pop_server: null,
+    };
+    renderSubAccountStep("shared", true);
+    expect(screen.getByText("Your phone line is ready")).toBeInTheDocument();
+    expect(screen.queryByText(/Line (username|password)/)).toBeNull();
+    expect(screen.queryByText(/Save this password/)).toBeNull();
   });
 
   it("does not render the form once a sub-account result exists", () => {

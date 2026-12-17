@@ -10,11 +10,19 @@ import type {
 } from "../types/wizard";
 import { WIZARD_STATUS_KEY } from "./useWizard";
 
-export function useWizardNumbers() {
+/** Where to start looking for numbers: a state (or province) and a city. */
+export interface NumberArea {
+  location: string;
+  city: string;
+}
+
+/** `initialArea` is a starting point in the US; the person can change it. */
+export function useWizardNumbers(initialArea?: NumberArea) {
   const queryClient = useQueryClient();
   const [country, setCountry] = useState<"US" | "CA">("US");
-  const [location, setLocation] = useState("");
-  const [rateCenter, setRateCenter] = useState("");
+  const [location, setLocation] = useState(initialArea?.location ?? "");
+  // Null until one is picked: the initial city, if it is listed, until then.
+  const [pickedRateCenter, setRateCenter] = useState<string | null>(null);
 
   const locationsQuery = useQuery({
     queryKey: ["wizard", "locations", country],
@@ -32,6 +40,23 @@ export function useWizardNumbers() {
       ),
     enabled: !!location,
   });
+
+  const startsHere = country === "US" && location === initialArea?.location;
+  const initialCity = startsHere ? initialArea.city.trim().toLowerCase() : "";
+  const rateCenter =
+    pickedRateCenter ??
+    (initialCity
+      ? rateCentersQuery.data?.rate_centers.find(
+          (rc) => rc.label.trim().toLowerCase() === initialCity,
+        )?.value
+      : undefined) ??
+    "";
+
+  // Whether the starting city is listed is not known yet.
+  const isFindingArea =
+    initialCity !== "" &&
+    pickedRateCenter === null &&
+    rateCentersQuery.isLoading;
 
   const numbersQuery = useQuery({
     queryKey: ["wizard", "numbers", country, location, rateCenter],
@@ -83,6 +108,7 @@ export function useWizardNumbers() {
     isLoadingRateCenters: rateCentersQuery.isLoading,
     rateCenter,
     setRateCenter,
+    isFindingArea,
     numbers: numbersQuery.data?.numbers ?? [],
     isLoadingNumbers: numbersQuery.isLoading,
     purchaseNumber: purchaseMutation.mutateAsync,

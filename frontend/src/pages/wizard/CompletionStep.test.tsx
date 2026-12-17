@@ -65,6 +65,12 @@ describe("CompletionStep", () => {
     expect(screen.queryByText("Name")).not.toBeInTheDocument();
   });
 
+  it("calls the address a service address when the line is managed", () => {
+    renderCompletionStep({}, { line_credentials_managed: true });
+    expect(screen.getByText("Service address")).toBeInTheDocument();
+    expect(screen.queryByText("911 address")).not.toBeInTheDocument();
+  });
+
   it("shows E911 as Configured when e911_configured is true", () => {
     renderCompletionStep({ e911_configured: true });
     expect(screen.getByText("Set up")).toBeInTheDocument();

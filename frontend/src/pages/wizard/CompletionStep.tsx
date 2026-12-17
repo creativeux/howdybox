@@ -17,7 +17,7 @@ import type { WizardCompleteResponse } from "../../types/wizard";
 export function CompletionStep({ result }: { result: WizardCompleteResponse }) {
   // The carrier's server is only meaningful to a household that holds its
   // own carrier account; elsewhere the carrier is not the household's concern.
-  const { isDedicatedTenancy } = useEditionContext();
+  const { isDedicatedTenancy, lineCredentialsManaged } = useEditionContext();
   // Setup has just finished, so what was known about the household at sign-in
   // ("no phone yet") is out of date. Without this, Home would still offer
   // setup until the page was reloaded.
@@ -49,12 +49,14 @@ export function CompletionStep({ result }: { result: WizardCompleteResponse }) {
         {result.friendly_name && (
           <KeyValueRow label="Name">{result.friendly_name}</KeyValueRow>
         )}
-        {isDedicatedTenancy && (
+        {isDedicatedTenancy && result.pop_server && (
           <KeyValueRow label="Carrier server">
             <span className="hb-mono">{result.pop_server}</span>
           </KeyValueRow>
         )}
-        <KeyValueRow label="911 address">
+        <KeyValueRow
+          label={lineCredentialsManaged ? "Service address" : "911 address"}
+        >
           {result.e911_configured ? (
             <StatusBadge tone="success">Set up</StatusBadge>
           ) : (

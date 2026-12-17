@@ -30,3 +30,6 @@ class EditionResponse(BaseModel):
     # Feature-flag slugs contributed by extensions (``register_edition_feature``).
     # Deny-by-default: a slug that is not listed is off.
     features: list[str]
+    # The deployment sets adapters up itself: the line's username, password and
+    # server are never sent, so the UI must not offer them.
+    line_credentials_managed: bool = False

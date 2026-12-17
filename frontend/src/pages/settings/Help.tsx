@@ -143,8 +143,11 @@ function RingCheck({ ring }: Pick<PhoneHealthResult, "ring">) {
 
 /** Plain-words checks on the phone, and where to go when they are not enough. */
 export function Help({ supportPanel: SupportPanel }: HelpProps) {
-  const { isDedicatedTenancy, isLoading: isLoadingEdition } =
-    useEditionContext();
+  const {
+    isDedicatedTenancy,
+    lineCredentialsManaged,
+    isLoading: isLoadingEdition,
+  } = useEditionContext();
   const hasPhone = useHasPhone();
   const {
     health,
@@ -220,7 +223,8 @@ export function Help({ supportPanel: SupportPanel }: HelpProps) {
         </List>
       )}
       <SectionLabel>More</SectionLabel>
-      {isLoadingEdition ? null : isDedicatedTenancy ? (
+      {isLoadingEdition ? null : isDedicatedTenancy &&
+        !lineCredentialsManaged ? (
         <>
           <List>
             <ListRow

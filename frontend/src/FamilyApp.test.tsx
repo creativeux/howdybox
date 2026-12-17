@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AuthContext } from "./contexts/auth-context-value";
 import { FamilyApp } from "./FamilyApp";
 import { testAuth } from "./test/auth";
@@ -22,7 +22,15 @@ vi.mock("./hooks/usePhoneHealth", () => ({
     health: { kind: "ready", tone: "success", title: "Ready" },
   }),
 }));
-vi.mock("./pages/Home", () => ({ Home: () => <p>Home screen</p> }));
+const phoneState = vi.hoisted(() => ({ hasPhone: true }));
+vi.mock("./hooks/useHasPhone", () => ({
+  useHasPhone: () => phoneState.hasPhone,
+}));
+vi.mock("./pages/Home", () => ({
+  Home: ({ setupPrompt: Prompt }: { setupPrompt?: React.ComponentType }) => (
+    <div>Home screen{Prompt && <Prompt />}</div>
+  ),
+}));
 vi.mock("./pages/Calls", () => ({ Calls: () => <p>Calls screen</p> }));
 vi.mock("./pages/Controls", () => ({
   Controls: () => <p>Controls screen</p>,
@@ -121,6 +129,43 @@ describe("FamilyApp routes", () => {
       slots: { servicePanel: () => <p>Managed service</p> },
     });
     expect(screen.getByText("Managed service")).toBeInTheDocument();
+  });
+
+  it("replaces setup and Home's prompt with the deployment's own", () => {
+    const slots = {
+      setup: () => <p>Own setup</p>,
+      setupPrompt: () => <p>Own prompt</p>,
+    };
+    renderApp("/setup", { slots });
+    expect(screen.getByText("Own setup")).toBeInTheDocument();
+    expect(screen.queryByText("Setup screen")).not.toBeInTheDocument();
+  });
+
+  describe("with its own prompt and no phone yet", () => {
+    const slots = { setupPrompt: () => <p>Own prompt</p> };
+    afterEach(() => {
+      phoneState.hasPhone = true;
+    });
+
+    it.each(["/", "/calls", "/controls"])("leads %s to Home", (path) => {
+      phoneState.hasPhone = false;
+      renderApp(path, { slots });
+      expect(screen.getByText("Own prompt")).toBeInTheDocument();
+      expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
+    });
+
+    it("has the whole app back once there is a phone", () => {
+      renderApp("/calls", { slots });
+      expect(screen.getByText("Calls screen")).toBeInTheDocument();
+      expect(screen.getAllByRole("navigation").length).toBeGreaterThan(0);
+    });
+  });
+
+  it("keeps Calls and Controls without a prompt of its own", () => {
+    phoneState.hasPhone = false;
+    renderApp("/calls");
+    expect(screen.getByText("Calls screen")).toBeInTheDocument();
+    phoneState.hasPhone = true;
   });
 
   it("passes the support slot to Help", () => {

@@ -15,6 +15,7 @@ from app.dependencies import (
     get_provider,
     require_owned_sub_account,
 )
+from app.line_credentials import refuse_if_withheld, visible_diagnostics
 from app.models.diagnostics import DiagnosticsResponse
 from app.models.remediation import RegistrationIntervalStatus, RemediationResult
 from app.models.snapshot import (
@@ -59,7 +60,9 @@ async def get_diagnostics(
     # repository's gather) and does not raise provider errors, so no provider
     # exception mapping is needed here.
     try:
-        return await service.run_diagnostics(account=account, did=did)
+        return visible_diagnostics(
+            await service.run_diagnostics(account=account, did=did)
+        )
     finally:
         await service.close()
         await provider.close()
@@ -74,6 +77,7 @@ async def capture_snapshot(
     user_id: uuid.UUID = Depends(get_current_user_id),
 ) -> StreamingResponse:
     """SSE endpoint: streams progress events, then the complete report."""
+    refuse_if_withheld()
     if account is not None and not account.strip():
         raise HTTPException(400, detail="Account parameter cannot be empty")
     if did is not None and not did.strip():
@@ -131,6 +135,7 @@ async def snapshot_availability(
     snapshot page reads this when its event stream fails, because
     ``EventSource`` cannot read a non-200 response body.
     """
+    refuse_if_withheld()
     if did is not None and not did.strip():
         raise HTTPException(400, detail="DID parameter cannot be empty")
     provider = get_provider(session, account_id, did)
@@ -264,6 +269,8 @@ async def list_snapshots(
     session: Session = Depends(get_session),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> list[SnapshotSummary]:
+    # A report holds the provider's own record of the line.
+    refuse_if_withheld()
     try:
         service = SnapshotService(session)
         return service.list_snapshots(did=did, account_id=account_id)
@@ -281,6 +288,7 @@ async def get_snapshot(
     session: Session = Depends(get_session),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> SnapshotReport:
+    refuse_if_withheld()
     try:
         service = SnapshotService(session)
         report = service.get_report(str(snapshot_id), account_id=account_id)

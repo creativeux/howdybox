@@ -12,6 +12,7 @@ from app.extensions import (
     EditionFeatureError,
     register_edition_feature,
 )
+from app.line_credentials import withhold_line_credentials
 from app.main import app, create_app
 from app.models.edition import Edition, EditionResponse
 from app.models.provisioning import ProviderTenancy, PurchaseRequest
@@ -42,6 +43,7 @@ class _ManagedExtension:
     def register(self, target: FastAPI) -> None:
         register_strategy(_SharedStrategy())
         register_edition_feature("billing")
+        withhold_line_credentials()
 
 
 def test_default_deployment_is_self_hosted_byo_dedicated_no_features() -> None:
@@ -53,6 +55,7 @@ def test_default_deployment_is_self_hosted_byo_dedicated_no_features() -> None:
         "provisioning_strategy": "byo_credentials",
         "provider_tenancy": "dedicated",
         "features": [],
+        "line_credentials_managed": False,
     }
     EditionResponse.model_validate(response.json())
 
@@ -87,6 +90,7 @@ def test_extension_contributed_feature_and_strategy_appear(
         "provisioning_strategy": "managed_reseller",
         "provider_tenancy": "shared",
         "features": ["billing"],
+        "line_credentials_managed": True,
     }
 
 

@@ -294,10 +294,12 @@ class ServersResponse(BaseModel):
 
 
 class SubAccountResponse(BaseModel):
-    sub_account_name: str
-    sip_username: str
-    sip_password: str
-    pop_server: str
+    # All ``None`` where the deployment manages line credentials
+    # (``app.line_credentials``).
+    sub_account_name: str | None
+    sip_username: str | None
+    sip_password: str | None
+    pop_server: str | None
 
 
 class ATAConfigResponse(BaseModel):
@@ -378,7 +380,8 @@ class WizardCompleteResponse(BaseModel):
     did: str
     display_number: str
     friendly_name: str
-    pop_server: str
+    # ``None`` where the deployment manages line credentials.
+    pop_server: str | None
     e911_configured: bool
     status: PhoneStatus
 

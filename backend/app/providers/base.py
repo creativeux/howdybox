@@ -61,7 +61,8 @@ class ProviderAccessUnavailableError(Exception):
 
 
 class CapabilityUnavailableError(Exception):
-    """The bound provider does not offer the requested capability (→ 409).
+    """The bound provider, or this deployment, does not offer the requested
+    capability (→ 409).
 
     Raised before any provider call is made.
     """

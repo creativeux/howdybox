@@ -48,14 +48,17 @@ const mockNumbers = {
   total: 2,
 };
 
-function renderNumberStep(askForName = false) {
+function renderNumberStep(
+  askForName = false,
+  props: Partial<React.ComponentProps<typeof NumberStep>> = {},
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
-        <NumberStep askForName={askForName} />
+        <NumberStep askForName={askForName} {...props} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -104,6 +107,49 @@ describe("NumberStep", () => {
       String(c[0]).includes("purchase-number"),
     );
   }
+
+  describe("started on an area, with the billing type fixed", () => {
+    const managed = {
+      initialArea: { location: "CO", city: "denver" },
+      areaLabel: "Near your address",
+      fixedBillingType: "per_minute",
+    } as const;
+
+    it("goes straight to that area's numbers, without prices", async () => {
+      const user = userEvent.setup();
+      const { container } = renderNumberStep(false, managed);
+      expect(await screen.findByText("(303) 555-1234")).toBeInTheDocument();
+      expect(screen.getByText("Near your address")).toBeInTheDocument();
+      expect(container.textContent).not.toContain("$");
+
+      await user.click(screen.getByText("(303) 555-1234"));
+      expect(screen.queryByRole("radiogroup", { name: "Billing" })).toBeNull();
+      expect(container.textContent).not.toContain("$");
+      await user.click(screen.getByRole("button", { name: "Get this number" }));
+      expect(JSON.parse(purchaseCall()![1].body)).toMatchObject({
+        did: "3035551234",
+        billing_type: "per_minute",
+      });
+    });
+
+    it("asks for the city when the address's is not listed", async () => {
+      renderNumberStep(false, {
+        ...managed,
+        initialArea: { location: "CO", city: "Sampleville" },
+      });
+      expect(await screen.findByText("Denver")).toBeInTheDocument();
+      expect(screen.getByLabelText("City or area")).toHaveValue("");
+      expect(screen.getByLabelText("State")).toHaveValue("CO");
+    });
+
+    it("lets the area be changed", async () => {
+      const user = userEvent.setup();
+      renderNumberStep(false, managed);
+      await user.click(await screen.findByRole("button", { name: "Change" }));
+      await user.selectOptions(screen.getByLabelText("State"), "CA");
+      expect(await screen.findByLabelText("City or area")).toHaveValue("");
+    });
+  });
 
   it("renders country toggle with US selected", () => {
     renderNumberStep();

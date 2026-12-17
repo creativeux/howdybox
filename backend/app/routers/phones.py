@@ -7,6 +7,7 @@ from sqlmodel import Session
 
 from app.db import get_session
 from app.dependencies import get_current_account_id, get_provider
+from app.line_credentials import refuse_if_withheld
 from app.models.wizard import (
     ATAConfigResponse,
     ConfigureE911Request,
@@ -42,6 +43,7 @@ def get_adapter_settings(
     session: Session = Depends(get_session),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> ATAConfigResponse:
+    refuse_if_withheld()
     # A credential: no browser or proxy cache may keep it.
     response.headers["Cache-Control"] = "no-store"
     try:

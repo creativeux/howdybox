@@ -9,11 +9,19 @@ export class ApiError extends Error {
    * this app's API (a proxy's own error page, say).
    */
   detail?: unknown;
-  constructor(status: number, message: string, detail?: unknown) {
+  /** The body's machine-readable `code`, when an extension's API sent one. */
+  code?: string;
+  constructor(
+    status: number,
+    message: string,
+    detail?: unknown,
+    code?: string,
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.detail = detail;
+    this.code = code;
   }
 }
 
@@ -69,7 +77,9 @@ export async function apiFetch<T>(
 
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    const sent = (body as Record<string, unknown> | null)?.detail;
+    const answer = body as Record<string, unknown> | null;
+    const sent = answer?.detail;
+    const code = answer?.code;
     const detail = sent ?? `HTTP ${response.status}`;
     const message =
       typeof detail === "string"
@@ -77,7 +87,12 @@ export async function apiFetch<T>(
         : (detail as Record<string, unknown>).message
           ? String((detail as Record<string, unknown>).message)
           : JSON.stringify(detail);
-    throw new ApiError(response.status, message, sent ?? undefined);
+    throw new ApiError(
+      response.status,
+      message,
+      sent ?? undefined,
+      typeof code === "string" ? code : undefined,
+    );
   }
 
   // No body: 204, or an empty answer (Content-Length 0).

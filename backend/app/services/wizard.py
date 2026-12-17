@@ -10,6 +10,7 @@ import httpx
 from sqlmodel import Session
 
 from app.encryption import decrypt, encrypt
+from app.line_credentials import line_credentials_withheld
 from app.models.balance import LOW_BALANCE_THRESHOLD, AccountBalance
 from app.models.provider import ProviderAccount
 from app.models.provisioning import (
@@ -225,10 +226,16 @@ class WizardService:
 
     # Keys in step_data that must never be sent to the frontend
     _SENSITIVE_STEP_DATA_KEYS = frozenset({"encrypted_sub_account_password"})
+    # ... and those withheld where the deployment manages line credentials
+    _LINE_STEP_DATA_KEYS = frozenset(
+        {"sub_account_name", "sub_account_id", "pop_server", "server_pop"}
+    )
 
     def _sanitize_step_data(self, raw: dict) -> dict:
         """Return step_data with sensitive keys stripped."""
         sensitive = self._SENSITIVE_STEP_DATA_KEYS
+        if line_credentials_withheld():
+            sensitive |= self._LINE_STEP_DATA_KEYS
         return {
             step: (
                 {k: v for k, v in data.items() if k not in sensitive}

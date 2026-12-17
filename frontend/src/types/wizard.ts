@@ -96,10 +96,11 @@ export interface ServersResponse {
 }
 
 export interface SubAccountResponse {
-  sub_account_name: string;
-  sip_username: string;
-  sip_password: string;
-  pop_server: string;
+  /** All null where the deployment manages line credentials. */
+  sub_account_name: string | null;
+  sip_username: string | null;
+  sip_password: string | null;
+  pop_server: string | null;
 }
 
 export interface ATAConfigResponse {
@@ -139,7 +140,8 @@ export interface WizardCompleteResponse {
   did: string;
   display_number: string;
   friendly_name: string;
-  pop_server: string;
+  /** Null where the deployment manages line credentials. */
+  pop_server: string | null;
   e911_configured: boolean;
   status: PhoneStatus;
 }

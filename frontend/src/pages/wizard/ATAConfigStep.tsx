@@ -8,6 +8,7 @@ import {
   Notice,
   SectionLabel,
 } from "../../components/ui";
+import { useEditionContext } from "../../hooks/useEditionContext";
 import { useWizard } from "../../hooks/useWizard";
 import { useWizardATA } from "../../hooks/useWizardATA";
 import { ataSettings } from "./ataSettings";
@@ -60,7 +61,51 @@ function CopyAllButton({ text }: { text: string }) {
   );
 }
 
+/**
+ * Entering the line's settings in the adapter. Where the deployment does that
+ * itself there are no settings to show, only the adapter to plug in.
+ */
 export function ATAConfigStep() {
+  const { lineCredentialsManaged, isLoading } = useEditionContext();
+  if (isLoading) {
+    return <StepSkeleton label="Loading adapter settings" height={320} />;
+  }
+  return lineCredentialsManaged ? <ManagedAdapter /> : <AdapterSettingsList />;
+}
+
+function ManagedAdapter() {
+  const { markStepComplete } = useWizard();
+  const [isAdvancing, setIsAdvancing] = useState(false);
+
+  async function handleComplete() {
+    setIsAdvancing(true);
+    try {
+      await markStepComplete("/api/v1/wizard/ata-complete");
+    } finally {
+      setIsAdvancing(false);
+    }
+  }
+
+  return (
+    <>
+      <h1 className="fa-h1-lg">Plug in your adapter</h1>
+      <p className="fa-lead">
+        Its settings are taken care of for you. Connect it to your router and
+        your phone, then plug in its power.
+      </p>
+      <Button
+        variant="primary"
+        block
+        onClick={handleComplete}
+        disabled={isAdvancing}
+      >
+        {isAdvancing ? "Continuing…" : "It's plugged in"}
+      </Button>
+    </>
+  );
+}
+
+function AdapterSettingsList() {
   const { config, isLoading, error } = useWizardATA();
   const { markStepComplete } = useWizard();
   const [isAdvancing, setIsAdvancing] = useState(false);

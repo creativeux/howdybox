@@ -17,10 +17,36 @@ vi.mock("../../hooks/useWizard", () => ({
 
 const mockStartPolling = vi.fn();
 
+const registration = vi.hoisted(() => ({ registered: true }));
+const ataHook = vi.hoisted(() => ({ calls: [] as unknown[] }));
+
+vi.mock("../../hooks/useWizardATA", () => ({
+  useWizardATA: (options?: { enabled?: boolean }) => {
+    ataHook.calls.push(options);
+    // As if cached: the step must not show it either way.
+    return {
+      config: options?.enabled
+        ? {
+            primary_sip_server: "denver1.example.net",
+            sip_user_id: "100000_kids",
+            authenticate_id: "100000_kids",
+            authenticate_password: "example-password",
+            nat_traversal: "Keep-Alive",
+            stun_server: "stun.example.net",
+            use_random_sip_port: true,
+            use_random_rtp_port: true,
+          }
+        : undefined,
+      isLoading: false,
+      error: null,
+    };
+  },
+}));
+
 vi.mock("../../hooks/useWizardRegistration", () => ({
   useWizardRegistration: () => ({
     registrationStatus: {
-      registered: true,
+      registered: registration.registered,
       server: "atlanta1.voip.ms",
       register_ip: "1.2.3.4",
     },
@@ -65,6 +91,8 @@ function renderTestCallStep(
 describe("TestCallStep", () => {
   beforeEach(() => {
     mockStartPolling.mockClear();
+    registration.registered = true;
+    ataHook.calls = [];
   });
 
   afterEach(() => {
@@ -163,10 +191,49 @@ describe("TestCallStep", () => {
     expect(screen.queryByText(/voip\.ms/i)).not.toBeInTheDocument();
   });
 
+  it("offers the adapter settings while waiting, by default", () => {
+    registration.registered = false;
+    renderTestCallStep();
+    expect(
+      screen.getByRole("button", { name: "Check the adapter settings" }),
+    ).toBeInTheDocument();
+  });
+
+  it("neither fetches nor offers them where the deployment manages them", async () => {
+    registration.registered = false;
+    const edition = {
+      provider_tenancy: "shared",
+      line_credentials_managed: true,
+    } as const;
+    const view = renderTestCallStep({}, edition);
+    expect(
+      screen.queryByRole("button", { name: "Check the adapter settings" }),
+    ).not.toBeInTheDocument();
+    expect(ataHook.calls).toEqual(
+      ataHook.calls.map(() => ({ enabled: false })),
+    );
+
+    view.unmount();
+    registration.registered = true;
+    renderTestCallStep({}, edition);
+    await userEvent.click(screen.getAllByRole("button", { name: "Yes" })[0]);
+    await userEvent.click(screen.getAllByRole("button", { name: "No" })[1]);
+    expect(screen.getByText(/Unplug the adapter's power/)).toBeInTheDocument();
+    expect(screen.queryByText(/STUN/)).not.toBeInTheDocument();
+  });
+
   it("never sends the user to a provider portal under shared tenancy", async () => {
     renderTestCallStep({}, { provider_tenancy: "shared" });
     await answerNoToIncoming();
     expect(screen.getByText(/check that the yellow wire/)).toBeInTheDocument();
     expect(screen.queryByText(/DID routing/)).not.toBeInTheDocument();
+  });
+
+  it("names the number bought in this setup", async () => {
+    const user = userEvent.setup();
+    renderTestCallStep({ step_data: { did_purchase: { did: "3035551234" } } });
+    await user.click(screen.getAllByRole("button", { name: "Yes" })[0]);
+    await user.click(screen.getAllByRole("button", { name: "Yes" })[1]);
+    expect(screen.getByText(/Call \(303\) 555-1234/)).toBeInTheDocument();
   });
 });
