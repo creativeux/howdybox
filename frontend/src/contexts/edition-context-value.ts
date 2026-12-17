@@ -33,6 +33,11 @@ export interface EditionContextValue {
    * strategy slug.
    */
   isDedicatedTenancy: boolean;
+  /**
+   * The deployment sets adapters up itself, so the line's username, password
+   * and server are never sent here: do not ask for them or offer them.
+   */
+  lineCredentialsManaged: boolean;
 }
 
 export const EditionContext = createContext<EditionContextValue | null>(null);
@@ -53,5 +58,6 @@ export function editionContextValue(
     retry,
     hasFeature: (slug) => edition.features.includes(slug),
     isDedicatedTenancy: !isLoading && edition.provider_tenancy === "dedicated",
+    lineCredentialsManaged: edition.line_credentials_managed === true,
   };
 }

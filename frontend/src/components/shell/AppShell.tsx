@@ -78,7 +78,14 @@ function HomeLink() {
  * widths, phone switcher, account menu) and bottom navigation on a phone.
  * Setup gets a quieter frame: only the logo and a way out.
  */
-export function AppShell({ children }: { children: ReactNode }) {
+export function AppShell({
+  children,
+  navigation = true,
+}: {
+  children: ReactNode;
+  /** Off while there is nowhere to go but Home. */
+  navigation?: boolean;
+}) {
   const { pathname } = useLocation();
 
   if (pathname.startsWith("/setup")) {
@@ -103,21 +110,23 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="fa">
       <header className="fa-top">
         <HomeLink />
-        <nav className="fa-nav" aria-label="Primary">
-          {DESTINATIONS.map(({ to, label, icon }) => (
-            <NavLink key={to} to={to} end={to === "/"} className="fa-navlink">
-              <Icon name={icon} />
-              {label}
-            </NavLink>
-          ))}
-        </nav>
+        {navigation && (
+          <nav className="fa-nav" aria-label="Primary">
+            {DESTINATIONS.map(({ to, label, icon }) => (
+              <NavLink key={to} to={to} end={to === "/"} className="fa-navlink">
+                <Icon name={icon} />
+                {label}
+              </NavLink>
+            ))}
+          </nav>
+        )}
         <PhoneSwitcher />
         <span className="fa-grow" />
         <AttentionPill />
         <AccountMenu />
       </header>
       {children}
-      <TabBar />
+      {navigation && <TabBar />}
     </div>
   );
 }

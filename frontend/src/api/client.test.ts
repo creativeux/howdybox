@@ -48,6 +48,18 @@ describe("apiFetch", () => {
     await expect(apiFetch("/test")).rejects.toThrow(ApiError);
   });
 
+  it("keeps the error code the API names", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 409,
+        json: () => Promise.resolve({ detail: "Taken", code: "in_use" }),
+      }),
+    );
+    await expect(apiFetch("/test")).rejects.toMatchObject({ code: "in_use" });
+  });
+
   it("throws ApiError on 401 without redirecting", async () => {
     vi.stubGlobal(
       "fetch",

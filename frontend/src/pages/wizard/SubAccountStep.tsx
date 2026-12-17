@@ -25,7 +25,7 @@ export function SubAccountStep() {
 
   // A household whose service is provided for it is never shown the
   // carrier's servers by name: it picks a place, and that is all it sees.
-  const { isDedicatedTenancy } = useEditionContext();
+  const { isDedicatedTenancy, lineCredentialsManaged } = useEditionContext();
 
   const [friendlyName, setFriendlyName] = useState("");
   const [popServer, setPopServer] = useState("");
@@ -50,12 +50,21 @@ export function SubAccountStep() {
     }
   }
 
+  if (subAccountResult && lineCredentialsManaged) {
+    return (
+      <>
+        <h1 className="fa-h1-lg">Your phone line is ready</h1>
+        <p className="fa-lead">There is nothing to write down.</p>
+      </>
+    );
+  }
+
   if (subAccountResult) {
     const details = [
-      ["Line username", subAccountResult.sip_username],
-      ["Line password", subAccountResult.sip_password],
+      ["Line username", subAccountResult.sip_username ?? ""],
+      ["Line password", subAccountResult.sip_password ?? ""],
       ...(isDedicatedTenancy
-        ? [["Carrier server", subAccountResult.pop_server]]
+        ? [["Carrier server", subAccountResult.pop_server ?? ""]]
         : []),
     ];
     return (

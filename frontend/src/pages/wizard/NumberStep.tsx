@@ -8,7 +8,10 @@ import {
   Notice,
   SegmentedControl,
 } from "../../components/ui";
-import { useWizardNumbers } from "../../hooks/useWizardNumbers";
+import {
+  useWizardNumbers,
+  type NumberArea,
+} from "../../hooks/useWizardNumbers";
 import type { AvailableNumber, BillingType } from "../../types/wizard";
 import { BackButton, SelectField, StepSkeleton } from "./parts";
 
@@ -19,9 +22,11 @@ const COUNTRIES = [
 
 function NumberRow({
   number,
+  showPrice,
   onClick,
 }: {
   number: AvailableNumber;
+  showPrice: boolean;
   onClick: () => void;
 }) {
   return (
@@ -42,7 +47,8 @@ function NumberRow({
       <span className="hb-grow">
         <span className="hb-name hb-mono">{number.display_number}</span>
         <span className="hb-sub">
-          {number.rate_center} · ${number.per_minute_monthly} a month
+          {number.rate_center}
+          {showPrice && ` · $${number.per_minute_monthly} a month`}
           {number.sms_capable && " · SMS"}
         </span>
       </span>
@@ -57,9 +63,23 @@ interface NumberStepProps {
    * ask for it (started before it did); otherwise the phone was named there.
    */
   askForName?: boolean;
+  /** Where to start looking, with what to call it ("Area" otherwise). */
+  initialArea?: NumberArea;
+  areaLabel?: string;
+  /**
+   * The billing type every number is bought with, where the household does
+   * not choose or pay for it number by number. Hides the choice and the
+   * carrier's prices.
+   */
+  fixedBillingType?: BillingType;
 }
 
-export function NumberStep({ askForName = false }: NumberStepProps = {}) {
+export function NumberStep({
+  askForName = false,
+  initialArea,
+  areaLabel = "Area",
+  fixedBillingType,
+}: NumberStepProps = {}) {
   const {
     country,
     setCountry,
@@ -71,18 +91,23 @@ export function NumberStep({ askForName = false }: NumberStepProps = {}) {
     isLoadingRateCenters,
     rateCenter,
     setRateCenter,
+    isFindingArea,
     numbers,
     isLoadingNumbers,
     purchaseNumber,
     isPurchasing,
     purchaseError,
     resetPurchase,
-  } = useWizardNumbers();
+  } = useWizardNumbers(initialArea);
 
   const [selectedDid, setSelectedDid] = useState("");
-  const [billingType, setBillingType] = useState<BillingType>("per_minute");
+  const [billingType, setBillingType] = useState<BillingType>(
+    fixedBillingType ?? "per_minute",
+  );
   const [friendlyName, setFriendlyName] = useState("");
-  const [locationLocked, setLocationLocked] = useState(false);
+  const [locationLocked, setLocationLocked] = useState(
+    initialArea !== undefined,
+  );
   const [numberFilter, setNumberFilter] = useState("");
 
   const allSelected = !!location && !!rateCenter;
@@ -119,18 +144,22 @@ export function NumberStep({ askForName = false }: NumberStepProps = {}) {
     <>
       <h1 className="fa-h1-lg">Choose a phone number</h1>
       <p className="fa-lead">
-        This is the number family and friends will call. Pick the area it should
-        be from, then a number you like.
+        This is the number family and friends will call.{" "}
+        {isCollapsed || isFindingArea
+          ? "Pick one you like."
+          : "Pick the area it should be from, then a number you like."}
       </p>
 
-      {isCollapsed ? (
+      {isFindingArea ? (
+        <StepSkeleton label="Loading numbers" height={220} />
+      ) : isCollapsed ? (
         <Card
           className="fa-line"
           style={{ justifyContent: "space-between", padding: "8px 16px" }}
         >
           <span>
             <span className="fa-small" style={{ display: "block" }}>
-              Area
+              {areaLabel}
             </span>
             <b>
               {countryLabel} / {locationLabel} / {rateCenterLabel}
@@ -217,24 +246,26 @@ export function NumberStep({ askForName = false }: NumberStepProps = {}) {
               />
             )}
 
-            <ChoiceGroup<BillingType>
-              label="Billing"
-              choices={[
-                {
-                  value: "per_minute",
-                  title: "Per minute",
-                  description: `$${selectedNumber.per_minute_monthly} a month plus $${selectedNumber.per_minute_rate} a minute`,
-                },
-                {
-                  value: "flat",
-                  title: "Flat rate",
-                  description: `$${selectedNumber.flat_monthly} a month`,
-                },
-              ]}
-              value={billingType}
-              onChange={setBillingType}
-              disabled={isPurchasing}
-            />
+            {!fixedBillingType && (
+              <ChoiceGroup<BillingType>
+                label="Billing"
+                choices={[
+                  {
+                    value: "per_minute",
+                    title: "Per minute",
+                    description: `$${selectedNumber.per_minute_monthly} a month plus $${selectedNumber.per_minute_rate} a minute`,
+                  },
+                  {
+                    value: "flat",
+                    title: "Flat rate",
+                    description: `$${selectedNumber.flat_monthly} a month`,
+                  },
+                ]}
+                value={billingType}
+                onChange={setBillingType}
+                disabled={isPurchasing}
+              />
+            )}
 
             {purchaseError && (
               <Notice tone="danger" title="We couldn't get this number">
@@ -284,6 +315,7 @@ export function NumberStep({ askForName = false }: NumberStepProps = {}) {
                   <NumberRow
                     key={num.did}
                     number={num}
+                    showPrice={!fixedBillingType}
                     onClick={() => setSelectedDid(num.did)}
                   />
                 ))}

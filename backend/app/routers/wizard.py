@@ -13,6 +13,12 @@ from app.dependencies import (
     get_current_user_id,
     open_wizard_service,
 )
+from app.line_credentials import (
+    refuse_if_withheld,
+    visible_completion,
+    visible_registration,
+    visible_sub_account,
+)
 from app.models.wizard import (
     AccountConnectionResponse,
     AccountNotConnectedError,
@@ -174,7 +180,9 @@ async def complete_wizard(
 ) -> WizardCompleteResponse:
     async with _wizard_service(session) as service:
         try:
-            return await service.complete_wizard(user_id, account_id)
+            return visible_completion(
+                await service.complete_wizard(user_id, account_id)
+            )
         except NoActiveSessionError as exc:
             raise HTTPException(404, detail="No active setup wizard") from exc
 
@@ -414,12 +422,14 @@ async def create_sub_account(
 ) -> SubAccountResponse:
     async with _wizard_service(session) as service:
         try:
-            return await service.create_sub_account(
-                user_id,
-                account_id,
-                body.username,
-                body.pop_server,
-                friendly_name=body.friendly_name,
+            return visible_sub_account(
+                await service.create_sub_account(
+                    user_id,
+                    account_id,
+                    body.username,
+                    body.pop_server,
+                    friendly_name=body.friendly_name,
+                )
             )
         except NoActiveSessionError as exc:
             raise HTTPException(404, detail="No active setup wizard") from exc
@@ -434,6 +444,7 @@ async def get_ata_config(
     user_id: uuid.UUID = Depends(get_current_user_id),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> ATAConfigResponse:
+    refuse_if_withheld()
     async with _wizard_service(session) as service:
         try:
             return await service.get_ata_config(user_id, account_id)
@@ -548,6 +559,8 @@ async def get_registration_status(
 ) -> RegistrationStatusResponse:
     async with _wizard_service(session) as service:
         try:
-            return await service.get_registration_status(user_id, account_id)
+            return visible_registration(
+                await service.get_registration_status(user_id, account_id)
+            )
         except NoActiveSessionError as exc:
             raise HTTPException(404, detail="No active setup wizard") from exc

@@ -102,3 +102,7 @@ export * from "./pages/wizard/SubAccountStep";
 export * from "./pages/wizard/TestCallStep";
 export * from "./pages/wizard/WelcomeStep";
 export * from "./pages/wizard/WizardLayout";
+export * from "./pages/wizard/parts";
+
+// --- Formatting ---------------------------------------------------------------
+export { formatPhoneNumber } from "./utils/phone";

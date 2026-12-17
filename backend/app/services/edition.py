@@ -8,6 +8,7 @@ features), so ``create_app`` calls it once **after** every extension's
 
 from app.config import settings
 from app.extensions import EDITION_FEATURES
+from app.line_credentials import line_credentials_withheld
 from app.models.edition import EditionResponse
 from app.services.provisioning import active_strategy
 
@@ -20,4 +21,5 @@ def describe_edition() -> EditionResponse:
         provisioning_strategy=strategy.slug,
         provider_tenancy=strategy.provider_tenancy,
         features=list(EDITION_FEATURES),
+        line_credentials_managed=line_credentials_withheld(),
     )

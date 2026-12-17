@@ -1,3 +1,4 @@
+import type { ComponentType } from "react";
 import { Link } from "react-router-dom";
 import { CallRow } from "../components/CallRow";
 import { SetupPrompt } from "../components/SetupPrompt";
@@ -130,7 +131,12 @@ function FirstRing({
 }
 
 /** Whether the phone works, the phone itself, and what it has been up to. */
-export function Home() {
+export function Home({
+  setupPrompt: Prompt = SetupPrompt,
+}: {
+  /** Shown instead of core's prompt while there is no phone. */
+  setupPrompt?: ComponentType;
+} = {}) {
   const hasPhone = useHasPhone();
   const { dids, selectedDid } = useSelectedPhone();
   // Home is where the phone's state is read, so it keeps checking.
@@ -153,7 +159,7 @@ export function Home() {
             }
           />
         )}
-        <SetupPrompt />
+        <Prompt />
       </Page>
     );
   }

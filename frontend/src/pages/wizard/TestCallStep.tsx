@@ -20,6 +20,8 @@ type TestName = "dialTone" | "echoTest" | "incoming";
 
 const DIAL_TONE_TIP =
   "Check that your phone is plugged into the HT801's PHONE port. For rotary phones, make sure the DialGizmo is powered on. Then try restarting the HT801.";
+const DIAL_TONE_TIP_PUSH_BUTTON =
+  "Check that your phone is plugged into the HT801's PHONE port. Then try restarting the HT801.";
 
 // With its own carrier account the household can check the number's routing
 // in the carrier's portal. Under shared provider tenancy it has no portal of
@@ -28,6 +30,12 @@ const INCOMING_TIP_PORTAL =
   "If calling out works but the phone doesn't ring, check the number's routing in VoIP.ms (DID routing): it should point to this phone's sub-account. For rotary phones, check that the yellow wire is connected.";
 const INCOMING_TIP_NO_PORTAL =
   "If calling out works but the phone doesn't ring: for rotary phones, check that the yellow wire is connected.";
+const INCOMING_TIP_PUSH_BUTTON =
+  "If calling out works but the phone doesn't ring, check that its ringer is turned on.";
+
+// The household does not configure the adapter, so it is not sent into it.
+const ECHO_TIP_MANAGED =
+  "Sound problems usually mean the home network is getting in the way of the call. Unplug the adapter's power, wait ten seconds, plug it back in, then try again.";
 
 function echoTip(stunServer: string | undefined) {
   const stun = stunServer
@@ -89,14 +97,23 @@ function Question({
 
 export function TestCallStep({
   status,
+  support,
+  pushButton = false,
   onComplete,
 }: {
   status: WizardStatus;
+  /** Who to ask when trying again does not help, as a sentence. */
+  support?: ReactNode;
+  /** The phone is known not to be rotary: leave out what only those need. */
+  pushButton?: boolean;
   onComplete: (result: WizardCompleteResponse) => void;
 }) {
   const { completeWizard, isCompleting } = useWizard();
-  const { isDedicatedTenancy } = useEditionContext();
-  const { config: ataConfig } = useWizardATA();
+  const { isDedicatedTenancy, lineCredentialsManaged, isLoading } =
+    useEditionContext();
+  const { config: ataConfig } = useWizardATA({
+    enabled: !isLoading && !lineCredentialsManaged,
+  });
   const { registrationStatus, isPolling, startPolling } =
     useWizardRegistration();
   const [showAtaSettings, setShowAtaSettings] = useState(false);
@@ -110,10 +127,10 @@ export function TestCallStep({
   const [showTroubleshooting, setShowTroubleshooting] =
     useState<TestName | null>(null);
 
+  const bought = status.step_data?.did_purchase as { did?: string } | undefined;
+  const did = bought?.did ?? (status.step_data?.did as string | undefined);
   const phoneNumber =
-    status.phone_id && status.step_data?.did
-      ? formatPhoneNumber(status.step_data.did as string)
-      : "your phone number";
+    status.phone_id && did ? formatPhoneNumber(did) : "your phone number";
 
   useEffect(() => {
     startPolling();
@@ -138,18 +155,26 @@ export function TestCallStep({
 
   return (
     <>
+      {connected && lineCredentialsManaged && (
+        <Notice tone="success" title="Your adapter is connected">
+          It set itself up and the line is live.
+        </Notice>
+      )}
       <h1 className="fa-h1-lg">Test the phone</h1>
       <p className="fa-lead">
-        Once the phone connects, we&apos;ll check three things together: a dial
-        tone, a call out and a call in.
+        {connected && lineCredentialsManaged
+          ? "We'll check three things together: a dial tone, a call out and a call in."
+          : "Once the phone connects, we'll check three things together: a dial tone, a call out and a call in."}
       </p>
 
       {connected ? (
-        <Notice tone="success" title="Your phone is connected">
-          {isDedicatedTenancy
-            ? `Carrier server: ${registrationStatus.server}`
-            : "The adapter has signed in and the line is live."}
-        </Notice>
+        lineCredentialsManaged ? null : (
+          <Notice tone="success" title="Your phone is connected">
+            {isDedicatedTenancy && registrationStatus.server
+              ? `Carrier server: ${registrationStatus.server}`
+              : "The adapter has signed in and the line is live."}
+          </Notice>
+        )
       ) : (
         <>
           <Notice title="Waiting for your phone to connect…">
@@ -200,7 +225,10 @@ export function TestCallStep({
             question="Pick up the phone. Do you hear a dial tone?"
             answer={tests.dialTone}
             onAnswer={(a) => handleTestResult("dialTone", a)}
-            tip={showTroubleshooting === "dialTone" && DIAL_TONE_TIP}
+            tip={
+              showTroubleshooting === "dialTone" &&
+              (pushButton ? DIAL_TONE_TIP_PUSH_BUTTON : DIAL_TONE_TIP)
+            }
           />
 
           {tests.dialTone === "yes" && (
@@ -211,7 +239,13 @@ export function TestCallStep({
               onAnswer={(a) => handleTestResult("echoTest", a)}
               tip={
                 showTroubleshooting === "echoTest" &&
-                echoTip(ataConfig?.stun_server)
+                (lineCredentialsManaged ? (
+                  <>
+                    {ECHO_TIP_MANAGED} {support}
+                  </>
+                ) : (
+                  echoTip(ataConfig?.stun_server)
+                ))
               }
             />
           )}
@@ -226,7 +260,9 @@ export function TestCallStep({
                 showTroubleshooting === "incoming" &&
                 (isDedicatedTenancy
                   ? INCOMING_TIP_PORTAL
-                  : INCOMING_TIP_NO_PORTAL)
+                  : pushButton
+                    ? INCOMING_TIP_PUSH_BUTTON
+                    : INCOMING_TIP_NO_PORTAL)
               }
             />
           )}

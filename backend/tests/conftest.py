@@ -9,6 +9,7 @@ from app.db import get_session
 from app.dependencies import get_current_account_id, get_current_user_id
 from app.email import reset_email_sender
 from app.extensions import reset_edition_features
+from app.line_credentials import reset_line_credentials
 from app.main import app
 from app.models.provisioning import ProviderTenancy
 from app.providers.credentials import reset_credential_resolvers
@@ -115,6 +116,14 @@ def _edition_features():
     reset_edition_features()
     yield
     reset_edition_features()
+
+
+@pytest.fixture(autouse=True)
+def _line_credentials():
+    """The line-credentials switch is module-level: off for every test."""
+    reset_line_credentials()
+    yield
+    reset_line_credentials()
 
 
 class SharedTenancyTestStrategy:

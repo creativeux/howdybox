@@ -318,6 +318,39 @@ time-condition id, a mailbox, or any future equivalent.
   and no build flags in the OSS app; anything not exported from `lib.ts` is
   internal.
 
+### Line credentials managed by the deployment
+
+- A deployment that sets adapters up itself calls
+  `withhold_line_credentials()` (`app/line_credentials.py`) from
+  `register(app)`. Off by default: a self-hosted household types these values
+  into its own adapter.
+- When on, the line's username, password and server never reach a browser
+  through core: `GET /phones/{did}/adapter-settings`, `GET /wizard/ata-config`
+  and every snapshot endpoint answer 409; creating a line, setup status,
+  registration status, setup completion and `GET /api/diagnostics` leave them
+  out. `EditionResponse.line_credentials_managed` tells the UI, which reads
+  `useEditionContext().lineCredentialsManaged`.
+- Services still return the values, because the extension that sets the
+  adapter up needs them (`PhoneSettingsService.adapter_settings`). Its own
+  endpoints must not pass them on.
+- The carrier's list of servers (`GET /wizard/servers`) is not withheld: it
+  says nothing about a line, and the choice is sent back by hostname.
+- Any new response that carries one of these values goes through
+  `app/line_credentials.py` and gets a case in
+  `tests/test_line_credentials.py`.
+
+### A deployment's own setup
+
+`FamilyApp` takes `slots`; a frontend built on this package can replace:
+
+- `setup`: the page at `/setup`. It drives the same wizard session and can
+  reuse the exported step screens (`NumberStep`, `TestCallStep`,
+  `CompletionStep`) through their props. `accountStep` is then unused.
+- `setupPrompt`: what Home shows while the household has no phone. Calls and
+  Controls then lead to Home and the navigation is left out.
+
+With neither, the app is unchanged.
+
 ### Packaging (WS2)
 
 - `backend/` is an installable distribution, `howdybox-backend` (hatchling;

@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ATAConfigResponse, WizardStatus } from "../../types/wizard";
+import type { EditionResponse } from "../../api/generated/models";
+import { TestEditionProvider } from "../../test/edition";
 import { ATAConfigStep } from "./ATAConfigStep";
 
 const baseStatus: WizardStatus = {
@@ -28,15 +30,17 @@ const mockConfig: ATAConfigResponse = {
   use_random_rtp_port: true,
 };
 
-function renderATAConfigStep() {
+function renderATAConfigStep(edition: Partial<EditionResponse> = {}) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>
-        <ATAConfigStep />
-      </MemoryRouter>
+      <TestEditionProvider edition={edition}>
+        <MemoryRouter>
+          <ATAConfigStep />
+        </MemoryRouter>
+      </TestEditionProvider>
     </QueryClientProvider>,
   );
 }
@@ -62,6 +66,25 @@ function mockFetch(impl: (url: string) => unknown) {
 describe("ATAConfigStep", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("asks for no settings where the deployment manages them", async () => {
+    const urls: string[] = [];
+    mockFetch((url) => {
+      urls.push(url);
+      return { data: baseStatus };
+    });
+    renderATAConfigStep({ line_credentials_managed: true });
+    expect(screen.getByText("Plug in your adapter")).toBeInTheDocument();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "It's plugged in" }),
+    );
+    await waitFor(() =>
+      expect(urls.some((u) => u.includes("ata-complete"))).toBe(true),
+    );
+    expect(urls.some((u) => u.includes("ata-config"))).toBe(false);
+    expect(screen.queryByText("Authenticate Password")).not.toBeInTheDocument();
   });
 
   it("shows an error message when the config fails to load", async () => {
