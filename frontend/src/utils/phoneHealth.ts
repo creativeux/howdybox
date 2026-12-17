@@ -52,7 +52,10 @@ export interface PhoneHealthInputs {
   hasPhone?: boolean;
   /** The app's own server answered. */
   serverReachable: boolean;
-  /** The server could reach the phone carrier. */
+  /**
+   * The carrier answered a quick, separate check in time. A slow carrier
+   * fails it while still answering about the phone.
+   */
   carrierReachable: boolean;
   /** Whether the adapter is registered; `null` when not known. */
   connected: boolean | null;
@@ -117,12 +120,16 @@ export function phoneHealth(inputs: PhoneHealthInputs): PhoneHealth {
       action: { label: "See how to fix it", to: HELP },
     };
   }
-  if (!inputs.carrierReachable) {
+  const phoneChecked =
+    inputs.connected === true && inputs.callsUnreachable === false;
+  // The carrier just answered about this very phone: that counts for more.
+  if (!inputs.carrierReachable && !phoneChecked) {
     return {
       kind: "carrier_unreachable",
       tone: "external",
-      title: "We can't reach the phone carrier right now.",
-      detail: "Calls already set up still work. You did nothing wrong.",
+      title: "The phone carrier isn't answering right now.",
+      detail:
+        "It may only be slow. Your phone should still work, and you did nothing wrong.",
     };
   }
   const balance = inputs.balance === null ? NaN : Number(inputs.balance);
@@ -140,8 +147,6 @@ export function phoneHealth(inputs: PhoneHealthInputs): PhoneHealth {
   // The two are kept apart: rules that failed to load say nothing about the
   // phone itself, and a phone that could not be checked says nothing about
   // the rules.
-  const phoneChecked =
-    inputs.connected === true && inputs.callsUnreachable === false;
   const rulesKnown = inputs.ring.kind !== "unknown";
   const checked = phoneChecked && rulesKnown;
   // Said only when the phone's own status was not known.

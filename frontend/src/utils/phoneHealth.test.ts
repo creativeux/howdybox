@@ -191,7 +191,18 @@ describe("phoneHealth", () => {
     [{ serverReachable: false }, "server_unreachable", "danger"],
     [{ connected: false }, "not_connected", "danger"],
     [{ callsUnreachable: true }, "calls_not_reaching", "danger"],
-    [{ carrierReachable: false }, "carrier_unreachable", "external"],
+    [
+      { carrierReachable: false, connected: null },
+      "carrier_unreachable",
+      "external",
+    ],
+    [
+      { carrierReachable: false, callsUnreachable: null },
+      "carrier_unreachable",
+      "external",
+    ],
+    // It answered about the phone itself: only the quick check was slow.
+    [{ carrierReachable: false }, "ready", "success"],
     [{ balance: "0.00" }, "balance_empty", "danger"],
     [{ balance: "-1.50" }, "balance_empty", "danger"],
     [{ missingEmergencyContact: true }, "no_emergency_contact", "warning"],
@@ -224,7 +235,7 @@ describe("phoneHealth", () => {
     expect(kind(everything)).toBe("not_connected");
     expect(kind({ ...everything, connected: true })).toBe("calls_not_reaching");
     expect(
-      kind({ ...everything, connected: true, callsUnreachable: false }),
+      kind({ ...everything, connected: true, callsUnreachable: null }),
     ).toBe("carrier_unreachable");
     expect(
       kind({
@@ -254,7 +265,7 @@ describe("phoneHealth", () => {
     ).toBe("/controls");
     // Nothing the family can do about the carrier being down.
     expect(
-      phoneHealth({ ...OK, carrierReachable: false }).action,
+      phoneHealth({ ...OK, carrierReachable: false, connected: null }).action,
     ).toBeUndefined();
   });
 
@@ -262,7 +273,9 @@ describe("phoneHealth", () => {
     expect(needsAttention(phoneHealth({ ...OK, connected: false }))).toBe(true);
     expect(needsAttention(phoneHealth({ ...OK, balance: "2" }))).toBe(true);
     expect(
-      needsAttention(phoneHealth({ ...OK, carrierReachable: false })),
+      needsAttention(
+        phoneHealth({ ...OK, carrierReachable: false, connected: null }),
+      ),
     ).toBe(false);
     expect(needsAttention(phoneHealth({ ...OK, isChecking: true }))).toBe(
       false,

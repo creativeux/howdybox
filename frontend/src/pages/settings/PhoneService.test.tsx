@@ -79,7 +79,7 @@ describe("PhoneService", () => {
     it("says when the carrier can't be reached", () => {
       state.provider = "unreachable";
       renderService();
-      expect(screen.getByText("Can't be reached")).toBeInTheDocument();
+      expect(screen.getByText("Slow or unavailable")).toBeInTheDocument();
       expect(screen.queryByText("Connected")).not.toBeInTheDocument();
     });
 
