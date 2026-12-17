@@ -3,6 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../../api/client";
 import type { EditionResponse } from "../../api/generated/models";
 import type { WizardStatus } from "../../types/wizard";
 import { TestEditionProvider } from "../../test/edition";
@@ -128,6 +129,29 @@ describe("TestCallStep", () => {
       screen.queryByText("We couldn't finish setup"),
     ).not.toBeInTheDocument();
   });
+
+  it.each([
+    ["dedicated", true],
+    ["shared", false],
+  ] as const)(
+    "on a %s carrier account, says why: %s",
+    async (tenancy, shown) => {
+      completeWizard.mockRejectedValue(
+        new ApiError(401, "Check your password.", "Check your password."),
+      );
+      renderTestCallStep({}, { provider_tenancy: tenancy });
+      for (let i = 0; i < 3; i++) {
+        const yes = screen.getAllByRole("button", { name: /^yes/i });
+        await userEvent.click(yes[yes.length - 1]);
+      }
+      await userEvent.click(
+        screen.getByRole("button", { name: "Finish setup" }),
+      );
+      expect(screen.getByText("We couldn't finish setup")).toBeInTheDocument();
+      expect(screen.queryByText(/Check your password/) !== null).toBe(shown);
+      expect(screen.queryByText(/may be slow/) !== null).toBe(!shown);
+    },
+  );
 
   it("calls startPolling on mount", () => {
     renderTestCallStep();

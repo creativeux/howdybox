@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { ApiError } from "../../api/client";
 import {
   Button,
   Card,
@@ -117,7 +118,7 @@ export function TestCallStep({
   const { registrationStatus, isPolling, startPolling } =
     useWizardRegistration();
   const [showAtaSettings, setShowAtaSettings] = useState(false);
-  const [finishFailed, setFinishFailed] = useState(false);
+  const [finishError, setFinishError] = useState<unknown>(null);
 
   const [tests, setTests] = useState<Record<TestName, TestResult>>({
     dialTone: "pending",
@@ -148,12 +149,12 @@ export function TestCallStep({
   }
 
   async function handleComplete() {
-    setFinishFailed(false);
+    setFinishError(null);
     let result: WizardCompleteResponse;
     try {
       result = await completeWizard();
-    } catch {
-      setFinishFailed(true);
+    } catch (error) {
+      setFinishError(error);
       return;
     }
     onComplete(result);
@@ -282,10 +283,16 @@ export function TestCallStep({
           <Notice tone="success" title="Your phone is ready">
             All three checks passed.
           </Notice>
-          {finishFailed && (
+          {finishError !== null && (
             <Notice tone="danger" title="We couldn't finish setup">
-              The phone company may be slow right now. Wait a minute, then try
-              again. {support}
+              {/* Only a household with its own carrier account can act on
+                  what the carrier said. */}
+              {isDedicatedTenancy &&
+              finishError instanceof ApiError &&
+              typeof finishError.detail === "string"
+                ? finishError.detail
+                : "The phone company may be slow right now. Wait a minute, then try again."}{" "}
+              {support}
             </Notice>
           )}
           <Button

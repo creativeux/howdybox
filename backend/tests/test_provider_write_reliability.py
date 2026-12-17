@@ -9,7 +9,9 @@ read-back found. Provider traffic goes to the provider mock, in-process: no
 live calls.
 """
 
+import asyncio
 import uuid
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, time, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -34,11 +36,15 @@ from app.models.wizard import (
     BillingType,
     CallerIdUnconfirmedError,
     DIDNotAvailableError,
+    E911ConfigResponse,
+    InvalidCredentialsError,
+    NoActiveSessionError,
     NumberOrderState,
     PhoneStatus,
     PurchaseNumberResponse,
     SubAccountUsernameTakenError,
     WizardPath,
+    WizardStatusResponse,
     WizardStep,
 )
 from app.repositories.protocols import (
@@ -77,6 +83,7 @@ from app.repositories.wizard import (
     PENDING_SUB_ACCOUNT_KEY,
     WizardRepository,
 )
+from app.routers.wizard import _save_caller_id_detached
 from app.schedule_timezone import Weekday, WeeklyRange
 from app.services.wizard import WizardService
 from tests.conftest import CSRF_HEADERS
@@ -1001,7 +1008,7 @@ class TestCallerId:
         await service.save_caller_id(USER_ID, ACCOUNT_ID, check_first=False)
         # As if the process had stopped before recording that.
         ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
-        service._wizard_repo.set_pending_caller_id(ws.id, True)
+        service._wizard_repo.set_pending_caller_id(ws.id, DID)
         session.commit()
         fake.clear_calls()
 
@@ -1036,34 +1043,210 @@ class TestCallerId:
             )
             other.commit()
 
-        service._wizard_repo.set_pending_caller_id(ws.id, False)
+        service._wizard_repo.set_pending_caller_id(ws.id, None)
         session.commit()
 
         assert WizardStep.E911_SETUP.value in ws.step_data
         assert not self._pending(service)
 
-    @pytest.mark.parametrize("path", ["purchase-number", "confirm-number-order"])
-    def test_started_after_the_answer(self, path):
+    @pytest.mark.asyncio
+    async def test_a_step_does_not_bring_the_mark_back(self, session):
+        _, service = await self._bought(session)
+        ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
+        _ = ws.step_data  # loaded before the caller ID is saved elsewhere
+        with Session(session.get_bind()) as other:
+            WizardRepository(other).set_pending_caller_id(ws.id, None)
+            other.commit()
+
+        service._wizard_repo.advance_step(
+            ws.id, WizardStep.E911_SETUP, step_data={"completed_at": "now"}
+        )
+        session.commit()
+
+        assert not self._pending(service)
+
+    @pytest.mark.asyncio
+    async def test_a_newer_number_wins_over_a_late_save(self, session):
+        fake, service = await self._bought(session)
+        real = VoipMsWizardProviderRepository.configure_sub_account
+        newer = "3035559999"
+
+        async def slow(repo, **params):
+            with patch.object(
+                VoipMsWizardProviderRepository, "configure_sub_account", real
+            ):
+                await _purchase(service, newer)
+                await service.save_caller_id(USER_ID, ACCOUNT_ID, check_first=False)
+            await real(repo, **params)  # the older number lands last
+
+        with patch.object(
+            VoipMsWizardProviderRepository, "configure_sub_account", slow
+        ):
+            await service.save_caller_id(USER_ID, ACCOUNT_ID, check_first=False)
+        (line,) = fake.world.sub_accounts
+        assert line.callerid_number == DID
+        assert self._pending(service)
+
+        await service.complete_wizard(USER_ID, ACCOUNT_ID)
+        assert line.callerid_number == newer
+
+    @pytest.mark.asyncio
+    async def test_finishing_again_gives_the_same_answer(self, session):
+        """The first answer may be lost: a proxy gave up waiting for it."""
+        _, service = await self._bought(session)
+        first = await service.complete_wizard(USER_ID, ACCOUNT_ID)
+
+        assert await service.complete_wizard(USER_ID, ACCOUNT_ID) == first
+
+        ws = service._wizard_repo.get_last_session(USER_ID, ACCOUNT_ID)
+        ws.updated_at = datetime.now(UTC) - timedelta(hours=2)
+        session.add(ws)
+        session.commit()
+        with pytest.raises(NoActiveSessionError):
+            await service.complete_wizard(USER_ID, ACCOUNT_ID)
+
+    @pytest.mark.asyncio
+    async def test_a_problem_trying_again_cannot_fix_is_named(self, session):
+        fake, service = await self._bought(session)
+        fake.world.faults.add(
+            F.on("setSubAccount", effect=F.status("invalid_credentials"), times=None)
+        )
+        with pytest.raises(InvalidCredentialsError):
+            await service.complete_wizard(USER_ID, ACCOUNT_ID)
+
+    @pytest.mark.asyncio
+    async def test_the_background_save_uses_its_own_session(self, session):
+        fake, service = await self._bought(session)
+
+        @asynccontextmanager
+        async def opened(own: Session):
+            assert own is not session
+            yield WizardService(
+                own,
+                provider_factory=service._provider_factory,
+                adapter=VoipMsAdapter(),
+            )
+
+        with patch("app.routers.wizard.open_wizard_service", opened):
+            await _save_caller_id_detached(
+                session.get_bind(), USER_ID, ACCOUNT_ID, False
+            )
+
+        assert fake.world.sub_accounts[0].callerid_number == DID
+        session.expire_all()
+        assert not self._pending(service)
+
+    @pytest.mark.asyncio
+    async def test_the_answer_does_not_wait_for_it(self):
+        """Read off the ASGI messages: a test client returns only once the
+        background work has ended too."""
+        sent: list[str] = []
+        answered_first: list[bool] = []
+
+        async def save(*args: object, **kwargs: object) -> None:
+            await asyncio.sleep(0.05)
+            answered_first.append("http.response.body" in sent)
+
+        body = b'{"did": "3035551234", "billing_type": "per_minute"}'
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "http",
+            "path": "/api/v1/wizard/purchase-number",
+            "raw_path": b"/api/v1/wizard/purchase-number",
+            "query_string": b"",
+            "root_path": "",
+            "headers": [
+                (b"host", b"testserver"),
+                (b"content-type", b"application/json"),
+                (b"x-requested-with", b"XMLHttpRequest"),
+            ],
+            "client": ("testclient", 1),
+            "server": ("testserver", 80),
+        }
+        asked = iter([{"type": "http.request", "body": body, "more_body": False}])
+
+        async def receive() -> dict:
+            for message in asked:
+                return message
+            await asyncio.Event().wait()
+            raise AssertionError("unreachable")
+
+        async def send(message: dict) -> None:
+            sent.append(message["type"])
+
         with (
             patch("app.dependencies.WizardService") as mock_cls,
             patch("app.routers.wizard.Session"),
         ):
             svc = mock_cls.return_value = AsyncMock()
-            svc.purchase_number.return_value = PurchaseNumberResponse(
-                did=DID,
-                display_number=DID,
-                monthly_cost="0.85",
-                billing_type=BillingType.PER_MINUTE,
-                phone_id="p",
+            svc.purchase_number.return_value = self._answer()
+            svc.save_caller_id.side_effect = save
+            await asyncio.wait_for(app(scope, receive, send), 5)
+
+        assert answered_first == [True]
+
+    @staticmethod
+    def _answer() -> PurchaseNumberResponse:
+        return PurchaseNumberResponse(
+            did=DID,
+            display_number=DID,
+            monthly_cost="0.85",
+            billing_type=BillingType.PER_MINUTE,
+            phone_id="p",
+        )
+
+    @pytest.mark.parametrize(
+        ("path", "body"),
+        [
+            ("purchase-number", {"did": DID, "billing_type": "per_minute"}),
+            ("confirm-number-order", None),
+            ("ata-complete", None),
+            ("skip-e911", {"acknowledged": True}),
+            (
+                "configure-e911",
+                {
+                    "full_name": "Sam Sample",
+                    "street_number": "12",
+                    "street_name": "Sample Street",
+                    "city": "Denver",
+                    "state": "CO",
+                    "zip_code": "80202",
+                    "email": "sam@example.com",
+                },
+            ),
+        ],
+    )
+    def test_started_by_each_step(self, path, body):
+        with (
+            patch("app.dependencies.WizardService") as mock_cls,
+            patch("app.routers.wizard.Session"),
+        ):
+            svc = mock_cls.return_value = AsyncMock()
+            svc.purchase_number.return_value = self._answer()
+            status = WizardStatusResponse(
+                session_id="s",
+                path=WizardPath.FULL,
+                current_step=WizardStep.TEST_CALL,
+                step_data={},
+                account_connected=True,
+                existing_phones=[],
+            )
+            svc.mark_step_complete.return_value = status
+            svc.skip_e911.return_value = status
+            svc.configure_e911.return_value = E911ConfigResponse(
+                configured=True, did=DID, address_summary=""
             )
             svc.confirm_number_order.return_value = NumberOrderState.BOUGHT
             svc.save_caller_id.side_effect = ProviderLookupError("timeout", "")
             resp = TestClient(app).post(
                 f"/api/v1/wizard/{path}",
-                json={"did": DID, "billing_type": "per_minute"},
+                json=body,
                 headers=CSRF_HEADERS,
             )
-        assert resp.status_code == 200
+        assert resp.status_code == 200, resp.text
         svc.save_caller_id.assert_awaited_once()
 
     @patch("app.dependencies.WizardService")
