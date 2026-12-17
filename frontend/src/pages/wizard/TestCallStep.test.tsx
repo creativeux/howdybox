@@ -8,9 +8,11 @@ import type { WizardStatus } from "../../types/wizard";
 import { TestEditionProvider } from "../../test/edition";
 import { TestCallStep } from "./TestCallStep";
 
+const completeWizard = vi.hoisted(() => vi.fn());
+
 vi.mock("../../hooks/useWizard", () => ({
   useWizard: () => ({
-    completeWizard: vi.fn().mockResolvedValue({}),
+    completeWizard,
     isCompleting: false,
   }),
 }));
@@ -70,6 +72,7 @@ const baseStatus: WizardStatus = {
 function renderTestCallStep(
   statusOverrides: Partial<WizardStatus> = {},
   edition: Partial<EditionResponse> = {},
+  onComplete: () => void = () => {},
 ) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -80,7 +83,7 @@ function renderTestCallStep(
         <MemoryRouter>
           <TestCallStep
             status={{ ...baseStatus, ...statusOverrides }}
-            onComplete={() => {}}
+            onComplete={onComplete}
           />
         </MemoryRouter>
       </TestEditionProvider>
@@ -91,6 +94,7 @@ function renderTestCallStep(
 describe("TestCallStep", () => {
   beforeEach(() => {
     mockStartPolling.mockClear();
+    completeWizard.mockReset().mockResolvedValue({});
     registration.registered = true;
     ataHook.calls = [];
   });
@@ -102,6 +106,27 @@ describe("TestCallStep", () => {
   it("shows registration status section", () => {
     renderTestCallStep();
     expect(screen.getByText("Your phone is connected")).toBeInTheDocument();
+  });
+
+  it("says when setup could not be finished, and lets you try again", async () => {
+    const onComplete = vi.fn();
+    completeWizard.mockRejectedValueOnce(new Error("502"));
+    renderTestCallStep({}, {}, onComplete);
+    for (let i = 0; i < 3; i++) {
+      const yes = screen.getAllByRole("button", { name: /^yes/i });
+      await userEvent.click(yes[yes.length - 1]);
+    }
+    const finish = screen.getByRole("button", { name: "Finish setup" });
+
+    await userEvent.click(finish);
+    expect(screen.getByText("We couldn't finish setup")).toBeInTheDocument();
+    expect(onComplete).not.toHaveBeenCalled();
+
+    await userEvent.click(finish);
+    expect(onComplete).toHaveBeenCalledOnce();
+    expect(
+      screen.queryByText("We couldn't finish setup"),
+    ).not.toBeInTheDocument();
   });
 
   it("calls startPolling on mount", () => {

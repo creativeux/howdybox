@@ -385,6 +385,12 @@ class WizardProviderRepository(ABC):
         ...
 
     @abstractmethod
+    async def sub_account_has(self, **params: str) -> bool:
+        """Whether the sub-account named by ``id`` reports every one of these
+        settings. Changes nothing."""
+        ...
+
+    @abstractmethod
     async def configure_sub_account(self, **params: str) -> None:
         """Replace a sub-account's settings. An indeterminate outcome is
         resolved by reading them back, and repeated once if they did not

@@ -497,6 +497,17 @@ class E911AddressRejectedError(E911NotActivatableError):
     location (→ 422). Never raised for a provider that failed to answer."""
 
 
+class CallerIdUnconfirmedError(Exception):
+    """The phone's calls may not show its number yet, so setup can't finish.
+    Trying again is safe."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "We couldn't confirm that calls from this phone show its number. "
+            "Please try again."
+        )
+
+
 class E911SaveUnconfirmedError(Exception):
     """A 911 address was sent to the provider but whether it was saved is not
     known (→ 504). The address on file may be the old one or the new one."""

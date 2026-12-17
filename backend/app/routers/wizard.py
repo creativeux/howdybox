@@ -3,7 +3,8 @@ import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from sqlalchemy.engine import Connection, Engine
 from sqlmodel import Session
 from starlette.responses import Response
 
@@ -24,6 +25,7 @@ from app.models.wizard import (
     AccountNotConnectedError,
     ATAConfigResponse,
     AvailableNumbersResponse,
+    CallerIdUnconfirmedError,
     ConfigureE911Request,
     ConnectAccountRequest,
     CreateSubAccountRequest,
@@ -121,6 +123,22 @@ async def _wizard_service(
             raise HTTPException(409, detail=str(exc)) from exc
 
 
+async def _save_caller_id_detached(
+    bind: Engine | Connection, user_id: uuid.UUID, account_id: uuid.UUID
+) -> None:
+    """``save_caller_id`` in its own database session, for a background task
+    after a number was bought. Never raises: finishing setup checks it."""
+    try:
+        with Session(bind) as session:
+            async with open_wizard_service(session) as service:
+                await service.save_caller_id(user_id, account_id, check_first=False)
+    except Exception as exc:  # a background task has no caller to raise to
+        logger.warning(
+            "Caller ID not saved yet (%s); finishing setup tries again",
+            type(exc).__name__,
+        )
+
+
 def _require_manual_credentials() -> None:
     """The connect-account endpoints are the ``byo_credentials`` strategy's
     surface; under any other strategy they do not exist (409)."""
@@ -185,6 +203,8 @@ async def complete_wizard(
             return visible_completion(
                 await service.complete_wizard(user_id, account_id)
             )
+        except CallerIdUnconfirmedError as exc:
+            raise HTTPException(502, detail=str(exc)) from exc
         except NoActiveSessionError as exc:
             raise HTTPException(404, detail="No active setup wizard") from exc
 
@@ -358,13 +378,14 @@ async def get_available_numbers(
 )
 async def purchase_number(
     body: PurchaseNumberRequest,
+    background_tasks: BackgroundTasks,
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
     account_id: uuid.UUID = Depends(get_current_account_id),
 ) -> PurchaseNumberResponse:
     async with _wizard_service(session) as service:
         try:
-            return await service.purchase_number(
+            bought = await service.purchase_number(
                 user_id,
                 account_id,
                 body.did,
@@ -394,10 +415,15 @@ async def purchase_number(
                     " Please select a different number."
                 ),
             ) from exc
+    background_tasks.add_task(
+        _save_caller_id_detached, session.get_bind(), user_id, account_id
+    )
+    return bought
 
 
 @router.post("/confirm-number-order", response_model=NumberOrderResponse)
 async def confirm_number_order(
+    background_tasks: BackgroundTasks,
     session: Session = Depends(get_session),
     user_id: uuid.UUID = Depends(get_current_user_id),
     account_id: uuid.UUID = Depends(get_current_account_id),
@@ -411,7 +437,11 @@ async def confirm_number_order(
             raise HTTPException(404, detail="No active setup wizard") from exc
         except DIDNotAvailableError:
             state = NumberOrderState.NONE  # the number is someone else's
-        return NumberOrderResponse(state=state)
+    if state == NumberOrderState.BOUGHT:
+        background_tasks.add_task(
+            _save_caller_id_detached, session.get_bind(), user_id, account_id
+        )
+    return NumberOrderResponse(state=state)
 
 
 # --- Step 5: Sub-Account ---

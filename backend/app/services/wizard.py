@@ -24,6 +24,7 @@ from app.models.wizard import (
     ATAConfigResponse,
     AvailableNumbersResponse,
     BillingType,
+    CallerIdUnconfirmedError,
     ConfigureE911Request,
     DIDNotAvailableError,
     E911AddressTypesResponse,
@@ -65,6 +66,7 @@ from app.repositories.protocols import (
 )
 from app.repositories.provider_account import ProviderAccountRepository
 from app.repositories.wizard import (
+    PENDING_CALLER_ID_KEY,
     PENDING_DID_ORDER_KEY,
     PENDING_SUB_ACCOUNT_KEY,
     WizardRepository,
@@ -287,7 +289,7 @@ class WizardService:
                 else data
             )
             for step, data in raw.items()
-            if step != PENDING_SUB_ACCOUNT_KEY
+            if step not in (PENDING_SUB_ACCOUNT_KEY, PENDING_CALLER_ID_KEY)
         }
 
     def _build_status(
@@ -865,29 +867,10 @@ class WizardService:
         )
         next_step = self._next_step(ws)
         ws = self._wizard_repo.set_current_step(ws.id, next_step)
+        # The provider can take minutes to save it, so nobody waits for it
+        # here: ``save_caller_id`` follows, after the answer.
+        self._wizard_repo.set_pending_caller_id(ws.id, True)
         self._session.commit()
-
-        # Set CallerID on sub-account so outbound calls work.
-        # This is a best-effort post-purchase step — failure here does
-        # not lose the DID since state is already persisted above.
-        sub_account_id = sub_data.get("sub_account_id", "")
-        sub_password = decrypt(sub_data.get("encrypted_sub_account_password", ""))
-        try:
-            await provider.configure_sub_account(
-                id=sub_account_id,
-                **_LINE_SETTINGS,
-                max_expiry=_LINE_MAX_EXPIRY,
-                password=sub_password,
-                callerid_number=did,
-            )
-        except _PROVIDER_FAILURES:
-            logger.error(
-                "Failed to set CallerID on sub-account %s after DID "
-                "purchase %s. CallerID may need manual configuration.",
-                sub_account_id,
-                did,
-                exc_info=True,
-            )
 
         return PurchaseNumberResponse(
             did=did,
@@ -897,6 +880,43 @@ class WizardService:
             phone_id=str(phone.id),
             adopted_earlier_order=adopted_earlier_order,
         )
+
+    async def save_caller_id(
+        self, user_id: uuid.UUID, account_id: uuid.UUID, *, check_first: bool = True
+    ) -> None:
+        """Have the phone's calls show its number, unless that is done.
+
+        Started when the number is bought, without anyone waiting, and called
+        again before the phone is relied on. ``check_first`` looks whether an
+        earlier attempt took before sending it again. Raises the provider's
+        error when it can't be confirmed; safe to repeat."""
+        ws = self._get_active_session(user_id, account_id)
+        if not (ws.step_data or {}).get(PENDING_CALLER_ID_KEY):
+            return
+        session_id, phone = ws.id, self._get_phone(ws)
+        settings = {
+            "id": phone.sub_account_id,
+            **_LINE_SETTINGS,
+            "max_expiry": _LINE_MAX_EXPIRY,
+            "password": decrypt(phone.encrypted_sub_account_password),
+            "callerid_number": phone.did,
+        }
+        provider = self._provider_for(account_id)
+        self._session.commit()  # nothing held while the provider answers
+        if not (check_first and await self._line_has(provider, settings)):
+            await provider.configure_sub_account(**settings)
+        self._wizard_repo.set_pending_caller_id(session_id, False)
+        self._session.commit()
+
+    @staticmethod
+    async def _line_has(
+        provider: WizardProviderRepository, settings: dict[str, str]
+    ) -> bool:
+        """False when it can't be read: sending the settings again is safe."""
+        try:
+            return await provider.sub_account_has(**settings)
+        except _PROVIDER_FAILURES:
+            return False
 
     def _complete_recorded_phone(
         self,
@@ -1150,6 +1170,12 @@ class WizardService:
     ) -> WizardCompleteResponse:
         ws = self._get_active_session(user_id, account_id)
         phone = self._get_phone(ws)
+        try:
+            await self.save_caller_id(user_id, account_id)
+        except (*_PROVIDER_FAILURES, AccountNotConnectedError) as exc:
+            # Until it is saved, calls (911 included) don't show the number.
+            logger.warning("Caller ID not confirmed (%s)", type(exc).__name__)
+            raise CallerIdUnconfirmedError() from exc
 
         # Transition phone to active
         self._phone_repo.update(

@@ -27,13 +27,16 @@ from app.clients.voipms import (
 )
 from app.devtools.provider_mocks import faults as F
 from app.devtools.provider_mocks.voipms.testing import voipms_client
-from app.devtools.provider_mocks.voipms.world import Did, VoipMsWorld
+from app.devtools.provider_mocks.voipms.world import Did, SubAccount, VoipMsWorld
 from app.main import app
 from app.models.provider import Provider
 from app.models.wizard import (
     BillingType,
+    CallerIdUnconfirmedError,
     DIDNotAvailableError,
     NumberOrderState,
+    PhoneStatus,
+    PurchaseNumberResponse,
     SubAccountUsernameTakenError,
     WizardPath,
     WizardStep,
@@ -68,7 +71,12 @@ from app.repositories.voipms.parental_controls import (
 )
 from app.repositories.voipms.scope import VoipMsAccess, VoipMsScope
 from app.repositories.voipms.wizard import VoipMsWizardProviderRepository
-from app.repositories.wizard import PENDING_DID_ORDER_KEY, PENDING_SUB_ACCOUNT_KEY
+from app.repositories.wizard import (
+    PENDING_CALLER_ID_KEY,
+    PENDING_DID_ORDER_KEY,
+    PENDING_SUB_ACCOUNT_KEY,
+    WizardRepository,
+)
 from app.schedule_timezone import Weekday, WeeklyRange
 from app.services.wizard import WizardService
 from tests.conftest import CSRF_HEADERS
@@ -923,10 +931,148 @@ class TestLineSettings:
         service = await _service_at_did_purchase(session, fake)
 
         await _purchase(service)
+        client.set_sub_account.assert_not_awaited()  # nobody waits for it
+        await service.save_caller_id(USER_ID, ACCOUNT_ID, check_first=False)
 
         sent = client.set_sub_account.await_args.kwargs
         assert sent["callerid_number"] == DID
         self._assert_rings(sent)
+
+
+class TestCallerId:
+    """Saved after the purchase is answered, and confirmed before the phone
+    is called ready."""
+
+    @staticmethod
+    async def _bought(session) -> tuple[_Provider, WizardService]:
+        fake = _Provider()
+        service = await _service_at_did_purchase(session, fake)
+        fake.world.sub_accounts.append(SubAccount("555", SUB_ACCOUNT, ""))
+        await _purchase(service)
+        service._wizard_repo.set_current_step(
+            service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID).id,
+            WizardStep.TEST_CALL,
+        )
+        session.commit()
+        fake.clear_calls()
+        return fake, service
+
+    @staticmethod
+    def _lose(fake: _Provider, *, applied: bool) -> None:
+        lost = _LOST[IndeterminateReason.TIMEOUT]
+        fake.world.faults.add(
+            F.on("setSubAccount", effect=lost, apply=applied, times=None)
+        )
+
+    @staticmethod
+    def _pending(service: WizardService) -> bool:
+        ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
+        return PENDING_CALLER_ID_KEY in ws.step_data
+
+    @pytest.mark.asyncio
+    async def test_once_saved_finishing_asks_nothing(self, session):
+        fake, service = await self._bought(session)
+        assert self._pending(service)
+        status = await service.get_status(USER_ID, ACCOUNT_ID)
+        assert PENDING_CALLER_ID_KEY not in status.step_data
+
+        await service.save_caller_id(USER_ID, ACCOUNT_ID, check_first=False)
+        assert fake.world.sub_accounts[0].callerid_number == DID
+        assert not self._pending(service)
+        fake.clear_calls()
+
+        await service.complete_wizard(USER_ID, ACCOUNT_ID)
+        assert fake.calls == []
+
+    @pytest.mark.asyncio
+    async def test_finishing_saves_it_when_that_never_ran(self, session):
+        fake, service = await self._bought(session)
+
+        result = await service.complete_wizard(USER_ID, ACCOUNT_ID)
+
+        assert result.status == PhoneStatus.ACTIVE
+        assert fake.world.sub_accounts[0].callerid_number == DID
+
+    @pytest.mark.asyncio
+    async def test_saved_without_an_answer_is_not_sent_again(self, session):
+        fake, service = await self._bought(session)
+        (line,) = fake.world.sub_accounts
+        self._lose(fake, applied=True)
+        await service.save_caller_id(USER_ID, ACCOUNT_ID, check_first=False)
+        # As if the process had stopped before recording that.
+        ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
+        service._wizard_repo.set_pending_caller_id(ws.id, True)
+        session.commit()
+        fake.clear_calls()
+
+        await service.complete_wizard(USER_ID, ACCOUNT_ID)
+
+        assert line.callerid_number == DID
+        assert fake.calls == ["getSubAccounts"]
+
+    @pytest.mark.asyncio
+    async def test_not_ready_until_it_is_saved(self, session):
+        fake, service = await self._bought(session)
+        self._lose(fake, applied=False)
+
+        with pytest.raises(CallerIdUnconfirmedError):
+            await service.complete_wizard(USER_ID, ACCOUNT_ID)
+        [phone] = service._phone_repo.get_by_account(ACCOUNT_ID)
+        assert phone.status == PhoneStatus.PROVISIONING
+        assert self._pending(service)
+
+        fake.heal()
+        result = await service.complete_wizard(USER_ID, ACCOUNT_ID)
+        assert result.status == PhoneStatus.ACTIVE
+
+    @pytest.mark.asyncio
+    async def test_steps_finished_meanwhile_are_kept(self, session):
+        _, service = await self._bought(session)
+        ws = service._wizard_repo.get_active_session(USER_ID, ACCOUNT_ID)
+        _ = ws.step_data  # loaded before the other request writes
+        with Session(session.get_bind()) as other:
+            WizardRepository(other).advance_step(
+                ws.id, WizardStep.E911_SETUP, step_data={"completed_at": "now"}
+            )
+            other.commit()
+
+        service._wizard_repo.set_pending_caller_id(ws.id, False)
+        session.commit()
+
+        assert WizardStep.E911_SETUP.value in ws.step_data
+        assert not self._pending(service)
+
+    @pytest.mark.parametrize("path", ["purchase-number", "confirm-number-order"])
+    def test_started_after_the_answer(self, path):
+        with (
+            patch("app.dependencies.WizardService") as mock_cls,
+            patch("app.routers.wizard.Session"),
+        ):
+            svc = mock_cls.return_value = AsyncMock()
+            svc.purchase_number.return_value = PurchaseNumberResponse(
+                did=DID,
+                display_number=DID,
+                monthly_cost="0.85",
+                billing_type=BillingType.PER_MINUTE,
+                phone_id="p",
+            )
+            svc.confirm_number_order.return_value = NumberOrderState.BOUGHT
+            svc.save_caller_id.side_effect = ProviderLookupError("timeout", "")
+            resp = TestClient(app).post(
+                f"/api/v1/wizard/{path}",
+                json={"did": DID, "billing_type": "per_minute"},
+                headers=CSRF_HEADERS,
+            )
+        assert resp.status_code == 200
+        svc.save_caller_id.assert_awaited_once()
+
+    @patch("app.dependencies.WizardService")
+    def test_finishing_unconfirmed_over_http(self, mock_cls):
+        svc = mock_cls.return_value = AsyncMock()
+        svc.complete_wizard.side_effect = CallerIdUnconfirmedError()
+        resp = TestClient(app).post("/api/v1/wizard/complete", headers=CSRF_HEADERS)
+        assert resp.status_code == 502
+        assert "try again" in resp.json()["detail"]
 
 
 class TestCarryingOnWithALine:

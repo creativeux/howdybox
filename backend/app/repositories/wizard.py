@@ -9,6 +9,9 @@ from app.models.wizard import WizardPath, WizardSession, WizardStep
 PENDING_DID_ORDER_KEY = "pending_did_order"
 # step_data key holding the line being created, until it is created and set up.
 PENDING_SUB_ACCOUNT_KEY = "pending_sub_account"
+# step_data key set from a number's purchase until the provider has it as the
+# line's caller ID.
+PENDING_CALLER_ID_KEY = "pending_caller_id"
 
 
 class WizardRepository:
@@ -138,6 +141,26 @@ class WizardRepository:
             current_data[PENDING_SUB_ACCOUNT_KEY] = pending
         wizard_session.step_data = current_data
         wizard_session.updated_at = datetime.now(UTC)
+        self._session.add(wizard_session)
+        self._session.flush()
+
+    def set_pending_caller_id(self, session_id: uuid.UUID, pending: bool) -> None:
+        """Record whether the line's caller ID still has to be saved. This runs
+        beside the person's own requests, so it reads the row again, locked:
+        the steps they finished meanwhile are kept."""
+        stmt = (
+            select(WizardSession)
+            .where(WizardSession.id == session_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        wizard_session = self._session.exec(stmt).one()
+        current_data = dict(wizard_session.step_data or {})
+        if pending:
+            current_data[PENDING_CALLER_ID_KEY] = True
+        else:
+            current_data.pop(PENDING_CALLER_ID_KEY, None)
+        wizard_session.step_data = current_data
         self._session.add(wizard_session)
         self._session.flush()
 

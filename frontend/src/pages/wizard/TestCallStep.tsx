@@ -117,6 +117,7 @@ export function TestCallStep({
   const { registrationStatus, isPolling, startPolling } =
     useWizardRegistration();
   const [showAtaSettings, setShowAtaSettings] = useState(false);
+  const [finishFailed, setFinishFailed] = useState(false);
 
   const [tests, setTests] = useState<Record<TestName, TestResult>>({
     dialTone: "pending",
@@ -147,7 +148,14 @@ export function TestCallStep({
   }
 
   async function handleComplete() {
-    const result = await completeWizard();
+    setFinishFailed(false);
+    let result: WizardCompleteResponse;
+    try {
+      result = await completeWizard();
+    } catch {
+      setFinishFailed(true);
+      return;
+    }
     onComplete(result);
   }
 
@@ -274,6 +282,12 @@ export function TestCallStep({
           <Notice tone="success" title="Your phone is ready">
             All three checks passed.
           </Notice>
+          {finishFailed && (
+            <Notice tone="danger" title="We couldn't finish setup">
+              The phone company may be slow right now. Wait a minute, then try
+              again. {support}
+            </Notice>
+          )}
           <Button
             variant="primary"
             block
