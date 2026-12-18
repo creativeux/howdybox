@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 
 from sqlmodel import Session
 
+from app.models.line_provisioning import LineProfile
 from app.models.provider import ProviderAccount
 from app.models.provisioning import ProviderTenancy
 from app.models.snapshot import SnapshotProgress, SnapshotReport
@@ -158,6 +159,8 @@ class BoundProvider(ABC):
     """
 
     capabilities: ProviderCapabilities
+    # The adapter's ``line_profile``, set by ``bind()``.
+    line_profile: LineProfile
     # The ``provider_account`` row this access was bound from.
     provider_account_id: uuid.UUID
 
@@ -215,6 +218,9 @@ class ProviderAdapter(ABC):
 
     slug: str
     capabilities: ProviderCapabilities
+    # What the household enters in its adapter (STUN, NAT, ports). Read with
+    # no account and no bind; ``bind()`` copies it to the ``BoundProvider``.
+    line_profile: LineProfile
 
     @abstractmethod
     def bind(

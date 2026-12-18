@@ -5,6 +5,7 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Path, Response
 from sqlmodel import Session
 
+from app.config import settings
 from app.db import get_session
 from app.dependencies import get_current_account_id, get_provider
 from app.line_credentials import refuse_if_withheld
@@ -18,6 +19,7 @@ from app.models.wizard import (
     PhoneSettingsNotAvailableError,
     RenamePhoneRequest,
 )
+from app.providers.registry import get_adapter
 from app.services.e911 import E911_PROVIDER_FAILURES, E911Service
 from app.services.phones import PhoneSettingsService
 
@@ -47,7 +49,9 @@ def get_adapter_settings(
     # A credential: no browser or proxy cache may keep it.
     response.headers["Cache-Control"] = "no-store"
     try:
-        return PhoneSettingsService(session, account_id).adapter_settings(did)
+        # The deployment adapter's profile: no bind, so no provider access.
+        profile = get_adapter(settings.provider).line_profile
+        return PhoneSettingsService(session, account_id).adapter_settings(did, profile)
     except PhoneSettingsNotAvailableError as exc:
         raise HTTPException(
             404, detail="No adapter settings are stored for this phone."

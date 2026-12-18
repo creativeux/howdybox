@@ -579,6 +579,7 @@ MEMORY_ALLOWED: dict[str, set[str]] = {
         "PolicyHandles",
         "PolicyWindow",
     },
+    "app.models.line_provisioning": {"LineProfile"},
     "app.call_decision": {"decide", "in_ringing_hours"},
     "app.services.call_policy": {"CallPolicyService"},
     "app.providers.base": {

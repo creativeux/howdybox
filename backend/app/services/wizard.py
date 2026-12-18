@@ -1094,7 +1094,7 @@ class WizardService:
         ws = self._get_active_session(user_id, account_id)
         phone = self._get_phone(ws)
 
-        return adapter_settings(phone)
+        return adapter_settings(phone, self._adapter.line_profile)
 
     # --- Step 7: E911 ---
 

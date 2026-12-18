@@ -1,6 +1,7 @@
 """Settings of a phone the household already has: its name and the values
 its adapter needs. Works from the household's own ``phone`` row only, so it
-never opens provider access."""
+never opens provider access: what it needs from the provider (the adapter's
+``line_profile``, an open repository) the caller passes in."""
 
 import uuid
 from datetime import UTC, datetime
@@ -8,31 +9,41 @@ from datetime import UTC, datetime
 from sqlmodel import Session
 
 from app.encryption import decrypt
+from app.models.line_provisioning import LineProfile
 from app.models.parental_controls import DIDOption
 from app.models.wizard import (
     ATAConfigResponse,
     Phone,
     PhoneNotOwnedError,
     PhoneSettingsNotAvailableError,
+    RegistrationStatusResponse,
 )
 from app.repositories.phone import PhoneRepository
+from app.repositories.protocols import WizardProviderRepository
 
-_NAT_TRAVERSAL = "Keep-Alive"
-_STUN_SERVER = "stun.voip.ms"
+# Today's values, for callers that pass no profile. Callers pass the
+# adapter's ``line_profile``; WS8b-2 P3 makes the argument required and
+# removes this default.
+_DEFAULT_PROFILE = LineProfile(
+    stun_server="stun.voip.ms", nat_traversal="Keep-Alive", random_ports=True
+)
 
 
-def adapter_settings(phone: Phone) -> ATAConfigResponse:
-    """What to enter in the adapter for ``phone``. The password is returned to
-    its owner only and must never be logged."""
+def adapter_settings(
+    phone: Phone, profile: LineProfile = _DEFAULT_PROFILE
+) -> ATAConfigResponse:
+    """What to enter in the adapter for ``phone``, with the provider's
+    ``profile``. The password is returned to its owner only and must never
+    be logged."""
     return ATAConfigResponse(
         primary_sip_server=phone.pop_server,
         sip_user_id=phone.sub_account_name,
         authenticate_id=phone.sub_account_name,
         authenticate_password=decrypt(phone.encrypted_sub_account_password),
-        nat_traversal=_NAT_TRAVERSAL,
-        stun_server=_STUN_SERVER,
-        use_random_sip_port=True,
-        use_random_rtp_port=True,
+        nat_traversal=profile.nat_traversal,
+        stun_server=profile.stun_server or "",
+        use_random_sip_port=profile.random_ports,
+        use_random_rtp_port=profile.random_ports,
     )
 
 
@@ -97,7 +108,11 @@ class PhoneSettingsService:
         self._phones.update(phone.id, friendly_name=friendly_name)
         self._session.commit()
 
-    def adapter_settings(self, did: str) -> ATAConfigResponse:
+    def adapter_settings(
+        self, did: str, profile: LineProfile = _DEFAULT_PROFILE
+    ) -> ATAConfigResponse:
+        """``profile`` is the provider's (``get_adapter(...).line_profile``):
+        passed in, so this service never opens provider access."""
         phone = self._owned(did)
         if not (
             phone.pop_server
@@ -105,4 +120,16 @@ class PhoneSettingsService:
             and phone.encrypted_sub_account_password
         ):
             raise PhoneSettingsNotAvailableError()
-        return adapter_settings(phone)
+        return adapter_settings(phone, profile)
+
+    async def registration_status(
+        self, did: str, provisioning: WizardProviderRepository
+    ) -> RegistrationStatusResponse:
+        """Whether the phone's line is registered, asked of the repository
+        the caller opened (``provider.provisioning()``). A number this
+        household does not own raises ``PhoneNotOwnedError``; a phone with
+        no line answers "not registered" without asking the provider."""
+        phone = self._owned(did)
+        if not phone.sub_account_name:
+            return RegistrationStatusResponse(registered=False)
+        return await provisioning.get_registration_status(phone.sub_account_name)

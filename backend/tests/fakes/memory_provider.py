@@ -23,6 +23,7 @@ from app.models.call_policy import (
     PolicyChange,
     PolicyHandles,
 )
+from app.models.line_provisioning import LineProfile
 from app.models.parental_controls import (
     MultipleVoicemailsError,
     UnknownVoicemailError,
@@ -151,9 +152,21 @@ class MemoryCallPolicy(CallPolicyRepository):
         return _blank(desired, current)
 
 
+# The memory provider's adapter settings: no STUN server (spec §8.2).
+MEMORY_LINE_PROFILE = LineProfile(
+    stun_server=None, nat_traversal="Keep-Alive", random_ports=True
+)
+
+
 class MemoryBoundProvider(BoundProvider):
-    def __init__(self, account: ProviderAccount, state: MemoryProviderState) -> None:
+    def __init__(
+        self,
+        account: ProviderAccount,
+        state: MemoryProviderState,
+        line_profile: LineProfile = MEMORY_LINE_PROFILE,
+    ) -> None:
         self.capabilities = MEMORY_CAPABILITIES
+        self.line_profile = line_profile
         self.provider_account_id = account.id
         self._state = state
         self.closed = 0
@@ -189,6 +202,7 @@ class MemoryBoundProvider(BoundProvider):
 class MemoryAdapter(ProviderAdapter):
     slug = MEMORY
     capabilities = MEMORY_CAPABILITIES
+    line_profile = MEMORY_LINE_PROFILE
 
     def __init__(self, state: MemoryProviderState) -> None:
         self.state = state
@@ -200,7 +214,7 @@ class MemoryAdapter(ProviderAdapter):
         *,
         tenancy: ProviderTenancy,
     ) -> BoundProvider:
-        return MemoryBoundProvider(account, self.state)
+        return MemoryBoundProvider(account, self.state, self.line_profile)
 
     async def verify_connection(self, raw: Mapping[str, str]) -> VerifiedConnection:
         raise NotImplementedError
