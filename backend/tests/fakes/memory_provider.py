@@ -1,10 +1,10 @@
 """An in-memory call-time provider (WS8b §9.2).
 
 ``MemoryAdapter`` (slug ``"memory"``) models a provider that decides each
-call as it arrives instead of holding rules: it stores nothing and returns
-``""`` for every handle. What a caller hears is ``decide`` over
-``policy_for`` (§3.7, §3.8). A test extension registers it through
-``register_provider``, as an outside package would.
+call as it arrives instead of holding rules: it returns ``""`` for every
+handle and keeps only the last policy a write succeeded with, which a real
+one would run ``decide`` over at call time (§3.7, §3.8). A test extension
+registers it through ``register_provider``, as an outside package would.
 
 Only what parental controls need is implemented; every other repository
 raises ``NotImplementedError``.
@@ -45,7 +45,6 @@ from app.repositories.protocols import (
     CdrRepository,
     DiagnosticsRepository,
     LineDirectoryRepository,
-    ParentalControlsProviderRepository,
     ProviderLookupError,
     RemediationRepository,
     WizardProviderRepository,
@@ -172,9 +171,6 @@ class MemoryBoundProvider(BoundProvider):
         raise NotImplementedError
 
     def diagnostics(self) -> DiagnosticsRepository:
-        raise NotImplementedError
-
-    def parental_controls(self) -> ParentalControlsProviderRepository:
         raise NotImplementedError
 
     def provisioning(self) -> WizardProviderRepository:

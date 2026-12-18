@@ -42,9 +42,9 @@ from app.repositories.protocols import (
     CallPolicyRepository,
     ProviderLookupError,
     ProviderWriteUnconfirmedError,
-    SubAccountConfig,
 )
 from app.repositories.voipms.policy_commands import (
+    SubAccountConfig,
     VoipMsPolicyCommands,
 )
 from app.repositories.voipms.reference_clock import WeeklyRange, to_reference_ranges

@@ -128,4 +128,4 @@ Branch `feature/ws8b-p1-parity-harness` off `origin/main`.
   - [x] Gate; trace; PR.
 - [x] **P6** — D11, D12, D18; drift check through `plan()`.
 - [x] **P7** — D7 and D10; remove the interim mapping; draft the release note.
-- [ ] **P8** — removal and the §12 checks; standards updates.
+- [x] **P8** — removal and the §12 checks; standards updates.

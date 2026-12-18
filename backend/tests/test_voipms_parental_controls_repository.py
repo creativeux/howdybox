@@ -6,7 +6,6 @@ import pytest
 
 from app.clients.voipms import VoipMsClient, VoipMsError
 from app.repositories.protocols import (
-    ParentalControlsProviderRepository,
     ProviderLookupError,
 )
 from app.repositories.voipms.models.diagnostics import (
@@ -31,10 +30,6 @@ from app.repositories.voipms.scope import VoipMsAccess
 def _repo() -> tuple[VoipMsPolicyCommands, AsyncMock]:
     client = AsyncMock(spec=VoipMsClient)
     return VoipMsPolicyCommands(VoipMsAccess(client)), client
-
-
-def test_conforms_to_protocol():
-    assert issubclass(VoipMsPolicyCommands, ParentalControlsProviderRepository)
 
 
 class TestResolveSubAccount:

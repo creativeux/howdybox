@@ -28,7 +28,6 @@ from app.repositories.protocols import (
     CdrRepository,
     DiagnosticsRepository,
     LineDirectoryRepository,
-    ParentalControlsProviderRepository,
     RemediationRepository,
     WizardProviderRepository,
 )
@@ -176,9 +175,6 @@ class RecordingBoundProvider(BoundProvider):
         raise NotImplementedError
 
     def diagnostics(self) -> DiagnosticsRepository:
-        raise NotImplementedError
-
-    def parental_controls(self) -> ParentalControlsProviderRepository:
         raise NotImplementedError
 
     def provisioning(self) -> WizardProviderRepository:

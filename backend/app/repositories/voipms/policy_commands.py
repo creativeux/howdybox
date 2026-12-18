@@ -28,10 +28,8 @@ from typing import NoReturn
 from app.clients.voipms import VoipMsError
 from app.models.parental_controls import VoicemailOption
 from app.repositories.protocols import (
-    ParentalControlsProviderRepository,
     ProviderLookupError,
     ProviderWriteUnconfirmedError,
-    SubAccountConfig,
 )
 from app.repositories.voipms.errors import (
     classify_scoped_error,
@@ -102,14 +100,18 @@ def _mailbox_taken(exc: VoipMsError) -> bool:
     return exc.status.startswith("used_")
 
 
+# A line's VoIP.ms sub-account settings, read to re-send them with the
+# international lock changed (setSubAccount replaces every field).
+SubAccountConfig = dict[str, str]
+
+
 def _random_mailbox() -> str:
     return str(1000 + secrets.randbelow(9000))
 
 
-class VoipMsPolicyCommands(ParentalControlsProviderRepository):
-    """The VoIP.ms commands. Still implements the old
-    ``ParentalControlsProviderRepository`` (removed in P8); the service
-    reaches them only through ``VoipMsCallPolicyRepository``."""
+class VoipMsPolicyCommands:
+    """The VoIP.ms commands behind ``VoipMsCallPolicyRepository``, the only
+    thing that uses them (WS8b §10). Not a public contract."""
 
     def __init__(self, access: VoipMsAccess, *, owns_client: bool = True) -> None:
         self._access = access

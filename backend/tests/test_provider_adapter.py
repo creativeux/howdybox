@@ -55,7 +55,6 @@ from app.repositories.protocols import (
     CdrRepository,
     DiagnosticsRepository,
     LineDirectoryRepository,
-    ParentalControlsProviderRepository,
     RemediationRepository,
     WizardProviderRepository,
 )
@@ -175,9 +174,6 @@ class FakeBound(BoundProvider):
         raise NotImplementedError
 
     def _remediation_repository(self) -> RemediationRepository:
-        raise NotImplementedError
-
-    def parental_controls(self) -> ParentalControlsProviderRepository:
         raise NotImplementedError
 
     def call_policy(self) -> CallPolicyRepository:
@@ -485,7 +481,6 @@ def test_bound_repositories_do_not_close_the_shared_client() -> None:
         provider.line_directory(),
         provider.diagnostics(),
         provider.remediation(),
-        provider.parental_controls(),
         provider.provisioning(),
     ]
 
