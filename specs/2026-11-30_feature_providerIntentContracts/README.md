@@ -1098,5 +1098,5 @@ CD-006×2); ruff clean.
   next save or sync. This is the same class as §6's "concurrent writes to
   one line", and it is left as is.
 
-**Gate:** backend 2621 passed, 2 skipped, 2 xfailed (CD-006); frontend 824
+**Gate:** backend 2618 passed, 2 skipped, 2 xfailed (CD-006); frontend 824
 passed; ruff clean.
