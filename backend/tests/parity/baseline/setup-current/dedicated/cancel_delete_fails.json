@@ -25,6 +25,7 @@
       "fired": 2
     }
   ],
+  "planted_passwords": [],
   "scenario": "cancel_delete_fails",
   "state": {
     "phones": [],

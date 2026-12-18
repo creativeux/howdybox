@@ -4,6 +4,9 @@
   ],
   "deviations": [],
   "faults": [],
+  "planted_passwords": [
+    "<secret#2>"
+  ],
   "scenario": "line_marker_without_line",
   "state": {
     "phones": [],

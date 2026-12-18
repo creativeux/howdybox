@@ -47,6 +47,7 @@
       "fired": 1
     }
   ],
+  "planted_passwords": [],
   "scenario": "order_answer_lost_then_confirmed",
   "state": {
     "phones": [

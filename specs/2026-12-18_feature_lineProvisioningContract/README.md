@@ -222,7 +222,7 @@ extension PR (§10). P3–P5 wait (Q1).
 
 ### P1 — setup parity baseline (2026-12-18)
 
-Tests only; no app code changes. The VoIP.ms mock records the `pop` and
+Tests only; no product code changes (devtools mock only). The VoIP.ms mock records the `pop` and
 `billing_type` an order sends (defaults keep other tests unchanged).
 
 - Named baseline sets: `harness.check(record, baseline)`; the call-policy

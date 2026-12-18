@@ -88,6 +88,7 @@ from tests.parity.harness import (
     BaselineSet,
     Step,
     normalise,
+    regenerate_mode,
 )
 from tests.test_shared_tenancy_isolation import RESOLVER
 
@@ -96,12 +97,6 @@ from tests.test_shared_tenancy_isolation import RESOLVER
 # The set setup parity checks against: ``setup-v0``, or ``setup-v1`` once it
 # is recorded under the re-recording rule (spec §7.3).
 SETUP_REFERENCE = "setup-v0"
-
-SETUP_FROZEN = (
-    f"baseline/{SETUP_REFERENCE} is frozen (WS8b-2 spec §7.3): it is recorded "
-    "once. Later changes regenerate baseline/setup-current with "
-    "REGENERATE_PARITY=setup-D<n>."
-)
 
 
 def setup_set(reference: str = SETUP_REFERENCE) -> BaselineSet:
@@ -112,8 +107,21 @@ def setup_set(reference: str = SETUP_REFERENCE) -> BaselineSet:
         record_mode=reference,
         deviations=SETUP_DEVIATIONS,
         owns=lambda mode: mode.startswith(SETUP_MODE_PREFIX),
-        frozen_message=SETUP_FROZEN,
+        frozen_message=(
+            f"baseline/{reference} is frozen (WS8b-2 spec §7.3): it is recorded "
+            "once. Later changes regenerate baseline/setup-current with "
+            "REGENERATE_PARITY=setup-D<n>."
+        ),
     )
+
+
+def active_setup_set() -> BaselineSet:
+    """The set this run checks against: the one a ``setup-v<n>`` run records
+    (the re-recording rule, spec §7.3), otherwise ``SETUP_REFERENCE``."""
+    mode = regenerate_mode()
+    if mode.removeprefix(SETUP_MODE_PREFIX).startswith("v") and mode != "v0":
+        return setup_set(mode)
+    return setup_set()
 
 
 # --- the household and the world ------------------------------------------------
@@ -225,6 +233,9 @@ class Env:
     allocated: list[str] = field(default_factory=list)
     # Every password createSubAccount received, in order.
     create_passwords: list[str] = field(default_factory=list)
+    # Passwords a step planted (a pending line from an earlier request), so
+    # the record shows whether the app reused one or made a fresh one.
+    planted_passwords: list[str] = field(default_factory=list)
     # Faults armed by a step (``arm``), recorded with the scenario's own.
     armed: list[int] = field(default_factory=list)
 
@@ -256,6 +267,7 @@ class Env:
             s.commit()
 
     def set_pending_line(self, username: str, password: str) -> None:
+        self.planted_passwords.append(password)
         with self.session() as s:
             WizardRepository(s).set_pending_sub_account(
                 self.wizard_session_id(),
@@ -479,6 +491,7 @@ def run(env: Env, scenario: SetupScenario) -> dict[str, Any]:
         "steps": steps,
         "faults": faults,
         "create_passwords": list(env.create_passwords),
+        "planted_passwords": list(env.planted_passwords),
         "state": _stored_state(env),
         "world": _world_objects(env.world),
     }
@@ -596,6 +609,7 @@ def _secrets(record: dict[str, Any], env: Env) -> list[str]:
     (already decrypted)."""
     found = {s.password for s in env.world.sub_accounts}
     found |= set(env.create_passwords)
+    found |= set(env.planted_passwords)
     for step in record["steps"]:
         for key, value in (step.get("body") or {}).items():
             if "password" in key and isinstance(value, str):

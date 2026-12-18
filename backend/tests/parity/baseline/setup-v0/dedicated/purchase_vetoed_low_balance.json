@@ -2,6 +2,7 @@
   "create_passwords": [],
   "deviations": [],
   "faults": [],
+  "planted_passwords": [],
   "scenario": "purchase_vetoed_low_balance",
   "state": {
     "phones": [],

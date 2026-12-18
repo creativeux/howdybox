@@ -25,6 +25,7 @@
       "fired": 1
     }
   ],
+  "planted_passwords": [],
   "scenario": "e911_start_answer_lost_not_applied",
   "state": {
     "phones": [

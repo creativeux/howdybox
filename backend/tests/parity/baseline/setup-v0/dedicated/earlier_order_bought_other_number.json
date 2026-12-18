@@ -2,6 +2,7 @@
   "create_passwords": [],
   "deviations": [],
   "faults": [],
+  "planted_passwords": [],
   "scenario": "earlier_order_bought_other_number",
   "state": {
     "phones": [

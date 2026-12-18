@@ -13,8 +13,9 @@ from datetime import date
 
 import pytest
 
-from app.devtools.provider_mocks.faults import drop, on, status
+from app.devtools.provider_mocks.faults import drop, hang, on, status
 from app.devtools.provider_mocks.voipms.world import Did
+from app.repositories.voipms.reference_data import reset_reference_data
 from tests.parity.conftest import FROZEN_AT
 from tests.parity.harness import CLIENT, check
 from tests.parity.setup_harness import (
@@ -42,6 +43,7 @@ from tests.parity.setup_harness import (
     Env,
     SetupScenario,
     Step,
+    active_setup_set,
     advance,
     arm,
     configure_e911,
@@ -51,7 +53,6 @@ from tests.parity.setup_harness import (
     record_of,
     settings_e911,
     setup_environment,
-    setup_set,
     unfired,
 )
 
@@ -251,6 +252,9 @@ SCENARIOS: list[SetupScenario] = [
     SetupScenario(
         "reads",
         [
+            # Setup's line step filled the cache; empty it so every read here
+            # reaches the provider.
+            Act("reference data cache emptied", lambda _env: reset_reference_data()),
             SERVERS,
             LOCATIONS,
             RATE_CENTERS,
@@ -287,7 +291,8 @@ SCENARIOS: list[SetupScenario] = [
     SetupScenario(
         "line_settings_write_unsettled",
         [create_line(), create_line()],
-        faults=[on("setSubAccount", effect=drop(), times=2)],
+        # A timeout (504), the branch spec §7.2 names; S3 covers a refusal.
+        faults=[on("setSubAccount", effect=hang(), times=2)],
     ),
     # S25
     SetupScenario(
@@ -316,7 +321,7 @@ def test_setup_parity(
             "the recording holds today's date: a clock read is not frozen"
         )
     assert not unfired(record), f"faults did not fire as declared: {unfired(record)}"
-    check(record, setup_set())
+    check(record, active_setup_set())
 
 
 def test_setup_scenario_names_are_unique() -> None:

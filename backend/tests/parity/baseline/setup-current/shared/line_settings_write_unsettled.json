@@ -10,7 +10,7 @@
         "apply": false,
         "effect": {
           "code": null,
-          "kind": "drop",
+          "kind": "hang",
           "message": "",
           "ms": null,
           "status": null
@@ -27,6 +27,7 @@
       "fired": 2
     }
   ],
+  "planted_passwords": [],
   "scenario": "line_settings_write_unsettled",
   "state": {
     "phones": [],
@@ -154,9 +155,9 @@
       ],
       "request": "POST /api/v1/wizard/create-sub-account",
       "response": {
-        "detail": "Unable to reach VoIP.ms. Please try again later."
+        "detail": "VoIP.ms request timed out. Please try again."
       },
-      "status": 502
+      "status": 504
     },
     {
       "body": {

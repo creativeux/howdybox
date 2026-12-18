@@ -20,6 +20,7 @@ from tests.parity.conftest import FROZEN_AT
 from tests.parity.harness import BaselineSet, read_v0_hashes, v0_hashes
 from tests.parity.setup_harness import (
     SETUP_REFERENCE,
+    active_setup_set,
     setup_set,
     tokenise,
     untokenised_passwords,
@@ -128,6 +129,23 @@ def test_a_frozen_setup_v0_is_not_rewritten(scratch: BaselineSet, monkeypatch) -
         harness.check(_record(["a"]), scratch)
 
 
+def test_a_setup_v1_run_records_setup_v1(
+    scratch: BaselineSet, monkeypatch, tmp_path
+) -> None:
+    """The re-recording rule (spec §7.3): ``setup-v1`` records its own set
+    beside a frozen ``setup-v0`` and is not taken for a deviation."""
+    monkeypatch.setattr("tests.parity.setup_harness.HERE", tmp_path)
+    monkeypatch.setenv("REGENERATE_PARITY", "setup-v1")
+    active = active_setup_set()
+    assert active.record_mode == "setup-v1"
+    assert active.v0 == tmp_path / "baseline" / "setup-v1"
+    assert "setup-v1 is frozen" in active.frozen_message
+    harness.check(_record(["a"]), active)
+    assert _files(active.v0) == {"dedicated/s.json"}
+    monkeypatch.delenv("REGENERATE_PARITY")
+    assert active_setup_set().record_mode == SETUP_REFERENCE
+
+
 @pytest.mark.parametrize(
     ("mode", "recorded"),
     [("v0", None), ("setup-v0", "setup-v0"), ("setup-v1", "setup-v1")],
@@ -169,6 +187,9 @@ def test_setup_windows_read_and_write_the_frozen_clock(tmp_path, setup_clock) ->
         phone = phones.create(account, "7205550199", BillingType.PER_MINUTE)
         phone = phones.update(phone.id, e911_configured=True)
         assert phone.updated_at == FROZEN_AT
+
+        wizard.deactivate_session(ws.id)  # what _just_finished compares with
+        assert ws.updated_at == FROZEN_AT
 
         # app.services.wizard and app.services.e911 compare on the same clock.
         assert _may_still_arrive(pending) and _recently_started(phone)

@@ -25,6 +25,7 @@
       "fired": 1
     }
   ],
+  "planted_passwords": [],
   "scenario": "order_answer_lost_never_arrives",
   "state": {
     "phones": [

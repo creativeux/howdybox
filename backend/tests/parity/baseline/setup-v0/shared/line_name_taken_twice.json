@@ -29,6 +29,7 @@
       "fired": 2
     }
   ],
+  "planted_passwords": [],
   "scenario": "line_name_taken_twice",
   "state": {
     "phones": [],

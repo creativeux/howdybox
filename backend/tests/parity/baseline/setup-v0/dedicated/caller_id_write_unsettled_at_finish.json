@@ -47,6 +47,7 @@
       "fired": 2
     }
   ],
+  "planted_passwords": [],
   "scenario": "caller_id_write_unsettled_at_finish",
   "state": {
     "phones": [

@@ -4,6 +4,7 @@
   ],
   "deviations": [],
   "faults": [],
+  "planted_passwords": [],
   "scenario": "unknown_server_kept",
   "state": {
     "phones": [

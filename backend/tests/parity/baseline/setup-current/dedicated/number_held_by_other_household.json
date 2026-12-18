@@ -2,6 +2,7 @@
   "create_passwords": [],
   "deviations": [],
   "faults": [],
+  "planted_passwords": [],
   "scenario": "number_held_by_other_household",
   "state": {
     "phones": [],

@@ -27,6 +27,7 @@
       "fired": 1
     }
   ],
+  "planted_passwords": [],
   "scenario": "line_settings_write_fails_then_resumes",
   "state": {
     "phones": [],
