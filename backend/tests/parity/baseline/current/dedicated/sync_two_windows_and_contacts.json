@@ -1,5 +1,7 @@
 {
-  "deviations": [],
+  "deviations": [
+    "D7"
+  ],
   "faults": [],
   "scenario": "sync_two_windows_and_contacts",
   "state": {
@@ -118,6 +120,62 @@
             "filter": "<id#2>",
             "note": "Doctor",
             "routing": "account:100000_kitchen"
+          }
+        ],
+        [
+          "getSubAccounts",
+          {
+            "account": "100000_kitchen"
+          }
+        ],
+        [
+          "setSubAccount",
+          {
+            "allow225": "",
+            "allowed_codecs": "",
+            "auth_type": "",
+            "call_pickup_behavior": "",
+            "callerid_number": "3035550100",
+            "canada_routing": "",
+            "default_e911": "",
+            "description": "",
+            "device_type": "",
+            "dialing_mode": "",
+            "dtmf_mode": "",
+            "enable_internal_cnam": "",
+            "enable_ip_restriction": "",
+            "enable_pop_restriction": "",
+            "id": "77001",
+            "internal_dialtime": "",
+            "internal_extension": "",
+            "internal_extension_location": "",
+            "internal_voicemail": "",
+            "international_route": "",
+            "ip": "",
+            "ip_restriction": "",
+            "language": "",
+            "lock_international": "1",
+            "max_expiry": "3600",
+            "music_on_hold": "",
+            "nat": "",
+            "parking_lot": "",
+            "pop_restriction": "",
+            "protocol": "",
+            "record_calls": "",
+            "reseller_client": "",
+            "reseller_nextbilling": "",
+            "reseller_package": "",
+            "rtp_hold_timeout": "",
+            "rtp_timeout": "",
+            "sip_traffic": "0",
+            "tfcarrier": "",
+            "transcribe": "0",
+            "transcription_email": "",
+            "transcription_locale": "",
+            "transcription_redaction": "",
+            "transcription_sentiment": "",
+            "transcription_start_delay": "",
+            "transcription_summary": ""
           }
         ]
       ],

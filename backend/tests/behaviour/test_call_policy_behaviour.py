@@ -15,7 +15,7 @@ import pytest
 
 from app.devtools.provider_mocks.faults import drop, on, status
 from app.models.parental_controls import ScheduleType
-from tests.behaviour.conftest import ALL, VOIPMS
+from tests.behaviour.conftest import VOIPMS
 from tests.behaviour.suite import (
     BUSY,
     RING,
@@ -251,7 +251,6 @@ def _retry_heals(env: Env, method: str, path: str, body=None) -> None:
     agree(env)
 
 
-@deviation("D10", "a failed first enable leaves no row", variants=ALL)
 def test_b12_first_enable_failure_leaves_the_line_ringing(env: Env) -> None:
     inject(env, on("setSubAccount", effect=FAILED))
     fails(env, "POST", "controls/enable", {})
@@ -440,7 +439,6 @@ def test_b13_sync_restores_a_deleted_time_condition(env: Env) -> None:
 
 
 @voipms_only
-@deviation("D7", "sync does not re-assert the international lock")
 def test_b13_sync_restores_the_international_lock(env: Env) -> None:
     _on_with(env, DAY)
     for sub in env.world.sub_accounts:

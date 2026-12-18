@@ -1024,3 +1024,41 @@ for P7.
 
 **Gate:** backend 2610 passed, 2 skipped, 5 xfailed (D7, D10×2,
 CD-006×2); ruff clean.
+
+### P7 delivered (2026-12-17): enable and sync robustness, interim mapping removed
+
+- **D10.** `enable_controls` follows §4.2. `attach_line` runs first; if it
+  fails, nothing is stored. Next, the row is created or updated with
+  **enabled=False**, holding the line and the box, and committed. Then
+  `reconcile(on)` runs. On success, `enabled=True` and the handles are
+  committed.
+  On failure: roll back (the row stays off); store `e.handles`; run a
+  best-effort `reconcile(off, e.handles)` and store what it answers. If
+  that also fails, log it (did only) and keep its handles. Then the
+  original cause is raised.
+  A retry reuses the recorded box. The `create_controls` repository method
+  gains `enabled=` (keyword, default True).
+  Parity: `enable_first_fails_at_set_sub_account` (the row is kept off; the
+  number goes back to the phone, where v0 stranded it at `vm:101`) and
+  `reenable_fails_at_weekday_time_condition` (the reconcile re-points the
+  filters at the phone and deletes the leftover weekend TC). Both were
+  regenerated with `REGENERATE_PARITY=D10`.
+- **D7.** `sync_config` = `reconcile` while on, so the lock is re-asserted.
+  Parity `sync_two_windows_and_contacts` was regenerated with
+  `REGENERATE_PARITY=D7`; the diff is only the appended `getSubAccounts`
+  and `setSubAccount`.
+  - **Metrics check (§14).** Sync's only caller is remediation
+    (`RemediationService.sync_parental_controls`, run on a parent's "fix"),
+    so the two extra calls per sync are low volume. Both go through
+    `VoipMsTransport.call`, so `app.metrics.voipms` logs them per method
+    like any other call.
+- **Interim mapping removed (§3.6).** No interim code path or comment
+  remains (grep for "interim" in `app/` and `tests/` finds nothing). The
+  D7 and D10 xfails are removed on every variant. The suite's only
+  remaining xfails are CD-006 ×2 (accepted).
+- **Release note** drafted in `release-note.md`. There is no changelog
+  file: release notes go on the GitHub release, and publishing the release
+  deploys production, which is an owner action. P8 checks the draft rather
+  than a changelog entry.
+
+**Gate:** backend 2615 passed, 2 skipped, 2 xfailed (CD-006); ruff clean.

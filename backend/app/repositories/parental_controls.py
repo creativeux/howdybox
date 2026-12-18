@@ -44,13 +44,15 @@ class ParentalControlsRepository:
         sub_account_id: str,
         voicemail_id: str,
         timezone: str | None = None,
+        *,
+        enabled: bool = True,
     ) -> ParentalControls:
         controls = ParentalControls(
             account_id=self._account_id,
             did=did,
             sub_account_id=sub_account_id,
             voicemail_id=voicemail_id,
-            enabled=True,
+            enabled=enabled,
         )
         if timezone is not None:
             controls.timezone = timezone

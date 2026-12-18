@@ -1,5 +1,7 @@
 {
-  "deviations": [],
+  "deviations": [
+    "D10"
+  ],
   "faults": [
     {
       "fault": {
@@ -27,7 +29,15 @@
   "scenario": "enable_first_fails_at_set_sub_account",
   "state": {
     "contacts": [],
-    "controls": null,
+    "controls": {
+      "after_hours_action": "voicemail",
+      "allow_all_callers": false,
+      "enabled": false,
+      "line": "100000_kitchen",
+      "lock_international": true,
+      "timezone": "America/New_York",
+      "voicemail": "101"
+    },
     "schedules": []
   },
   "steps": [
@@ -106,6 +116,13 @@
             "transcription_start_delay": "",
             "transcription_summary": ""
           }
+        ],
+        [
+          "setDIDRouting",
+          {
+            "did": "3035550100",
+            "routing": "account:100000_kitchen"
+          }
         ]
       ],
       "request": "POST controls/enable",
@@ -120,7 +137,7 @@
     "dids": [
       {
         "did": "3035550100",
-        "routing": "vm:101"
+        "routing": "account:100000_kitchen"
       }
     ],
     "filters": [],
