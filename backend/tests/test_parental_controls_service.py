@@ -350,12 +350,45 @@ class TestReenable:
             "attach_line", requested_voicemail="102", recorded_voicemail=BOX
         )
 
+    async def test_the_line_found_now_is_used_and_stored(self, env):
+        # D11: the provider's line moved while controls were off.
+        await _on(env, contacts=1, windows=(DAY,), off=True)
+        env.rec.attachment = LineAttachment("100000_moved", BOX)
+
+        await env.service.enable_controls(DID)
+
+        assert env.last().method == "reconcile"
+        assert env.last().desired.line_ref == "100000_moved"
+        env.session.expire_all()
+        assert env.repo.get_controls(DID).sub_account_id == "100000_moved"
+
+    async def test_a_requested_box_is_routed_to_and_stored(self, env):
+        # D12: the chosen box takes effect.
+        await _on(env, off=True)
+
+        result = await env.service.enable_controls(DID, voicemail_id="102")
+
+        assert env.last().desired.voicemail_ref == "102"
+        assert result.voicemail_id == "102"
+
+    async def test_a_failure_keeps_the_stored_line_and_box(self, env):
+        await _on(env, off=True)
+        env.rec.attachment = LineAttachment("100000_moved", BOX)
+        env.rec.fail_next(Boom())
+
+        with pytest.raises(Boom):
+            await env.service.enable_controls(DID, voicemail_id="102")
+
+        env.session.expire_all()
+        controls = env.repo.get_controls(DID)
+        assert (controls.sub_account_id, controls.voicemail_id) == (LINE, BOX)
+
     async def test_a_failure_keeps_the_reported_handles_and_puts_the_number_back(
         self, env
     ):
         await _on(env, contacts=2, windows=(DAY,), off=True)
-        # The number routes to another line now (interim §3.6: the stored
-        # line stays in the policy; the restore uses the one attach found).
+        # The number routes to another line now: the restore uses the one
+        # attach found (the row keeps the stored one, as the write failed).
         env.rec.attachment = LineAttachment("100000_moved", BOX)
         error = env.fail_with(Boom())
 

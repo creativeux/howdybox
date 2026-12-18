@@ -26,6 +26,7 @@ from app.repositories.voipms.snapshot import (
     SnapshotRepository,
     friendly_collection_error,
 )
+from app.services.call_policy import build_policy
 
 logger = logging.getLogger(__name__)
 
@@ -87,9 +88,12 @@ class SnapshotService:
             contacts = pc_repo.get_contacts(did)
             schedules = pc_repo.get_schedules(did)
             return {
+                # What the drift check plans from (§10); the rest is for the
+                # other checks.
+                "policy": build_policy(controls, contacts, schedules),
+                "window_refs": {s.schedule_type: s.provider_ref for s in schedules},
                 "enabled": controls.enabled,
                 "voicemail_id": controls.voicemail_id,
-                "sub_account_id": controls.sub_account_id,
                 "allow_all_callers": controls.allow_all_callers,
                 "after_hours_action": str(controls.after_hours_action),
                 "timezone": controls.timezone,

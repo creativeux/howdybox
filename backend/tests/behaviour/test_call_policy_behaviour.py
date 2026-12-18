@@ -162,7 +162,6 @@ def test_b6_reenable_with_windows(env: Env) -> None:
 
 
 @pytest.mark.boxes(2)
-@deviation("D12", "re-enable with an explicit box keeps the stored one", variants=ALL)
 def test_b6_reenable_with_an_explicit_box(env: Env) -> None:
     enable(env, voicemail_id="101")
     add_family(env)
@@ -450,7 +449,6 @@ def test_b13_sync_restores_the_international_lock(env: Env) -> None:
     assert {s.settings["lock_international"] for s in env.world.sub_accounts} == {"1"}
 
 
-@deviation("D18", "a contact added while the entry ref is empty rings at every hour")
 def test_b13_contact_added_with_an_empty_entry_ref(env: Env) -> None:
     _on_with(env, DAY)
     env.set_schedule_ref(ScheduleType.WEEKDAY, "")

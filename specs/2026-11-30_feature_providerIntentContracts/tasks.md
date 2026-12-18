@@ -126,6 +126,6 @@ Branch `feature/ws8b-p1-parity-harness` off `origin/main`.
   - [x] Service tests on `RecordingCallPolicy`; client assertions moved to
     the adapter tests; mapping in `p5-test-mapping.md`.
   - [x] Gate; trace; PR.
-- [ ] **P6** — D11, D12, D18; drift check through `plan()`.
+- [x] **P6** — D11, D12, D18; drift check through `plan()`.
 - [ ] **P7** — D7 and D10; remove the interim mapping; draft the release note.
 - [ ] **P8** — removal and the §12 checks; standards updates.

@@ -30,6 +30,7 @@ from app.repositories.phone import PhoneRepository
 from app.repositories.provider_account import ProviderAccountRepository
 from app.repositories.voipms.client_factory import set_client_factory
 from app.repositories.voipms.credentials import VoipMsCredentials
+from app.services.call_policy import build_policy
 from tests.conftest import CSRF_HEADERS
 
 ACCOUNT_A = uuid.UUID("aaaaaaaa-0000-0000-0000-000000000001")
@@ -299,6 +300,17 @@ def test_service_pc_context_is_account_scoped(engine):
         assert snap._build_pc_context(DID_A, ACCOUNT_A) is not None
         assert snap._build_pc_context(DID_A, ACCOUNT_B) is None
         assert snap._build_pc_context(DID_A, None) is None
+
+        # The drift check plans from the household's own policy (§10).
+        ctx = snap._build_pc_context(DID_A, ACCOUNT_A)
+        assert ctx is not None
+        repo = ParentalControlsRepository(s, ACCOUNT_A)
+        rows = repo.get_schedules(DID_A)
+        assert ctx["policy"] == build_policy(
+            repo.get_controls(DID_A), repo.get_contacts(DID_A), rows
+        )
+        assert ctx["policy"].number == DID_A
+        assert ctx["window_refs"] == {r.schedule_type: r.provider_ref for r in rows}
 
         assert ContactDirectoryService(s, ACCOUNT_A).contact_name_map(DID_A)
         assert ContactDirectoryService(s, ACCOUNT_B).contact_name_map(DID_A) == {}

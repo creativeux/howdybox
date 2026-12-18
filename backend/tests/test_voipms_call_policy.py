@@ -294,9 +294,9 @@ class TestAttachLine:
 
 
 async def test_enable_locks_the_line_it_found(adapter, world) -> None:
-    # Interim (§3.6): re-enable states the stored line, but the lock goes on
-    # the line the number routes to now, with the config attach_line read
-    # (as v0). D11 (P6) makes the found line the desired one throughout.
+    # The lock goes on the line attach_line found, with the config it read
+    # (no second getSubAccounts), whatever line ``desired`` names. Since D11
+    # the service states that same line; this pins the adapter on its own.
     world.sub_accounts.append(SubAccount(id="2", account="100000_old"))
     await adapter.attach_line(DID, requested_voicemail=None, recorded_voicemail="101")
     world.call_log.clear()
@@ -751,6 +751,70 @@ class TestContactSends:
         assert [p["callerid"] for p in created] == ["3035551111"]
         assert handles.contacts[GRANDMA]
         assert handles.contacts[DOCTOR] == "f2"
+
+
+class TestContactSelfHeal:
+    """§3.3 self-heal for contact changes (D18): controls on, windows set
+    and the entry condition unknown, so the hours are rebuilt rather than
+    the contact ringing at every hour."""
+
+    @pytest.mark.parametrize("operation", ["add", "remove", "emergency"])
+    async def test_a_contact_change_rebuilds_unknown_hours(
+        self, adapter, world, operation
+    ):
+        _with_filters(world)
+        grandma, doctor = policy().contacts
+        contacts = {
+            "add": (grandma, doctor),
+            "remove": (doctor,),
+            "emergency": (replace(grandma, emergency=True), doctor),
+        }[operation]
+        current = PolicyHandles(
+            {GRANDMA: "f1", DOCTOR: "f2"} if operation != "add" else {DOCTOR: "f2"},
+            {WD: ""},
+        )
+        if operation == "add":
+            world.filters[:] = [f for f in world.filters if f.filtering == "f2"]
+        desired = policy(contacts=contacts, windows=(OFFICE,))
+
+        handles = await adapter.apply(
+            desired, current, PolicyChange(contacts=frozenset({GRANDMA}))
+        )
+
+        tc = handles.windows[WD]
+        assert tc, "the hours were rebuilt"
+        assert _number(world) == "vm:101"  # strangers: voicemail
+        routing = _filters(world)
+        if operation == "remove":
+            assert "3035551111" not in routing
+        else:
+            expected = f"account:{LINE}" if operation == "emergency" else f"tc:{tc}"
+            assert routing["3035551111"] == expected
+        assert routing["3035552222"] == f"account:{LINE}"  # the emergency one
+
+    async def test_known_hours_are_not_rebuilt(self, adapter, world):
+        _with_filters(world)
+        _tc(world, "wd")
+        world.call_log.clear()
+        desired = policy(windows=(OFFICE,))
+        current = PolicyHandles({GRANDMA: "f1", DOCTOR: "f2"}, {WD: "wd"})
+        toggled = replace(desired, contacts=(desired.contacts[1],))
+
+        await adapter.apply(
+            toggled, current, PolicyChange(contacts=frozenset({GRANDMA}))
+        )
+
+        assert "setTimeCondition" not in world.call_log.operations()
+
+    async def test_the_lock_never_rebuilds_hours(self, adapter, world):
+        world.call_log.clear()
+        desired = policy(windows=(OFFICE,))
+
+        await adapter.apply(
+            desired, PolicyHandles(BOTH_FILTERS.contacts, {WD: ""}), INTERNATIONAL
+        )
+
+        assert "setTimeCondition" not in world.call_log.operations()
 
 
 class TestOffAndLockSends:

@@ -10,7 +10,8 @@ Deliberate differences from before (spec §8.4): a schedule save creates each
 condition once and makes no call while off (D4); a failure reports the
 handles that exist now (D6); disable stores ``""`` for the conditions it
 deleted (D8); a filter delete that fails definitely is followed by a read,
-and an absent filter counts as deleted (D16).
+and an absent filter counts as deleted (D16); a contact change on a line
+whose entry condition is unknown rebuilds the hours (D18).
 """
 
 import logging
@@ -287,14 +288,15 @@ class VoipMsCallPolicyRepository(CallPolicyRepository):
     ) -> None:
         aspects = set(change.aspects)
         if (
-            PolicyAspect.ADMISSION in aspects
+            (PolicyAspect.ADMISSION in aspects or change.contacts)
             and desired.enabled
             and desired.windows
             and not self._entry_ref(desired, run.windows)
         ):
             # Hours are set but their entry condition is not known (an
             # earlier push did not finish): never route around the hours;
-            # rebuild them, which routes the number as well.
+            # rebuild them, which routes the number and the contacts as well
+            # (§3.3 self-heal; contact changes since D18).
             aspects.add(PolicyAspect.HOURS)
 
         routed: set[uuid.UUID] = set()

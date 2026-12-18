@@ -982,3 +982,45 @@ call-assertion lines in 42 of the 78 old tests; every old test is mapped in
 - Close-on-409 is tested on both remediation routes.
 
 **Gate:** backend 2595 passed, 2 skipped, 8 xfailed; ruff clean.
+
+### P6 delivered (2026-12-17): routing consistency and the drift check through `plan()`
+
+- **D11.** Re-enable records the line `attach_line` resolves now
+  (`ParentalControlsRepository.update_attachment`). The new line is routed
+  to throughout and stored on success. A failed re-enable rolls it back,
+  and the restore still uses the resolved line. There is no parity change,
+  because the mock's line never moves; service tests cover it.
+- **D12.** A requested box on re-enable is routed to and stored on success
+  (parity `reenable_explicit_box` regenerated with `REGENERATE_PARITY=D12`;
+  the diff is only `vm:101` → `vm:102` and the stored box). The B6 xfail is
+  removed on both variants.
+- **D18.** In `apply`, a contact change now triggers the §3.3 self-heal as
+  `ADMISSION` does: on, with windows, and an empty entry ref rebuild the
+  hours. `TestContactSelfHeal` covers add, remove and an emergency toggle,
+  and checks that known hours and the lock do not rebuild. Without the
+  change those tests fail. The B13 xfail is removed.
+- **Drift check.** `_check_routing_config_drift` expects
+  `plan(policy, window_refs).number_routing`. `_build_pc_context` puts
+  `policy` and `window_refs` in the context. The skip for an unknown entry
+  ref (anyone allowed, hours set) is kept as an explicit rule, so nothing
+  new is flagged. A context without a policy is not checked.
+
+**Departure.** `_build_pc_context` uses `build_policy` (the function
+`policy_for` serves) over the household's own scoped rows, not `policy_for`
+itself. The snapshot service has the account but not the provider account
+id, and the rows are already tenant-scoped (`test_tenancy_isolation`). The
+policy is the same.
+
+The only interim mapping left (§3.6) is D7 (sync) and D10 (restore), both
+for P7.
+
+**Review fixes (#106).**
+- A legacy row with start == end (refused by `plan`) no longer hides drift
+  while the list is enforced: the check expects the held target, which
+  doesn't depend on the windows. With anyone allowed it still skips. Both
+  are tested and mutation-checked.
+- Removed the stale interim comment, added D18 to the adapter docstring,
+  and dropped the context key nothing reads now (`sub_account_id`).
+
+**Gate:** backend 2610 passed, 2 skipped, 5 xfailed (D7, D10×2,
+CD-006×2); ruff clean.
