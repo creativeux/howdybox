@@ -162,7 +162,8 @@ class ParentalControlsService:
         except PolicyApplyError as exc:
             self._failed(did, operation)
             self._keep_handles(did, exc)
-            raise exc.cause from None
+            # Keep the provider error the cause was raised from.
+            raise exc.cause from exc.cause.__cause__
         except Exception:
             self._failed(did, operation)
             raise
@@ -253,7 +254,7 @@ class ParentalControlsService:
                 await self._restore_off(did, attached.line_ref)
             if cause is exc:
                 raise
-            raise cause from None
+            raise cause from cause.__cause__
 
         return await self.get_status(did)
 
@@ -338,7 +339,8 @@ class ParentalControlsService:
         except PolicyApplyError as exc:
             self._failed(did, "add_contact")
             self._keep_handles(did, exc)
-            raise exc.cause from None
+            # Keep the provider error the cause was raised from.
+            raise exc.cause from exc.cause.__cause__
         except Exception:
             self._failed(did, "add_contact")
             raise

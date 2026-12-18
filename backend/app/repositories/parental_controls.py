@@ -1,4 +1,3 @@
-import logging
 import uuid
 from datetime import UTC, datetime, time
 
@@ -16,8 +15,6 @@ from app.models.parental_controls import (
     ScheduleType,
 )
 from app.phone import phone_match_key
-
-logger = logging.getLogger(__name__)
 
 
 class ParentalControlsRepository:

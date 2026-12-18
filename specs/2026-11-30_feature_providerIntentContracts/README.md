@@ -872,3 +872,30 @@ D4-cited edits: a first two-window save makes two creates and no delete.
   commands class, so nothing used them through the ABC. The rest of
   `ParentalControlsProviderRepository` goes in P8.
 - **Gate:** backend 2470 passed, 2 skipped, 6 xfailed; ruff clean.
+
+**Review (PR #104).** An independent review found nothing blocking. It
+re-derived every parity re-citation, checked each service method against
+v0, and made 21 deliberate mutations: 14 were caught. Fixes:
+
+- **The lock goes on the line `attach_line` found.** On re-enable the
+  adapter had looked up the *stored* line for the international lock, an
+  extra `getSubAccounts` and a different line from v0 when they differ.
+  It now always uses the config `attach_line` read (§3.2), as v0 did.
+- **Error chains are kept.** A failure before the first write was
+  re-raised as its own cause; it is now re-raised unchanged. The service
+  re-raises `PolicyApplyError.cause` with its provider chain, instead of
+  `from None`. `_indeterminate` guards against a cycle.
+- **`_apply` builds the contact plan only when contacts changed**, so an
+  aspect-only apply makes no conversion after its writes.
+- **Tests for the surviving mutations:** a disable with no window refs
+  makes only `setDIDRouting`; hours while off delete refs no longer
+  wanted; a duplicate add makes no provider call; re-enable locks the
+  found line with no second `getSubAccounts`; an early failure keeps its
+  own chain. Each was checked to fail on its mutation.
+- **Nit:** the unused logger in the DB repository is gone.
+
+Accepted as is: `policy_for`'s phone and contacts account predicates are
+defence in depth (the controls query is account-scoped and a DID has one
+owner); compensating a new window kind after routing can leave the number
+naming a deleted TC until a retry, which §4.1 and §14 accept. Gate after
+review: backend 2474 passed, 2 skipped, 6 xfailed; parity unchanged.

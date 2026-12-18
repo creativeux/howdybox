@@ -290,3 +290,48 @@ class TestAttachLine:
         ops = world.call_log.operations()
         assert "getSubAccounts" not in ops
         assert ops[-1] == "setSubAccount"
+
+
+async def test_enable_locks_the_line_it_found(adapter, world) -> None:
+    # Interim (§3.6): re-enable states the stored line, but the lock goes on
+    # the line the number routes to now, with the config attach_line read
+    # (as v0). D11 (P6) makes the found line the desired one throughout.
+    world.sub_accounts.append(SubAccount(id="2", account="100000_old"))
+    await adapter.attach_line(DID, requested_voicemail=None, recorded_voicemail="101")
+    world.call_log.clear()
+    await adapter.reconcile(
+        policy(line_ref="100000_old", contacts=(), lock_international=False),
+        PolicyHandles(),
+    )
+    assert "getSubAccounts" not in world.call_log.operations()
+    lines = {s.account: s for s in world.sub_accounts}
+    assert lines[LINE].settings.get("lock_international") == "0"
+    assert lines["100000_old"].settings.get("lock_international") != "0"
+
+
+async def test_a_failure_before_any_write_keeps_its_own_chain(adapter, world) -> None:
+    world.faults.add(on("getSubAccounts", effect=FAILED))
+    change = PolicyChange(aspects=frozenset({PolicyAspect.INTERNATIONAL}))
+    with pytest.raises(Exception) as info:
+        await adapter.apply(policy(), PolicyHandles(), change)
+    assert info.value.__cause__ is not info.value
+
+
+async def test_disable_without_window_refs_leaves_filters_alone(adapter, world):
+    _filter(world, "f1")
+    world.call_log.clear()
+    desired = policy(enabled=False, contacts=policy().contacts[:1])
+    await adapter.reconcile(desired, PolicyHandles(contacts={GRANDMA: "f1"}))
+    assert world.call_log.operations() == ["setDIDRouting"]
+
+
+async def test_hours_while_off_delete_refs_no_longer_wanted(adapter, world) -> None:
+    # Rows disabled before D8 still hold their conditions' ids.
+    _tc(world, "wd")
+    world.call_log.clear()
+    handles = await adapter.apply(
+        policy(enabled=False), PolicyHandles(windows={WD: "wd"}), HOURS
+    )
+    assert handles.windows == {WD: ""}
+    assert world.time_conditions == []
+    assert world.call_log.operations() == ["delTimeCondition"]

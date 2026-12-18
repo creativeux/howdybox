@@ -254,7 +254,10 @@ class VoipMsCallPolicy(CallPolicyRepository):
         try:
             await self._apply(run, desired, change)
         except Exception as exc:
-            raise await self._failed(run, exc) from exc
+            err = await self._failed(run, exc)
+            if err is exc:
+                raise
+            raise err from exc
         return run.handles()
 
     async def reconcile(
@@ -273,7 +276,10 @@ class VoipMsCallPolicy(CallPolicyRepository):
             else:
                 await self._off(run, desired)
         except Exception as exc:
-            raise await self._failed(run, exc) from exc
+            err = await self._failed(run, exc)
+            if err is exc:
+                raise
+            raise err from exc
         return run.handles()
 
     async def _apply(
@@ -300,6 +306,8 @@ class VoipMsCallPolicy(CallPolicyRepository):
         if PolicyAspect.INTERNATIONAL in aspects:
             await self._international(run, desired)
 
+        if not change.contacts:
+            return
         wanted = {c.contact_id: c for c in desired.contacts}
         routing = plan(desired, run.windows).contact_routing
         for contact_id in self._in_db_order(change.contacts, desired):
@@ -369,7 +377,9 @@ class VoipMsCallPolicy(CallPolicyRepository):
         await self._delete_windows(run, list(run.windows))
 
     async def _international(self, run: _Run, desired: CallPolicy) -> None:
-        if self._line_config is not None and self._line_config[0] == desired.line_ref:
+        # §3.2: after ``attach_line`` (enable), the config it read is the
+        # line's, and is what v0 locked, so no second ``getSubAccounts``.
+        if self._line_config is not None:
             config = self._line_config[1]
         else:
             config = await self._commands.get_sub_account_config(desired.line_ref)
@@ -499,9 +509,11 @@ class VoipMsCallPolicy(CallPolicyRepository):
 
 def _indeterminate(exc: BaseException) -> bool:
     """Whether ``exc`` (or what it wraps) is an unknown outcome."""
+    visited: set[int] = set()
     seen: BaseException | None = exc
-    while seen is not None:
+    while seen is not None and id(seen) not in visited:
         if isinstance(seen, VoipMsIndeterminateError | ProviderWriteUnconfirmedError):
             return True
+        visited.add(id(seen))
         seen = seen.__cause__
     return False

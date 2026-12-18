@@ -414,6 +414,8 @@ class TestContacts:
 
         with pytest.raises(DuplicateContactError):
             await service.add_contact("5551234567", "5559876543", "Also Grandma")
+        # Refused before any provider call (WS8b §4.2: contact_exists).
+        assert service._client.set_caller_id_filtering.await_count == 1
 
     @pytest.mark.asyncio
     async def test_add_contact_not_configured_raises(self, session):
