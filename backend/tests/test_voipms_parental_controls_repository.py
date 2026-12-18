@@ -23,20 +23,18 @@ from app.repositories.voipms.models.parental_controls import (
     VoipMsSetFilteringResponse,
     VoipMsSetTimeConditionResponse,
 )
-from app.repositories.voipms.parental_controls import VoipMsParentalControlsRepository
+from app.repositories.voipms.policy_commands import VoipMsPolicyCommands
 from app.repositories.voipms.reference_clock import Weekday, WeeklyRange
 from app.repositories.voipms.scope import VoipMsAccess
 
 
-def _repo() -> tuple[VoipMsParentalControlsRepository, AsyncMock]:
+def _repo() -> tuple[VoipMsPolicyCommands, AsyncMock]:
     client = AsyncMock(spec=VoipMsClient)
-    return VoipMsParentalControlsRepository(VoipMsAccess(client)), client
+    return VoipMsPolicyCommands(VoipMsAccess(client)), client
 
 
 def test_conforms_to_protocol():
-    assert issubclass(
-        VoipMsParentalControlsRepository, ParentalControlsProviderRepository
-    )
+    assert issubclass(VoipMsPolicyCommands, ParentalControlsProviderRepository)
 
 
 class TestResolveSubAccount:
@@ -207,7 +205,7 @@ class TestCommands:
                 ],
             )
         )
-        logger_name = "app.repositories.voipms.parental_controls"
+        logger_name = "app.repositories.voipms.policy_commands"
         with caplog.at_level("WARNING", logger=logger_name):
             fid = await repo.set_caller_id_filter(
                 callerid="3035550199",
@@ -237,7 +235,7 @@ class TestCommands:
                 ],
             )
         )
-        logger_name = "app.repositories.voipms.parental_controls"
+        logger_name = "app.repositories.voipms.policy_commands"
         with caplog.at_level("WARNING", logger=logger_name):
             await repo.set_caller_id_filter(
                 callerid="3035550199",

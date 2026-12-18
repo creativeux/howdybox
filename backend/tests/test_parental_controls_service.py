@@ -1,36 +1,84 @@
-from unittest.mock import AsyncMock
+"""``ParentalControlsService`` against a recording ``CallPolicyRepository``
+(WS8b §9.1).
+
+These assert on what the service asks the provider for (the ``desired``
+policy, the ``current`` handles, the ``change`` and which method), on what it
+stores after success and after failure, and on its validation. The VoIP.ms
+calls each request turns into are the adapter's business
+(``test_voipms_call_policy.py``, the parity and behaviour suites).
+"""
+
+import logging
+import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, replace
+from datetime import time
 
 import pytest
 from sqlmodel import Session, SQLModel, create_engine
 
-from app.clients.voipms import VoipMsClient, VoipMsError
+from app.models.call_policy import (
+    CallPolicy,
+    LineAttachment,
+    PolicyApplyError,
+    PolicyAspect,
+    PolicyChange,
+    PolicyContact,
+    PolicyHandles,
+    PolicyWindow,
+)
 from app.models.parental_controls import (
+    AfterHoursAction,
     AlreadyDisabledError,
     AlreadyEnabledError,
     DuplicateContactError,
     MultipleVoicemailsError,
     NotConfiguredError,
+    ScheduleInput,
+    ScheduleType,
     UnknownVoicemailError,
 )
-from app.repositories.protocols import ProviderLookupError
-from app.repositories.voipms.models.diagnostics import (
-    VoipMsDIDInfo,
-    VoipMsDIDsInfoResponse,
-    VoipMsSubAccount,
-    VoipMsSubAccountsResponse,
-    VoipMsVoicemail,
-    VoipMsVoicemailsResponse,
-)
-from app.repositories.voipms.models.parental_controls import (
-    VoipMsSetFilteringResponse,
-    VoipMsSetTimeConditionResponse,
-)
+from app.repositories.parental_controls import ParentalControlsRepository
+from app.schedule_timezone import EmptyWindowError
+from app.services.call_policy import build_policy
 from app.services.parental_controls import (
     ParentalControlsService,
     _parse_time,
 )
 from tests.conftest import TEST_ACCOUNT_ID
-from tests.provider_fakes import bound_provider
+from tests.fakes.recording_call_policy import (
+    BOX,
+    LINE,
+    Call,
+    RecordingBoundProvider,
+    RecordingCallPolicy,
+)
+
+DID = "3035550100"
+UNKNOWN_DID = "3035550999"
+GRANDMA = "3035551111"
+DOCTOR = "3035552222"
+WD = ScheduleType.WEEKDAY
+WE = ScheduleType.WEEKEND
+
+HOURS = PolicyChange(aspects=frozenset({PolicyAspect.HOURS}))
+ADMISSION = PolicyChange(aspects=frozenset({PolicyAspect.ADMISSION}))
+INTERNATIONAL = PolicyChange(aspects=frozenset({PolicyAspect.INTERNATIONAL}))
+
+
+class Boom(Exception):
+    """The provider's own error, as the adapter would raise it."""
+
+
+def _window(kind: str, start: str, end: str) -> ScheduleInput:
+    return ScheduleInput(schedule_type=kind, active_start=start, active_end=end)
+
+
+DAY = _window("weekday", "08:00", "20:00")
+WEEKEND_DAY = _window("weekend", "09:00", "21:00")
+
+
+# --- the harness -----------------------------------------------------------------
 
 
 @pytest.fixture
@@ -41,81 +89,129 @@ def session():
         yield s
 
 
-def _make_service(
-    session: Session,
-) -> ParentalControlsService:
-    # Inject the real (thin) provider repository over a mocked client, and expose
-    # the client as `service._client` so the existing tests can configure and
-    # assert on the underlying VoIP.ms calls, which the thin commands pass
-    # through unchanged. Provider failures surface as ProviderLookupError.
-    client = AsyncMock(spec=VoipMsClient)
-    service = ParentalControlsService(
-        session, bound_provider(client, session), TEST_ACCOUNT_ID
-    )
-    # The account's own mailbox: a supplied voicemail_id must be one of them
-    # (WS6 review). Tests that need other boxes override this.
-    client.get_voicemails = AsyncMock(
-        return_value=VoipMsVoicemailsResponse(
-            status="success", voicemails=[VoipMsVoicemail(mailbox="101", name="VM")]
+@dataclass
+class Env:
+    session: Session
+    service: ParentalControlsService
+    rec: RecordingCallPolicy
+    repo: ParentalControlsRepository
+
+    @property
+    def calls(self) -> list[Call]:
+        return self.rec.calls
+
+    def last(self) -> Call:
+        return self.rec.calls[-1]
+
+    def clear(self) -> None:
+        self.rec.calls.clear()
+
+    def policy(self) -> CallPolicy:
+        """The policy the line's committed rows describe."""
+        self.session.expire_all()
+        controls = self.repo.get_controls(DID)
+        assert controls is not None
+        return build_policy(
+            controls, self.repo.get_contacts(DID), self.repo.get_schedules(DID)
         )
-    )
-    service._client = client  # type: ignore[attr-defined]  # test handle
-    return service
 
+    def handles(self) -> PolicyHandles:
+        self.session.expire_all()
+        return self.repo.handles(DID)
 
-def _mock_voicemails(
-    count: int = 1,
-) -> VoipMsVoicemailsResponse:
-    # Boxes start at 101: the mailbox the enable tests pass explicitly must be
-    # one of the account's own (WS6 review).
-    vms = [VoipMsVoicemail(mailbox=str(101 + i), name=f"VM {i}") for i in range(count)]
-    return VoipMsVoicemailsResponse(status="success", voicemails=vms)
+    def contact_ids(self) -> list[uuid.UUID]:
+        return [c.id for c in self.repo.get_contacts(DID)]
 
-
-def _mock_dids_info(
-    routing: str = "account:100000_VoIP",
-) -> VoipMsDIDsInfoResponse:
-    return VoipMsDIDsInfoResponse(
-        status="success",
-        dids=[VoipMsDIDInfo(did="5551234567", routing=routing)],
-    )
-
-
-def _mock_sub_accounts(
-    account: str = "100000_VoIP",
-    numeric_id: str = "100001",
-    callerid_number: str = "5551234567",
-) -> VoipMsSubAccountsResponse:
-    return VoipMsSubAccountsResponse(
-        status="success",
-        accounts=[
-            VoipMsSubAccount(
-                id=numeric_id,
-                account=account,
-                callerid_number=callerid_number,
+    def fail_with(
+        self, cause: Exception, handles: PolicyHandles | None = None
+    ) -> PolicyApplyError:
+        """The next write fails after a provider write, reporting ``handles``
+        (default: the stored ones, every ref changed)."""
+        if handles is None:
+            stored = self.handles()
+            handles = PolicyHandles(
+                {k: f"after-{v or 'none'}" for k, v in stored.contacts.items()},
+                {k: f"after-{v or 'none'}" for k, v in stored.windows.items()},
             )
-        ],
-    )
+        error = PolicyApplyError(handles, ("orphan-1",), cause)
+        self.rec.fail_next(error)
+        return error
 
 
-def _mock_filtering() -> VoipMsSetFilteringResponse:
-    return VoipMsSetFilteringResponse(status="success", filtering="12345")
+def _env(
+    session: Session,
+    rec: RecordingCallPolicy | None = None,
+    *,
+    stores_rules: bool = True,
+) -> Env:
+    provider = RecordingBoundProvider(rec, stores_rules=stores_rules)
+    service = ParentalControlsService(session, provider, TEST_ACCOUNT_ID)
+    repo = ParentalControlsRepository(session, TEST_ACCOUNT_ID)
+    return Env(session, service, provider.recorder, repo)
 
 
-def _mock_time_condition() -> VoipMsSetTimeConditionResponse:
-    return VoipMsSetTimeConditionResponse(status="success", timecondition="tc_999")
+@pytest.fixture
+def env(session) -> Env:
+    return _env(session)
 
 
-# --- _parse_time ---
+async def _on(
+    env: Env,
+    *,
+    contacts: int = 0,
+    windows: tuple[ScheduleInput, ...] = (),
+    off: bool = False,
+) -> None:
+    """Controls on, then ``contacts`` contacts (Grandma, then the doctor as an
+    emergency contact), then ``windows``, optionally off again; the recorder
+    is cleared after."""
+    await env.service.enable_controls(DID)
+    people = [(GRANDMA, "Grandma", False), (DOCTOR, "Doctor", True)]
+    for number, name, emergency in people[:contacts]:
+        await env.service.add_contact(DID, number, name, emergency=emergency)
+    if windows:
+        await env.service.set_schedules(DID, list(windows))
+    if off:
+        await env.service.disable_controls(DID)
+    env.clear()
+
+
+def _policy(**overrides: object) -> CallPolicy:
+    """A fresh line's policy as the service states it."""
+    base: dict[str, object] = {
+        "number": DID,
+        "line_ref": LINE,
+        "voicemail_ref": BOX,
+        "timezone": "America/New_York",
+        "enabled": True,
+        "allow_all_callers": False,
+        "after_hours": AfterHoursAction.VOICEMAIL,
+        "lock_international": True,
+        "contacts": (),
+        "windows": (),
+    }
+    base.update(overrides)
+    return CallPolicy(**base)  # type: ignore[arg-type]
+
+
+def _assert_apply(
+    call: Call, desired: CallPolicy, current: PolicyHandles, change: PolicyChange
+) -> None:
+    assert call.method == "apply"
+    assert call.desired == desired
+    assert call.current == current
+    assert call.change == change
+
+
+# --- _parse_time -----------------------------------------------------------------
 
 
 class TestParseTime:
     def test_valid(self):
-        assert _parse_time("08:30").hour == 8
-        assert _parse_time("08:30").minute == 30
+        assert _parse_time("08:30") == time(8, 30)
 
     def test_midnight(self):
-        assert _parse_time("00:00").hour == 0
+        assert _parse_time("00:00") == time(0, 0)
 
     def test_invalid_format(self):
         with pytest.raises(ValueError):
@@ -130,33 +226,31 @@ class TestParseTime:
             _parse_time("ab:cd")
 
 
-# --- Enable / Disable ---
+# --- enable ------------------------------------------------------------------------
 
 
-class TestEnableControls:
-    def _mock_sub_resolution(self, service):
-        service._client.get_dids_info = AsyncMock(return_value=_mock_dids_info())
-        service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
+class TestFirstEnable:
+    async def test_attaches_the_line_then_reconciles_the_whole_policy(self, env):
+        result = await env.service.enable_controls(DID)
 
-    @pytest.mark.asyncio
-    async def test_enable_new(self, session):
-        service = _make_service(session)
-        self._mock_sub_resolution(service)
-        service._client.get_voicemails = AsyncMock(return_value=_mock_voicemails(1))
-        service._client.set_did_routing = AsyncMock()
-        service._client.set_sub_account = AsyncMock()
-
-        result = await service.enable_controls(did="5551234567")
-
+        attach, write = env.calls
+        assert attach == Call(
+            "attach_line", requested_voicemail=None, recorded_voicemail=None
+        )
+        assert write == Call("reconcile", _policy(), PolicyHandles())
         assert result.enabled is True
-        assert result.did == "5551234567"
-        service._client.set_did_routing.assert_awaited_once()
-        # Verify set_sub_account was called with lock_international
-        call_kwargs = service._client.set_sub_account.call_args.kwargs
-        assert call_kwargs["lock_international"] == "1"
-        assert call_kwargs["id"] == "100001"
+        assert result.did == DID
+        assert result.voicemail_id == BOX
+        controls = env.repo.get_controls(DID)
+        assert (controls.sub_account_id, controls.voicemail_id) == (LINE, BOX)
 
-    @pytest.mark.asyncio
+    async def test_a_requested_box_is_passed_and_recorded(self, env):
+        result = await env.service.enable_controls(DID, voicemail_id="102")
+
+        assert env.calls[0].requested_voicemail == "102"
+        assert env.last().desired == _policy(voicemail_ref="102")
+        assert result.voicemail_id == "102"
+
     @pytest.mark.parametrize(
         ("given", "stored"),
         [
@@ -166,1630 +260,907 @@ class TestEnableControls:
         ],
     )
     async def test_a_new_phone_starts_on_the_given_timezone_if_supported(
-        self, session, given, stored
+        self, env, given, stored
     ):
-        service = _make_service(session)
-        self._mock_sub_resolution(service)
-        service._client.get_voicemails = AsyncMock(return_value=_mock_voicemails(1))
-        service._client.set_did_routing = AsyncMock()
-        service._client.set_sub_account = AsyncMock()
-
-        result = await service.enable_controls(did="5551234567", timezone=given)
+        result = await env.service.enable_controls(DID, timezone=given)
 
         assert result.timezone == stored
+        assert env.last().desired.timezone == stored
 
-    @pytest.mark.asyncio
-    async def test_turning_back_on_keeps_the_chosen_timezone(self, session):
-        service = _make_service(session)
-        self._mock_sub_resolution(service)
-        service._client.get_voicemails = AsyncMock(return_value=_mock_voicemails(1))
-        service._client.set_did_routing = AsyncMock()
-        service._client.set_sub_account = AsyncMock()
-        service._client.del_time_condition = AsyncMock()
-        await service.enable_controls(did="5551234567", timezone="America/Denver")
-        await service.disable_controls("5551234567")
+    @pytest.mark.parametrize(
+        "error",
+        [
+            UnknownVoicemailError(),
+            MultipleVoicemailsError([]),
+            ValueError(f"No sub-account found for DID {DID}"),
+        ],
+    )
+    async def test_an_attach_failure_writes_nothing(self, env, error):
+        env.rec.attach_error = error
 
-        result = await service.enable_controls(
-            did="5551234567", timezone="America/Chicago"
-        )
+        with pytest.raises(type(error)):
+            await env.service.enable_controls(DID, voicemail_id="999")
 
-        assert result.timezone == "America/Denver"
+        assert [c.method for c in env.calls] == ["attach_line"]
+        assert env.repo.get_controls(DID) is None
 
-    @pytest.mark.asyncio
-    async def test_enable_with_explicit_voicemail(self, session):
-        service = _make_service(session)
-        self._mock_sub_resolution(service)
-        service._client.set_did_routing = AsyncMock()
-        service._client.set_sub_account = AsyncMock()
+    @pytest.mark.parametrize("wrapped", [False, True])
+    async def test_a_failure_leaves_no_row_and_restores_nothing(self, env, wrapped):
+        # Interim until D10: a first enable that fails is simply not on.
+        cause = Boom()
+        if wrapped:
+            env.rec.fail_next(PolicyApplyError(PolicyHandles(), (), cause))
+        else:
+            env.rec.fail_next(cause)
 
-        result = await service.enable_controls(
-            did="5551234567",
-            voicemail_id="101",
-        )
+        with pytest.raises(Boom) as info:
+            await env.service.enable_controls(DID)
 
-        assert result.enabled is True
-        assert result.voicemail_id == "101"
-        # WS6 review: a supplied ID is checked against the account's boxes.
-        service._client.get_voicemails.assert_awaited_once()
+        assert info.value is cause
+        assert [c.method for c in env.calls] == ["attach_line", "reconcile"]
+        env.session.expire_all()
+        assert env.repo.get_controls(DID) is None
 
-    @pytest.mark.asyncio
-    async def test_enable_with_unknown_voicemail_is_rejected(self, session):
-        service = _make_service(session)
-        self._mock_sub_resolution(service)
-        service._client.set_did_routing = AsyncMock()
-
-        with pytest.raises(UnknownVoicemailError):
-            await service.enable_controls(did="5551234567", voicemail_id="999")
-        service._client.set_did_routing.assert_not_awaited()
-
-    @pytest.mark.asyncio
-    async def test_enable_already_enabled_raises(self, session):
-        service = _make_service(session)
-        self._mock_sub_resolution(service)
-        service._client.set_did_routing = AsyncMock()
-        service._client.set_sub_account = AsyncMock()
-        service._client.get_voicemails = AsyncMock(return_value=_mock_voicemails(1))
-
-        await service.enable_controls("5551234567")
+    async def test_already_enabled_is_refused_without_a_provider_call(self, env):
+        await _on(env)
 
         with pytest.raises(AlreadyEnabledError):
-            await service.enable_controls("5551234567")
+            await env.service.enable_controls(DID)
 
-    @pytest.mark.asyncio
-    async def test_enable_auto_creates_voicemail(self, session):
-        service = _make_service(session)
-        self._mock_sub_resolution(service)
-        service._client.get_voicemails = AsyncMock(
-            return_value=VoipMsVoicemailsResponse(status="no_voicemail")
+        assert env.calls == []
+
+
+class TestReenable:
+    async def test_reuses_the_recorded_box_and_rebuilds_with_stored_handles(self, env):
+        await _on(env, contacts=2, windows=(DAY,), off=True)
+        before = env.handles()
+        assert before.windows == {WD: ""}  # disable cleared the condition
+
+        result = await env.service.enable_controls(DID)
+
+        attach, write = env.calls
+        assert attach == Call(
+            "attach_line", requested_voicemail=None, recorded_voicemail=BOX
         )
-        service._client.create_voicemail = AsyncMock()
-        service._client.set_did_routing = AsyncMock()
-        service._client.set_sub_account = AsyncMock()
-
-        result = await service.enable_controls("5551234567")
-
+        assert write.method == "reconcile"
+        assert write.current == before
+        assert write.desired == env.policy()
+        assert write.desired.enabled is True
+        assert len(write.desired.contacts) == 2
+        assert write.desired.windows == (PolicyWindow(WD, time(8), time(20)),)
         assert result.enabled is True
-        service._client.create_voicemail.assert_awaited_once()
+        assert result.voicemail_id == BOX
+        assert env.handles().windows[WD] != ""  # the rebuilt condition is stored
 
-    @pytest.mark.asyncio
-    async def test_enable_multiple_voicemails_raises(self, session):
-        service = _make_service(session)
-        self._mock_sub_resolution(service)
-        service._client.get_voicemails = AsyncMock(return_value=_mock_voicemails(3))
+    async def test_turning_back_on_keeps_the_chosen_timezone(self, env):
+        await env.service.enable_controls(DID, timezone="America/Denver")
+        await env.service.disable_controls(DID)
 
-        with pytest.raises(MultipleVoicemailsError):
-            await service.enable_controls("5551234567")
+        result = await env.service.enable_controls(DID, timezone="America/Chicago")
 
-    @pytest.mark.asyncio
-    async def test_enable_rollback_on_voipms_error(self, session):
-        service = _make_service(session)
-        self._mock_sub_resolution(service)
-        service._client.get_voicemails = AsyncMock(return_value=_mock_voicemails(1))
-        service._client.set_did_routing = AsyncMock(
-            side_effect=VoipMsError(status="api_error")
-        )
-        service._client.set_sub_account = AsyncMock()
+        assert result.timezone == "America/Denver"
+        assert env.last().desired.timezone == "America/Denver"
 
-        with pytest.raises(ProviderLookupError):
-            await service.enable_controls("5551234567")
+    async def test_a_requested_box_is_passed_with_the_recorded_one(self, env):
+        await _on(env, off=True)
 
-        # DB should have rolled back
-        assert service._repo.get_controls("5551234567") is None
+        await env.service.enable_controls(DID, voicemail_id="102")
 
-    @pytest.mark.asyncio
-    async def test_enable_resolves_via_callerid_fallback(self, session):
-        """When DID routing is vm:..., resolve sub-account by callerid_number."""
-        service = _make_service(session)
-        service._client.get_dids_info = AsyncMock(
-            return_value=_mock_dids_info(routing="vm:1")
-        )
-        service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
-        service._client.get_voicemails = AsyncMock(return_value=_mock_voicemails(1))
-        service._client.set_did_routing = AsyncMock()
-        service._client.set_sub_account = AsyncMock()
-
-        result = await service.enable_controls("5551234567")
-        assert result.enabled is True
-
-    @pytest.mark.asyncio
-    async def test_enable_no_matching_sub_account_raises(self, session):
-        service = _make_service(session)
-        service._client.get_dids_info = AsyncMock(
-            return_value=_mock_dids_info(routing="vm:1")
-        )
-        # Return sub-accounts with non-matching callerid_number
-        from app.repositories.voipms.models.diagnostics import (
-            VoipMsSubAccount,
-            VoipMsSubAccountsResponse,
+        assert env.calls[0] == Call(
+            "attach_line", requested_voicemail="102", recorded_voicemail=BOX
         )
 
-        service._client.get_sub_accounts = AsyncMock(
-            return_value=VoipMsSubAccountsResponse(
-                status="success",
-                accounts=[
-                    VoipMsSubAccount(
-                        id="100001",
-                        account="100000_VoIP",
-                        callerid_number="9999999999",
-                    )
-                ],
-            )
-        )
+    async def test_a_failure_keeps_the_reported_handles_and_puts_the_number_back(
+        self, env
+    ):
+        await _on(env, contacts=2, windows=(DAY,), off=True)
+        # The number routes to another line now (interim §3.6: the stored
+        # line stays in the policy; the restore uses the one attach found).
+        env.rec.attachment = LineAttachment("100000_moved", BOX)
+        error = env.fail_with(Boom())
 
-        with pytest.raises(ValueError, match="No sub-account found"):
-            await service.enable_controls("5551234567")
+        with pytest.raises(Boom) as info:
+            await env.service.enable_controls(DID)
+
+        assert info.value is error.cause
+        assert [c.method for c in env.calls] == ["attach_line", "reconcile", "apply"]
+        assert env.repo.get_controls(DID).enabled is False
+        assert env.handles() == error.handles
+        off = replace(env.policy(), enabled=False, line_ref="100000_moved")
+        _assert_apply(env.last(), off, error.handles, ADMISSION)
+
+    async def test_an_unwrapped_failure_still_puts_the_number_back(self, env):
+        await _on(env, contacts=1, windows=(DAY,), off=True)
+        before = env.handles()
+        env.rec.fail_next(Boom())
+
+        with pytest.raises(Boom):
+            await env.service.enable_controls(DID)
+
+        assert env.handles() == before
+        assert env.repo.get_controls(DID).enabled is False
+        off = replace(env.policy(), enabled=False)
+        _assert_apply(env.last(), off, before, ADMISSION)
+
+    async def test_a_failed_restore_still_raises_the_original_error(self, session):
+        class RestoreFails(RecordingCallPolicy):
+            async def apply(self, desired, current, change):
+                self.calls.append(Call("apply", desired, current, change))
+                raise RuntimeError("restore failed")
+
+        env = _env(session, RestoreFails())
+        await _on(env, off=True)
+        env.rec.fail_next(Boom())
+
+        with pytest.raises(Boom):
+            await env.service.enable_controls(DID)
+
+        assert [c.method for c in env.calls] == ["attach_line", "reconcile", "apply"]
 
 
-class TestDisableControls:
-    def _mock_sub_resolution(self, service):
-        service._client.get_dids_info = AsyncMock(return_value=_mock_dids_info())
-        service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
+# --- disable -----------------------------------------------------------------------
 
-    @pytest.mark.asyncio
-    async def test_disable(self, session):
-        service = _make_service(session)
-        self._mock_sub_resolution(service)
-        service._client.get_voicemails = AsyncMock(return_value=_mock_voicemails(1))
-        service._client.set_did_routing = AsyncMock()
-        service._client.set_sub_account = AsyncMock()
 
-        await service.enable_controls("5551234567")
+class TestDisable:
+    async def test_reconciles_the_policy_with_controls_off(self, env):
+        await _on(env, contacts=2, windows=(DAY, WEEKEND_DAY))
+        before = env.handles()
 
-        result = await service.disable_controls("5551234567")
+        result = await env.service.disable_controls(DID)
 
+        (write,) = env.calls
+        assert write.method == "reconcile"
+        assert write.current == before
+        assert write.desired == replace(env.policy(), enabled=False)
+        assert write.desired.enabled is False
         assert result.enabled is False
+        after = env.handles()
+        assert after.windows == {WD: "", WE: ""}  # D8: deleted refs not kept
+        assert after.contacts == before.contacts
 
-    @pytest.mark.asyncio
-    async def test_disable_not_configured_raises(self, session):
-        service = _make_service(session)
-
+    async def test_not_configured(self, env):
         with pytest.raises(NotConfiguredError):
-            await service.disable_controls("9999999999")
+            await env.service.disable_controls(UNKNOWN_DID)
+        assert env.calls == []
 
-    @pytest.mark.asyncio
-    async def test_disable_already_disabled_raises(self, session):
-        service = _make_service(session)
-        self._mock_sub_resolution(service)
-        service._client.get_voicemails = AsyncMock(return_value=_mock_voicemails(1))
-        service._client.set_did_routing = AsyncMock()
-        service._client.set_sub_account = AsyncMock()
-
-        await service.enable_controls("5551234567")
-        await service.disable_controls("5551234567")
+    async def test_already_disabled(self, env):
+        await _on(env, off=True)
 
         with pytest.raises(AlreadyDisabledError):
-            await service.disable_controls("5551234567")
+            await env.service.disable_controls(DID)
+        assert env.calls == []
+
+    async def test_a_failure_keeps_controls_on_and_the_reported_handles(self, env):
+        await _on(env, contacts=2, windows=(DAY,))
+        error = env.fail_with(Boom())
+
+        with pytest.raises(Boom) as info:
+            await env.service.disable_controls(DID)
+
+        assert info.value is error.cause
+        assert env.repo.get_controls(DID).enabled is True
+        assert env.handles() == error.handles
+
+    async def test_a_failure_before_any_write_keeps_the_stored_handles(self, env):
+        await _on(env, contacts=2, windows=(DAY,))
+        before = env.handles()
+        env.rec.fail_next(Boom())
+
+        with pytest.raises(Boom):
+            await env.service.disable_controls(DID)
+
+        assert env.repo.get_controls(DID).enabled is True
+        assert env.handles() == before
 
 
-# --- Contacts ---
+# --- contacts ----------------------------------------------------------------------
 
 
-class TestContacts:
-    async def _enable(self, service):
-        service._client.get_dids_info = AsyncMock(return_value=_mock_dids_info())
-        service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
-        service._client.get_voicemails = AsyncMock(return_value=_mock_voicemails(1))
-        service._client.set_did_routing = AsyncMock()
-        service._client.set_sub_account = AsyncMock()
-        await service.enable_controls("5551234567")
+class TestAddContact:
+    async def test_applies_the_new_contact_then_stores_its_row_and_handle(self, env):
+        await _on(env, contacts=1, windows=(DAY,))
+        before = env.handles()
+        policy = env.policy()
 
-    @pytest.mark.asyncio
-    async def test_add_contact(self, session):
-        service = _make_service(session)
-        await self._enable(service)
+        result = await env.service.add_contact(DID, DOCTOR, "Doctor", emergency=True)
 
-        service._client.set_caller_id_filtering = AsyncMock(
-            return_value=_mock_filtering()
-        )
+        (write,) = env.calls
+        new_id = uuid.UUID(result.id)
+        added = PolicyContact(new_id, DOCTOR, "Doctor", True)
+        desired = replace(policy, contacts=(*policy.contacts, added))
+        change = PolicyChange(contacts=frozenset({new_id}))
+        _assert_apply(write, desired, before, change)
+        assert new_id not in write.current.contacts  # added: desired only
+        assert result.phone_number == DOCTOR
+        assert result.display_name == "Doctor"
+        assert result.emergency is True
+        handles = env.handles()
+        assert handles.contacts[new_id].startswith("ref-")
 
-        result = await service.add_contact("5551234567", "5559876543", "Grandma")
+    async def test_the_number_is_normalised_before_it_is_applied(self, env):
+        await _on(env)
 
-        assert result.phone_number == "5559876543"
-        assert result.display_name == "Grandma"
-        service._client.set_caller_id_filtering.assert_awaited_once()
+        result = await env.service.add_contact(DID, "(303) 555-1111", "Grandma")
 
-    @pytest.mark.asyncio
-    async def test_add_contact_normalizes_phone(self, session):
-        service = _make_service(session)
-        await self._enable(service)
+        assert result.phone_number == GRANDMA
+        assert env.last().desired.contacts[0].number == GRANDMA
 
-        service._client.set_caller_id_filtering = AsyncMock(
-            return_value=_mock_filtering()
-        )
-
-        result = await service.add_contact("5551234567", "(555) 987-6543", "Grandma")
-
-        assert result.phone_number == "5559876543"
-
-    @pytest.mark.asyncio
-    async def test_add_duplicate_raises(self, session):
-        service = _make_service(session)
-        await self._enable(service)
-
-        service._client.set_caller_id_filtering = AsyncMock(
-            return_value=_mock_filtering()
-        )
-
-        await service.add_contact("5551234567", "5559876543", "Grandma")
+    async def test_a_duplicate_is_refused_without_a_provider_call(self, env):
+        await _on(env, contacts=1)
 
         with pytest.raises(DuplicateContactError):
-            await service.add_contact("5551234567", "5559876543", "Also Grandma")
-        # Refused before any provider call (WS8b §4.2: contact_exists).
-        assert service._client.set_caller_id_filtering.await_count == 1
+            await env.service.add_contact(DID, "303-555-1111", "Also Grandma")
+        assert env.calls == []
 
-    @pytest.mark.asyncio
-    async def test_add_contact_not_configured_raises(self, session):
-        service = _make_service(session)
-
+    async def test_not_configured(self, env):
         with pytest.raises(NotConfiguredError):
-            await service.add_contact("9999999999", "5559876543", "Grandma")
+            await env.service.add_contact(UNKNOWN_DID, GRANDMA, "Grandma")
+        assert env.calls == []
 
-    @pytest.mark.asyncio
-    async def test_get_contacts(self, session):
-        service = _make_service(session)
-        await self._enable(service)
+    async def test_no_row_is_written_when_the_provider_fails(self, env):
+        await _on(env, contacts=1, windows=(DAY,))
+        error = env.fail_with(Boom())
 
-        service._client.set_caller_id_filtering = AsyncMock(
-            return_value=_mock_filtering()
+        with pytest.raises(Boom) as info:
+            await env.service.add_contact(DID, DOCTOR, "Doctor")
+
+        assert info.value is error.cause
+        assert [c.phone_number for c in env.repo.get_contacts(DID)] == [GRANDMA]
+        # The handles of the rows that exist are those the provider reported.
+        assert env.handles() == error.handles
+
+    async def test_no_row_is_written_on_a_failure_before_any_write(self, env):
+        await _on(env, contacts=1)
+        before = env.handles()
+        env.rec.fail_next(Boom())
+
+        with pytest.raises(Boom):
+            await env.service.add_contact(DID, DOCTOR, "Doctor")
+
+        assert len(env.repo.get_contacts(DID)) == 1
+        assert env.handles() == before
+
+    async def test_get_contacts(self, env):
+        await _on(env, contacts=2)
+
+        result = await env.service.get_contacts(DID)
+
+        assert result.total == 2
+        assert [c.display_name for c in result.contacts] == ["Grandma", "Doctor"]
+        assert env.calls == []
+
+    async def test_get_contacts_not_configured(self, env):
+        with pytest.raises(NotConfiguredError):
+            await env.service.get_contacts(UNKNOWN_DID)
+
+
+class TestSetContactEmergency:
+    async def test_applies_the_changed_contact(self, env):
+        await _on(env, contacts=1, windows=(DAY,))
+        before = env.handles()
+        (grandma,) = env.contact_ids()
+
+        result = await env.service.set_contact_emergency(
+            DID, str(grandma), emergency=True
         )
-        await service.add_contact("5551234567", "5559876543", "Grandma")
 
-        result = await service.get_contacts("5551234567")
-        assert result.total == 1
-        assert result.contacts[0].display_name == "Grandma"
+        assert result.emergency is True
+        desired = env.policy()
+        assert desired.contacts[0].emergency is True
+        change = PolicyChange(contacts=frozenset({grandma}))
+        _assert_apply(env.last(), desired, before, change)
 
-    @pytest.mark.asyncio
-    async def test_remove_contact(self, session):
-        service = _make_service(session)
-        await self._enable(service)
+    async def test_a_failure_rolls_the_flag_back(self, env):
+        await _on(env, contacts=1, windows=(DAY,))
+        (grandma,) = env.contact_ids()
+        error = env.fail_with(Boom())
 
-        service._client.set_caller_id_filtering = AsyncMock(
-            return_value=_mock_filtering()
-        )
-        contact = await service.add_contact("5551234567", "5559876543", "Grandma")
+        with pytest.raises(Boom):
+            await env.service.set_contact_emergency(DID, str(grandma), emergency=True)
 
-        service._client.del_caller_id_filtering = AsyncMock()
-        await service.remove_contact("5551234567", contact.id)
+        assert env.repo.get_contacts(DID)[0].emergency is False
+        assert env.handles() == error.handles
 
-        result = await service.get_contacts("5551234567")
-        assert result.total == 0
-
-    @pytest.mark.asyncio
-    async def test_remove_contact_wrong_did_raises(self, session):
-        service = _make_service(session)
-        await self._enable(service)
-
-        service._client.set_caller_id_filtering = AsyncMock(
-            return_value=_mock_filtering()
-        )
-        contact = await service.add_contact("5551234567", "5559876543", "Grandma")
-
-        # Create controls for a different DID
-        service._repo.create_controls("5559999999", "100002", "102")
-        session.commit()
+    async def test_a_contact_of_another_line_is_not_found(self, env):
+        await _on(env)
+        other = env.repo.add_contact(UNKNOWN_DID, "3035559999", "Other")
+        env.session.commit()
 
         with pytest.raises(ValueError, match="not found"):
-            await service.remove_contact("5559999999", contact.id)
+            await env.service.set_contact_emergency(DID, str(other.id), emergency=True)
+        assert env.calls == []
 
-
-# --- Schedules ---
-
-
-class TestSchedules:
-    async def _enable(self, service):
-        service._client.get_dids_info = AsyncMock(return_value=_mock_dids_info())
-        service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
-        service._client.get_voicemails = AsyncMock(return_value=_mock_voicemails(1))
-        service._client.set_did_routing = AsyncMock()
-        service._client.set_sub_account = AsyncMock()
-        await service.enable_controls("5551234567", voicemail_id="101")
-
-    @pytest.mark.asyncio
-    async def test_set_weekday_schedule(self, session):
-        service = _make_service(session)
-        await self._enable(service)
-
-        service._client.set_time_condition = AsyncMock(
-            return_value=_mock_time_condition()
-        )
-        service._client.set_did_routing = AsyncMock()
-
-        from app.models.parental_controls import (
-            ScheduleInput,
-        )
-
-        result = await service.set_schedules(
-            "5551234567",
-            [
-                ScheduleInput(
-                    schedule_type="weekday",
-                    active_start="08:00",
-                    active_end="20:00",
-                )
-            ],
-        )
-
-        assert len(result) == 1
-        assert result[0].schedule_type == "weekday"
-        assert result[0].active_start == "08:00"
-
-    @pytest.mark.asyncio
-    async def test_set_duplicate_type_raises(self, session):
-        service = _make_service(session)
-        await self._enable(service)
-
-        from app.models.parental_controls import (
-            ScheduleInput,
-        )
-
-        with pytest.raises(ValueError, match="Duplicate"):
-            await service.set_schedules(
-                "5551234567",
-                [
-                    ScheduleInput(
-                        schedule_type="weekday",
-                        active_start="08:00",
-                        active_end="20:00",
-                    ),
-                    ScheduleInput(
-                        schedule_type="weekday",
-                        active_start="09:00",
-                        active_end="21:00",
-                    ),
-                ],
+    async def test_not_configured(self, env):
+        with pytest.raises(NotConfiguredError):
+            await env.service.set_contact_emergency(
+                UNKNOWN_DID, str(uuid.uuid4()), emergency=True
             )
 
-    @pytest.mark.asyncio
-    async def test_overnight_window_is_pushed_as_evening_and_morning(self, session):
-        service = _make_service(session)
-        await self._enable(service)  # default timezone = America/New_York
-        service._client.set_time_condition = AsyncMock(
-            return_value=_mock_time_condition()
+
+class TestRemoveContact:
+    async def test_applies_the_policy_without_the_contact(self, env):
+        await _on(env, contacts=2, windows=(DAY,))
+        before = env.handles()
+        grandma, doctor = env.contact_ids()
+
+        await env.service.remove_contact(DID, str(grandma))
+
+        desired = env.policy()
+        assert [c.contact_id for c in desired.contacts] == [doctor]
+        change = PolicyChange(contacts=frozenset({grandma}))
+        _assert_apply(env.last(), desired, before, change)
+        assert before.contacts[grandma]  # current holds the removed one's ref
+        assert (await env.service.get_contacts(DID)).total == 1
+
+    async def test_a_failure_keeps_the_row(self, env):
+        await _on(env, contacts=1)
+        (grandma,) = env.contact_ids()
+        error = env.fail_with(Boom())
+
+        with pytest.raises(Boom):
+            await env.service.remove_contact(DID, str(grandma))
+
+        assert env.contact_ids() == [grandma]
+        assert env.handles() == error.handles
+
+    async def test_a_contact_of_another_line_is_not_found(self, env):
+        await _on(env, contacts=1)
+        (grandma,) = env.contact_ids()
+        env.repo.create_controls("3035550199", "100000_other", "102")
+        env.session.commit()
+
+        with pytest.raises(ValueError, match="not found"):
+            await env.service.remove_contact("3035550199", str(grandma))
+        assert env.calls == []
+        assert env.contact_ids() == [grandma]
+
+    async def test_an_invalid_id_is_refused(self, env):
+        await _on(env)
+
+        with pytest.raises(ValueError, match="Invalid contact ID"):
+            await env.service.remove_contact(DID, "not-a-uuid")
+        assert env.calls == []
+
+    async def test_not_configured(self, env):
+        with pytest.raises(NotConfiguredError):
+            await env.service.remove_contact(UNKNOWN_DID, str(uuid.uuid4()))
+
+
+# --- schedules ---------------------------------------------------------------------
+
+
+class TestSetSchedules:
+    async def test_applies_the_hours_then_stores_the_windows_and_handles(self, env):
+        await _on(env, contacts=1)
+        before = env.handles()
+
+        result = await env.service.set_schedules(DID, [DAY])
+
+        assert [(r.schedule_type, r.active_start, r.active_end) for r in result] == [
+            ("weekday", "08:00", "20:00")
+        ]
+        desired = env.policy()
+        assert desired.windows == (PolicyWindow(WD, time(8), time(20)),)
+        _assert_apply(env.last(), desired, before, HOURS)
+        assert WD not in env.last().current.windows  # added: desired only
+        assert env.handles().windows[WD].startswith("ref-")
+
+    async def test_an_overnight_window_is_stored_and_stated_as_entered(self, env):
+        await _on(env)
+
+        result = await env.service.set_schedules(
+            DID, [_window("weekday", "20:00", "08:00")]
         )
 
-        from app.models.parental_controls import ScheduleInput
-
-        result = await service.set_schedules(
-            "5551234567",
-            [
-                ScheduleInput(
-                    schedule_type="weekday",
-                    active_start="20:00",
-                    active_end="08:00",
-                )
-            ],
-        )
-
-        # Stored as entered (line-local, end before start = overnight).
         assert (result[0].active_start, result[0].active_end) == ("20:00", "08:00")
-        kwargs = service._client.set_time_condition.call_args.kwargs
-        # Mon-Fri 20:00-23:59, then Tue-Sat 00:00-08:00, in one condition.
-        assert kwargs["starthour"] == "20;00"
-        assert kwargs["startminute"] == "00;00"
-        assert kwargs["endhour"] == "23;08"
-        assert kwargs["endminute"] == "59;00"
-        assert kwargs["weekdaystart"] == "mon;tue"
-        assert kwargs["weekdayend"] == "fri;sat"
+        assert env.last().desired.windows == (PolicyWindow(WD, time(20), time(8)),)
 
-    @pytest.mark.asyncio
-    async def test_empty_window_raises_without_writes(self, session):
-        service = _make_service(session)
-        await self._enable(service)
-        service._client.set_time_condition = AsyncMock(
-            return_value=_mock_time_condition()
+    async def test_a_re_save_states_both_windows_with_the_stored_handles(self, env):
+        await _on(env, windows=(DAY,))
+        before = env.handles()
+
+        await env.service.set_schedules(
+            DID, [_window("weekday", "07:00", "19:00"), WEEKEND_DAY]
         )
 
-        from app.models.parental_controls import ScheduleInput
-        from app.schedule_timezone import EmptyWindowError
+        assert env.last().current == before
+        assert env.last().desired.windows == (
+            PolicyWindow(WD, time(7), time(19)),
+            PolicyWindow(WE, time(9), time(21)),
+        )
+        assert env.last().change == HOURS
 
+    async def test_while_off_the_hours_are_still_applied(self, env):
+        # The adapter makes no condition for a line that is off (D4).
+        await _on(env, off=True)
+
+        await env.service.set_schedules(DID, [DAY])
+
+        (write,) = env.calls
+        assert write.method == "apply"
+        assert write.change == HOURS
+        assert write.desired.enabled is False
+
+    async def test_a_failure_stores_no_window(self, env):
+        await _on(env, windows=(DAY,))
+        error = env.fail_with(Boom())
+
+        with pytest.raises(Boom) as info:
+            await env.service.set_schedules(DID, [DAY, WEEKEND_DAY])
+
+        assert info.value is error.cause
+        assert [s.schedule_type for s in env.repo.get_schedules(DID)] == [WD]
+        assert env.handles() == error.handles
+
+    async def test_a_duplicate_type_is_refused_before_any_write(self, env):
+        await _on(env)
+
+        with pytest.raises(ValueError, match="Duplicate"):
+            await env.service.set_schedules(
+                DID, [DAY, _window("weekday", "09:00", "21:00")]
+            )
+        assert env.calls == []
+        assert env.repo.get_schedules(DID) == []
+
+    async def test_an_empty_window_is_refused_before_any_write(self, env):
+        await _on(env)
         # The API model refuses this too; the service must not rely on it.
         empty = ScheduleInput.model_construct(
             schedule_type="weekday", active_start="08:00", active_end="08:00"
         )
+
         with pytest.raises(EmptyWindowError):
-            await service.set_schedules("5551234567", [empty])
-        service._client.set_time_condition.assert_not_awaited()
+            await env.service.set_schedules(DID, [empty])
+        assert env.calls == []
 
-    @pytest.mark.asyncio
-    async def test_overnight_weekday_and_weekend_chain(self, session):
-        # Weekday nights 19:00-07:00 and weekend nights 21:00-09:00. The
-        # weekend's Sunday-night tail (Monday morning) stays in the weekend
-        # condition: the chain rings when either condition matches.
-        service = _make_service(session)
-        await self._enable(service)
-        service._client.set_time_condition = AsyncMock(
-            side_effect=[
-                VoipMsSetTimeConditionResponse(status="success", timecondition="we"),
-                VoipMsSetTimeConditionResponse(status="success", timecondition="wd"),
-            ]
-        )
-        service._client.del_time_condition = AsyncMock()
-        service._client.set_did_routing = AsyncMock()
-
-        from app.models.parental_controls import ScheduleInput
-
-        await service.set_schedules(
-            "5551234567",
-            [
-                ScheduleInput(
-                    schedule_type="weekday", active_start="19:00", active_end="07:00"
-                ),
-                ScheduleInput(
-                    schedule_type="weekend", active_start="21:00", active_end="09:00"
-                ),
-            ],
+    async def test_a_badly_formed_time_is_refused_before_any_write(self, env):
+        await _on(env)
+        bad = ScheduleInput.model_construct(
+            schedule_type="weekday", active_start="8", active_end="20:00"
         )
 
-        calls = [c.kwargs for c in service._client.set_time_condition.call_args_list]
-        # D4 (WS8b): one save builds each condition once, weekend first.
-        assert len(calls) == 2
-        weekend, weekday = calls[0], calls[1]
-        assert weekend["name"] == "HBwe_5551234567"
-        assert weekend["weekdaystart"] == "sat;mon;sun"
-        assert weekend["weekdayend"] == "sun;mon;sun"
-        assert weekend["starthour"] == "21;00;00"
-        assert weekend["endhour"] == "23;09;09"
-        assert weekday["name"] == "HBwd_5551234567"
-        assert weekday["weekdaystart"] == "mon;tue"
-        assert weekday["weekdayend"] == "fri;sat"
-        assert weekday["routing_nomatch"] == "tc:we"
+        with pytest.raises(ValueError, match="HH:MM"):
+            await env.service.set_schedules(DID, [bad])
+        assert env.calls == []
 
-    @pytest.mark.asyncio
-    async def test_not_configured_raises(self, session):
-        service = _make_service(session)
-
-        from app.models.parental_controls import (
-            ScheduleInput,
-        )
-
+    async def test_not_configured(self, env):
         with pytest.raises(NotConfiguredError):
-            await service.set_schedules(
-                "9999999999",
-                [
-                    ScheduleInput(
-                        schedule_type="weekday",
-                        active_start="08:00",
-                        active_end="20:00",
-                    )
-                ],
-            )
-
-    @pytest.mark.asyncio
-    async def test_remove_schedules(self, session):
-        service = _make_service(session)
-        await self._enable(service)
-
-        service._client.set_time_condition = AsyncMock(
-            return_value=_mock_time_condition()
-        )
-        service._client.set_did_routing = AsyncMock()
-        service._client.del_time_condition = AsyncMock()
-
-        from app.models.parental_controls import (
-            ScheduleInput,
-        )
-
-        await service.set_schedules(
-            "5551234567",
-            [
-                ScheduleInput(
-                    schedule_type="weekday",
-                    active_start="08:00",
-                    active_end="20:00",
-                )
-            ],
-        )
-
-        await service.remove_schedules("5551234567")
-
-        result = service._repo.get_schedules("5551234567")
-        assert len(result) == 0
-        service._client.del_time_condition.assert_awaited()
+            await env.service.set_schedules(UNKNOWN_DID, [DAY])
+        assert env.calls == []
 
 
-class TestSetAllowAllCallers:
-    async def _enable(self, service):
-        service._client.get_dids_info = AsyncMock(return_value=_mock_dids_info())
-        service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
-        service._client.get_voicemails = AsyncMock(return_value=_mock_voicemails(1))
-        service._client.set_did_routing = AsyncMock()
-        service._client.set_sub_account = AsyncMock()
-        await service.enable_controls("5551234567", voicemail_id="101")
+class TestRemoveSchedules:
+    async def test_applies_the_hours_without_windows(self, env):
+        await _on(env, contacts=1, windows=(DAY, WEEKEND_DAY))
+        before = env.handles()
 
-    @pytest.mark.asyncio
-    async def test_allow_all_routes_to_account_no_schedules(self, session):
-        service = _make_service(session)
-        await self._enable(service)
+        await env.service.remove_schedules(DID)
 
-        service._client.set_did_routing = AsyncMock()
+        desired = env.policy()
+        assert desired.windows == ()
+        _assert_apply(env.last(), desired, before, HOURS)
+        assert set(before.windows) == {WD, WE}
+        assert env.repo.get_schedules(DID) == []
 
-        result = await service.set_allow_all_callers("5551234567", True)
+    async def test_a_failure_keeps_the_windows(self, env):
+        await _on(env, windows=(DAY,))
+        error = env.fail_with(Boom())
 
-        assert result.allow_all_callers is True
-        service._client.set_did_routing.assert_awaited_once()
-        call_args = service._client.set_did_routing.call_args
-        assert call_args.kwargs["routing"] == "account:100000_VoIP"
+        with pytest.raises(Boom):
+            await env.service.remove_schedules(DID)
 
-    @pytest.mark.asyncio
-    async def test_allow_all_false_routes_to_vm(self, session):
-        service = _make_service(session)
-        await self._enable(service)
+        assert len(env.repo.get_schedules(DID)) == 1
+        assert env.handles() == error.handles
 
-        # First set to true
-        service._client.set_did_routing = AsyncMock()
-        await service.set_allow_all_callers("5551234567", True)
-
-        # Then set back to false
-        service._client.set_did_routing = AsyncMock()
-        result = await service.set_allow_all_callers("5551234567", False)
-
-        assert result.allow_all_callers is False
-        call_args = service._client.set_did_routing.call_args
-        assert call_args.kwargs["routing"] == "vm:101"
-
-    @pytest.mark.asyncio
-    async def test_not_configured_raises(self, session):
-        service = _make_service(session)
-
+    async def test_not_configured(self, env):
         with pytest.raises(NotConfiguredError):
-            await service.set_allow_all_callers("9999999999", True)
-
-    async def _with_weekday_hours(self, service):
-        from app.models.parental_controls import ScheduleInput
-
-        service._client.set_time_condition = AsyncMock(
-            return_value=_mock_time_condition()
-        )
-        service._client.set_did_routing = AsyncMock()
-        await service.set_schedules(
-            "5551234567",
-            [
-                ScheduleInput(
-                    schedule_type="weekday",
-                    active_start="08:00",
-                    active_end="20:00",
-                )
-            ],
-        )
-        return service._client.set_did_routing.call_args.kwargs["routing"]
-
-    @pytest.mark.asyncio
-    async def test_hours_do_not_let_unlisted_callers_through(self, session):
-        """With the list enforced (the default), setting ringing hours must
-        leave the number itself on voicemail: only contacts' filters reach
-        the hours check."""
-        service = _make_service(session)
-        await self._enable(service)
-
-        assert await self._with_weekday_hours(service) == "vm:101"
-
-    @pytest.mark.asyncio
-    async def test_hours_apply_to_everyone_when_anyone_may_call(self, session):
-        service = _make_service(session)
-        await self._enable(service)
-        service._client.set_did_routing = AsyncMock()
-        await service.set_allow_all_callers("5551234567", True)
-
-        assert (await self._with_weekday_hours(service)).startswith("tc:")
-
-    @pytest.mark.asyncio
-    async def test_switching_the_list_re_routes_the_number_with_hours_set(
-        self, session
-    ):
-        service = _make_service(session)
-        await self._enable(service)
-        await self._with_weekday_hours(service)
-        service._client.set_time_condition = AsyncMock()
-        service._client.del_time_condition = AsyncMock()
-
-        service._client.set_did_routing = AsyncMock()
-        await service.set_allow_all_callers("5551234567", True)
-        opened = service._client.set_did_routing.call_args.kwargs["routing"]
-
-        service._client.set_did_routing = AsyncMock()
-        await service.set_allow_all_callers("5551234567", False)
-        closed = service._client.set_did_routing.call_args.kwargs["routing"]
-
-        assert opened.startswith("tc:")
-        assert closed == "vm:101"
-        # The hours themselves are not rebuilt by this switch.
-        service._client.set_time_condition.assert_not_awaited()
-        service._client.del_time_condition.assert_not_awaited()
-
-    @pytest.mark.asyncio
-    async def test_remove_schedules_respects_allow_all(self, session):
-        service = _make_service(session)
-        await self._enable(service)
-
-        # Set allow_all first
-        service._client.set_did_routing = AsyncMock()
-        await service.set_allow_all_callers("5551234567", True)
-
-        # Add a schedule
-        service._client.set_time_condition = AsyncMock(
-            return_value=_mock_time_condition()
-        )
-        service._client.set_did_routing = AsyncMock()
-
-        from app.models.parental_controls import ScheduleInput
-
-        await service.set_schedules(
-            "5551234567",
-            [
-                ScheduleInput(
-                    schedule_type="weekday",
-                    active_start="08:00",
-                    active_end="20:00",
-                )
-            ],
-        )
-
-        # Now remove schedules — should route to account: (allow_all=True)
-        service._client.del_time_condition = AsyncMock()
-        service._client.set_did_routing = AsyncMock()
-
-        await service.remove_schedules("5551234567")
-
-        call_args = service._client.set_did_routing.call_args
-        assert call_args.kwargs["routing"] == "account:100000_VoIP"
+            await env.service.remove_schedules(UNKNOWN_DID)
 
 
-class TestSetLockInternational:
-    async def _enable(self, service):
-        service._client.get_dids_info = AsyncMock(return_value=_mock_dids_info())
-        service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
-        service._client.get_voicemails = AsyncMock(return_value=_mock_voicemails(1))
-        service._client.set_did_routing = AsyncMock()
-        service._client.set_sub_account = AsyncMock()
-        await service.enable_controls("5551234567", voicemail_id="101")
-
-    @pytest.mark.asyncio
-    async def test_unlock_international(self, session):
-        service = _make_service(session)
-        await self._enable(service)
-
-        service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
-        service._client.set_sub_account = AsyncMock()
-
-        result = await service.set_lock_international("5551234567", False)
-
-        assert result.lock_international is False
-        service._client.set_sub_account.assert_awaited_once()
-        call_args = service._client.set_sub_account.call_args
-        assert call_args.kwargs["lock_international"] == "0"
-
-    @pytest.mark.asyncio
-    async def test_relock_international(self, session):
-        service = _make_service(session)
-        await self._enable(service)
-
-        # Unlock first
-        service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
-        service._client.set_sub_account = AsyncMock()
-        await service.set_lock_international("5551234567", False)
-
-        # Re-lock
-        service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
-        service._client.set_sub_account = AsyncMock()
-        result = await service.set_lock_international("5551234567", True)
-
-        assert result.lock_international is True
-        call_args = service._client.set_sub_account.call_args
-        assert call_args.kwargs["lock_international"] == "1"
-
-    @pytest.mark.asyncio
-    async def test_not_configured_raises(self, session):
-        service = _make_service(session)
-
-        with pytest.raises(NotConfiguredError):
-            await service.set_lock_international("9999999999", False)
-
-    @pytest.mark.asyncio
-    async def test_voipms_error_rolls_back(self, session):
-        service = _make_service(session)
-        await self._enable(service)
-
-        service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
-        service._client.set_sub_account = AsyncMock(
-            side_effect=VoipMsError("api_error")
-        )
-
-        with pytest.raises(ProviderLookupError):
-            await service.set_lock_international("5551234567", False)
-
-        # DB should still show locked (rollback)
-        result = await service.get_status("5551234567")
-        assert result.lock_international is True
+# --- line settings -----------------------------------------------------------------
 
 
-class TestSetAfterHoursAction:
-    async def _enable(self, service):
-        service._client.get_dids_info = AsyncMock(return_value=_mock_dids_info())
-        service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
-        service._client.get_voicemails = AsyncMock(return_value=_mock_voicemails(1))
-        service._client.set_did_routing = AsyncMock()
-        service._client.set_sub_account = AsyncMock()
-        await service.enable_controls("5551234567", voicemail_id="101")
+class TestAfterHoursAction:
+    async def test_while_on_the_hours_are_applied(self, env):
+        await _on(env, contacts=1, windows=(DAY,))
+        before = env.handles()
 
-    @pytest.mark.asyncio
-    async def test_set_after_hours_action(self, session):
-        service = _make_service(session)
-        await self._enable(service)
-
-        service._client.set_did_routing = AsyncMock()
-
-        from app.models.parental_controls import AfterHoursAction
-
-        result = await service.set_after_hours_action(
-            "5551234567", AfterHoursAction.BUSY
-        )
+        result = await env.service.set_after_hours_action(DID, AfterHoursAction.BUSY)
 
         assert result.after_hours_action == "busy"
-        # Callers who are not on the list get the same choice, hours or not.
-        routing = service._client.set_did_routing.await_args.kwargs["routing"]
-        assert routing == "sys:busy"
+        desired = env.policy()
+        assert desired.after_hours == AfterHoursAction.BUSY
+        _assert_apply(env.last(), desired, before, HOURS)
 
-        await service.set_after_hours_action("5551234567", AfterHoursAction.VOICEMAIL)
-        routing = service._client.set_did_routing.await_args.kwargs["routing"]
-        assert routing == "vm:101"
+        await env.service.set_after_hours_action(DID, AfterHoursAction.VOICEMAIL)
+        assert env.last().desired.after_hours == AfterHoursAction.VOICEMAIL
 
-    @pytest.mark.asyncio
-    async def test_the_choice_does_not_apply_when_anyone_may_call(self, session):
-        service = _make_service(session)
-        await self._enable(service)
-        service._client.set_did_routing = AsyncMock()
-        await service.set_allow_all_callers("5551234567", True)
+    async def test_while_off_only_the_row_changes(self, env):
+        await _on(env, windows=(DAY,), off=True)
 
-        from app.models.parental_controls import AfterHoursAction
-
-        await service.set_after_hours_action("5551234567", AfterHoursAction.BUSY)
-
-        routing = service._client.set_did_routing.await_args.kwargs["routing"]
-        assert routing.startswith("account:")
-
-    @pytest.mark.asyncio
-    async def test_set_after_hours_action_not_configured(self, session):
-        service = _make_service(session)
-
-        from app.models.parental_controls import AfterHoursAction
-
-        with pytest.raises(NotConfiguredError):
-            await service.set_after_hours_action("9999999999", AfterHoursAction.BUSY)
-
-    @pytest.mark.asyncio
-    async def test_set_after_hours_action_with_schedules(self, session):
-        """Changing after-hours action re-creates TCs with new nomatch routing."""
-        service = _make_service(session)
-        await self._enable(service)
-
-        from app.models.parental_controls import AfterHoursAction, ScheduleInput
-
-        service._client.set_time_condition = AsyncMock(
-            return_value=_mock_time_condition()
-        )
-        service._client.set_did_routing = AsyncMock()
-        service._client.del_time_condition = AsyncMock()
-
-        await service.set_schedules(
-            "5551234567",
-            [
-                ScheduleInput(
-                    schedule_type="weekday",
-                    active_start="08:00",
-                    active_end="20:00",
-                )
-            ],
-        )
-
-        service._client.set_time_condition = AsyncMock(
-            return_value=_mock_time_condition()
-        )
-        service._client.del_time_condition = AsyncMock()
-        service._client.set_did_routing = AsyncMock()
-
-        result = await service.set_after_hours_action(
-            "5551234567", AfterHoursAction.BUSY
-        )
+        result = await env.service.set_after_hours_action(DID, AfterHoursAction.BUSY)
 
         assert result.after_hours_action == "busy"
-        # TC should have been re-created
-        service._client.del_time_condition.assert_awaited()
-        service._client.set_time_condition.assert_awaited()
+        assert env.calls == []
+        assert env.policy().after_hours == AfterHoursAction.BUSY
 
+    async def test_a_failure_rolls_the_choice_back(self, env):
+        await _on(env, windows=(DAY,))
+        error = env.fail_with(Boom())
 
-class TestWeekdayWeekendTCChaining:
-    """Two-schedule TC chaining: weekday nomatch → weekend TC."""
+        with pytest.raises(Boom):
+            await env.service.set_after_hours_action(DID, AfterHoursAction.BUSY)
 
-    async def _enable(self, service):
-        service._client.get_dids_info = AsyncMock(return_value=_mock_dids_info())
-        service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
-        service._client.get_voicemails = AsyncMock(return_value=_mock_voicemails(1))
-        service._client.set_did_routing = AsyncMock()
-        service._client.set_sub_account = AsyncMock()
-        await service.enable_controls("5551234567", voicemail_id="101")
+        assert env.policy().after_hours == AfterHoursAction.VOICEMAIL
+        assert env.handles() == error.handles
 
-    @pytest.mark.asyncio
-    async def test_weekday_weekend_tc_chaining(self, session):
-        service = _make_service(session)
-        await self._enable(service)
+    async def test_not_configured(self, env):
+        with pytest.raises(NotConfiguredError):
+            await env.service.set_after_hours_action(UNKNOWN_DID, AfterHoursAction.BUSY)
 
-        from app.models.parental_controls import ScheduleInput
 
-        tc_counter = {"count": 0}
+class TestTimezone:
+    async def test_while_on_the_hours_are_applied_in_the_new_zone(self, env):
+        await _on(env, contacts=1, windows=(_window("weekday", "16:00", "22:30"),))
+        before = env.handles()
 
-        def _tc_factory(*args, **kwargs):
-            tc_counter["count"] += 1
-            return VoipMsSetTimeConditionResponse(
-                status="success", timecondition=f"tc_{tc_counter['count']}"
-            )
-
-        # Record del/set ordering across both calls on a shared timeline.
-        order: list[str] = []
-        orig_factory = _tc_factory
-
-        async def _set_tc(*args, **kwargs):
-            order.append("set")
-            return orig_factory(*args, **kwargs)
-
-        async def _del_tc(*args, **kwargs):
-            order.append("del")
-
-        service._client.set_time_condition = AsyncMock(side_effect=_set_tc)
-        service._client.del_time_condition = AsyncMock(side_effect=_del_tc)
-        service._client.set_did_routing = AsyncMock()
-
-        result = await service.set_schedules(
-            "5551234567",
-            [
-                ScheduleInput(
-                    schedule_type="weekday",
-                    active_start="08:00",
-                    active_end="20:00",
-                ),
-                ScheduleInput(
-                    schedule_type="weekend",
-                    active_start="09:00",
-                    active_end="21:00",
-                ),
-            ],
-        )
-
-        assert len(result) == 2
-
-        # Inspect the final routing wiring produced during _update_did_routing_.
-        wd_name = "HBwd_5551234567"[:15]
-        we_name = "HBwe_5551234567"[:15]
-        tc_calls = service._client.set_time_condition.await_args_list
-        # Map each create call to the tc id it returned (tc_1, tc_2, ... in order).
-        last_wd_id = last_we_id = None
-        last_wd_nomatch = None
-        for i, call in enumerate(tc_calls):
-            tc_id = f"tc_{i + 1}"
-            name = call.kwargs["name"]
-            if name == wd_name:
-                last_wd_id = tc_id
-                last_wd_nomatch = call.kwargs["routing_nomatch"]
-            elif name == we_name:
-                last_we_id = tc_id
-
-        # The weekday TC's nomatch must chain to the (latest) weekend TC...
-        assert last_wd_nomatch == f"tc:{last_we_id}"
-        # ...and the DID must route to the weekday TC (not the weekend TC).
-        # The list is enforced by default, so the number itself stays on
-        # voicemail; the chain above is what contacts' filters enter.
-        final_routing = service._client.set_did_routing.await_args.kwargs["routing"]
-        assert final_routing == "vm:101"
-        assert last_wd_id and last_wd_id != last_we_id
-
-        # Once anyone may call, the number enters the weekday condition (the
-        # head of the chain), never the weekend one.
-        await service.set_allow_all_callers("5551234567", True)
-        final_routing = service._client.set_did_routing.await_args.kwargs["routing"]
-        assert final_routing == f"tc:{last_wd_id}"
-        # D4 (WS8b): a first save creates each condition once, so there is
-        # nothing to delete. (Del-before-set on a re-save is pinned by the
-        # parity baseline.)
-        assert order == ["set", "set"]
-
-
-class TestSyncConfig:
-    async def _enable_with_contact(self, service, session):
-        service._client.get_dids_info = AsyncMock(return_value=_mock_dids_info())
-        service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
-        service._client.get_voicemails = AsyncMock(return_value=_mock_voicemails(1))
-        service._client.set_did_routing = AsyncMock()
-        service._client.set_sub_account = AsyncMock()
-        await service.enable_controls("5551234567", voicemail_id="101")
-
-        service._client.set_caller_id_filtering = AsyncMock(
-            return_value=_mock_filtering()
-        )
-        await service.add_contact("5551234567", "5559876543", "Grandma")
-
-    @pytest.mark.asyncio
-    async def test_sync_config_repushes_empty_filtering(self, session):
-        """Sync re-creates missing CallerIDFiltering rules."""
-        service = _make_service(session)
-        await self._enable_with_contact(service, session)
-
-        # Simulate drift: clear the filtering ID
-        contacts = service._repo.get_contacts("5551234567")
-        assert len(contacts) == 1
-        service._repo.update_contact_filtering_id(contacts[0].id, "")
-        session.flush()
-
-        service._client.set_caller_id_filtering = AsyncMock(
-            return_value=_mock_filtering()
-        )
-        service._client.set_did_routing = AsyncMock()
-
-        await service.sync_config("5551234567")
-
-        service._client.set_caller_id_filtering.assert_awaited_once()
-
-
-class TestDisableRollback:
-    async def _enable(self, service):
-        service._client.get_dids_info = AsyncMock(return_value=_mock_dids_info())
-        service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
-        service._client.get_voicemails = AsyncMock(return_value=_mock_voicemails(1))
-        service._client.set_did_routing = AsyncMock()
-        service._client.set_sub_account = AsyncMock()
-        await service.enable_controls("5551234567", voicemail_id="101")
-
-    @pytest.mark.asyncio
-    async def test_disable_rollback_on_voipms_error(self, session):
-        """DB rolls back when VoIP.ms fails during disable."""
-        service = _make_service(session)
-        await self._enable(service)
-
-        service._client.set_did_routing = AsyncMock(
-            side_effect=VoipMsError(status="api_error")
-        )
-
-        with pytest.raises(ProviderLookupError):
-            await service.disable_controls("5551234567")
-
-        # Controls should still be enabled (rolled back)
-        result = await service.get_status("5551234567")
-        assert result.enabled is True
-
-
-class TestReenableControls:
-    @pytest.mark.asyncio
-    async def test_reenable_reuses_voicemail_id(self, session):
-        """Re-enable after disable reuses existing voicemail_id."""
-        service = _make_service(session)
-        service._client.get_dids_info = AsyncMock(return_value=_mock_dids_info())
-        service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
-        service._client.get_voicemails = AsyncMock(return_value=_mock_voicemails(1))
-        service._client.set_did_routing = AsyncMock()
-        service._client.set_sub_account = AsyncMock()
-
-        # Enable with explicit voicemail
-        await service.enable_controls("5551234567", voicemail_id="101")
-
-        # Disable
-        await service.disable_controls("5551234567")
-
-        # Re-enable without specifying voicemail — should reuse "101"
-        service._client.get_voicemails = AsyncMock()  # should NOT be called
-        result = await service.enable_controls("5551234567")
-
-        assert result.enabled is True
-        assert result.voicemail_id == "101"
-        service._client.get_voicemails.assert_not_awaited()
-
-
-class TestScheduleTimezoneConversion:
-    """Schedule windows are converted from the line's tz to VoIP.ms Eastern."""
-
-    async def _enable(self, service):
-        service._client.get_dids_info = AsyncMock(return_value=_mock_dids_info())
-        service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
-        service._client.get_voicemails = AsyncMock(return_value=_mock_voicemails(1))
-        service._client.set_did_routing = AsyncMock()
-        service._client.set_sub_account = AsyncMock()
-        await service.enable_controls("5551234567", voicemail_id="101")
-
-    def _set_timezone(self, service, tz_name: str) -> None:
-        controls = service._repo.get_controls("5551234567")
-        controls.timezone = tz_name
-        service._session.add(controls)
-        service._session.commit()
-
-    @pytest.mark.asyncio
-    async def test_mountain_window_pushed_as_eastern(self, session):
-        service = _make_service(session)
-        await self._enable(service)
-        self._set_timezone(service, "America/Denver")
-
-        service._client.set_time_condition = AsyncMock(
-            return_value=_mock_time_condition()
-        )
-        service._client.set_did_routing = AsyncMock()
-
-        from app.models.parental_controls import ScheduleInput
-
-        await service.set_schedules(
-            "5551234567",
-            [
-                ScheduleInput(
-                    schedule_type="weekday",
-                    active_start="07:00",
-                    active_end="20:30",
-                )
-            ],
-        )
-
-        kwargs = service._client.set_time_condition.call_args.kwargs
-        # Denver -> New York is +2h year-round (both observe DST).
-        assert kwargs["starthour"] == "09"
-        assert kwargs["startminute"] == "00"
-        assert kwargs["endhour"] == "22"
-        assert kwargs["endminute"] == "30"
-        # Unique TC name within VoIP.ms's 15-char truncation limit.
-        assert kwargs["name"] == "HBwd_5551234567"
-        assert len(kwargs["name"]) <= 15
-
-    @pytest.mark.asyncio
-    async def test_window_crossing_midnight_after_conversion_is_split(self, session):
-        service = _make_service(session)
-        await self._enable(service)
-        self._set_timezone(service, "America/Denver")
-
-        service._client.set_time_condition = AsyncMock(
-            return_value=_mock_time_condition()
-        )
-        service._client.del_time_condition = AsyncMock()
-        service._client.set_did_routing = AsyncMock()
-
-        from app.models.parental_controls import ScheduleInput
-
-        # Denver 16:00-22:30 -> Eastern 18:00-00:30 (crosses midnight there).
-        await service.set_schedules(
-            "5551234567",
-            [
-                ScheduleInput(
-                    schedule_type="weekday",
-                    active_start="16:00",
-                    active_end="22:30",
-                )
-            ],
-        )
-        kwargs = service._client.set_time_condition.call_args.kwargs
-        assert kwargs["starthour"] == "18;00"
-        assert kwargs["endhour"] == "23;00"
-        assert kwargs["endminute"] == "59;30"
-        assert kwargs["weekdaystart"] == "mon;tue"
-        assert kwargs["weekdayend"] == "fri;sat"
-
-    @pytest.mark.asyncio
-    async def test_after_hours_change_splits_now_wrapping_window(self, session):
-        # A window that is same-day in Eastern crosses midnight once the
-        # line's timezone changes. set_after_hours_action routes through
-        # _update_did_routing_for_schedules, which re-pushes it split.
-        service = _make_service(session)
-        await self._enable(service)  # default timezone = America/New_York
-
-        service._client.set_time_condition = AsyncMock(
-            return_value=_mock_time_condition()
-        )
-        service._client.del_time_condition = AsyncMock()
-        service._client.set_did_routing = AsyncMock()
-
-        from app.models.parental_controls import AfterHoursAction, ScheduleInput
-
-        # 16:00-22:30 is valid under Eastern (identity) and gets stored.
-        await service.set_schedules(
-            "5551234567",
-            [
-                ScheduleInput(
-                    schedule_type="weekday",
-                    active_start="16:00",
-                    active_end="22:30",
-                )
-            ],
-        )
-
-        # Flip the line to Denver: 16:00-22:30 -> Eastern 18:00-00:30 (wraps).
-        self._set_timezone(service, "America/Denver")
-
-        service._client.set_time_condition = AsyncMock(
-            return_value=_mock_time_condition()
-        )
-        service._client.del_time_condition = AsyncMock()
-        service._client.set_did_routing = AsyncMock()
-
-        await service.set_after_hours_action("5551234567", AfterHoursAction.BUSY)
-
-        kwargs = service._client.set_time_condition.call_args.kwargs
-        assert kwargs["starthour"] == "18;00"
-        assert kwargs["weekdaystart"] == "mon;tue"
-        assert kwargs["routing_nomatch"] == "sys:busy"
-
-    @pytest.mark.asyncio
-    async def test_eastern_default_is_identity(self, session):
-        service = _make_service(session)
-        await self._enable(service)  # default timezone = America/New_York
-
-        service._client.set_time_condition = AsyncMock(
-            return_value=_mock_time_condition()
-        )
-        service._client.set_did_routing = AsyncMock()
-
-        from app.models.parental_controls import ScheduleInput
-
-        await service.set_schedules(
-            "5551234567",
-            [
-                ScheduleInput(
-                    schedule_type="weekday",
-                    active_start="08:00",
-                    active_end="20:00",
-                )
-            ],
-        )
-
-        kwargs = service._client.set_time_condition.call_args.kwargs
-        assert kwargs["starthour"] == "08"
-        assert kwargs["endhour"] == "20"
-
-
-def _tc_factory():
-    counter = {"n": 0}
-
-    def _make(*args, **kwargs):
-        counter["n"] += 1
-        return VoipMsSetTimeConditionResponse(
-            status="success", timecondition=f"tc_{counter['n']}"
-        )
-
-    return _make
-
-
-class TestEmergencyContactRouting:
-    """Per-contact emergency flag drives CallerID filter routing."""
-
-    async def _enable(self, service):
-        service._client.get_dids_info = AsyncMock(return_value=_mock_dids_info())
-        service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
-        service._client.get_voicemails = AsyncMock(return_value=_mock_voicemails(1))
-        service._client.set_did_routing = AsyncMock()
-        service._client.set_sub_account = AsyncMock()
-        await service.enable_controls("5551234567", voicemail_id="101")
-
-    async def _set_weekday_schedule(self, service):
-        from app.models.parental_controls import ScheduleInput
-
-        service._client.set_time_condition = AsyncMock(side_effect=_tc_factory())
-        service._client.del_time_condition = AsyncMock()
-        service._client.set_did_routing = AsyncMock()
-        service._client.set_caller_id_filtering = AsyncMock(
-            return_value=_mock_filtering()
-        )
-        await service.set_schedules(
-            "5551234567",
-            [
-                ScheduleInput(
-                    schedule_type="weekday", active_start="08:00", active_end="20:00"
-                )
-            ],
-        )
-
-    @pytest.mark.asyncio
-    async def test_emergency_contact_routes_to_account(self, session):
-        service = _make_service(session)
-        await self._enable(service)
-        service._client.set_caller_id_filtering = AsyncMock(
-            return_value=_mock_filtering()
-        )
-        await service.add_contact("5551234567", "5550001111", "Dad", emergency=True)
-        kwargs = service._client.set_caller_id_filtering.call_args.kwargs
-        assert kwargs["routing"] == "account:100000_VoIP"
-
-    @pytest.mark.asyncio
-    async def test_allowed_contact_routes_to_weekday_tc(self, session):
-        service = _make_service(session)
-        await self._enable(service)
-        await self._set_weekday_schedule(service)
-
-        service._client.set_caller_id_filtering = AsyncMock(
-            return_value=_mock_filtering()
-        )
-        await service.add_contact("5551234567", "5550002222", "Friend", emergency=False)
-        kwargs = service._client.set_caller_id_filtering.call_args.kwargs
-        assert kwargs["routing"].startswith("tc:")
-
-    @pytest.mark.asyncio
-    async def test_allowed_contact_no_schedule_routes_to_account(self, session):
-        service = _make_service(session)
-        await self._enable(service)
-        service._client.set_caller_id_filtering = AsyncMock(
-            return_value=_mock_filtering()
-        )
-        await service.add_contact("5551234567", "5550003333", "Friend", emergency=False)
-        kwargs = service._client.set_caller_id_filtering.call_args.kwargs
-        assert kwargs["routing"] == "account:100000_VoIP"
-
-    @pytest.mark.asyncio
-    async def test_toggle_emergency_repushes_filter(self, session):
-        service = _make_service(session)
-        await self._enable(service)
-        await self._set_weekday_schedule(service)
-
-        service._client.set_caller_id_filtering = AsyncMock(
-            return_value=_mock_filtering()
-        )
-        contact = await service.add_contact(
-            "5551234567", "5550004444", "Friend", emergency=False
-        )
-
-        # Toggle to emergency → re-push to account.
-        service._client.del_caller_id_filtering = AsyncMock()
-        service._client.set_caller_id_filtering = AsyncMock(
-            return_value=_mock_filtering()
-        )
-        result = await service.set_contact_emergency(
-            "5551234567", contact.id, emergency=True
-        )
-        assert result.emergency is True
-        kwargs = service._client.set_caller_id_filtering.call_args.kwargs
-        assert kwargs["routing"] == "account:100000_VoIP"
-
-    @pytest.mark.asyncio
-    async def test_schedule_change_refreshes_nonemergency_contact_filter(self, session):
-        service = _make_service(session)
-        await self._enable(service)
-
-        # Add a non-emergency contact while there are no schedules (→ account).
-        service._client.set_caller_id_filtering = AsyncMock(
-            return_value=_mock_filtering()
-        )
-        await service.add_contact("5551234567", "5550005555", "Friend", emergency=False)
-
-        # Now add a schedule; the contact's filter must be re-pushed to tc:.
-        service._client.del_caller_id_filtering = AsyncMock()
-        service._client.set_caller_id_filtering = AsyncMock(
-            return_value=_mock_filtering()
-        )
-        await self._set_weekday_schedule(service)
-        # The last filtering push (from _refresh_contact_filters) routes to tc:.
-        kwargs = service._client.set_caller_id_filtering.call_args.kwargs
-        assert kwargs["routing"].startswith("tc:")
-
-    @pytest.mark.asyncio
-    async def test_set_emergency_rejects_contact_from_another_did(self, session):
-        service = _make_service(session)
-        await self._enable(service)
-
-        # A contact belonging to a different DID (tenant isolation).
-        other = service._repo.add_contact("9998887777", "5550009999", "Other")
-        session.commit()
-
-        with pytest.raises(ValueError):
-            await service.set_contact_emergency(
-                "5551234567", str(other.id), emergency=True
-            )
-
-    @pytest.mark.asyncio
-    async def test_disabled_controls_routes_contact_to_account(self, session):
-        service = _make_service(session)
-        await self._enable(service)
-        await self._set_weekday_schedule(service)
-        # Disable: VoIP.ms TCs are gone but phone_schedule rows keep stale tc ids.
-        service._repo.update_enabled("5551234567", False)
-        session.commit()
-
-        service._client.set_caller_id_filtering = AsyncMock(
-            return_value=_mock_filtering()
-        )
-        await service.add_contact("5551234567", "5550007777", "Friend", emergency=False)
-        kwargs = service._client.set_caller_id_filtering.call_args.kwargs
-        # Must NOT point at a now-deleted tc — route to the sub-account instead.
-        assert kwargs["routing"] == "account:100000_VoIP"
-
-
-class TestSetTimezone:
-    async def _enable(self, service):
-        service._client.get_dids_info = AsyncMock(return_value=_mock_dids_info())
-        service._client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
-        service._client.get_voicemails = AsyncMock(return_value=_mock_voicemails(1))
-        service._client.set_did_routing = AsyncMock()
-        service._client.set_sub_account = AsyncMock()
-        await service.enable_controls("5551234567", voicemail_id="101")
-
-    @pytest.mark.asyncio
-    async def test_unsupported_timezone_raises(self, session):
-        service = _make_service(session)
-        await self._enable(service)
-        with pytest.raises(ValueError):
-            await service.set_timezone("5551234567", "Mars/Olympus_Mons")
-
-    @pytest.mark.asyncio
-    async def test_a_change_that_crosses_midnight_pushes_split_hours(self, session):
-        from app.models.parental_controls import ScheduleInput
-
-        service = _make_service(session)
-        await self._enable(service)  # default timezone = America/New_York
-        service._client.set_time_condition = AsyncMock(
-            return_value=_mock_time_condition()
-        )
-        service._client.del_time_condition = AsyncMock()
-        await service.set_schedules(
-            "5551234567",
-            [
-                ScheduleInput(
-                    schedule_type="weekday", active_start="16:00", active_end="22:30"
-                )
-            ],
-        )
-
-        # Denver: 16:00-22:30 becomes 18:00-00:30 Eastern, across midnight.
-        result = await service.set_timezone("5551234567", "America/Denver")
+        result = await env.service.set_timezone(DID, "America/Denver")
 
         assert result.timezone == "America/Denver"
-        kwargs = service._client.set_time_condition.call_args.kwargs
-        assert kwargs["starthour"] == "18;00"
-        assert kwargs["endhour"] == "23;00"
-        assert kwargs["endminute"] == "59;30"
+        desired = env.policy()
+        assert desired.timezone == "America/Denver"
+        # Stored as entered: the adapter converts (and splits) them.
+        assert desired.windows == (PolicyWindow(WD, time(16), time(22, 30)),)
+        _assert_apply(env.last(), desired, before, HOURS)
 
-    @pytest.mark.asyncio
-    async def test_set_timezone_updates_status(self, session):
-        service = _make_service(session)
-        await self._enable(service)
-        service._client.set_did_routing = AsyncMock()
-        result = await service.set_timezone("5551234567", "America/Denver")
+    async def test_while_off_only_the_row_changes(self, env):
+        await _on(env, windows=(DAY,), off=True)
+
+        result = await env.service.set_timezone(DID, "America/Denver")
+
         assert result.timezone == "America/Denver"
+        assert env.calls == []
 
-    def test_get_supported_timezones_nonempty(self, session):
-        service = _make_service(session)
-        zones = service.get_supported_timezones()
+    async def test_a_failure_rolls_the_zone_back(self, env):
+        await _on(env, windows=(DAY,))
+        env.fail_with(Boom())
+
+        with pytest.raises(Boom):
+            await env.service.set_timezone(DID, "America/Denver")
+
+        assert env.policy().timezone == "America/New_York"
+
+    async def test_an_unsupported_zone_is_refused(self, env):
+        await _on(env)
+
+        with pytest.raises(ValueError, match="Unsupported"):
+            await env.service.set_timezone(DID, "Mars/Olympus_Mons")
+        assert env.calls == []
+
+    async def test_not_configured(self, env):
+        with pytest.raises(NotConfiguredError):
+            await env.service.set_timezone(UNKNOWN_DID, "America/Denver")
+
+    def test_supported_timezones(self, env):
+        zones = env.service.get_supported_timezones()
         assert any(z.id == "America/Denver" for z in zones)
 
 
-class TestHoursSurviveOffAndOn:
-    """Turning controls off deletes the time conditions; everything that led
-    to them has to be re-pointed, and rebuilt when controls come back."""
+class TestLockInternational:
+    @pytest.mark.parametrize("off", [False, True])
+    async def test_applies_the_lock_whether_on_or_off(self, env, off):
+        await _on(env, contacts=1, off=off)
+        before = env.handles()
 
-    DID = "5551234567"
+        result = await env.service.set_lock_international(DID, False)
 
-    async def _household(self, service, *, allow_all: bool):
-        from app.models.parental_controls import ScheduleInput
+        assert result.lock_international is False
+        desired = env.policy()
+        assert desired.lock_international is False
+        _assert_apply(env.last(), desired, before, INTERNATIONAL)
 
-        client = service._client
-        client.get_dids_info = AsyncMock(return_value=_mock_dids_info())
-        client.get_sub_accounts = AsyncMock(return_value=_mock_sub_accounts())
-        client.set_did_routing = AsyncMock()
-        client.set_sub_account = AsyncMock()
-        client.del_time_condition = AsyncMock()
-        client.del_caller_id_filtering = AsyncMock()
-        counter = {"tc": 0, "f": 0}
+        result = await env.service.set_lock_international(DID, True)
+        assert result.lock_international is True
+        assert env.last().desired.lock_international is True
+        assert env.last().change == INTERNATIONAL
 
-        async def _set_tc(*args, **kwargs):
-            counter["tc"] += 1
-            return VoipMsSetTimeConditionResponse(
-                status="success", timecondition=f"{900 + counter['tc']}"
-            )
+    async def test_a_failure_keeps_the_line_locked(self, env):
+        await _on(env)
+        env.rec.fail_next(Boom())
 
-        async def _set_filter(*args, **kwargs):
-            if kwargs.get("filtering"):  # changed in place: same id
-                return VoipMsSetFilteringResponse(
-                    status="success", filtering=kwargs["filtering"]
-                )
-            counter["f"] += 1
-            return VoipMsSetFilteringResponse(
-                status="success", filtering=f"{500 + counter['f']}"
-            )
+        with pytest.raises(Boom):
+            await env.service.set_lock_international(DID, False)
 
-        client.set_time_condition = AsyncMock(side_effect=_set_tc)
-        client.set_caller_id_filtering = AsyncMock(side_effect=_set_filter)
+        assert (await env.service.get_status(DID)).lock_international is True
 
-        await service.enable_controls(self.DID, voicemail_id="101")
-        if allow_all:
-            await service.set_allow_all_callers(self.DID, True)
-        await service.add_contact(self.DID, "5559876543", "Grandma")
-        await service.add_contact(self.DID, "5559870000", "Mum", emergency=True)
-        await service.set_schedules(
-            self.DID,
-            [
-                ScheduleInput(
-                    schedule_type="weekday", active_start="08:00", active_end="20:00"
-                )
-            ],
+    async def test_not_configured(self, env):
+        with pytest.raises(NotConfiguredError):
+            await env.service.set_lock_international(UNKNOWN_DID, False)
+
+
+class TestAllowAllCallers:
+    async def test_while_on_admission_is_applied(self, env):
+        await _on(env, contacts=1, windows=(DAY,))
+        before = env.handles()
+
+        result = await env.service.set_allow_all_callers(DID, True)
+
+        assert result.allow_all_callers is True
+        desired = env.policy()
+        assert desired.allow_all_callers is True
+        _assert_apply(env.last(), desired, before, ADMISSION)
+
+        result = await env.service.set_allow_all_callers(DID, False)
+        assert result.allow_all_callers is False
+        assert env.last().desired.allow_all_callers is False
+        assert env.last().change == ADMISSION
+
+    async def test_while_off_only_the_row_changes(self, env):
+        await _on(env, off=True)
+
+        result = await env.service.set_allow_all_callers(DID, True)
+
+        assert result.allow_all_callers is True
+        assert env.calls == []
+
+    async def test_a_failure_changes_nothing_here(self, env):
+        await _on(env, contacts=1, windows=(DAY,))
+        error = env.fail_with(Boom())
+
+        with pytest.raises(Boom):
+            await env.service.set_allow_all_callers(DID, True)
+
+        assert env.policy().allow_all_callers is False
+        assert env.handles() == error.handles
+
+    async def test_not_configured(self, env):
+        with pytest.raises(NotConfiguredError):
+            await env.service.set_allow_all_callers(UNKNOWN_DID, True)
+
+
+# --- sync --------------------------------------------------------------------------
+
+
+class TestSyncConfig:
+    async def test_while_on_applies_the_hours_and_every_contact(self, env):
+        # Interim (§3.6, until D7): not the international lock.
+        await _on(env, contacts=2, windows=(DAY,))
+        before = env.handles()
+
+        await env.service.sync_config(DID)
+
+        desired = env.policy()
+        change = PolicyChange(
+            aspects=frozenset({PolicyAspect.HOURS}),
+            contacts=frozenset(env.contact_ids()),
+        )
+        _assert_apply(env.last(), desired, before, change)
+
+    async def test_a_contact_without_a_handle_gets_the_one_returned(self, env):
+        await _on(env, contacts=1)
+        (grandma,) = env.contact_ids()
+        env.repo.update_contact_filtering_id(grandma, "")
+        env.session.commit()
+
+        await env.service.sync_config(DID)
+
+        assert env.last().current.contacts == {grandma: ""}
+        assert env.handles().contacts[grandma].startswith("ref-")
+
+    async def test_while_off_makes_no_call(self, env):
+        await _on(env, contacts=1, windows=(DAY,), off=True)
+
+        await env.service.sync_config(DID)
+
+        assert env.calls == []
+
+    async def test_a_failure_stores_the_reported_handles(self, env):
+        await _on(env, contacts=1, windows=(DAY,))
+        error = env.fail_with(Boom())
+
+        with pytest.raises(Boom):
+            await env.service.sync_config(DID)
+
+        assert env.handles() == error.handles
+
+    async def test_not_configured(self, env):
+        with pytest.raises(NotConfiguredError):
+            await env.service.sync_config(UNKNOWN_DID)
+
+
+# --- status ------------------------------------------------------------------------
+
+
+class TestStatus:
+    async def test_reports_the_rows(self, env):
+        await _on(env, contacts=1, windows=(DAY,))
+
+        status = await env.service.get_status(DID)
+
+        assert status.did == DID
+        assert status.enabled is True
+        assert status.voicemail_id == BOX
+        assert status.after_hours_action == "voicemail"
+        assert status.allow_all_callers is False
+        assert status.lock_international is True
+        assert status.timezone == "America/New_York"
+        assert [c.display_name for c in status.contacts] == ["Grandma"]
+        assert [s.schedule_type for s in status.schedules] == ["weekday"]
+        assert env.calls == []
+
+    async def test_not_configured(self, env):
+        with pytest.raises(NotConfiguredError):
+            await env.service.get_status(UNKNOWN_DID)
+
+
+# --- the write contract, across operations (§4.2, §4.3) ---------------------------
+
+Op = Callable[[Env], Awaitable[object]]
+
+
+OPERATIONS: dict[str, Op] = {
+    "disable": lambda env: env.service.disable_controls(DID),
+    "add_contact": lambda env: env.service.add_contact(DID, DOCTOR, "Doctor"),
+    "set_emergency": lambda env: env.service.set_contact_emergency(
+        DID, str(env.contact_ids()[0]), emergency=True
+    ),
+    "remove_contact": lambda env: env.service.remove_contact(
+        DID, str(env.contact_ids()[0])
+    ),
+    "set_schedules": lambda env: env.service.set_schedules(DID, [WEEKEND_DAY]),
+    "remove_schedules": lambda env: env.service.remove_schedules(DID),
+    "after_hours": lambda env: env.service.set_after_hours_action(
+        DID, AfterHoursAction.BUSY
+    ),
+    "timezone": lambda env: env.service.set_timezone(DID, "America/Denver"),
+    "lock": lambda env: env.service.set_lock_international(DID, False),
+    "allow_all": lambda env: env.service.set_allow_all_callers(DID, True),
+    "sync": lambda env: env.service.sync_config(DID),
+}
+
+
+class TestWriteContract:
+    @pytest.mark.parametrize("name", list(OPERATIONS))
+    async def test_a_failure_raises_the_cause_and_stores_the_reported_handles(
+        self, env, name, caplog
+    ):
+        await _on(env, contacts=1, windows=(DAY,))
+        error = env.fail_with(Boom())
+
+        with (
+            caplog.at_level(logging.WARNING, "app.services.parental_controls"),
+            pytest.raises(Boom) as info,
+        ):
+            await OPERATIONS[name](env)
+
+        assert info.value is error.cause
+        assert not isinstance(info.value, PolicyApplyError)
+        assert env.handles() == error.handles
+        # Orphans are reported by ref and line only.
+        assert any(
+            "orphan-1" in r.getMessage() and DID in r.getMessage()
+            for r in caplog.records
         )
 
-    @staticmethod
-    def _number(service) -> str:
-        return service._client.set_did_routing.await_args.kwargs["routing"]
+    @pytest.mark.parametrize("name", list(OPERATIONS))
+    async def test_success_stores_the_returned_handles(self, session, name):
+        rec = _KeepsAnswers()
+        env = _env(session, rec)
+        await _on(env, contacts=1, windows=(DAY,))
 
-    @staticmethod
-    def _filters(service) -> dict[str, str]:
-        """Latest routing pushed for each caller's filter."""
-        latest: dict[str, str] = {}
-        for call in service._client.set_caller_id_filtering.await_args_list:
-            latest[call.kwargs["callerid"]] = call.kwargs["routing"]
-        return latest
+        await OPERATIONS[name](env)
 
-    def _entry(self, service) -> str:
-        return f"tc:{service._repo.get_schedules(self.DID)[0].provider_ref}"
-
-    @pytest.mark.asyncio
-    async def test_listed_and_emergency_callers_with_the_list_and_hours(self, session):
-        service = _make_service(session)
-        await self._household(service, allow_all=False)
-
-        assert self._number(service) == "vm:101"
-        filters = self._filters(service)
-        assert filters["5559876543"] == self._entry(service)
-        assert filters["5559870000"].startswith("account:")
-
-    @pytest.mark.asyncio
-    async def test_unlisted_callers_get_busy_when_that_is_the_choice(self, session):
-        from app.models.parental_controls import AfterHoursAction
-
-        service = _make_service(session)
-        await self._household(service, allow_all=False)
-
-        await service.set_after_hours_action(self.DID, AfterHoursAction.BUSY)
-
-        assert self._number(service) == "sys:busy"
-        # Listed callers still reach the hours; emergency contacts the phone.
-        filters = self._filters(service)
-        assert filters["5559876543"] == self._entry(service)
-        assert filters["5559870000"].startswith("account:")
-
-        await service.remove_schedules(self.DID)
-        assert self._number(service) == "sys:busy"
-
-    @pytest.mark.asyncio
-    async def test_turning_off_points_contacts_at_the_phone(self, session):
-        service = _make_service(session)
-        await self._household(service, allow_all=False)
-
-        await service.disable_controls(self.DID)
-
-        assert self._number(service).startswith("account:")
-        assert all(r.startswith("account:") for r in self._filters(service).values())
-
-    @pytest.mark.asyncio
-    async def test_turning_back_on_rebuilds_the_hours(self, session):
-        service = _make_service(session)
-        await self._household(service, allow_all=False)
-        before = self._entry(service)
-        await service.disable_controls(self.DID)
-
-        await service.enable_controls(self.DID)
-
-        after = self._entry(service)
-        assert after != before  # a new time condition, not the deleted one
-        assert self._number(service) == "vm:101"
-        filters = self._filters(service)
-        assert filters["5559876543"] == after
-        assert filters["5559870000"].startswith("account:")
-
-    @pytest.mark.asyncio
-    async def test_turning_back_on_keeps_hours_when_anyone_may_call(self, session):
-        service = _make_service(session)
-        await self._household(service, allow_all=True)
-        await service.disable_controls(self.DID)
-
-        await service.enable_controls(self.DID)
-
-        # Not straight to the phone, which would ignore the hours.
-        assert self._number(service) == self._entry(service)
-
-    @pytest.mark.asyncio
-    async def test_removing_hours_points_listed_callers_at_the_phone(self, session):
-        service = _make_service(session)
-        await self._household(service, allow_all=False)
-        order: list[str] = []
-        client = service._client
-        refilter = client.set_caller_id_filtering.side_effect
-
-        async def _filter(*args, **kwargs):
-            order.append("filter")
-            return await refilter(*args, **kwargs)
-
-        async def _del_tc(*args, **kwargs):
-            order.append("delete hours")
-
-        client.set_caller_id_filtering = AsyncMock(side_effect=_filter)
-        client.del_time_condition = AsyncMock(side_effect=_del_tc)
-
-        await service.remove_schedules(self.DID)
-
-        assert self._number(service) == "vm:101"
-        assert all(r.startswith("account:") for r in self._filters(service).values())
-        # Nothing is left pointing at the hours when they are deleted.
-        assert order.index("delete hours") > max(
-            i for i, step in enumerate(order) if step == "filter"
+        answer = rec.answers[-1]
+        stored = env.handles()
+        # Every answered key still stored holds exactly the answered ref.
+        for key, ref in answer.contacts.items():
+            assert stored.contacts.get(key, ref) == ref
+        for kind, ref in answer.windows.items():
+            assert stored.windows.get(kind, ref) == ref
+        # And the answer reached the database (not only skipped keys).
+        answered = [
+            *(stored.contacts.get(k) for k in answer.contacts),
+            *(stored.windows.get(k) for k in answer.windows),
+        ]
+        assert any(r and r.startswith("answer-") for r in answered) or not any(
+            [*answer.contacts.values(), *answer.windows.values()]
         )
+        # Every remaining row had a key in the answer (nothing left stale).
+        assert set(stored.windows) <= set(answer.windows)
+        assert set(stored.contacts) <= set(answer.contacts)
 
-    @pytest.mark.asyncio
-    async def test_switching_to_anyone_never_skips_hours_it_cannot_find(self, session):
-        """Hours on record but their time condition unknown: rebuild, never
-        fall back to ringing the phone at any hour."""
-        service = _make_service(session)
-        await self._household(service, allow_all=False)
-        for schedule in service._repo.get_schedules(self.DID):
-            schedule.provider_ref = ""
-        session.commit()
 
-        await service.set_allow_all_callers(self.DID, True)
+class _KeepsAnswers(RecordingCallPolicy):
+    """Answers a fresh ref for every handle it returns (a re-made row's ref
+    differs from the stored one), so storing the answer is observable for
+    every operation."""
 
-        assert self._number(service) == self._entry(service)
-        assert self._number(service) != "tc:"
+    def __init__(self) -> None:
+        super().__init__()
+        self.answers: list[PolicyHandles] = []
 
-    @pytest.mark.asyncio
-    async def test_a_failed_switch_with_hours_changes_nothing_here(self, session):
-        service = _make_service(session)
-        await self._household(service, allow_all=False)
-        service._client.set_did_routing = AsyncMock(
-            side_effect=VoipMsError(status="api_error")
+    def _answer(self, desired, current, change=None) -> PolicyHandles:
+        answer = super()._answer(desired, current, change)
+        n = len(self.answers)
+        # Untouched keys come back as they are (the contract); only what the
+        # change names (everything, for reconcile) gets a fresh ref.
+        contacts_touched = set(answer.contacts)
+        hours = True
+        if change is not None:
+            contacts_touched = set(change.contacts)
+            hours = PolicyAspect.HOURS in change.aspects
+        fresh = PolicyHandles(
+            {
+                k: f"answer-{k}-{n}" if k in contacts_touched and ref else ref
+                for k, ref in answer.contacts.items()
+            },
+            {
+                k: f"answer-{k}-{n}" if hours and ref else ref
+                for k, ref in answer.windows.items()
+            },
         )
+        self.answers.append(fresh)
+        return fresh
 
-        with pytest.raises(ProviderLookupError):
-            await service.set_allow_all_callers(self.DID, True)
 
-        session.expire_all()
-        assert service._repo.get_controls(self.DID).allow_all_callers is False
+class TestCallTimeProvider:
+    """A provider that keeps no rules (``stores_rules=False``, §3.9): nothing
+    is stored for it, on success or failure."""
 
-    @pytest.mark.asyncio
-    async def test_filters_are_changed_in_place_never_deleted(self, session):
-        """A filter is never deleted and recreated, so no caller (an
-        emergency contact above all) is ever without one, and a failure
-        part-way leaves this app holding ids the carrier still has."""
-        service = _make_service(session)
-        await self._household(service, allow_all=False)
-        ids = {
-            c.phone_number: c.provider_ref for c in service._repo.get_contacts(self.DID)
-        }
+    @pytest.fixture
+    def env(self, session) -> Env:
+        return _env(session, stores_rules=False)
 
-        from app.models.parental_controls import AfterHoursAction
+    async def test_success_stores_no_handles(self, env):
+        await _on(env, contacts=1, windows=(DAY,))
+        (grandma,) = env.contact_ids()
+        env.repo.update_contact_filtering_id(grandma, "")
+        env.session.commit()
 
-        await service.set_after_hours_action(self.DID, AfterHoursAction.BUSY)
-        await service.disable_controls(self.DID)
-        await service.enable_controls(self.DID)
-        await service.remove_schedules(self.DID)
+        await env.service.set_schedules(DID, [DAY, WEEKEND_DAY])
+        await env.service.sync_config(DID)
 
-        service._client.del_caller_id_filtering.assert_not_awaited()
-        assert {
-            c.phone_number: c.provider_ref for c in service._repo.get_contacts(self.DID)
-        } == ids
+        # The service still states the policy; the refs answered are dropped.
+        assert env.last().method == "apply"
+        handles = env.handles()
+        assert handles.contacts == {grandma: ""}
+        assert handles.windows == {WD: "", WE: ""}
 
-    @pytest.mark.asyncio
-    async def test_a_failed_turn_off_keeps_filter_ids_the_carrier_has(self, session):
-        service = _make_service(session)
-        await self._household(service, allow_all=False)
-        ids = {
-            c.phone_number: c.provider_ref for c in service._repo.get_contacts(self.DID)
-        }
-        service._client.del_time_condition = AsyncMock(
-            side_effect=VoipMsError(status="api_error")
-        )
+    async def test_a_new_contact_gets_no_handle(self, env):
+        await _on(env)
 
-        with pytest.raises(ProviderLookupError):
-            await service.disable_controls(self.DID)
+        result = await env.service.add_contact(DID, DOCTOR, "Doctor")
 
-        session.expire_all()
-        assert service._repo.get_controls(self.DID).enabled is True
-        assert {
-            c.phone_number: c.provider_ref for c in service._repo.get_contacts(self.DID)
-        } == ids
+        assert env.handles().contacts == {uuid.UUID(result.id): ""}
 
-    @pytest.mark.asyncio
-    async def test_a_failed_turn_on_puts_the_number_back_on_the_phone(self, session):
-        service = _make_service(session)
-        await self._household(service, allow_all=False)
-        await service.disable_controls(self.DID)
-        service._client.set_time_condition = AsyncMock(
-            side_effect=VoipMsError(status="api_error")
-        )
+    async def test_a_re_enable_stores_no_handles(self, env):
+        await _on(env, contacts=1, windows=(DAY,), off=True)
 
-        with pytest.raises(ProviderLookupError):
-            await service.enable_controls(self.DID)
+        await env.service.enable_controls(DID)
 
-        session.expire_all()
-        assert service._repo.get_controls(self.DID).enabled is False
-        assert self._number(service).startswith("account:")
+        # Reconcile answered fresh refs for the contact and the window.
+        assert env.last().method == "reconcile"
+        handles = env.handles()
+        assert set(handles.contacts.values()) == {""}
+        assert handles.windows == {WD: ""}
+
+    async def test_a_failure_stores_no_handles(self, env, caplog):
+        await _on(env, contacts=1, windows=(DAY,))
+        env.fail_with(Boom(), PolicyHandles({}, {WD: "after"}))  # orphans one
+
+        with caplog.at_level(logging.WARNING), pytest.raises(Boom):
+            await env.service.set_schedules(DID, [DAY])
+
+        assert env.handles().windows == {WD: ""}
+        # Nothing is orphaned on a provider that keeps no rules (§3.9).
+        assert "orphan-1" not in caplog.text
+
+    async def test_a_failed_re_enable_still_restores(self, env):
+        await _on(env, contacts=1, windows=(DAY,), off=True)
+        env.fail_with(Boom(), PolicyHandles({}, {WD: "after"}))
+
+        with pytest.raises(Boom):
+            await env.service.enable_controls(DID)
+
+        assert env.last().change == ADMISSION
+        assert env.handles().windows == {WD: ""}

@@ -1,10 +1,12 @@
-"""VoIP.ms parental-controls provider repository.
+"""VoIP.ms call-policy commands (WS8b §10).
 
-Owns the VoIP.ms client for parental-controls provisioning: DID routing, time
-conditions, CallerID filtering, sub-account lock-international, and voicemail.
-Each command is a thin wrapper over the client that translates provider failures
-to ``ProviderLookupError``. Orchestration, routing-string construction, and
-timezone conversion live in the service (see the Wave 3a spec).
+The single provider calls the call-policy adapter
+(``voipms/call_policy.py``) is built from: DID routing, time conditions,
+CallerID filtering, sub-account lock-international, and voicemail. Each
+command is a thin wrapper over the client that translates provider failures
+to ``ProviderLookupError``. Ordering, routing strings (``plan``) and handle
+bookkeeping live in the adapter; reference-clock conversion in
+``voipms/reference_clock.py``.
 
 Distinct from the DB-backed ``repositories/parental_controls.py`` — this speaks
 only to the provider.
@@ -104,8 +106,10 @@ def _random_mailbox() -> str:
     return str(1000 + secrets.randbelow(9000))
 
 
-class VoipMsParentalControlsRepository(ParentalControlsProviderRepository):
-    """Implements ``ParentalControlsProviderRepository`` against VoIP.ms."""
+class VoipMsPolicyCommands(ParentalControlsProviderRepository):
+    """The VoIP.ms commands. Still implements the old
+    ``ParentalControlsProviderRepository`` (removed in P8); the service
+    reaches them only through ``VoipMsCallPolicyRepository``."""
 
     def __init__(self, access: VoipMsAccess, *, owns_client: bool = True) -> None:
         self._access = access

@@ -1,9 +1,12 @@
-"""The behaviour suite (WS8b §9.4): after each operation, VoIP.ms does what
-HowdyBox means, for every caller all week.
+"""The behaviour suite (WS8b §9.4): after each operation, the provider does
+what HowdyBox means, for every caller all week. On VoIP.ms that is the
+oracle over the mock's world; on the memory (call-time) provider it is
+``decide`` over ``policy_for``, so there the suite checks the policy the
+service builds and that no handle is stored.
 
-Expected failures are ``xfail(strict=True)`` and cite the deviation (§8.4)
-that fixes them; a fixed deviation turns its xfail into a failure, which is
-the cue to remove it.
+Expected failures are strict xfails that cite the deviation (§8.4) that
+fixes them, on the variants it affects; a fixed deviation turns its xfail
+into a failure, which is the cue to remove it.
 """
 
 from datetime import UTC, date, datetime, time, timedelta
@@ -12,6 +15,7 @@ import pytest
 
 from app.devtools.provider_mocks.faults import drop, on, status
 from app.models.parental_controls import ScheduleType
+from tests.behaviour.conftest import ALL, VOIPMS
 from tests.behaviour.suite import (
     BUSY,
     RING,
@@ -28,13 +32,17 @@ from tests.behaviour.suite import (
     assert_sound,
     at,
     call,
+    clear_provider_calls,
     done,
     enable,
     expect,
     held_policy,
+    inject,
     ok,
     probes,
+    provider_calls,
     set_windows,
+    stored_policy,
     sync,
     window,
 )
@@ -51,8 +59,11 @@ NIGHT = window("weekday", "19:00", "07:00")
 WEEKEND_NIGHT = window("weekend", "21:00", "08:00")
 
 
-def xfail(deviation: str, why: str):
-    return pytest.mark.xfail(strict=True, reason=f"{deviation}: {why}")
+def deviation(deviation_id: str, why: str, variants=VOIPMS):
+    return pytest.mark.deviation(deviation_id, why, variants=variants)
+
+
+voipms_only = pytest.mark.voipms_only
 
 
 def fails(env: Env, method: str, path: str, body=None) -> None:
@@ -151,7 +162,7 @@ def test_b6_reenable_with_windows(env: Env) -> None:
 
 
 @pytest.mark.boxes(2)
-@xfail("D12", "re-enable with an explicit box keeps routing to the stored one")
+@deviation("D12", "re-enable with an explicit box keeps the stored one", variants=ALL)
 def test_b6_reenable_with_an_explicit_box(env: Env) -> None:
     enable(env, voicemail_id="101")
     add_family(env)
@@ -159,7 +170,8 @@ def test_b6_reenable_with_an_explicit_box(env: Env) -> None:
     enable(env, voicemail_id="102")
     agree(env)
     assert held_policy(env).voicemail_ref == "102"
-    assert {d.routing for d in env.world.dids if d.did == DID} == {"vm:102"}
+    if env.memory is None:
+        assert {d.routing for d in env.world.dids if d.did == DID} == {"vm:102"}
 
 
 def test_b7_remove_windows(env: Env) -> None:
@@ -217,12 +229,12 @@ def test_b10_a_removed_contact_is_unknown(env: Env) -> None:
 def test_b11_an_empty_window_changes_nothing(env: Env) -> None:
     _on_with(env, DAY)
     before = held_policy(env)
-    env.world.clear_calls()
+    clear_provider_calls(env)
     status_code, _ = call(
         env, "PUT", "schedule", {"schedules": [window("weekday", "08:00", "08:00")]}
     )
     assert status_code == 422
-    assert env.world.calls == []
+    assert provider_calls(env) == []
     assert held_policy(env) == before
     agree(env)
 
@@ -231,27 +243,34 @@ def test_b11_an_empty_window_changes_nothing(env: Env) -> None:
 
 
 def _retry_heals(env: Env, method: str, path: str, body=None) -> None:
+    before = stored_policy(env)
     fails(env, method, path, body)
+    # A failed request leaves the stored policy as it was (§4.2).
+    if before is not None:
+        assert stored_policy(env) == before
     ok(env, method, path, body)
     agree(env)
 
 
-@xfail("D10", "a failed first enable leaves the number on voicemail, no row")
+@deviation("D10", "a failed first enable leaves no row", variants=ALL)
 def test_b12_first_enable_failure_leaves_the_line_ringing(env: Env) -> None:
-    env.world.faults.add(on("setSubAccount", effect=FAILED))
+    inject(env, on("setSubAccount", effect=FAILED))
     fails(env, "POST", "controls/enable", {})
+    # The row shows controls off, holding the line and the box (§4.2).
+    stored = stored_policy(env)
+    assert stored is not None and not stored.enabled
     agree(env)  # nothing changed for callers: the line still rings
 
 
 def test_b12_first_enable_retry_heals(env: Env) -> None:
-    env.world.faults.add(on("setSubAccount", effect=FAILED))
+    inject(env, on("setSubAccount", effect=FAILED))
     _retry_heals(env, "POST", "controls/enable", {})
     assert_sound(env)
 
 
 def test_b12_add_contact_fails_then_retry(env: Env) -> None:
     _on_with(env, DAY)
-    env.world.faults.add(on("setCallerIDFiltering", effect=FAILED))
+    inject(env, on("setCallerIDFiltering", effect=FAILED))
     body = {"phone_number": STRANGER, "display_name": "Aunt", "emergency": False}
     fails(env, "POST", "contacts", body)
     agree(env)
@@ -260,11 +279,12 @@ def test_b12_add_contact_fails_then_retry(env: Env) -> None:
     assert_sound(env)
 
 
+@voipms_only
 def test_b12_schedules_fail_after_a_delete(env: Env) -> None:
     _on_with(env, DAY, WEEKEND)
     later = [window("weekday", "07:00", "21:00"), window("weekend", "09:00", "22:00")]
     # The weekend condition's create fails after its delete.
-    env.world.faults.add(on("setTimeCondition", effect=FAILED, after=1))
+    inject(env, on("setTimeCondition", effect=FAILED, after=1))
     fails(env, "PUT", "schedule", {"schedules": later})
     # Until the retry, a contact's route leads to a deleted condition.
     assert BROKEN in {done(env, GRANDMA, w) for w in probes()}
@@ -275,14 +295,14 @@ def test_b12_schedules_fail_after_a_delete(env: Env) -> None:
 def test_b12_schedules_failure_leaves_sound_refs(env: Env) -> None:
     _on_with(env, DAY, WEEKEND)
     later = [window("weekday", "07:00", "21:00"), window("weekend", "09:00", "22:00")]
-    env.world.faults.add(on("setTimeCondition", effect=FAILED, after=1))
+    inject(env, on("setTimeCondition", effect=FAILED, after=1))
     call(env, "PUT", "schedule", {"schedules": later})
     assert_sound(env)
 
 
 def test_b12_remove_contact_applied_but_answer_lost(env: Env) -> None:
     _on_with(env, DAY)
-    env.world.faults.add(on("delCallerIDFiltering", effect=drop(), apply=True))
+    inject(env, on("delCallerIDFiltering", effect=drop(), apply=True))
     call(env, "DELETE", "contacts/{contact0}")
     ok(env, "DELETE", "contacts/{contact0}")
     agree(env)
@@ -291,7 +311,7 @@ def test_b12_remove_contact_applied_but_answer_lost(env: Env) -> None:
 
 def test_b12_remove_contact_lost_twice_then_retry(env: Env) -> None:
     _on_with(env, DAY)
-    env.world.faults.add(on("delCallerIDFiltering", effect=drop(), times=2))
+    inject(env, on("delCallerIDFiltering", effect=drop(), times=2))
     fails(env, "DELETE", "contacts/{contact0}")
     agree(env)  # Grandma is still a contact on both sides
     ok(env, "DELETE", "contacts/{contact0}")
@@ -301,14 +321,14 @@ def test_b12_remove_contact_lost_twice_then_retry(env: Env) -> None:
 
 def test_b12_disable_fails_then_retry(env: Env) -> None:
     _on_with(env, DAY, WEEKEND)
-    env.world.faults.add(on("delTimeCondition", effect=FAILED, after=1))
+    inject(env, on("delTimeCondition", effect=FAILED, after=1))
     _retry_heals(env, "POST", "controls/disable")
     assert_sound(env)
 
 
 def test_b12_remove_windows_fails_then_retry(env: Env) -> None:
     _on_with(env, DAY, WEEKEND)
-    env.world.faults.add(on("delTimeCondition", effect=FAILED))
+    inject(env, on("delTimeCondition", effect=FAILED))
     _retry_heals(env, "DELETE", "schedule")
     assert_sound(env)
 
@@ -316,7 +336,7 @@ def test_b12_remove_windows_fails_then_retry(env: Env) -> None:
 def _reenable_fails(env: Env) -> None:
     _on_with(env, DAY, WEEKEND)
     ok(env, "POST", "controls/disable")
-    env.world.faults.add(on("setTimeCondition", effect=FAILED, after=1))
+    inject(env, on("setTimeCondition", effect=FAILED, after=1))
     _retry_heals(env, "POST", "controls/enable", {})
 
 
@@ -332,7 +352,7 @@ def test_b12_reenable_failure_leaves_no_orphan(env: Env) -> None:
 
 def _sync_fails(env: Env) -> None:
     _on_with(env, DAY, WEEKEND)
-    env.world.faults.add(on("setTimeCondition", effect=FAILED, after=1))
+    inject(env, on("setTimeCondition", effect=FAILED, after=1))
     # Sync reports a failure in its body, with a 200.
     status_code, report = call(env, "POST", SYNC)
     assert status_code == 200 and report["success"] is False, report
@@ -378,7 +398,7 @@ def test_b12_sync_failure_leaves_no_orphan(env: Env) -> None:
 )
 def test_b12_change_fails_then_retry(env: Env, path, body, fault) -> None:
     _on_with(env, DAY, WEEKEND)
-    env.world.faults.add(fault)
+    inject(env, fault)
     _retry_heals(env, "PUT", path, body)
     if path == "controls/after-hours":
         assert_refs_exist(env)  # its orphan is D6, below
@@ -388,7 +408,7 @@ def test_b12_change_fails_then_retry(env: Env, path, body, fault) -> None:
 
 def test_b12_after_hours_failure_leaves_no_orphan(env: Env) -> None:
     _on_with(env, DAY, WEEKEND)
-    env.world.faults.add(on("setTimeCondition", effect=FAILED, after=1))
+    inject(env, on("setTimeCondition", effect=FAILED, after=1))
     _retry_heals(env, "PUT", "controls/after-hours", {"after_hours_action": "busy"})
     assert_no_orphans(env)
 
@@ -397,6 +417,7 @@ def test_b12_after_hours_failure_leaves_no_orphan(env: Env) -> None:
 
 
 @pytest.mark.smoke
+@voipms_only
 def test_b13_sync_restores_routing(env: Env) -> None:
     _on_with(env, DAY, WEEKEND)
     for d in env.world.dids:
@@ -410,6 +431,7 @@ def test_b13_sync_restores_routing(env: Env) -> None:
     assert_sound(env)
 
 
+@voipms_only
 def test_b13_sync_restores_a_deleted_time_condition(env: Env) -> None:
     _on_with(env, DAY, WEEKEND)
     env.world.time_conditions.pop()
@@ -418,7 +440,8 @@ def test_b13_sync_restores_a_deleted_time_condition(env: Env) -> None:
     assert_sound(env)
 
 
-@xfail("D7", "sync does not re-assert the international lock")
+@voipms_only
+@deviation("D7", "sync does not re-assert the international lock")
 def test_b13_sync_restores_the_international_lock(env: Env) -> None:
     _on_with(env, DAY)
     for sub in env.world.sub_accounts:
@@ -427,7 +450,7 @@ def test_b13_sync_restores_the_international_lock(env: Env) -> None:
     assert {s.settings["lock_international"] for s in env.world.sub_accounts} == {"1"}
 
 
-@xfail("D18", "a contact added while the entry ref is empty rings at every hour")
+@deviation("D18", "a contact added while the entry ref is empty rings at every hour")
 def test_b13_contact_added_with_an_empty_entry_ref(env: Env) -> None:
     _on_with(env, DAY)
     env.set_schedule_ref(ScheduleType.WEEKDAY, "")
@@ -498,7 +521,7 @@ def test_b20_same_side_of_a_dst_change(env: Env, clock, zone, week) -> None:
 
 
 @pytest.mark.parametrize("zone", ["America/Phoenix", "Pacific/Honolulu"])
-@xfail("CD-006", "pushed before a US DST change, VoIP.ms's hours shift an hour")
+@deviation("CD-006", "pushed before a US DST change, VoIP.ms's hours shift an hour")
 def test_b20_across_a_dst_change(env: Env, clock, zone) -> None:
     clock(_pushed_in(SUMMER_WEEK))
     _on_with(env, DAY)

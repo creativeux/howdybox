@@ -107,6 +107,9 @@ class ParentalControlsService:
         self._repo = ParentalControlsRepository(session, account_id)
         self._bound = provider
         self._provider = provider.call_policy()
+        # A call-time provider keeps no rules, so there are no handles to
+        # store or orphans to report (§3.9).
+        self._stores_rules = provider.capabilities.stores_rules
         self._session = session
 
     async def close(self) -> None:
@@ -156,7 +159,7 @@ class ParentalControlsService:
         back (storing the handles that exist now) and raise the cause."""
         try:
             handles = await push()
-            self._repo.store_handles(did, handles)
+            self._store(did, handles)
             self._session.commit()
             return handles
         except PolicyApplyError as exc:
@@ -178,8 +181,14 @@ class ParentalControlsService:
             exc_info=True,
         )
 
+    def _store(self, did: str, handles: PolicyHandles) -> None:
+        if self._stores_rules:
+            self._repo.store_handles(did, handles)
+
     def _keep_handles(self, did: str, exc: PolicyApplyError) -> None:
         """Record what exists at the provider after a failed write (D6)."""
+        if not self._stores_rules:
+            return
         for ref in exc.orphans:
             # did + ref only: never a contact's number (compliance).
             logger.warning("Provider object %s on DID %s may be orphaned", ref, did)
@@ -236,7 +245,7 @@ class ParentalControlsService:
 
         try:
             handles = await self._provider.reconcile(desired, current)
-            self._repo.store_handles(did, handles)
+            self._store(did, handles)
             self._session.commit()
         except Exception as exc:
             self._failed(did, "enable_controls")
@@ -333,7 +342,7 @@ class ParentalControlsService:
                 normalized,
                 display_name,
                 emergency,
-                handles.contacts.get(contact_id, ""),
+                handles.contacts.get(contact_id, "") if self._stores_rules else "",
             )
             self._session.commit()
         except PolicyApplyError as exc:

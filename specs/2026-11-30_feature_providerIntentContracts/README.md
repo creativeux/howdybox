@@ -899,3 +899,86 @@ defence in depth (the controls query is account-scoped and a DID has one
 owner); compensating a new window kind after routing can leave the number
 naming a deleted TC until a retry, which §4.1 and §14 accept. Gate after
 review: backend 2474 passed, 2 skipped, 6 xfailed; parity unchanged.
+
+### P5 delivered (2026-12-17): capabilities, the memory provider, the test restructure
+
+**Capabilities (§3.9).** `ProviderCapabilities` gains `stores_rules` and
+`registration_tuning` (both default `True`, so VoIP.ms is unchanged).
+`BoundProvider.remediation()` is now concrete and raises
+`CapabilityUnavailableError` (→ 409) before any provider call;
+`_remediation_repository()` is the abstract builder. Both remediation
+routes now close the bound provider when that happens (they built the
+repository outside their `try`). With `stores_rules=False` the service
+stores no handle, on success or failure, including a new contact's, and
+logs no orphans.
+
+**Renames (§10).** `VoipMsParentalControlsRepository` is
+`VoipMsPolicyCommands` in `voipms/policy_commands.py`; the adapter is
+`VoipMsCallPolicyRepository`. The commands still implement the old ABC,
+which P8 removes.
+
+**Memory provider (§9.2).** `tests/fakes/memory_provider.py`:
+`MemoryAdapter` (slug `memory`; no snapshot, shared tenancy, no stored
+rules, no registration tuning), registered by `MemoryProviderExtension`
+through `register_provider`. `MemoryCallPolicy` answers `""` for every
+handle, has configurable boxes and `fail_next()`. `test_memory_provider.py`
+checks each flag end to end: no handles stored, the remediation and
+snapshot routes answer 409, and the provider is closed on the 409.
+
+**Behaviour suite.** `memory` runs every scenario except the three that
+read or edit the VoIP.ms world (`voipms_only`: a `BROKEN` window after a
+failure, and two hand-edited drift syncs) and the lock test (D7, VoIP.ms
+state). On memory, `done` is `decide` over `policy_for`, the invariants are
+"no handle stored", and faults are `fail_next()`. A `deviation` marker
+gives a strict xfail per variant. 101 tests: 93 pass, 8 strict xfails.
+
+**Service tests (§9.1).** `test_parental_controls_service.py` is rewritten
+against `RecordingCallPolicy` (`tests/fakes/recording_call_policy.py`): the
+desired policy, handles and change per operation, the write contract on
+every operation, the interim enable paths, the duplicate check and
+`stores_rules=False`. The VoIP.ms call assertions moved to
+`test_voipms_call_policy.py` (five `*Sends` classes). The recount found 94
+call-assertion lines in 42 of the 78 old tests; every old test is mapped in
+`p5-test-mapping.md`, none dropped.
+
+**Departures**
+
+- **D12 is xfail on memory too.** §9.4 lists D12 as VoIP.ms only, but its
+  test's first assertion is service behaviour (the stored box stays 101
+  when 102 is asked for), which no adapter can change. The routing half
+  runs on VoIP.ms only.
+- **The D10 test now checks the stored row.** On memory, "the line still
+  rings" holds trivially after a failed first enable, so the test first
+  asserts what D10 adds: a row showing controls off. It fails today on
+  both variants, as §9.4 expects.
+
+- **On memory, every injected fault is a plain failure.** `inject()` arms
+  `fail_next()` whatever the VoIP.ms fault says, so the memory runs of the
+  four `change_fails_then_retry` cases are alike, and the D16 lost-answer
+  test is a plain failure there. That is intended: a call-time provider has
+  no lost-answer case, and the runs still check rollback and retry.
+- **§12 check 7 can't pass as written yet.** The memory fake must also
+  import names the check doesn't list. `BoundProvider` and
+  `ProviderAdapter` still declare the other repositories as abstract
+  methods (cdr, balance, the old parental-controls and wizard ABCs and
+  others), and binding needs `ProviderAccount` and `ProviderTenancy`. P8
+  narrows this: once the old ABCs go, the guard test lists what remains,
+  or the check is amended.
+
+**Review fixes (#105).**
+- On memory, `done` now decides from `MemoryProviderState.held` (the last
+  policy a write succeeded with) and no longer from the database, so a
+  row the provider was never told about disagrees.
+  - Checked: committing instead of rolling back on failure now fails 11
+    memory tests (none before).
+  - `_retry_heals` also asserts that a failed request leaves the stored
+    policy unchanged.
+- `RecordingCallPolicy.apply` makes refs only for what `change` names. A
+  disabled reconcile keeps contacts as they are.
+- The storing test answers fresh refs for touched keys, so a skipped store
+  is caught for every operation that has something to store.
+- `stores_rules=False`: a re-enable test, plus a check that no orphan is
+  logged. Both are mutation-checked.
+- Close-on-409 is tested on both remediation routes.
+
+**Gate:** backend 2595 passed, 2 skipped, 8 xfailed; ruff clean.

@@ -174,7 +174,7 @@ class FakeBound(BoundProvider):
     def diagnostics(self) -> DiagnosticsRepository:
         raise NotImplementedError
 
-    def remediation(self) -> RemediationRepository:
+    def _remediation_repository(self) -> RemediationRepository:
         raise NotImplementedError
 
     def parental_controls(self) -> ParentalControlsProviderRepository:
