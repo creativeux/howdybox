@@ -1,5 +1,7 @@
 {
-  "deviations": [],
+  "deviations": [
+    "D16"
+  ],
   "faults": [
     {
       "fault": {
@@ -26,14 +28,7 @@
   ],
   "scenario": "remove_contact_applied_but_answer_lost",
   "state": {
-    "contacts": [
-      {
-        "emergency": false,
-        "label": "Grandma",
-        "number": "3035551111",
-        "provider_ref": "<id#1>"
-      }
-    ],
+    "contacts": [],
     "controls": {
       "after_hours_action": "voicemail",
       "allow_all_callers": false,
@@ -47,7 +42,7 @@
       {
         "end": "20:00",
         "kind": "weekday",
-        "provider_ref": "<id#2>",
+        "provider_ref": "<id#1>",
         "start": "07:00"
       }
     ]
@@ -59,21 +54,25 @@
         [
           "delCallerIDFiltering",
           {
-            "filtering": "<id#1>"
+            "filtering": "<id#2>"
           }
         ],
         [
           "delCallerIDFiltering",
           {
-            "filtering": "<id#1>"
+            "filtering": "<id#2>"
+          }
+        ],
+        [
+          "getCallerIDFiltering",
+          {
+            "did": "3035550100"
           }
         ]
       ],
       "request": "DELETE contacts/{contact0}",
-      "response": {
-        "detail": "Unable to configure phone restrictions"
-      },
-      "status": 502
+      "response": null,
+      "status": 204
     }
   ],
   "tenancy": "dedicated",
@@ -98,7 +97,7 @@
       {
         "endhour": "20",
         "endminute": "00",
-        "id": "<id#2>",
+        "id": "<id#1>",
         "name": "HBwd_3035550100",
         "routing_match": "account:100000_kitchen",
         "routing_nomatch": "vm:101",

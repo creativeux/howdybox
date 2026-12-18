@@ -136,7 +136,6 @@ def test_b5_disable(env: Env) -> None:
     assert_no_orphans(env)
 
 
-@xfail("D8", "disable keeps the refs of the time conditions it deleted")
 def test_b5_disable_leaves_no_stale_refs(env: Env) -> None:
     _on_with(env, DAY, WEEKEND)
     ok(env, "POST", "controls/disable")
@@ -273,7 +272,6 @@ def test_b12_schedules_fail_after_a_delete(env: Env) -> None:
     agree(env)
 
 
-@xfail("D6", "a failed schedule save leaves stale refs and orphans")
 def test_b12_schedules_failure_leaves_sound_refs(env: Env) -> None:
     _on_with(env, DAY, WEEKEND)
     later = [window("weekday", "07:00", "21:00"), window("weekend", "09:00", "22:00")]
@@ -282,7 +280,6 @@ def test_b12_schedules_failure_leaves_sound_refs(env: Env) -> None:
     assert_sound(env)
 
 
-@xfail("D16", "a delete applied but unanswered can never be retried")
 def test_b12_remove_contact_applied_but_answer_lost(env: Env) -> None:
     _on_with(env, DAY)
     env.world.faults.add(on("delCallerIDFiltering", effect=drop(), apply=True))
@@ -306,7 +303,7 @@ def test_b12_disable_fails_then_retry(env: Env) -> None:
     _on_with(env, DAY, WEEKEND)
     env.world.faults.add(on("delTimeCondition", effect=FAILED, after=1))
     _retry_heals(env, "POST", "controls/disable")
-    assert_no_orphans(env)  # its stale refs are D8 (B5)
+    assert_sound(env)
 
 
 def test_b12_remove_windows_fails_then_retry(env: Env) -> None:
@@ -328,7 +325,6 @@ def test_b12_reenable_fails_then_retry(env: Env) -> None:
     assert_refs_exist(env)
 
 
-@xfail("D6", "the condition created before the failure is never stored: an orphan")
 def test_b12_reenable_failure_leaves_no_orphan(env: Env) -> None:
     _reenable_fails(env)
     assert_no_orphans(env)
@@ -349,7 +345,6 @@ def test_b12_sync_fails_then_retry(env: Env) -> None:
     assert_refs_exist(env)
 
 
-@xfail("D6", "the condition created before the failure is never stored: an orphan")
 def test_b12_sync_failure_leaves_no_orphan(env: Env) -> None:
     _sync_fails(env)
     assert_no_orphans(env)
@@ -391,7 +386,6 @@ def test_b12_change_fails_then_retry(env: Env, path, body, fault) -> None:
         assert_sound(env)
 
 
-@xfail("D6", "the condition created before the failure is never stored: an orphan")
 def test_b12_after_hours_failure_leaves_no_orphan(env: Env) -> None:
     _on_with(env, DAY, WEEKEND)
     env.world.faults.add(on("setTimeCondition", effect=FAILED, after=1))

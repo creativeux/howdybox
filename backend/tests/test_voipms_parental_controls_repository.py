@@ -24,8 +24,8 @@ from app.repositories.voipms.models.parental_controls import (
     VoipMsSetTimeConditionResponse,
 )
 from app.repositories.voipms.parental_controls import VoipMsParentalControlsRepository
+from app.repositories.voipms.reference_clock import Weekday, WeeklyRange
 from app.repositories.voipms.scope import VoipMsAccess
-from app.schedule_timezone import Weekday, WeeklyRange
 
 
 def _repo() -> tuple[VoipMsParentalControlsRepository, AsyncMock]:

@@ -42,13 +42,16 @@ from app.repositories.voipms.models.diagnostics import (
     VoipMsTimeConditionsResponse,
     VoipMsVoicemailsResponse,
 )
+from app.repositories.voipms.reference_clock import (
+    VOIPMS_REFERENCE_TZ,
+    to_reference_ranges,
+)
 from app.repositories.voipms.time_conditions import (
     HOUR_FIELDS,
     describe_hours,
     encode_ranges,
     same_hours,
 )
-from app.schedule_timezone import VOIPMS_REFERENCE_TZ, to_reference_ranges
 
 logger = logging.getLogger(__name__)
 

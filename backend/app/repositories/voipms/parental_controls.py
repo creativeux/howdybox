@@ -40,6 +40,7 @@ from app.repositories.voipms.models.diagnostics import (
     VoipMsCallerIDFilter,
     VoipMsTimeCondition,
 )
+from app.repositories.voipms.reference_clock import WeeklyRange
 from app.repositories.voipms.scope import VoipMsAccess, refresh_billing_date
 from app.repositories.voipms.time_conditions import encode_ranges, same_field_value
 from app.repositories.voipms.write_reliability import (
@@ -48,7 +49,6 @@ from app.repositories.voipms.write_reliability import (
     retry_once_if_indeterminate,
     snapshot_ids,
 )
-from app.schedule_timezone import WeeklyRange
 
 logger = logging.getLogger(__name__)
 
@@ -320,6 +320,14 @@ class VoipMsParentalControlsRepository(ParentalControlsProviderRepository):
         """Ids of the CallerID filters on ``did`` (pre-create snapshot)."""
         resp = await self._client.get_caller_id_filtering(did=did)
         return {f.filtering for f in resp.filtering if f.filtering}
+
+    async def filter_ids(self, did: str) -> set[str]:
+        """Ids of the CallerID filters on ``did``. A provider failure is
+        translated (the read after a failed delete, WS8b D16)."""
+        try:
+            return await self._filter_ids(did)
+        except Exception as exc:
+            _translate(exc)
 
     async def route_caller_id_filter(
         self, *, filtering_id: str, callerid: str, did: str, routing: str, note: str

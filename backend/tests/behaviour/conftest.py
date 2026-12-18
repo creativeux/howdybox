@@ -53,7 +53,7 @@ def clock(monkeypatch: pytest.MonkeyPatch):
     def freeze(at: datetime = PUSHED_AT) -> None:
         cls = frozen_datetime(at)
         for module in (
-            "app.schedule_timezone",
+            "app.repositories.voipms.reference_clock",
             "app.services.diagnostics",
             "app.repositories.voipms.scope",
         ):

@@ -1,5 +1,8 @@
 {
-  "deviations": [],
+  "deviations": [
+    "D4",
+    "D6"
+  ],
   "faults": [
     {
       "fault": {
@@ -47,13 +50,13 @@
       {
         "end": "20:00",
         "kind": "weekday",
-        "provider_ref": "<id#2>",
+        "provider_ref": "",
         "start": "07:00"
       },
       {
         "end": "21:00",
         "kind": "weekend",
-        "provider_ref": "<id#3>",
+        "provider_ref": "<id#2>",
         "start": "09:00"
       }
     ]
@@ -91,7 +94,7 @@
         [
           "delTimeCondition",
           {
-            "timecondition": "<id#2>"
+            "timecondition": "<id#4>"
           }
         ],
         [
@@ -105,7 +108,7 @@
             "endminute": "00",
             "name": "HBwd_3035550100",
             "routing_match": "account:100000_kitchen",
-            "routing_nomatch": "tc:<id#4>",
+            "routing_nomatch": "tc:<id#2>",
             "starthour": "07",
             "startminute": "00",
             "weekdayend": "fri",
@@ -134,7 +137,7 @@
         "did": "3035550100",
         "id": "<id#1>",
         "note": "Grandma",
-        "routing": "tc:<id#2>"
+        "routing": "tc:<id#4>"
       }
     ],
     "lines": [
@@ -150,7 +153,7 @@
       {
         "endhour": "21",
         "endminute": "00",
-        "id": "<id#4>",
+        "id": "<id#2>",
         "name": "HBwe_3035550100",
         "routing_match": "account:100000_kitchen",
         "routing_nomatch": "sys:busy",

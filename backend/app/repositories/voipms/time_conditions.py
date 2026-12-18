@@ -16,7 +16,7 @@ same way.
 
 from collections.abc import Mapping, Sequence
 
-from app.schedule_timezone import WeeklyRange
+from app.repositories.voipms.reference_clock import WeeklyRange
 
 RANGE_SEPARATOR = ";"
 

@@ -1,5 +1,7 @@
 {
-  "deviations": [],
+  "deviations": [
+    "D4"
+  ],
   "faults": [],
   "scenario": "schedules_while_off",
   "state": {
@@ -24,7 +26,7 @@
       {
         "end": "20:00",
         "kind": "weekday",
-        "provider_ref": "<id#2>",
+        "provider_ref": "",
         "start": "07:00"
       }
     ]
@@ -40,26 +42,7 @@
           }
         ]
       },
-      "calls": [
-        [
-          "getTimeConditions",
-          {}
-        ],
-        [
-          "setTimeCondition",
-          {
-            "endhour": "20",
-            "endminute": "00",
-            "name": "HBwd_3035550100",
-            "routing_match": "account:100000_kitchen",
-            "routing_nomatch": "vm:101",
-            "starthour": "07",
-            "startminute": "00",
-            "weekdayend": "fri",
-            "weekdaystart": "mon"
-          }
-        ]
-      ],
+      "calls": [],
       "request": "PUT schedule",
       "response": [
         {
@@ -97,19 +80,6 @@
     "mailboxes": [
       "101"
     ],
-    "time_conditions": [
-      {
-        "endhour": "20",
-        "endminute": "00",
-        "id": "<id#2>",
-        "name": "HBwd_3035550100",
-        "routing_match": "account:100000_kitchen",
-        "routing_nomatch": "vm:101",
-        "starthour": "07",
-        "startminute": "00",
-        "weekdayend": "fri",
-        "weekdaystart": "mon"
-      }
-    ]
+    "time_conditions": []
   }
 }

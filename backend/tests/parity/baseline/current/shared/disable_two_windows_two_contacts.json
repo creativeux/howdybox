@@ -1,5 +1,7 @@
 {
-  "deviations": [],
+  "deviations": [
+    "D8"
+  ],
   "faults": [],
   "scenario": "disable_two_windows_two_contacts",
   "state": {
@@ -30,13 +32,13 @@
       {
         "end": "20:00",
         "kind": "weekday",
-        "provider_ref": "<id#3>",
+        "provider_ref": "",
         "start": "07:00"
       },
       {
         "end": "21:00",
         "kind": "weekend",
-        "provider_ref": "<id#4>",
+        "provider_ref": "",
         "start": "09:00"
       }
     ]

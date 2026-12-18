@@ -39,6 +39,7 @@ from app.providers.credentials import resolve_credentials
 from app.repositories.parental_controls import ParentalControlsRepository
 from app.repositories.protocols import (
     BalanceRepository,
+    CallPolicyRepository,
     CdrRepository,
     DiagnosticsRepository,
     LineDirectoryRepository,
@@ -47,6 +48,7 @@ from app.repositories.protocols import (
     WizardProviderRepository,
 )
 from app.repositories.voipms.balance import VoipMsBalanceRepository
+from app.repositories.voipms.call_policy import VoipMsCallPolicy
 from app.repositories.voipms.cdr import VoipMsCdrRepository
 from app.repositories.voipms.client_factory import make_client
 from app.repositories.voipms.credentials import (
@@ -179,6 +181,9 @@ class VoipMsBoundProvider(BoundProvider):
 
     def parental_controls(self) -> ParentalControlsProviderRepository:
         return VoipMsParentalControlsRepository(self._access, owns_client=False)
+
+    def call_policy(self) -> CallPolicyRepository:
+        return VoipMsCallPolicy(self._access)
 
     def provisioning(self) -> WizardProviderRepository:
         return VoipMsWizardProviderRepository(self._access, owns_client=False)

@@ -22,7 +22,7 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel
 
 from app.clients.voipms import VoipMsClient
-from app.schedule_timezone import VOIPMS_REFERENCE_TZ
+from app.repositories.voipms.reference_clock import VOIPMS_REFERENCE_TZ
 
 # A line on a reseller package must carry a next billing date the provider
 # does not judge past (``invalid_resellernextbilling``), both when it is

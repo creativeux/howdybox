@@ -105,9 +105,18 @@ Branch `feature/ws8b-p1-parity-harness` off `origin/main`.
     each one's failure was checked against its reason.
   - [x] Every injected failure answers with a `detail` string.
   - [x] Gate; trace; PR.
-- [ ] **P4** — domain types, `CallPolicyRepository`, `policy_for`, the
+- [x] **P4** — domain types, `CallPolicyRepository`, `policy_for`, the
   VoIP.ms adapter, the write model, the service switch and the interim
   mapping. Deviations D4, D6, D8, D16.
+  - [x] Domain types; `CallPolicyRepository`; `BoundProvider.call_policy()`.
+  - [x] Adapter with `plan`, wrapping and compensation, D16; the
+    reference-clock move to `repositories/voipms/reference_clock.py`.
+  - [x] `policy_for` (scoped like `get_provider`, ≤5 queries, DB only).
+  - [x] §4.2 write model and the service switch, with the §3.6 interim
+    mapping.
+  - [x] Parity: 42 recordings re-cited (D4, D6, D8, D16 only).
+  - [x] Behaviour suite on `policy_for`; the D6, D8 and D16 xfails removed.
+  - [x] Gate; trace; PR.
 - [ ] **P5** — test restructure; capabilities and the remediation gate;
   memory adapter.
 - [ ] **P6** — D11, D12, D18; drift check through `plan()`.

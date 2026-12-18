@@ -1,5 +1,7 @@
 {
-  "deviations": [],
+  "deviations": [
+    "D8"
+  ],
   "faults": [],
   "scenario": "sync_while_off",
   "state": {
@@ -24,7 +26,7 @@
       {
         "end": "20:00",
         "kind": "weekday",
-        "provider_ref": "<id#2>",
+        "provider_ref": "",
         "start": "07:00"
       }
     ]

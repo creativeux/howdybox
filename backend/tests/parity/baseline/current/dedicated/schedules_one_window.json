@@ -1,5 +1,7 @@
 {
-  "deviations": [],
+  "deviations": [
+    "D4"
+  ],
   "faults": [],
   "scenario": "schedules_one_window",
   "state": {
@@ -47,30 +49,6 @@
         ]
       },
       "calls": [
-        [
-          "getTimeConditions",
-          {}
-        ],
-        [
-          "setTimeCondition",
-          {
-            "endhour": "20",
-            "endminute": "00",
-            "name": "HBwd_3035550100",
-            "routing_match": "account:100000_kitchen",
-            "routing_nomatch": "vm:101",
-            "starthour": "07",
-            "startminute": "00",
-            "weekdayend": "fri",
-            "weekdaystart": "mon"
-          }
-        ],
-        [
-          "delTimeCondition",
-          {
-            "timecondition": "<id#4>"
-          }
-        ],
         [
           "getTimeConditions",
           {}

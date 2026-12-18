@@ -249,9 +249,7 @@ async def sync_parental_controls(
     # sync_parental_controls converts provider failures into a RemediationResult
     # (success=False) itself, so no provider-error mapping is needed here.
     service = RemediationService(
-        pc_service=ParentalControlsService(
-            session, provider.parental_controls(), account_id
-        )
+        pc_service=ParentalControlsService(session, provider, account_id)
     )
     try:
         return await service.sync_parental_controls(did=did)

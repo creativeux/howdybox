@@ -25,6 +25,7 @@ from app.models.provisioning import ProviderTenancy
 from app.models.snapshot import SnapshotProgress, SnapshotReport
 from app.repositories.protocols import (
     BalanceRepository,
+    CallPolicyRepository,
     CdrRepository,
     DiagnosticsRepository,
     LineDirectoryRepository,
@@ -171,6 +172,9 @@ class BoundProvider(ABC):
 
     @abstractmethod
     def parental_controls(self) -> ParentalControlsProviderRepository: ...
+
+    @abstractmethod
+    def call_policy(self) -> CallPolicyRepository: ...
 
     @abstractmethod
     def provisioning(self) -> WizardProviderRepository: ...

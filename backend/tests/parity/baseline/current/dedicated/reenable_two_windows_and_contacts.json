@@ -1,5 +1,7 @@
 {
-  "deviations": [],
+  "deviations": [
+    "D8"
+  ],
   "faults": [],
   "scenario": "reenable_two_windows_and_contacts",
   "state": {
@@ -58,12 +60,6 @@
           }
         ],
         [
-          "delTimeCondition",
-          {
-            "timecondition": "<id#5>"
-          }
-        ],
-        [
           "getTimeConditions",
           {}
         ],
@@ -79,12 +75,6 @@
             "startminute": "00",
             "weekdayend": "sun",
             "weekdaystart": "sat"
-          }
-        ],
-        [
-          "delTimeCondition",
-          {
-            "timecondition": "<id#6>"
           }
         ],
         [
