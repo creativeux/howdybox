@@ -1100,3 +1100,68 @@ CD-006×2); ruff clean.
 
 **Gate:** backend 2618 passed, 2 skipped, 2 xfailed (CD-006); frontend 824
 passed; ruff clean.
+
+### P8 delivered (2026-12-17): removal and the §12 checks
+
+**Removed.**
+- The `ParentalControlsProviderRepository` ABC, `BoundProvider.parental_controls()`,
+  and the VoIP.ms adapter's `parental_controls()`.
+- `VoipMsPolicyCommands` is now a plain class behind
+  `VoipMsCallPolicyRepository`.
+- The test fakes' stubs and the ABC conformance test.
+
+**Standards.**
+- `backend-layered-architecture.md`:
+  - the thin-command variant now covers provisioning only (until WS8b-2);
+  - call policy points at `CallPolicyRepository` plus the behaviour suite;
+  - a new "Call-policy contract" section covers aspects, handles,
+    `stores_rules`, ring-on-unreachable, the failure contract (and D10's
+    early commit), and concurrency.
+- `extension-architecture.md`: one line saying `ProviderAdapter`,
+  `BoundProvider`, `register_provider`, `CallPolicyRepository`, `decide` and
+  `policy_for` stay provisional (Q6).
+- `timezone-strategy.md`: the conversion now lives in
+  `repositories/voipms/reference_clock.py`, and the in-hours rule in
+  `app/call_decision.py::in_ringing_hours`.
+
+**Guard tests** (`tests/test_architecture.py`):
+- `services/parental_controls.py` and `services/call_policy.py` contain no
+  `tc:`/`account:`/`vm:`/`sys:busy` literal, no `voip.ms` host, and no
+  reference-clock name (import or use).
+  - Self-test: `fixtures/architecture/provider_shapes.py` must be flagged
+    for each kind.
+  - A literal planted in `call_policy.py` fails it.
+- No module outside `repositories/voipms/` names `VOIPMS_REFERENCE_TZ`.
+- The memory fake imports only `MEMORY_ALLOWED`, with a self-test that the
+  check flags other core names.
+
+**The §12 checks.**
+1. **Pass.** `ParentalControlsProviderRepository` appears 0 times in `app/`.
+2. **Pass.** The guard test passes, and its self-test flags the fixture.
+3. **Pass.** The behaviour suite gives 99 passed and 2 xfailed:
+   `voipms-dedicated` (every scenario), `memory` (every scenario except the
+   3 that are `voipms_only`), and `voipms-shared` (smoke, 3). The only
+   xfails are B20 × 2 on `voipms-dedicated` (CD-006); B20 passes on
+   memory.
+4. **Pass.** Parity gives 123 passed and 2 skipped (two shared-only
+   scenarios on dedicated). `test_v0_is_frozen` checks the v0 hashes at
+   base `c869c5b`, and every changed scenario cites ids in `deviations.py`.
+5. **Pass.** `git log c869c5b..HEAD -- backend/tests/test_shared_tenancy_isolation.py`
+   is empty.
+6. **Pass.** The thin-command text covers provisioning only.
+7. **Pass, with the recorded departure.**
+   - The memory adapter is registered by `MemoryProviderExtension.register(app)`
+     through `register_provider`.
+   - Its core imports are pinned by the guard test.
+   - Beyond the spec's list, they include the names `BoundProvider` and
+     `ProviderAdapter` still force on any adapter: their other abstract
+     repositories, `ProviderAccount`/`ProviderTenancy` for `bind`, the
+     connection types, and the voicemail outcomes of `attach_line`. This
+     was first recorded at P5.
+   - After P7 it needed no core change to work. P8 removed a core
+     abstract method, and the fake only lost its stub for it.
+8. **Pass.** See the gate below.
+
+**Release note.** The draft is in `release-note.md`. There is no changelog
+file: the note goes on the GitHub release that first ships P4–P8. Publishing
+that release deploys production, so it is the owner's step.

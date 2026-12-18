@@ -166,9 +166,11 @@ time-condition id, a mailbox, or any future equivalent.
   access; it must name a registered adapter or start-up fails. Start-up
   checks run **after** extensions register, so an extension that calls
   `register_provider` from `register()` satisfies them.
-- `ProviderAdapter` / `BoundProvider` and `register_provider` are
-  **provisional** — possible for an extension, not a promised contract —
-  until WS8b settles the call-policy and provisioning accessors.
+- `ProviderAdapter` / `BoundProvider`, `register_provider`,
+  `CallPolicyRepository`, `decide` and `policy_for` are **provisional** —
+  possible for an extension (the memory provider in the tests proves the
+  call-policy contract is sufficient), not a promised contract until a second
+  real adapter exists (WS8b owner decision Q6).
 - A stored row whose slug no adapter handles is a 503
   (`ProviderAccessUnavailableError`); never substitute a default adapter.
 - A capability the bound provider lacks (e.g. `account_snapshot`) raises

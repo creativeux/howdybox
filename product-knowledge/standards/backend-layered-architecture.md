@@ -187,9 +187,38 @@ provider-defined. `Phone.provider_account_id` is a single real FK to it.
    to the household's slice under `ProviderTenancy.SHARED` (start-up refuses a
    `SHARED` strategy otherwise).
 
-Until WS8b replaces the parental-controls and wizard contracts with
-intent-level ones, a second provider must still implement today's mechanism-
-shaped `ParentalControlsProviderRepository` and `WizardProviderRepository`.
+For call policy (parental controls), a provider implements
+`CallPolicyRepository` and proves it with the behaviour suite
+(`tests/behaviour/`, WS8b). Until WS8b-2 replaces the wizard contract, a second
+provider must still implement the mechanism-shaped `WizardProviderRepository`.
+
+## Call-policy contract (WS8b)
+
+`ParentalControlsService` states the `CallPolicy` it wants (`app/models/call_policy.py`)
+and hands it to the provider's `CallPolicyRepository` with the handles stored now.
+The provider decides the calls; no routing string or provider object is built in
+a service (enforced by `tests/test_architecture.py`).
+
+- **Aspects.** `apply(desired, current, change)` makes the provider hold `desired`
+  for the aspects (`ADMISSION`, `HOURS`, `INTERNATIONAL`) and contacts `change`
+  names, and nothing else; `reconcile(desired, current)` brings the whole line to
+  `desired` (off: routing, contacts and windows, never the lock).
+  `attach_line` finds the line and the voicemail box.
+- **Handles.** Opaque refs to provider objects (per contact, per window), stored by
+  the service and passed back as `current`. `apply` and `reconcile` return the full
+  new set.
+- **`stores_rules`.** A provider that keeps rules (VoIP.ms) answers real handles; a
+  call-time provider (`stores_rules=False`) answers `""`, stores nothing, and decides
+  each call with `decide(policy_for(...))` (`app/call_decision.py`,
+  `app/services/call_policy.py`).
+- **Ring on unreachable.** A call-time provider that cannot reach HowdyBox lets the
+  phone ring: the safe fallback for a child's home phone.
+- **Failure contract.** Once a write has been sent, any failure is a
+  `PolicyApplyError` carrying the handles that exist now (authoritative) and the
+  refs that may be orphaned. The service rolls the rows back, stores those handles,
+  and raises the original cause. Enable commits its row off first (D10).
+- **Concurrency.** Overlapping writes to one line are not serialised; the last
+  write wins and the next save or sync converges the line (WS8b §6).
 
 ## Migration note
 
@@ -206,8 +235,9 @@ exemption is the diagnostics **snapshot**, which deliberately consumes the raw
 client (it captures verbatim API state) and is not routed through a translating
 repository.
 
-> Thin-command variant (parental controls): when the provider choreography is
-> large and safety-critical, the repository may expose one intent-named command
-> per provider operation while the service retains the orchestration and provider
-> routing-string encoding. The service stays provider-*type*-free (no `VoipMs*`,
+> Thin-command variant (provisioning only, until WS8b-2): when the provider
+> choreography is large and safety-critical, the repository may expose one
+> intent-named command per provider operation while the service retains the
+> orchestration and provider routing-string encoding. Call policy no longer uses
+> it: see "Call-policy contract". The service stays provider-*type*-free (no `VoipMs*`,
 > no client); the encoding is an accepted, deliberate leak.

@@ -29,7 +29,6 @@ from app.repositories.protocols import (
     CdrRepository,
     DiagnosticsRepository,
     LineDirectoryRepository,
-    ParentalControlsProviderRepository,
     RemediationRepository,
     WizardProviderRepository,
 )
@@ -186,9 +185,6 @@ class BoundProvider(ABC):
         """Build the repository; only called when the capability is
         available."""
         ...
-
-    @abstractmethod
-    def parental_controls(self) -> ParentalControlsProviderRepository: ...
 
     @abstractmethod
     def call_policy(self) -> CallPolicyRepository: ...

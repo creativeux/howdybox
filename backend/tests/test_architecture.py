@@ -488,3 +488,150 @@ def test_the_transport_never_imports_the_apps_settings() -> None:
         or _under(t, "app.entry_points")
     ]
     assert not offenders, offenders
+
+
+# --- WS8b §12: the call-policy services hold no provider shapes ----------------------
+
+CALL_POLICY_SERVICES = (
+    APP / "services" / "parental_controls.py",
+    APP / "services" / "call_policy.py",
+)
+SHAPES_FIXTURE = FIXTURE.parent / "provider_shapes.py"
+_ROUTING_PREFIXES = ("tc:", "account:", "vm:", "sys:busy")
+_REFERENCE_CLOCK_NAMES = {"to_reference_ranges", "WeeklyRange", "VOIPMS_REFERENCE_TZ"}
+
+
+def provider_shapes(source: str) -> list[tuple[int, str]]:
+    """(line, what) for each VoIP.ms routing literal, ``voip.ms`` host or
+    reference-clock name in ``source``."""
+    found: list[tuple[int, str]] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if node.value.startswith(_ROUTING_PREFIXES):
+                found.append((node.lineno, f"routing literal {node.value!r}"))
+            if "voip.ms" in node.value.lower() and "://" in node.value:
+                found.append((node.lineno, "voip.ms host"))
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.name in _REFERENCE_CLOCK_NAMES:
+                    found.append((node.lineno, f"import of {alias.name}"))
+        elif isinstance(node, ast.Name | ast.Attribute):
+            name = node.id if isinstance(node, ast.Name) else node.attr
+            if name in _REFERENCE_CLOCK_NAMES:
+                found.append((node.lineno, f"use of {name}"))
+    return found
+
+
+@pytest.mark.parametrize("path", CALL_POLICY_SERVICES, ids=lambda p: p.name)
+def test_the_call_policy_services_hold_no_provider_shapes(path: Path) -> None:
+    assert provider_shapes(path.read_text()) == [], _rel(path)
+
+
+def test_the_provider_shape_check_flags_the_fixture() -> None:
+    kinds = {
+        what.split(" ")[0] for _, what in provider_shapes(SHAPES_FIXTURE.read_text())
+    }
+    found = [what for _, what in provider_shapes(SHAPES_FIXTURE.read_text())]
+    assert kinds == {"routing", "voip.ms", "import"}, found
+    for prefix in _ROUTING_PREFIXES:
+        assert any(prefix in what for what in found), prefix
+    for name in _REFERENCE_CLOCK_NAMES:
+        assert f"import of {name}" in found, name
+
+
+def test_core_outside_the_voipms_package_never_names_the_reference_clock() -> None:
+    voipms = APP / "repositories" / "voipms"
+    offenders = [
+        f"{_rel(path)}:{line} {what}"
+        for path in sorted(APP.rglob("*.py"))
+        if voipms not in path.parents
+        for line, what in provider_shapes(path.read_text())
+        if "VOIPMS_REFERENCE_TZ" in what
+    ]
+    assert offenders == []
+
+
+# --- WS8b §12 check 7: the memory provider uses only the contract --------------------
+
+MEMORY_FAKE = TESTS / "fakes" / "memory_provider.py"
+# The names an outside call-time provider may import from core. Beyond the
+# spec's list (the contract types, decide, in_ringing_hours,
+# CallPolicyService) are the names ``BoundProvider`` and ``ProviderAdapter``
+# still force on any adapter: their other abstract repositories, the
+# account it binds to, and the voicemail outcomes of ``attach_line``
+# (recorded in the WS8b trace, P5 and P8).
+MEMORY_ALLOWED: dict[str, set[str]] = {
+    "app.models.call_policy": {
+        "CallOutcome",
+        "CallPolicy",
+        "LineAttachment",
+        "PolicyApplyError",
+        "PolicyAspect",
+        "PolicyChange",
+        "PolicyContact",
+        "PolicyHandles",
+        "PolicyWindow",
+    },
+    "app.call_decision": {"decide", "in_ringing_hours"},
+    "app.services.call_policy": {"CallPolicyService"},
+    "app.providers.base": {
+        "AccountSnapshotSource",
+        "BoundProvider",
+        "ConnectionSummary",
+        "ProviderAdapter",
+        "ProviderCapabilities",
+        "VerifiedConnection",
+    },
+    "app.providers.registry": {"register_provider"},
+    "app.repositories.protocols": {
+        "BalanceRepository",
+        "CallPolicyRepository",
+        "CdrRepository",
+        "DiagnosticsRepository",
+        "LineDirectoryRepository",
+        "ProviderLookupError",
+        "RemediationRepository",
+        "WizardProviderRepository",
+    },
+    "app.models.parental_controls": {
+        "MultipleVoicemailsError",
+        "UnknownVoicemailError",
+        "VoicemailOption",
+    },
+    "app.models.provider": {"ProviderAccount"},
+    "app.models.provisioning": {"ProviderTenancy"},
+}
+
+
+def core_imports_outside(source: str, allowed: dict[str, set[str]]) -> list[str]:
+    """Each ``app`` import in ``source`` that ``allowed`` does not list."""
+    bad: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            bad += [a.name for a in node.names if _under(a.name, "app")]
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            if not _under(node.module, "app"):
+                continue
+            names = allowed.get(node.module, set())
+            bad += [
+                f"{node.module}.{a.name}" for a in node.names if a.name not in names
+            ]
+    return bad
+
+
+def test_the_memory_provider_imports_only_the_contract() -> None:
+    assert core_imports_outside(MEMORY_FAKE.read_text(), MEMORY_ALLOWED) == []
+
+
+def test_the_contract_import_check_flags_other_core_names() -> None:
+    source = (
+        "from app.repositories.voipms.call_policy import plan\n"
+        "from app.services.parental_controls import ParentalControlsService\n"
+        "import app.config\n"
+        "from app.providers.base import BoundProvider\n"
+    )
+    assert core_imports_outside(source, MEMORY_ALLOWED) == [
+        "app.repositories.voipms.call_policy.plan",
+        "app.services.parental_controls.ParentalControlsService",
+        "app.config",
+    ]
