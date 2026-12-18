@@ -1,0 +1,120 @@
+{
+  "deviations": [],
+  "faults": [],
+  "scenario": "set_emergency_with_a_stale_handle",
+  "state": {
+    "contacts": [
+      {
+        "emergency": true,
+        "label": "Grandma",
+        "number": "3035551111",
+        "provider_ref": "<id#1>"
+      }
+    ],
+    "controls": {
+      "after_hours_action": "voicemail",
+      "allow_all_callers": false,
+      "enabled": true,
+      "line": "100000_kitchen",
+      "lock_international": true,
+      "timezone": "America/New_York",
+      "voicemail": "101"
+    },
+    "schedules": [
+      {
+        "end": "20:00",
+        "kind": "weekday",
+        "provider_ref": "<id#2>",
+        "start": "07:00"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "body": {
+        "emergency": true
+      },
+      "calls": [
+        [
+          "setCallerIDFiltering",
+          {
+            "callerid": "3035551111",
+            "did": "3035550100",
+            "filter": "<id#3>",
+            "note": "Grandma",
+            "routing": "account:100000_kitchen"
+          }
+        ],
+        [
+          "getCallerIDFiltering",
+          {
+            "did": "3035550100"
+          }
+        ],
+        [
+          "setCallerIDFiltering",
+          {
+            "callerid": "3035551111",
+            "did": "3035550100",
+            "note": "Grandma",
+            "routing": "account:100000_kitchen"
+          }
+        ]
+      ],
+      "request": "PUT contacts/{contact0}/emergency",
+      "response": {
+        "created_at": "<ts>",
+        "display_name": "Grandma",
+        "emergency": true,
+        "id": "<uuid#1>",
+        "phone_number": "3035551111"
+      },
+      "status": 200
+    }
+  ],
+  "tenancy": "shared",
+  "world": {
+    "dids": [
+      {
+        "did": "3035550100",
+        "routing": "vm:101"
+      },
+      {
+        "did": "3035550200",
+        "routing": "vm:101"
+      }
+    ],
+    "filters": [
+      {
+        "callerid": "3035551111",
+        "did": "3035550100",
+        "id": "<id#1>",
+        "note": "Grandma",
+        "routing": "account:100000_kitchen"
+      }
+    ],
+    "lines": [
+      {
+        "account": "100000_kitchen",
+        "lock_international": "1"
+      }
+    ],
+    "mailboxes": [
+      "101"
+    ],
+    "time_conditions": [
+      {
+        "endhour": "20",
+        "endminute": "00",
+        "id": "<id#2>",
+        "name": "HBwd_3035550100",
+        "routing_match": "account:100000_kitchen",
+        "routing_nomatch": "vm:101",
+        "starthour": "07",
+        "startminute": "00",
+        "weekdayend": "fri",
+        "weekdaystart": "mon"
+      }
+    ]
+  }
+}

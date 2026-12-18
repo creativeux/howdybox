@@ -1,0 +1,112 @@
+{
+  "deviations": [],
+  "faults": [
+    {
+      "fault": {
+        "after": 0,
+        "apply": false,
+        "effect": {
+          "code": null,
+          "kind": "status",
+          "message": "parity test failure",
+          "ms": null,
+          "status": "internal_error"
+        },
+        "match": {
+          "all": false,
+          "kind": null,
+          "operations": [
+            "setCallerIDFiltering"
+          ]
+        },
+        "times": 1
+      },
+      "fired": 1
+    }
+  ],
+  "scenario": "add_contact_fails_definitely",
+  "state": {
+    "contacts": [],
+    "controls": {
+      "after_hours_action": "voicemail",
+      "allow_all_callers": false,
+      "enabled": true,
+      "line": "100000_kitchen",
+      "lock_international": true,
+      "timezone": "America/New_York",
+      "voicemail": "101"
+    },
+    "schedules": [
+      {
+        "end": "20:00",
+        "kind": "weekday",
+        "provider_ref": "<id#1>",
+        "start": "07:00"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "body": {
+        "display_name": "Grandma",
+        "emergency": false,
+        "phone_number": "3035551111"
+      },
+      "calls": [
+        [
+          "getCallerIDFiltering",
+          {
+            "did": "3035550100"
+          }
+        ],
+        [
+          "setCallerIDFiltering",
+          {
+            "callerid": "3035551111",
+            "did": "3035550100",
+            "note": "Grandma",
+            "routing": "tc:<id#1>"
+          }
+        ]
+      ],
+      "request": "POST contacts",
+      "response": {
+        "detail": "Unable to configure phone restrictions"
+      },
+      "status": 502
+    }
+  ],
+  "tenancy": "dedicated",
+  "world": {
+    "dids": [
+      {
+        "did": "3035550100",
+        "routing": "vm:101"
+      }
+    ],
+    "filters": [],
+    "lines": [
+      {
+        "account": "100000_kitchen",
+        "lock_international": "1"
+      }
+    ],
+    "mailboxes": [
+      "101"
+    ],
+    "time_conditions": [
+      {
+        "endhour": "20",
+        "endminute": "00",
+        "id": "<id#1>",
+        "name": "HBwd_3035550100",
+        "routing_match": "account:100000_kitchen",
+        "routing_nomatch": "vm:101",
+        "starthour": "07",
+        "startminute": "00",
+        "weekdayend": "fri",
+        "weekdaystart": "mon"
+      }
+    ]
+  }
+}

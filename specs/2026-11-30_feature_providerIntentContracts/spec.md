@@ -739,8 +739,8 @@ internal refactor.
 
 **Normalisation.**
 
-- World ids become symbolic names in first-seen order (`<tc#1>`,
-  `<filter#2>`).
+- World ids become symbolic names in first-seen order (`<id#1>`, `<id#2>`;
+  the kind shows in the `tc:` prefix and the field names).
 - Generated passwords, random mailboxes and timestamps become `<random>` or
   `<ts>`.
 - Zones are pinned with dates.

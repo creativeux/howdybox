@@ -1,0 +1,108 @@
+{
+  "deviations": [],
+  "faults": [],
+  "scenario": "add_emergency_contact",
+  "state": {
+    "contacts": [
+      {
+        "emergency": true,
+        "label": "Doctor",
+        "number": "3035552222",
+        "provider_ref": "<id#1>"
+      }
+    ],
+    "controls": {
+      "after_hours_action": "voicemail",
+      "allow_all_callers": false,
+      "enabled": true,
+      "line": "100000_kitchen",
+      "lock_international": true,
+      "timezone": "America/New_York",
+      "voicemail": "101"
+    },
+    "schedules": [
+      {
+        "end": "20:00",
+        "kind": "weekday",
+        "provider_ref": "<id#2>",
+        "start": "07:00"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "body": {
+        "display_name": "Doctor",
+        "emergency": true,
+        "phone_number": "3035552222"
+      },
+      "calls": [
+        [
+          "getCallerIDFiltering",
+          {
+            "did": "3035550100"
+          }
+        ],
+        [
+          "setCallerIDFiltering",
+          {
+            "callerid": "3035552222",
+            "did": "3035550100",
+            "note": "Doctor",
+            "routing": "account:100000_kitchen"
+          }
+        ]
+      ],
+      "request": "POST contacts",
+      "response": {
+        "created_at": "<ts>",
+        "display_name": "Doctor",
+        "emergency": true,
+        "id": "<uuid#1>",
+        "phone_number": "3035552222"
+      },
+      "status": 201
+    }
+  ],
+  "tenancy": "dedicated",
+  "world": {
+    "dids": [
+      {
+        "did": "3035550100",
+        "routing": "vm:101"
+      }
+    ],
+    "filters": [
+      {
+        "callerid": "3035552222",
+        "did": "3035550100",
+        "id": "<id#1>",
+        "note": "Doctor",
+        "routing": "account:100000_kitchen"
+      }
+    ],
+    "lines": [
+      {
+        "account": "100000_kitchen",
+        "lock_international": "1"
+      }
+    ],
+    "mailboxes": [
+      "101"
+    ],
+    "time_conditions": [
+      {
+        "endhour": "20",
+        "endminute": "00",
+        "id": "<id#2>",
+        "name": "HBwd_3035550100",
+        "routing_match": "account:100000_kitchen",
+        "routing_nomatch": "vm:101",
+        "starthour": "07",
+        "startminute": "00",
+        "weekdayend": "fri",
+        "weekdaystart": "mon"
+      }
+    ]
+  }
+}

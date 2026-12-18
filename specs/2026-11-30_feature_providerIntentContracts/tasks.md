@@ -1,0 +1,96 @@
+# Tasks — WS8b-1 (spec version 2)
+
+One PR per step (spec §11). Every PR keeps the full quality gate green.
+
+## P1 — Harness and v0 baseline (tests only; no behaviour change)
+
+Branch `feature/ws8b-p1-parity-harness` off `origin/main`.
+
+### Mock additions (spec §8.1)
+
+- [x] `set_caller_id_filtering` (create, no `filter`) returns
+  `used_filter` when a filter with the same callerid and DID exists.
+- [x] Mock tests that pin each behaviour:
+  - `used_filter` on create;
+  - an in-place update changes only `routing`;
+  - `delTimeCondition` with an unknown id succeeds;
+  - `setSubAccount` keeps `lock_international` in `settings`.
+- [x] Run the full backend suite. Nothing outside the mock may depend on the
+  mock accepting duplicate filters.
+
+### Fixtures (`tests/parity/conftest.py`)
+
+- [x] `frozen_clock(at)`: monkeypatches the `datetime` name in
+  `app.schedule_timezone`, `app.services.diagnostics` and
+  `app.repositories.voipms.scope` with a subclass whose `now()` returns `at`
+  in the requested zone.
+- [x] Every armed fault has `fired == times`, asserted in each parity test
+  before the comparison (inline, not a teardown fixture).
+- [x] Environments (`dedicated`, `shared`):
+  - each is a file-backed SQLite engine and a `VoipMsWorld` for **one**
+    household;
+  - `use_world`, the `get_session` override and the auth override, as the
+    isolation suite does;
+  - from `tests/test_shared_tenancy_isolation.py` it imports **unedited**
+    only `_key`, `OperatorResolver`, `ManagedStrategy` and `RESOLVER`;
+  - seeding is done by the harness's own `seed_*` helpers: line and number
+    in the world; phone and provider-account rows; optional controls,
+    contacts and windows with their world objects.
+
+### Recorder and storage (`tests/parity/harness.py`)
+
+- [x] For each scenario, record:
+  - the calls (secrets already removed by the world);
+  - the HTTP status and body;
+  - the stored controls, contacts and windows (with `provider_ref`);
+  - the household's world objects: number routing, filters, TCs (raw
+    ranges), mailboxes, and line settings including `lock_international`.
+- [x] Normalise:
+  - world ids → `<id#n>`, in first-seen order (see README);
+  - passwords, uuids and timestamps → `<random>` / `<ts>`.
+- [x] Write JSON, sorted and stable, to `tests/parity/baseline/{v0,current}/`.
+- [x] `tests/parity/deviations.py`: the reviewed ids D4, D6, D7, D8, D10,
+  D11, D12, D16, D18, with one-line descriptions.
+- [x] `REGENERATE_PARITY=v0`: writes v0 (P1 only) and `v0.sha256`, holding a
+  hash per file plus the base SHA.
+- [x] `REGENERATE_PARITY=D<n>`: rewrites `current/` and stamps `D<n>` on each
+  changed scenario. An unknown id is refused.
+
+### Scenarios (`tests/parity/test_call_policy_parity.py`; spec §8.2)
+
+- [x] Every row of §8.2, in both tenancies. Each row covers:
+  - its happy paths;
+  - its failure injection, with the effect and `after=` stated;
+  - the teardown check that the fault fired.
+- [x] Clock pinned (Eastern and Denver; a summer date).
+
+### The check (spec §8.3)
+
+- [x] Each scenario equals its `current/` file.
+- [x] Where `current/` differs from v0, the scenario's `deviations` list is
+  non-empty and every id in it is known.
+- [x] A hash test: the v0 files and `v0.sha256` match, and no file was added
+  or removed.
+
+### Close-out
+
+- [x] Record v0 at the branch's base (`origin/main` ≥ `99b76a2`), stamping
+  the SHA.
+- [x] Run the full gate: ruff check, ruff format, pytest. No frontend change.
+- [x] Trace: files and decisions in `README.md`.
+- [x] PR.
+
+## Later steps (detailed when each starts)
+
+- [ ] **P2** — `app/call_decision.py`: `in_ringing_hours` (moved),
+  `decide`, `CallOutcome`; table test.
+- [ ] **P3** — oracle and behaviour suite on today's code (VoIP.ms), with
+  xfails D6, D7, D8, D10, D12, D16 and D18.
+- [ ] **P4** — domain types, `CallPolicyRepository`, `policy_for`, the
+  VoIP.ms adapter, the write model, the service switch and the interim
+  mapping. Deviations D4, D6, D8, D16.
+- [ ] **P5** — test restructure; capabilities and the remediation gate;
+  memory adapter.
+- [ ] **P6** — D11, D12, D18; drift check through `plan()`.
+- [ ] **P7** — D7 and D10; remove the interim mapping; draft the release note.
+- [ ] **P8** — removal and the §12 checks; standards updates.

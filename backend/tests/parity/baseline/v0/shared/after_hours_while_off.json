@@ -1,0 +1,99 @@
+{
+  "deviations": [],
+  "faults": [],
+  "scenario": "after_hours_while_off",
+  "state": {
+    "contacts": [
+      {
+        "emergency": false,
+        "label": "Grandma",
+        "number": "3035551111",
+        "provider_ref": "<id#1>"
+      }
+    ],
+    "controls": {
+      "after_hours_action": "busy",
+      "allow_all_callers": false,
+      "enabled": false,
+      "line": "100000_kitchen",
+      "lock_international": true,
+      "timezone": "America/New_York",
+      "voicemail": "101"
+    },
+    "schedules": [
+      {
+        "end": "20:00",
+        "kind": "weekday",
+        "provider_ref": "<id#2>",
+        "start": "07:00"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "body": {
+        "after_hours_action": "busy"
+      },
+      "calls": [],
+      "request": "PUT controls/after-hours",
+      "response": {
+        "after_hours_action": "busy",
+        "allow_all_callers": false,
+        "contacts": [
+          {
+            "created_at": "<ts>",
+            "display_name": "Grandma",
+            "emergency": false,
+            "id": "<uuid#1>",
+            "phone_number": "3035551111"
+          }
+        ],
+        "did": "3035550100",
+        "enabled": false,
+        "lock_international": true,
+        "schedules": [
+          {
+            "active_end": "20:00",
+            "active_start": "07:00",
+            "schedule_type": "weekday"
+          }
+        ],
+        "timezone": "America/New_York",
+        "voicemail_id": "101"
+      },
+      "status": 200
+    }
+  ],
+  "tenancy": "shared",
+  "world": {
+    "dids": [
+      {
+        "did": "3035550100",
+        "routing": "account:100000_kitchen"
+      },
+      {
+        "did": "3035550200",
+        "routing": "vm:101"
+      }
+    ],
+    "filters": [
+      {
+        "callerid": "3035551111",
+        "did": "3035550100",
+        "id": "<id#1>",
+        "note": "Grandma",
+        "routing": "account:100000_kitchen"
+      }
+    ],
+    "lines": [
+      {
+        "account": "100000_kitchen",
+        "lock_international": "1"
+      }
+    ],
+    "mailboxes": [
+      "101"
+    ],
+    "time_conditions": []
+  }
+}
