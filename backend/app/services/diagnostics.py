@@ -4,6 +4,8 @@ from datetime import UTC, datetime
 
 from sqlmodel import Session
 
+from app.call_decision import in_ringing_hours
+from app.models.call_policy import PolicyWindow
 from app.models.diagnostics import (
     DiagnosticsResponse,
     ParentalControlsSummary,
@@ -27,43 +29,18 @@ def _is_in_active_window(
     tz_name: str,
     now: datetime | None = None,
 ) -> bool:
-    """Check if the current time falls within any schedule window.
+    """Whether the line is in ringing hours now (or at ``now``).
 
-    Schedule times are naive local times in the phone line's own timezone
-    (``tz_name``), so "now" is evaluated in that zone — not server time
-    (which on a UTC host is wrong) and not VoIP.ms's Eastern clock.
-    Overnight windows (end <= start, e.g. 20:00-07:00) are supported, and
-    the night belongs to the day it started on, as the pushed time conditions
-    have it (``services/parental_controls._tc_ranges``): a weekday window's
-    Saturday-morning tail is active, and its Monday-morning one is not (that
-    is the tail of Sunday night, which is the weekend schedule's).
+    The rule is ``app.call_decision.in_ringing_hours``, shared with the call
+    decision, read on the line's own clock (``tz_name``): not server time and
+    not VoIP.ms's Eastern clock.
     """
-    if not schedules:
-        return True  # No schedules = always active
     if now is None:
         now = datetime.now(resolve_zone(tz_name))
-    current_time = now.time()
-    today = now.weekday()  # 0=Mon, 6=Sun
-    yesterday = (today - 1) % 7
-
-    def covers(stype: str, weekday: int) -> bool:
-        is_weekend = weekday >= 5
-        return stype == ("weekend" if is_weekend else "weekday")
-
-    for sched in schedules:
-        stype = str(sched.schedule_type)
-        start, end = sched.active_start, sched.active_end
-        if start < end:
-            if covers(stype, today) and start <= current_time < end:
-                return True
-            continue
-        # Overnight: the evening part started today, the morning part
-        # yesterday.
-        if covers(stype, today) and current_time >= start:
-            return True
-        if covers(stype, yesterday) and current_time < end:
-            return True
-    return False
+    windows = [
+        PolicyWindow(s.schedule_type, s.active_start, s.active_end) for s in schedules
+    ]
+    return in_ringing_hours(windows, tz_name, now)
 
 
 def build_parental_controls_summary(

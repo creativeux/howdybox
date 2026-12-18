@@ -860,7 +860,7 @@ class ParentalControlsService:
         schedule chain but break the one-schedule chain (a weekend-only line
         has no weekday condition), and the diagnostic compares each condition
         with its own schedule. The night belongs to the day it started on,
-        which is also how ``services/diagnostics._is_in_active_window``
+        which is also how ``app.call_decision.in_ringing_hours``
         reads it.
 
         When only listed callers may ring, the DID itself always routes to

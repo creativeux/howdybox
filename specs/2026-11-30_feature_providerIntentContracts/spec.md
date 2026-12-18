@@ -433,17 +433,21 @@ def decide(policy: CallPolicy, caller: str | None, at: datetime) -> CallOutcome:
 - **`in_ringing_hours`** is today's
   `services/diagnostics.py::_is_in_active_window`, moved and typed on
   `PolicyWindow` with its behaviour unchanged:
-  - half-open windows, compared at second resolution;
+  - half-open windows, compared at the full time of day;
   - no windows means always in hours;
-  - `at` is now required. The diagnostics service passes `datetime.now(…)`
-    where it relied on the default, so the diagnostic does not change.
+  - `at` is required. An aware `at` is converted to the line's zone, and
+    a naive one is read as the line's wall clock (today's behaviour). The
+    diagnostics service keeps `_is_in_active_window` as a wrapper with its
+    optional `now` and its clock read, so the diagnostic does not change.
 
   The diagnostics service calls it from its new home, so the diagnostic and
   the decision share one rule. `test_diagnostics_repository.py`'s boundary
   tests stay as they are.
 - **`decide`** implements the §2.1 table.
   - `at` must carry a timezone, and is converted to `policy.timezone`
-    (`resolve_zone`). It never uses the VoIP.ms reference zone.
+    (`resolve_zone`). It does not use the VoIP.ms reference zone, except
+    as `resolve_zone`'s fallback for a blank or unknown line zone (US
+    Eastern), the same fallback the diagnostic and the push use.
   - `caller=None` means withheld.
 - **Both are pure:** no I/O, no clock reads. The caller passes `at`.
 - **The table test** (`tests/test_call_decision.py`) pins every §2.1 cell,
@@ -1127,8 +1131,14 @@ The rules themselves are unchanged.
    much the brief window during a schedule save matters.
 2. Whether `setTimeCondition` with an id updates in place. If it does, the
    §14 follow-up becomes possible.
+3. How VoIP.ms matches a CallerID filter against the incoming caller ID:
+   on the last 10 digits, as `decide` and the oracle assume, or exactly.
+   It matters only for a contact stored with a leading country digit
+   (11 digits) or a caller presenting one. Needs a controlled test call,
+   not an API read. Until it is checked, the behaviour suite keeps its
+   contacts and callers to 10 digits (P3).
 
-The other two checks are closed: the post-purchase `max_expiry` is now sent
+Two earlier checks are closed: the post-purchase `max_expiry` is now sent
 with the caller ID, and the TC end minute was verified inclusive on
 2026-12-07. Any live check must be read-only, and must never touch objects
 HowdyBox did not create.

@@ -648,3 +648,48 @@ spec's §8.1 rule (import, never edit); R11 holds.
 - the schedules failure had no delete before it.
 
 All are fixed above. v0 was re-recorded before merge (the base is unchanged).
+
+### P2 delivered (2026-12-17): `decide` in core
+
+**Files**
+
+- `backend/app/models/call_policy.py`: `PolicyContact`, `PolicyWindow` and
+  `CallPolicy` (§2.1). `decide` needs them now; the handles, aspects and
+  errors come with the contract in P4.
+- `backend/app/call_decision.py`: `CallOutcome`, `in_ringing_hours` (moved
+  from diagnostics, behaviour unchanged) and `decide` (the §2.1 table).
+- `backend/app/services/diagnostics.py`: `_is_in_active_window` is now a
+  wrapper. It converts the schedule rows to windows, keeps the clock read
+  and its signature, and calls `in_ringing_hours`.
+- `backend/tests/test_call_decision.py`: the table test, with 67 cases.
+
+**Decisions**
+
+- **A naive `at` is the line's wall clock.** `in_ringing_hours` converts a
+  timezone-aware `at` to the line's zone and reads a naive one as already
+  local. That is today's behaviour, and the existing diagnostic tests pass
+  both kinds. `decide` refuses a naive `at`, because a call always has a
+  real instant.
+- **Diagnostics keeps a wrapper instead of calling `in_ringing_hours`
+  inline.** The spec asks for its boundary tests to stay as they are, and
+  they import `_is_in_active_window`. The diagnostic and the decision still
+  share one rule.
+- **Matching strips non-digits from the caller ID** before taking the last
+  10, so `+1 (303) …` matches and `anonymous` is unknown. A stored number
+  shorter than 10 digits never matches, even as an emergency contact. The
+  API refuses such numbers anyway (10–15 digits).
+- **The parity baseline is unchanged.** It records no diagnostic, and the
+  parental-controls path does not read the rule.
+
+**Review (PR #102).** An independent review compared the old and new hours
+rule on 20,000 random cases and found 0 mismatches. It found `decide`
+agreeing with today's push in every §2.1 cell, apart from the documented end
+minute. It found no blocking issue. These follow-ups are applied:
+
+- §15 gains open check 3: how VoIP.ms matches caller IDs, last 10 digits or
+  exact. Until it is checked, P3 keeps its contacts and callers to 10
+  digits.
+- §3.7 now states the time handling as built.
+- §3.7 now notes that `resolve_zone` falls back to US Eastern for an
+  unknown zone.
+- A Denver comment in the table test is corrected.
