@@ -18,7 +18,7 @@ History lives in the dated `specs/` directories and `git log`; this page keeps o
 
 ## Current Focus
 - **VoIP.ms mock server** — specced (`specs/2026-12-10_feature_voipmsMockServer/`): run the app and the onboarding wizard locally against an HTTP mock of the VoIP.ms API, with seedable scenarios, a control API and one browser happy-path test. Awaiting owner review; then `/glados:implement-feature` in four PRs.
-- **Provider intent contracts (WS8b-1)** — spec version 2 ready (`specs/2026-11-30_feature_providerIntentContracts/`), re-drafted 2026-12-17 after re-evaluation: owner chose Path A (call-policy half + call-time enablers `decide`/`policy_for`/capabilities); provisioning is 8b-2. Persona review + standards gate passed; next `/glados:implement-feature` from P1.
+- **Line provisioning contract (WS8b-2)** — spec approved 2026-12-18; building P1–P2 now, P3–P5 wait for a second adapter (`specs/2026-12-18_feature_lineProvisioningContract/`, §14 Q1–Q9): replace the VoIP.ms-shaped `WizardProviderRepository` with a typed `LineProvisioningRepository`, exact parity. Persona review of draft 1 and two code-checking reviews (drafts 2 and 3) all addressed; standards gate passed.
 - **VoIP.ms API reliability** — every provider call logs `voipms_call method=… outcome=… duration_ms=…` (logger `app.metrics.voipms`, since v1.3.0); summarise with `scripts/voipms_api_stats.py`.
 
 ## Backlog
@@ -47,6 +47,7 @@ See `product-knowledge/philosophies/separation-of-concerns.md` for the guiding p
 Tracked in `product-knowledge/compliance-debt.md` (source of truth); philosophy in `product-knowledge/philosophies/compliance-awareness.md`. Open P1 items: CD-003 (structured audit trail), CD-012 (auth-event audit logging), CD-020 (diagnostic snapshots keep call records indefinitely; P1 for shared deployments), CD-021 (invitation email ownership; P1 where unknown households onboard). See the file for the full P2/P3 list.
 
 ## Recent Changes
+- 2026-12-18: **Provider intent contracts (WS8b-1) released in v1.9.0** (PRs #101–#108): parental controls go through `CallPolicyRepository`; memory provider proves it; architecture guards; v1.9.0 also shipped v1.8.1–v1.8.5 to production.
 - 2026-12-07: **Overnight ringing hours**: hours may end at or before they start (7 PM to 7 AM the next morning), and hours that cross midnight only on the carrier's US Eastern clock are no longer refused. Pushed as evening + morning ranges in one VoIP.ms time condition; `ScheduleWrapsMidnightError` removed. Branch `feature/overnight-hours`.
 - 2026-11-30: **Invitation onboarding seams** merged (PR #46) and verified PASS by a fresh evaluator (1247 backend / 312 frontend tests). Registration policy, `create_household`, `register_member` + `session_response`, wizard `externalProvisioningStep` slot, `store_external_connection`, shared-tenancy 409. Google sign-in now requires `email_verified`. `specs/2026-11-30_feature_invitationOnboardingSeams/`
 - 2026-11-30: **v1.3.0** released — VoIP.ms call metrics (#45), tolerant response parsing and failing-call logging (#44).
