@@ -154,6 +154,11 @@ def held_policy(env: Env) -> CallPolicy:
     policy = stored_policy(env)
     if policy is not None:
         return policy
+    return _off_policy()
+
+
+def _off_policy() -> CallPolicy:
+    """A line with controls off: it rings for everyone."""
     return CallPolicy(
         number=DID,
         line_ref=SUB,
@@ -173,16 +178,23 @@ def held_policy(env: Env) -> CallPolicy:
 
 def done(env: Env, caller: str | None, when: datetime) -> Outcome:
     """What the provider does with the call. VoIP.ms: the oracle over the
-    world. Memory (a call-time provider): ``decide`` over ``policy_for``,
-    which is what such a provider would run (§9.2)."""
+    world. Memory (a call-time provider): ``decide`` over the last policy a
+    write succeeded with, which is what such a provider runs (§9.2). Both
+    are independent of the database, so a row the provider was never told
+    about (or one a failure left behind) shows up as a disagreement."""
     if env.memory is not None:
-        return decide(held_policy(env), caller, when)
+        return decide(_provider_policy(env), caller, when)
     return oracle(env.world, DID, caller, when)
+
+
+def _provider_policy(env: Env) -> CallPolicy:
+    assert env.memory is not None
+    return env.memory.held or _off_policy()
 
 
 def _route(env: Env, caller: str | None, when: datetime) -> tuple[Outcome, str]:
     if env.memory is not None:
-        policy = held_policy(env)
+        policy = _provider_policy(env)
         outcome = decide(policy, caller, when)
         return outcome, {
             CallOutcome.RING: f"account:{policy.line_ref}",

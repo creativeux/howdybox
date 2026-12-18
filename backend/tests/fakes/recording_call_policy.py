@@ -13,6 +13,7 @@ from app.models.call_policy import (
     CallPolicy,
     LineAttachment,
     PolicyApplyError,
+    PolicyAspect,
     PolicyChange,
     PolicyHandles,
 )
@@ -94,7 +95,7 @@ class RecordingCallPolicy(CallPolicyRepository):
         self, desired: CallPolicy, current: PolicyHandles, change: PolicyChange
     ) -> PolicyHandles:
         self.calls.append(Call("apply", desired, current, change))
-        return self._answer(desired, current)
+        return self._answer(desired, current, change)
 
     async def reconcile(
         self, desired: CallPolicy, current: PolicyHandles
@@ -106,18 +107,43 @@ class RecordingCallPolicy(CallPolicyRepository):
         self._next_ref += 1
         return f"ref-{self._next_ref}"
 
-    def _answer(self, desired: CallPolicy, current: PolicyHandles) -> PolicyHandles:
+    def _answer(
+        self,
+        desired: CallPolicy,
+        current: PolicyHandles,
+        change: PolicyChange | None = None,
+    ) -> PolicyHandles:
+        """As the contract asks: ``reconcile`` (``change`` None) makes every
+        desired row; ``apply`` touches only what ``change`` names and answers
+        the rest as they are. Turned off, nothing new is made and the
+        windows go."""
         if self._failure is not None:
             failure, self._failure = self._failure, None
             raise failure
-        contacts: dict[uuid.UUID, str] = {}
-        for c in desired.contacts:
-            contacts[c.contact_id] = current.contacts.get(c.contact_id) or self._ref()
-        windows = {
-            w.kind: current.windows.get(w.kind) or self._ref() for w in desired.windows
-        }
         if not desired.enabled:
-            windows = dict.fromkeys(current.windows, "")
+            return PolicyHandles(
+                dict(current.contacts), dict.fromkeys(current.windows, "")
+            )
+        touched = {c.contact_id for c in desired.contacts}
+        hours = True
+        if change is not None:
+            touched = set(change.contacts)
+            hours = PolicyAspect.HOURS in change.aspects
+        wanted = {c.contact_id for c in desired.contacts}
+        contacts = {
+            k: ref
+            for k, ref in current.contacts.items()
+            if k in wanted or k not in touched
+        }
+        for c in desired.contacts:
+            if c.contact_id in touched and not contacts.get(c.contact_id):
+                contacts[c.contact_id] = self._ref()
+        windows = dict(current.windows)
+        if hours:
+            windows = {
+                w.kind: current.windows.get(w.kind) or self._ref()
+                for w in desired.windows
+            }
         return PolicyHandles(contacts, windows)
 
 

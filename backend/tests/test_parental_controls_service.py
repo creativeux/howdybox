@@ -1052,24 +1052,55 @@ class TestWriteContract:
 
         answer = rec.answers[-1]
         stored = env.handles()
+        # Every answered key still stored holds exactly the answered ref.
         for key, ref in answer.contacts.items():
             assert stored.contacts.get(key, ref) == ref
         for kind, ref in answer.windows.items():
             assert stored.windows.get(kind, ref) == ref
+        # And the answer reached the database (not only skipped keys).
+        answered = [
+            *(stored.contacts.get(k) for k in answer.contacts),
+            *(stored.windows.get(k) for k in answer.windows),
+        ]
+        assert any(r and r.startswith("answer-") for r in answered) or not any(
+            [*answer.contacts.values(), *answer.windows.values()]
+        )
         # Every remaining row had a key in the answer (nothing left stale).
         assert set(stored.windows) <= set(answer.windows)
         assert set(stored.contacts) <= set(answer.contacts)
 
 
 class _KeepsAnswers(RecordingCallPolicy):
+    """Answers a fresh ref for every handle it returns (a re-made row's ref
+    differs from the stored one), so storing the answer is observable for
+    every operation."""
+
     def __init__(self) -> None:
         super().__init__()
         self.answers: list[PolicyHandles] = []
 
-    def _answer(self, desired: CallPolicy, current: PolicyHandles) -> PolicyHandles:
-        answer = super()._answer(desired, current)
-        self.answers.append(answer)
-        return answer
+    def _answer(self, desired, current, change=None) -> PolicyHandles:
+        answer = super()._answer(desired, current, change)
+        n = len(self.answers)
+        # Untouched keys come back as they are (the contract); only what the
+        # change names (everything, for reconcile) gets a fresh ref.
+        contacts_touched = set(answer.contacts)
+        hours = True
+        if change is not None:
+            contacts_touched = set(change.contacts)
+            hours = PolicyAspect.HOURS in change.aspects
+        fresh = PolicyHandles(
+            {
+                k: f"answer-{k}-{n}" if k in contacts_touched and ref else ref
+                for k, ref in answer.contacts.items()
+            },
+            {
+                k: f"answer-{k}-{n}" if hours and ref else ref
+                for k, ref in answer.windows.items()
+            },
+        )
+        self.answers.append(fresh)
+        return fresh
 
 
 class TestCallTimeProvider:
@@ -1102,14 +1133,27 @@ class TestCallTimeProvider:
 
         assert env.handles().contacts == {uuid.UUID(result.id): ""}
 
-    async def test_a_failure_stores_no_handles(self, env):
-        await _on(env, contacts=1, windows=(DAY,))
-        env.fail_with(Boom(), PolicyHandles({}, {WD: "after"}))
+    async def test_a_re_enable_stores_no_handles(self, env):
+        await _on(env, contacts=1, windows=(DAY,), off=True)
 
-        with pytest.raises(Boom):
+        await env.service.enable_controls(DID)
+
+        # Reconcile answered fresh refs for the contact and the window.
+        assert env.last().method == "reconcile"
+        handles = env.handles()
+        assert set(handles.contacts.values()) == {""}
+        assert handles.windows == {WD: ""}
+
+    async def test_a_failure_stores_no_handles(self, env, caplog):
+        await _on(env, contacts=1, windows=(DAY,))
+        env.fail_with(Boom(), PolicyHandles({}, {WD: "after"}))  # orphans one
+
+        with caplog.at_level(logging.WARNING), pytest.raises(Boom):
             await env.service.set_schedules(DID, [DAY])
 
         assert env.handles().windows == {WD: ""}
+        # Nothing is orphaned on a provider that keeps no rules (§3.9).
+        assert "orphan-1" not in caplog.text
 
     async def test_a_failed_re_enable_still_restores(self, env):
         await _on(env, contacts=1, windows=(DAY,), off=True)

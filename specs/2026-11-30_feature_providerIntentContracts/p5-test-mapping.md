@@ -97,14 +97,7 @@ Dropped: none.
 ## New coverage with no old counterpart (service)
 
 - Cross-operation contract (S TestWriteContract, parametrized over 11 operations): PolicyApplyError → original cause re-raised (identity, not PolicyApplyError), `e.handles` stored, orphan logged by ref + DID; success stores exactly the returned handles.
-- `stores_rules=False` (S TestCallTimeProvider): no handles stored on success/failure; re-enable restore still runs. One strict xfail: `test_a_new_contact_gets_no_handle` (app issue, below).
+- `stores_rules=False` (S TestCallTimeProvider): no handles stored on success/failure; re-enable restore still runs. `test_a_new_contact_gets_no_handle` covers `add_contact`, fixed in this PR to skip the handle too.
 - While-off no-call paths for after-hours / timezone / allow-all / sync; lock applies while off.
 - Re-enable: requested+recorded box passed together; restore failure swallowed (original raised); restore uses the line attach_line returned (interim §3.6).
 - remove_contact invalid uuid; badly formed time; get_status fields.
-
-## App issue noticed (not changed)
-
-`ParentalControlsService.add_contact` writes `handles.contacts.get(contact_id, "")` onto
-the new row via `insert_contact` regardless of `capabilities.stores_rules`; every other
-write path goes through `_store`, which honours it. Harmless while a call-time provider
-answers `""`, but inconsistent with §3.9 / the brief. Pinned as a strict xfail.

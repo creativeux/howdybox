@@ -243,7 +243,11 @@ def test_b11_an_empty_window_changes_nothing(env: Env) -> None:
 
 
 def _retry_heals(env: Env, method: str, path: str, body=None) -> None:
+    before = stored_policy(env)
     fails(env, method, path, body)
+    # A failed request leaves the stored policy as it was (§4.2).
+    if before is not None:
+        assert stored_policy(env) == before
     ok(env, method, path, body)
     agree(env)
 

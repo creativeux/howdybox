@@ -952,4 +952,33 @@ call-assertion lines in 42 of the 78 old tests; every old test is mapped in
   asserts what D10 adds: a row showing controls off. It fails today on
   both variants, as §9.4 expects.
 
-**Gate:** backend 2593 passed, 2 skipped, 8 xfailed; ruff clean.
+- **On memory, every injected fault is a plain failure.** `inject()` arms
+  `fail_next()` whatever the VoIP.ms fault says, so the memory runs of the
+  four `change_fails_then_retry` cases are alike, and the D16 lost-answer
+  test is a plain failure there. That is intended: a call-time provider has
+  no lost-answer case, and the runs still check rollback and retry.
+- **§12 check 7 can't pass as written yet.** The memory fake must also
+  import names the check doesn't list. `BoundProvider` and
+  `ProviderAdapter` still declare the other repositories as abstract
+  methods (cdr, balance, the old parental-controls and wizard ABCs and
+  others), and binding needs `ProviderAccount` and `ProviderTenancy`. P8
+  narrows this: once the old ABCs go, the guard test lists what remains,
+  or the check is amended.
+
+**Review fixes (#105).**
+- On memory, `done` now decides from `MemoryProviderState.held` (the last
+  policy a write succeeded with) and no longer from the database, so a
+  row the provider was never told about disagrees.
+  - Checked: committing instead of rolling back on failure now fails 11
+    memory tests (none before).
+  - `_retry_heals` also asserts that a failed request leaves the stored
+    policy unchanged.
+- `RecordingCallPolicy.apply` makes refs only for what `change` names. A
+  disabled reconcile keeps contacts as they are.
+- The storing test answers fresh refs for touched keys, so a skipped store
+  is caught for every operation that has something to store.
+- `stores_rules=False`: a re-enable test, plus a check that no orphan is
+  logged. Both are mutation-checked.
+- Close-on-409 is tested on both remediation routes.
+
+**Gate:** backend 2595 passed, 2 skipped, 8 xfailed; ruff clean.

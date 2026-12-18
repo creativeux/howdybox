@@ -65,10 +65,15 @@ FIRST_BOX = "101"
 @dataclass
 class MemoryProviderState:
     """What the memory provider holds for one test: the household's boxes,
-    a log of contract calls, and an armed failure."""
+    a log of contract calls, an armed failure, and ``held``, the last policy
+    a write succeeded with. A call-time provider decides each call from what
+    it holds (it may ignore ``change`` and keep ``desired``, §3.3), so
+    ``held`` is what callers get, whatever the database says.
+    """
 
     voicemails: list[str] = field(default_factory=lambda: [FIRST_BOX])
     calls: list[str] = field(default_factory=list)
+    held: CallPolicy | None = None
     _failure: Exception | None = None
 
     def fail_next(self, cause: Exception | None = None) -> None:
@@ -139,9 +144,11 @@ class MemoryCallPolicy(CallPolicyRepository):
     def _answer(self, desired: CallPolicy, current: PolicyHandles) -> PolicyHandles:
         failure = self._state.take_failure()
         if failure is not None:
+            # Nothing changed: ``held`` stays as it was.
             blank = dict.fromkeys(current.contacts, "")
             windows = dict.fromkeys(current.windows, "")
             raise PolicyApplyError(PolicyHandles(blank, windows), (), failure)
+        self._state.held = desired
         return _blank(desired, current)
 
 

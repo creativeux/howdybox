@@ -7,12 +7,14 @@ from sqlmodel import select
 from app.config import settings
 from app.models.parental_controls import AllowedContact, PhoneSchedule
 from app.models.provider import ProviderAccount
+from app.models.provisioning import ProviderTenancy
 from app.providers.base import CapabilityUnavailableError
 from app.providers.registry import PROVIDERS
 from tests.fakes.memory_provider import (
     MEMORY,
     MEMORY_CAPABILITIES,
     MemoryAdapter,
+    MemoryBoundProvider,
     MemoryProviderState,
 )
 from tests.parity.harness import DID, GRANDMA, WEEKDAY, Env, Step, environment, send
@@ -73,13 +75,13 @@ def test_a_failure_rolls_back_and_says_why(env: Env) -> None:
         assert s.exec(select(AllowedContact)).first() is None
 
 
-@pytest.mark.parametrize(
-    "method, path",
-    [
-        ("GET", "/api/diagnostics/remediate/registration-interval/status"),
-        ("POST", "/api/diagnostics/remediate/registration-interval"),
-    ],
-)
+REMEDIATION_ROUTES = [
+    ("GET", "/api/diagnostics/remediate/registration-interval/status"),
+    ("POST", "/api/diagnostics/remediate/registration-interval"),
+]
+
+
+@pytest.mark.parametrize("method, path", REMEDIATION_ROUTES)
 def test_registration_tuning_is_unavailable(
     env: Env, monkeypatch, method, path
 ) -> None:
@@ -100,19 +102,20 @@ def test_the_bound_provider_gates_before_building(env: Env) -> None:
     assert isinstance(adapter, MemoryAdapter)
     with env.session() as s:
         account = s.exec(select(ProviderAccount)).one()
-        bound = adapter.bind(s, account, tenancy=None)  # type: ignore[arg-type]
+        bound = adapter.bind(s, account, tenancy=ProviderTenancy.DEDICATED)
     with pytest.raises(CapabilityUnavailableError):
         bound.remediation()
     with pytest.raises(CapabilityUnavailableError):
         bound.account_snapshot()
 
 
+@pytest.mark.parametrize("method, path", REMEDIATION_ROUTES)
 def test_an_unavailable_remediation_still_closes_the_provider(
-    env: Env, monkeypatch
+    env: Env, monkeypatch, method, path
 ) -> None:
     monkeypatch.setattr(settings, "provider", MEMORY)
     adapter = PROVIDERS[MEMORY]
-    bound: list = []
+    bound: list[MemoryBoundProvider] = []
     original = adapter.bind
 
     def recording_bind(*args, **kwargs):
@@ -120,8 +123,6 @@ def test_an_unavailable_remediation_still_closes_the_provider(
         return bound[-1]
 
     monkeypatch.setattr(adapter, "bind", recording_bind)
-    status, _ = send(
-        env, Step("POST", "/api/diagnostics/remediate/registration-interval")
-    )
+    status, _ = send(env, Step(method, path))
     assert status == 409
     assert [b.closed for b in bound] == [1]
