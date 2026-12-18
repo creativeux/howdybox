@@ -1351,7 +1351,7 @@ def test_adapter_settings_route_passes_the_deployment_adapters_profile(
 
     adapter = get_adapter(settings.provider)
     monkeypatch.setattr(
-        adapter,
+        type(adapter),
         "line_profile",
         LineProfile(
             stun_server="stun.example.net", nat_traversal="NAT", random_ports=False

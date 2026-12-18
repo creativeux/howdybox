@@ -27,10 +27,19 @@ def with_memory_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.usefixtures("with_memory_adapter")
-def test_every_registered_adapter_binds_its_own_profile() -> None:
+def test_every_registered_adapter_binds_its_own_profile(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     assert set(registry.PROVIDERS) >= {"voipms", "memory"}
     with use_world(_world()):
         for adapter in registry.PROVIDERS.values():
+            # A profile no constructor defaults to: bind() must pass it on.
+            sentinel = LineProfile(
+                stun_server=f"stun.{adapter.slug}.example.net",
+                nat_traversal="sentinel",
+                random_ports=False,
+            )
+            monkeypatch.setattr(type(adapter), "line_profile", sentinel)
             bound = adapter.bind(
                 None,  # type: ignore[arg-type]  # no adapter reads it at bind
                 _direct_row(),

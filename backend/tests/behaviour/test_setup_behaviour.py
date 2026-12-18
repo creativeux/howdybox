@@ -131,6 +131,8 @@ def play(tmp_path, tenancy: str, freeze) -> Iterator[Callable[[str], Outcome]]:
     opened = []
 
     def go(name: str) -> Outcome:
+        # One scenario per test: the database file is named by tenancy.
+        assert not opened, "play runs one scenario per test"
         scenario = _BY_NAME[name]
         if tenancy not in scenario.tenancies:
             pytest.skip(f"{name} runs in {scenario.tenancies} only")
@@ -138,14 +140,33 @@ def play(tmp_path, tenancy: str, freeze) -> Iterator[Callable[[str], Outcome]]:
         env = context.__enter__()
         opened.append(context)
         run(env, SetupScenario(f"{name}-setup", (), setup=scenario.setup))
-        before = _stored_state(env)
+        before = _redacted(_stored_state(env))
         record = run(env, SetupScenario(name, scenario.steps, faults=scenario.faults))
         statuses = [s["status"] for s in record["steps"] if "status" in s]
-        return Outcome(env, before, _stored_state(env), statuses)
+        return Outcome(env, before, _redacted(_stored_state(env)), statuses)
 
     yield go
     for context in opened:
         context.__exit__(None, None, None)
+
+
+def _redacted(state: object) -> object:
+    """``state`` with every password replaced by whether it is set, so a
+    failing comparison never prints one."""
+    if isinstance(state, dict):
+        return {
+            k: bool(v) if "password" in k else _redacted(v) for k, v in state.items()
+        }
+    if isinstance(state, list):
+        return [_redacted(v) for v in state]
+    return state
+
+
+def household_lines(env: Env) -> list[str]:
+    """Every line at the provider but the seeded neighbour's, however it was
+    left: the view counts only finished lines, so a half-made duplicate
+    shows here."""
+    return [s.account for s in env.world.sub_accounts if s.account != NEIGHBOUR_LINE]
 
 
 # --- passwords (never printed) ---------------------------------------------------
@@ -175,21 +196,25 @@ def _stored_line_password(env: Env) -> str:
     return decrypt(_line_step(env)["encrypted_sub_account_password"])
 
 
-def assert_one_password(env: Env, line: str) -> None:
+def assert_one_password(env: Env, line: str, *, phone_expected: bool) -> None:
     """The provider's, the stored and the shown password are one. Compared
-    as booleans so a failure never prints a password."""
+    as booleans so a failure never prints a password. ``phone_expected``:
+    the scenario bought a number, so the phone row and its adapter settings
+    must hold the password too."""
     at_provider = next(s.password for s in env.world.sub_accounts if s.account == line)
     stored = _stored_line_password(env)
     same = at_provider == stored
     assert same, "the provider's line password is not the one setup stored"
     phone = _phone(env)
-    if phone is None or not phone.encrypted_sub_account_password:
+    if not phone_expected:
+        assert phone is None, "a phone row before any number was bought"
         return
+    assert phone is not None, "no phone row after the number was bought"
+    assert phone.encrypted_sub_account_password, "the phone has no password"
     same = decrypt(phone.encrypted_sub_account_password) == stored
     assert same, "the phone's password is not the session's"
-    status, body = send(env, Step("GET", "/api/v1/phones/{number}/adapter-settings"))
-    if phone.did != NUMBER:
-        return  # the shorthand names NUMBER; S9 bought another
+    response = env.http.get(f"/api/v1/phones/{phone.did}/adapter-settings")
+    status, body = response.status_code, response.json()
     assert status == 200
     same = body["authenticate_password"] == stored
     assert same, "adapter settings show another password"
@@ -207,9 +232,10 @@ def test_s1_full_setup(play) -> None:
         caller_id={line: NUMBER},
         emergency={NUMBER: "Main St"},
     )
+    assert household_lines(out.env) == [line]
     assert out.statuses == [200] * 7
-    assert_one_password(out.env, line)
-    # The adapter settings are the provider's profile, through the wizard too.
+    assert_one_password(out.env, line, phone_expected=True)
+    # The adapter settings carry the provider's profile.
     _, body = send(out.env, Step("GET", "/api/v1/phones/{number}/adapter-settings"))
     assert body["stun_server"] == "stun.voip.ms"
     assert body["nat_traversal"] == "Keep-Alive"
@@ -231,8 +257,9 @@ def test_line_retries_leave_exactly_one_line(play, name: str) -> None:
     assert view(out.env) == SetupView(
         lines=[line], rings={}, caller_id={}, emergency={}
     )
+    assert household_lines(out.env) == [line], "a retry left another line"
     assert out.statuses[-1] == 200
-    assert_one_password(out.env, line)
+    assert_one_password(out.env, line, phone_expected=False)
     if name in {
         "line_settings_write_fails_then_resumes",
         "line_settings_write_unsettled",
@@ -257,10 +284,11 @@ def test_the_number_is_bought_once_and_rings_the_line(play, name: str) -> None:
     assert view(out.env) == SetupView(
         lines=[line], rings={NUMBER: line}, caller_id={line: NUMBER}, emergency={}
     )
+    assert household_lines(out.env) == [line]
     assert [d.did for d in out.env.world.dids].count(NUMBER) == 1
     assert out.statuses[-1] == 200
     # The caller-ID writes kept the line's password.
-    assert_one_password(out.env, line)
+    assert_one_password(out.env, line, phone_expected=True)
 
 
 def test_s9_an_earlier_order_for_another_number_is_kept(play) -> None:
@@ -272,9 +300,10 @@ def test_s9_an_earlier_order_for_another_number_is_kept(play) -> None:
         caller_id={line: OTHER_NUMBER},
         emergency={},
     )
+    assert household_lines(out.env) == [line]
     phone = _phone(out.env)
     assert phone is not None and phone.did == OTHER_NUMBER
-    assert_one_password(out.env, line)
+    assert_one_password(out.env, line, phone_expected=True)
 
 
 @pytest.mark.parametrize(
@@ -296,12 +325,15 @@ def test_a_refused_purchase_changes_nothing(play, name: str, refused: int) -> No
     assert view(out.env) == SetupView(
         lines=[line], rings=expected_rings, caller_id={}, emergency={}
     )
+    assert household_lines(out.env) == [line]
     assert out.statuses[0] == refused
     if name == "earlier_order_rings_another_household":
         # The earlier order's marker goes; nothing else changes.
-        for state in (out.before, out.after):
-            for ws in state["sessions"]:
-                ws["step_data"].pop(PENDING_DID_ORDER_KEY, None)
+        [held] = out.before["sessions"]
+        [left] = out.after["sessions"]
+        assert PENDING_DID_ORDER_KEY in held["step_data"]
+        assert PENDING_DID_ORDER_KEY not in left["step_data"]
+        held["step_data"].pop(PENDING_DID_ORDER_KEY)
     assert out.after == out.before
 
 
@@ -312,12 +344,13 @@ def test_s14_a_911_start_whose_answer_was_lost_is_replaced(play) -> None:
     assert out.statuses == [504, 200]
     phone = _phone(out.env)
     assert phone is not None and phone.e911_configured
-    assert_one_password(out.env, line)
+    assert_one_password(out.env, line, phone_expected=True)
 
 
 def test_s16_cancel_removes_the_line(play) -> None:
     out = play("cancel_after_line")
     assert view(out.env) == SetupView(lines=[], rings={}, caller_id={}, emergency={})
+    assert household_lines(out.env) == []
     assert out.after["sessions"][0]["active"] is False
     assert _phone(out.env) is None
 
@@ -352,7 +385,7 @@ def test_the_adapter_step_shows_the_deployment_adapters_profile(
     profile = LineProfile(
         stun_server="stun.example.net", nat_traversal="NAT", random_ports=False
     )
-    monkeypatch.setattr(get_adapter(settings.provider), "line_profile", profile)
+    monkeypatch.setattr(type(get_adapter(settings.provider)), "line_profile", profile)
     status, body = send(out.env, Step("GET", "/api/v1/wizard/ata-config"))
     assert status == 200
     assert (body["stun_server"], body["nat_traversal"]) == ("stun.example.net", "NAT")
