@@ -21,10 +21,11 @@ Branch `feature/ws8b-p1-parity-harness` off `origin/main`.
 ### Fixtures (`tests/parity/conftest.py`)
 
 - [x] `frozen_clock(at)`: monkeypatches the `datetime` name in
-  `app.schedule_timezone` and `app.services.diagnostics` with a subclass
-  whose `now()` returns `at` in the requested zone.
-- [x] `faults_fired_exactly`: at teardown, every armed fault has
-  `fired == times`.
+  `app.schedule_timezone`, `app.services.diagnostics` and
+  `app.repositories.voipms.scope` with a subclass whose `now()` returns `at`
+  in the requested zone.
+- [x] Every armed fault has `fired == times`, asserted in each parity test
+  before the comparison (inline, not a teardown fixture).
 - [x] Environments (`dedicated`, `shared`):
   - each is a file-backed SQLite engine and a `VoipMsWorld` for **one**
     household;
@@ -45,7 +46,7 @@ Branch `feature/ws8b-p1-parity-harness` off `origin/main`.
   - the household's world objects: number routing, filters, TCs (raw
     ranges), mailboxes, and line settings including `lock_international`.
 - [x] Normalise:
-  - world ids → `<tc#n>` / `<filter#n>` / `<mailbox#n>`, in first-seen order;
+  - world ids → `<id#n>`, in first-seen order (see README);
   - passwords, uuids and timestamps → `<random>` / `<ts>`.
 - [x] Write JSON, sorted and stable, to `tests/parity/baseline/{v0,current}/`.
 - [x] `tests/parity/deviations.py`: the reviewed ids D4, D6, D7, D8, D10,

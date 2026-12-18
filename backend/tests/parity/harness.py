@@ -117,7 +117,14 @@ class Scenario:
     name: str
     steps: Sequence[Step]
     setup: Sequence[Step] = ()
-    boxes: int = 1  # mailboxes in the world before setup
+    # Mailboxes in the world before setup. ``boxes`` are the household's own:
+    # under shared tenancy each is the voicemail of another of the
+    # household's numbers, which is how a scoped listing knows it is theirs.
+    # ``foreign_boxes`` belong to someone else on the same provider account
+    # (shared tenancy only: in a dedicated account every box is the
+    # household's). Foreign boxes take the low numbers, from 101.
+    boxes: int = 1
+    foreign_boxes: int = 0
     prepare: Prepare | None = None
     faults: Sequence[Fault] = ()
     tenancies: Sequence[str] = TENANCIES
@@ -172,7 +179,7 @@ class Env:
             s.commit()
 
 
-def _world(tenancy: str, boxes: int) -> VoipMsWorld:
+def _world(tenancy: str, boxes: int, foreign_boxes: int) -> VoipMsWorld:
     shared = tenancy == "shared"
     client = CLIENT if shared else ""
     world = VoipMsWorld(known_clients={CLIENT} if shared else set())
@@ -187,8 +194,14 @@ def _world(tenancy: str, boxes: int) -> VoipMsWorld:
             settings={"lock_international": "1"},
         )
     )
+    for n in range(foreign_boxes):
+        world.mailboxes.append(Mailbox(str(101 + n), f"Neighbour box {n + 1}"))
     for n in range(boxes):
-        world.mailboxes.append(Mailbox(str(101 + n), f"Box {n + 1}"))
+        box = str(101 + foreign_boxes + n)
+        world.mailboxes.append(Mailbox(box, f"Box {n + 1}"))
+        if shared:
+            # Another of the household's numbers, sending its calls to the box.
+            world.dids.append(Did(f"30355502{n:02d}", f"vm:{box}", client))
     if shared:
         world.balances[CLIENT] = "10.00"
     return world
@@ -224,7 +237,9 @@ def _seed(session: Session, tenancy: str) -> None:
 
 
 @contextmanager
-def environment(tmp_path: Path, tenancy: str, boxes: int) -> Iterator[Env]:
+def environment(
+    tmp_path: Path, tenancy: str, boxes: int, foreign_boxes: int = 0
+) -> Iterator[Env]:
     engine = create_engine(
         f"sqlite:///{tmp_path / f'parity-{tenancy}.db'}",
         connect_args={"check_same_thread": False},
@@ -238,7 +253,7 @@ def environment(tmp_path: Path, tenancy: str, boxes: int) -> Iterator[Env]:
         with Session(engine) as s:
             yield s
 
-    world = _world(tenancy, boxes)
+    world = _world(tenancy, boxes, foreign_boxes)
     env = Env(tenancy, engine, world, TestClient(app, raise_server_exceptions=False))
 
     # Name every identifier the mock hands out, in allocation order.
@@ -258,6 +273,9 @@ def environment(tmp_path: Path, tenancy: str, boxes: int) -> Iterator[Env]:
         with use_world(world):
             yield env
     finally:
+        env.http.close()
+        for dependency in (get_session, get_current_account_id, get_current_user_id):
+            app.dependency_overrides.pop(dependency, None)
         engine.dispose()
 
 
@@ -462,6 +480,12 @@ def _symbolic(text: str, pattern: re.Pattern[str], kind: str) -> str:
 # --- baseline storage and the check (spec §8.3) ------------------------------------
 
 
+V0_FROZEN = (
+    "baseline/v0 is frozen (spec §8.1): it is recorded once, at P1. Later "
+    "phases regenerate baseline/current with REGENERATE_PARITY=D<n>."
+)
+
+
 def regenerate_mode() -> str:
     return os.environ.get("REGENERATE_PARITY", "")
 
@@ -494,6 +518,9 @@ def check(record: dict[str, Any]) -> None:
     mode = regenerate_mode()
 
     if mode == "v0":
+        # v0 is recorded once (P1); conftest refuses to start a v0 run over
+        # an existing baseline, and this refuses to write over a frozen one.
+        assert not V0_HASHES.exists(), V0_FROZEN
         _write(v0_path, record)
         _write(current_path, record)
         return
@@ -505,7 +532,11 @@ def check(record: dict[str, Any]) -> None:
                 f"REGENERATE_PARITY={mode} is not a reviewed deviation "
                 f"(tests/parity/deviations.py)"
             )
-        if current is None or _body(current) != _body(record):
+        v0 = _read(v0_path)
+        if v0 is not None and _body(v0) == _body(record):
+            # Back to v0: nothing left to cite.
+            _write(current_path, {**record, "deviations": []})
+        elif current is None or _body(current) != _body(record):
             cited = sorted({*(current or {}).get("deviations", []), mode})
             _write(current_path, {**record, "deviations": cited})
         return

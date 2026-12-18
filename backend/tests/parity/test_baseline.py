@@ -2,7 +2,6 @@
 scenario has exactly one baseline file per tenancy, and the check refuses a
 difference that cites no reviewed deviation."""
 
-import re
 from pathlib import Path
 
 import pytest
@@ -16,9 +15,13 @@ def _files(root: Path) -> set[str]:
     return {str(p.relative_to(root)) for p in root.rglob("*.json")}
 
 
+# The main-line commit v0 records (P1; ``origin/main`` at or after 99b76a2).
+V0_BASE = "c869c5bd768874a5ef8c7b1d2237b6a739df8c4e"
+
+
 def test_v0_is_frozen() -> None:
     base, recorded = read_v0_hashes()
-    assert re.fullmatch(r"[0-9a-f]{40}", base), "v0.sha256 must stamp the base SHA"
+    assert base == V0_BASE, "v0.sha256 records a different base commit"
     assert recorded == v0_hashes(), (
         "baseline/v0 changed, gained or lost a file; v0 is frozen (spec §8.1)"
     )
@@ -28,8 +31,10 @@ def test_one_baseline_per_scenario_and_tenancy() -> None:
     expected = {
         f"{tenancy}/{s.name}.json" for s in SCENARIOS for tenancy in s.tenancies
     }
-    assert _files(V0) == expected
+    # Every scenario has a current file. A scenario added after P1 has no v0
+    # file, so check() requires its current file to cite a deviation.
     assert _files(CURRENT) == expected
+    assert _files(V0) <= expected, "a v0 file has no scenario"
 
 
 # --- the check itself, on a scratch baseline ---------------------------------------
@@ -39,6 +44,7 @@ def test_one_baseline_per_scenario_and_tenancy() -> None:
 def scratch(tmp_path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(harness, "V0", tmp_path / "v0")
     monkeypatch.setattr(harness, "CURRENT", tmp_path / "current")
+    monkeypatch.setattr(harness, "V0_HASHES", tmp_path / "v0.sha256")
     monkeypatch.delenv("REGENERATE_PARITY", raising=False)
     return tmp_path
 
@@ -113,3 +119,19 @@ def test_normalisation_names_ids_in_first_seen_order() -> None:
         "id": "<uuid#1>",
         "at": "<ts>",
     }
+
+
+def test_returning_to_v0_clears_the_citation(scratch, monkeypatch) -> None:
+    _baseline(monkeypatch, _record(["a"]))
+    monkeypatch.setenv("REGENERATE_PARITY", "D4")
+    harness.check(_record(["b"]))
+    harness.check(_record(["a"]))
+    stamped = harness._read(harness.baseline_path(harness.CURRENT, "dedicated", "s"))
+    assert stamped is not None and stamped["deviations"] == []
+
+
+def test_v0_is_not_rewritten_once_frozen(scratch, monkeypatch) -> None:
+    (scratch / "v0.sha256").write_text("base x\n")
+    monkeypatch.setenv("REGENERATE_PARITY", "v0")
+    with pytest.raises(AssertionError, match="frozen"):
+        harness.check(_record(["a"]))

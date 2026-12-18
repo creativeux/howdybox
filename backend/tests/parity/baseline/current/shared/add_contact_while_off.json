@@ -18,7 +18,7 @@
       "line": "100000_kitchen",
       "lock_international": true,
       "timezone": "America/New_York",
-      "voicemail": "3000"
+      "voicemail": "101"
     },
     "schedules": [
       {
@@ -70,6 +70,10 @@
       {
         "did": "3035550100",
         "routing": "account:100000_kitchen"
+      },
+      {
+        "did": "3035550200",
+        "routing": "vm:101"
       }
     ],
     "filters": [
@@ -88,8 +92,7 @@
       }
     ],
     "mailboxes": [
-      "101",
-      "3000"
+      "101"
     ],
     "time_conditions": []
   }

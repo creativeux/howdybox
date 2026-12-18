@@ -10,7 +10,13 @@ import pytest
 from app.config import settings
 from app.providers.credentials import register_credential_resolver
 from app.services.provisioning import register_strategy
-from tests.parity.harness import regenerate_mode, write_v0_hashes
+from tests.parity.harness import (
+    V0,
+    V0_FROZEN,
+    V0_HASHES,
+    regenerate_mode,
+    write_v0_hashes,
+)
 
 # Imported, never edited (R11): the encryption key fixture (autouse here
 # too), and the shared-tenancy operator and strategy.
@@ -37,14 +43,18 @@ def frozen_datetime(at: datetime) -> type[datetime]:
 
 @pytest.fixture
 def frozen_clock(monkeypatch: pytest.MonkeyPatch):
-    """Pin ``datetime.now`` where schedules read it: the reference-clock
-    conversion and the diagnostic's in-hours check. Returns a function to
-    move it."""
+    """Pin ``datetime.now`` wherever a recorded value comes from it: the
+    reference-clock conversion, the diagnostic's in-hours check and the
+    provider's date. Returns a function to move it. The parity test also
+    fails a recording that contains the real date, so a new clock read
+    cannot slip in unnoticed."""
 
     def freeze(at: datetime = FROZEN_AT) -> None:
         cls = frozen_datetime(at)
         monkeypatch.setattr("app.schedule_timezone.datetime", cls)
         monkeypatch.setattr("app.services.diagnostics.datetime", cls)
+        # The provider's "today" (a shared line's next billing date).
+        monkeypatch.setattr("app.repositories.voipms.scope.datetime", cls)
 
     freeze()
     return freeze
@@ -62,6 +72,8 @@ def deterministic_randbelow(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(params=["dedicated", "shared"])
 def tenancy(request, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
+    # The root conftest's autouse fixtures reset the resolver and strategy
+    # registries after every test; monkeypatch restores the setting.
     if request.param == "shared":
         register_credential_resolver(OperatorResolver())
         register_strategy(ManagedStrategy())
@@ -69,9 +81,21 @@ def tenancy(request, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
     yield request.param
 
 
+def pytest_sessionstart(session) -> None:
+    # A v0 recording starts from nothing: no hash file and no v0 directory,
+    # so a partial run cannot leave files from two recordings side by side.
+    if regenerate_mode() == "v0" and (V0_HASHES.exists() or V0.exists()):
+        pytest.exit(V0_FROZEN, returncode=2)
+
+
 def pytest_sessionfinish(session, exitstatus) -> None:
     if regenerate_mode() == "v0" and exitstatus == 0:
+        # The main-line commit the recording describes; the branch itself
+        # carries only the harness and the mock.
         base = subprocess.run(
-            ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+            ["git", "merge-base", "HEAD", "origin/main"],
+            capture_output=True,
+            text=True,
+            check=True,
         ).stdout.strip()
         write_v0_hashes(base)

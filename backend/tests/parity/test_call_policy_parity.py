@@ -8,11 +8,15 @@ how many times it must fire and how many matching calls it lets pass first
 number of times.
 """
 
+import json
+from datetime import date
+
 import pytest
 
 from app.devtools.provider_mocks.faults import drop, on, status
 from app.devtools.provider_mocks.voipms.world import CallerIdFilter
 from app.models.parental_controls import ScheduleType
+from tests.parity.conftest import FROZEN_AT
 from tests.parity.harness import (
     DID,
     DOCTOR,
@@ -32,6 +36,9 @@ from tests.parity.harness import (
 
 # A provider error the app does not treat specially: a definite failure.
 FAILED = status("internal_error", "parity test failure")
+
+LATER_WEEKDAY = {**WEEKDAY, "active_end": "21:00"}
+LATER_WEEKEND = {**WEEKEND, "active_end": "22:00"}
 
 
 # --- request shorthands ----------------------------------------------------------
@@ -146,10 +153,22 @@ SCENARIOS = [
         [enable(voicemail_id="102")],
         setup=(enable(voicemail_id="101"), DISABLE),
         boxes=2,
-        # Shared tenancy lists only the household's own boxes (WS6), and a
-        # shared household owns just the one it was given: there is no other
-        # box to choose (enable_first_explicit_box records the refusal).
-        tenancies=("dedicated",),
+    ),
+    Scenario(
+        "enable_first_box_number_taken",
+        [enable()],
+        boxes=0,
+        foreign_boxes=1,
+        # Mailbox numbers are shared across the provider account: 101 is a
+        # neighbour's, so the household's box is created under another.
+        tenancies=("shared",),
+    ),
+    Scenario(
+        "enable_first_explicit_box_not_ours",
+        [enable(voicemail_id="101")],
+        boxes=1,
+        foreign_boxes=1,
+        tenancies=("shared",),
     ),
     Scenario(
         "enable_first_fails_at_set_sub_account",
@@ -280,6 +299,14 @@ SCENARIOS = [
     ),
     Scenario(
         "schedules_fail_at_second_time_condition",
+        [schedules(LATER_WEEKDAY, LATER_WEEKEND)],
+        setup=on_with(WEEKDAY, WEEKEND, contacts=2),
+        # Each window is deleted, then created: this fails the weekend
+        # create after its delete, with the weekday already replaced.
+        faults=[on("setTimeCondition", effect=FAILED, after=1)],
+    ),
+    Scenario(
+        "schedules_first_save_fails_at_second_time_condition",
         [schedules(WEEKDAY, WEEKEND)],
         setup=on_with(contacts=2),
         faults=[on("setTimeCondition", effect=FAILED, after=1)],
@@ -414,8 +441,13 @@ SCENARIOS = [
 def test_parity(scenario: Scenario, tenancy: str, tmp_path, frozen_clock) -> None:
     if tenancy not in scenario.tenancies:
         pytest.skip(f"{scenario.name} runs in {scenario.tenancies} only")
-    with environment(tmp_path, tenancy, scenario.boxes) as env:
+    with environment(tmp_path, tenancy, scenario.boxes, scenario.foreign_boxes) as env:
         record = normalise(run(env, scenario), env.allocated)
+    today = date.today().isoformat()
+    if today != FROZEN_AT.date().isoformat():
+        assert today not in json.dumps(record), (
+            "the recording holds today's date: a clock read is not frozen"
+        )
     assert not unfired(record), f"faults did not fire as declared: {unfired(record)}"
     check(record)
 

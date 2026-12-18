@@ -18,7 +18,7 @@
       "line": "100000_kitchen",
       "lock_international": true,
       "timezone": "America/Denver",
-      "voicemail": "3000"
+      "voicemail": "101"
     },
     "schedules": []
   },
@@ -32,7 +32,7 @@
           "setDIDRouting",
           {
             "did": "3035550100",
-            "routing": "vm:3000"
+            "routing": "vm:101"
           }
         ],
         [
@@ -64,7 +64,7 @@
         "lock_international": true,
         "schedules": [],
         "timezone": "America/Denver",
-        "voicemail_id": "3000"
+        "voicemail_id": "101"
       },
       "status": 200
     }
@@ -74,7 +74,11 @@
     "dids": [
       {
         "did": "3035550100",
-        "routing": "vm:3000"
+        "routing": "vm:101"
+      },
+      {
+        "did": "3035550200",
+        "routing": "vm:101"
       }
     ],
     "filters": [
@@ -93,8 +97,7 @@
       }
     ],
     "mailboxes": [
-      "101",
-      "3000"
+      "101"
     ],
     "time_conditions": []
   }

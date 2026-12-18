@@ -34,7 +34,7 @@
       "line": "100000_kitchen",
       "lock_international": true,
       "timezone": "America/New_York",
-      "voicemail": "3000"
+      "voicemail": "101"
     },
     "schedules": []
   },
@@ -85,7 +85,7 @@
             "protocol": "",
             "record_calls": "",
             "reseller_client": "client-kitchen",
-            "reseller_nextbilling": "2026-12-17",
+            "reseller_nextbilling": "2026-07-15",
             "reseller_package": "pkg-kitchen",
             "rtp_hold_timeout": "",
             "rtp_timeout": "",
@@ -113,7 +113,11 @@
     "dids": [
       {
         "did": "3035550100",
-        "routing": "vm:3000"
+        "routing": "vm:101"
+      },
+      {
+        "did": "3035550200",
+        "routing": "vm:101"
       }
     ],
     "filters": [],
@@ -124,8 +128,7 @@
       }
     ],
     "mailboxes": [
-      "101",
-      "3000"
+      "101"
     ],
     "time_conditions": []
   }

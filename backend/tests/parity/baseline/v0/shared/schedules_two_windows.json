@@ -24,7 +24,7 @@
       "line": "100000_kitchen",
       "lock_international": true,
       "timezone": "America/New_York",
-      "voicemail": "3000"
+      "voicemail": "101"
     },
     "schedules": [
       {
@@ -69,7 +69,7 @@
             "endminute": "00",
             "name": "HBwd_3035550100",
             "routing_match": "account:100000_kitchen",
-            "routing_nomatch": "vm:3000",
+            "routing_nomatch": "vm:101",
             "starthour": "07",
             "startminute": "00",
             "weekdayend": "fri",
@@ -87,7 +87,7 @@
             "endminute": "00",
             "name": "HBwe_3035550100",
             "routing_match": "account:100000_kitchen",
-            "routing_nomatch": "vm:3000",
+            "routing_nomatch": "vm:101",
             "starthour": "09",
             "startminute": "00",
             "weekdayend": "sun",
@@ -111,7 +111,7 @@
             "endminute": "00",
             "name": "HBwe_3035550100",
             "routing_match": "account:100000_kitchen",
-            "routing_nomatch": "vm:3000",
+            "routing_nomatch": "vm:101",
             "starthour": "09",
             "startminute": "00",
             "weekdayend": "sun",
@@ -146,7 +146,7 @@
           "setDIDRouting",
           {
             "did": "3035550100",
-            "routing": "vm:3000"
+            "routing": "vm:101"
           }
         ],
         [
@@ -191,7 +191,11 @@
     "dids": [
       {
         "did": "3035550100",
-        "routing": "vm:3000"
+        "routing": "vm:101"
+      },
+      {
+        "did": "3035550200",
+        "routing": "vm:101"
       }
     ],
     "filters": [
@@ -217,8 +221,7 @@
       }
     ],
     "mailboxes": [
-      "101",
-      "3000"
+      "101"
     ],
     "time_conditions": [
       {
@@ -239,7 +242,7 @@
         "id": "<id#4>",
         "name": "HBwe_3035550100",
         "routing_match": "account:100000_kitchen",
-        "routing_nomatch": "vm:3000",
+        "routing_nomatch": "vm:101",
         "starthour": "09",
         "startminute": "00",
         "weekdayend": "sun",

@@ -49,19 +49,32 @@
       "timezone": "America/New_York",
       "voicemail": "101"
     },
-    "schedules": []
+    "schedules": [
+      {
+        "end": "20:00",
+        "kind": "weekday",
+        "provider_ref": "<id#3>",
+        "start": "07:00"
+      },
+      {
+        "end": "21:00",
+        "kind": "weekend",
+        "provider_ref": "<id#4>",
+        "start": "09:00"
+      }
+    ]
   },
   "steps": [
     {
       "body": {
         "schedules": [
           {
-            "active_end": "20:00",
+            "active_end": "21:00",
             "active_start": "07:00",
             "schedule_type": "weekday"
           },
           {
-            "active_end": "21:00",
+            "active_end": "22:00",
             "active_start": "09:00",
             "schedule_type": "weekend"
           }
@@ -69,13 +82,19 @@
       },
       "calls": [
         [
+          "delTimeCondition",
+          {
+            "timecondition": "<id#3>"
+          }
+        ],
+        [
           "getTimeConditions",
           {}
         ],
         [
           "setTimeCondition",
           {
-            "endhour": "20",
+            "endhour": "21",
             "endminute": "00",
             "name": "HBwd_3035550100",
             "routing_match": "account:100000_kitchen",
@@ -87,13 +106,19 @@
           }
         ],
         [
+          "delTimeCondition",
+          {
+            "timecondition": "<id#4>"
+          }
+        ],
+        [
           "getTimeConditions",
           {}
         ],
         [
           "setTimeCondition",
           {
-            "endhour": "21",
+            "endhour": "22",
             "endminute": "00",
             "name": "HBwe_3035550100",
             "routing_match": "account:100000_kitchen",
@@ -126,7 +151,7 @@
         "did": "3035550100",
         "id": "<id#1>",
         "note": "Grandma",
-        "routing": "account:100000_kitchen"
+        "routing": "tc:<id#3>"
       },
       {
         "callerid": "3035552222",
@@ -147,9 +172,9 @@
     ],
     "time_conditions": [
       {
-        "endhour": "20",
+        "endhour": "21",
         "endminute": "00",
-        "id": "<id#3>",
+        "id": "<id#5>",
         "name": "HBwd_3035550100",
         "routing_match": "account:100000_kitchen",
         "routing_nomatch": "vm:101",
