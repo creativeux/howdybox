@@ -5,13 +5,13 @@ Owner answered spec §14 on 2026-12-18: build **P1–P2 now**; P3–P5 wait unti
 second adapter is going to be added. Setup capabilities are deferred (Q2).
 
 ## P1 — Setup parity baseline (tests only)
-- [ ] Named baseline sets in the harness: `check(record, baseline_set)`, `REGENERATE_PARITY=setup-v0|setup-v1`, `baseline/setup-v0/`, `baseline/setup-current/`, `setup-v0.sha256`, per-set refusal, `SETUP_REFERENCE`; call-policy files unchanged (test)
-- [ ] Setup seed (connected account, session at the line step, no phone, a number catalog); account-step seed for S18; test-only route for S19
-- [ ] Clock: patch `datetime` in `app.services.wizard`, `app.services.e911`, `app.repositories.wizard`, `app.repositories.phone`, `app.models.wizard`; self-test that writers write and comparers read the frozen time
-- [ ] Scrub secrets to stable per-value tokens (`<secret#n>`) across calls, responses, stored state and world objects (spec §7.1)
-- [ ] Setup-only recorders (`phone` row, `step_data`, sub-accounts, DIDs, E911 records); `createSubAccount` password spy (tokens only); mock `Did` gains POP and billing type, with defaults
-- [ ] Scenarios S1–S25 incl. S14b (spec §7.2), both tenancies where listed
-- [ ] Record `baseline/setup-v0/` at the stamped base SHA; `setup-v0.sha256` hash test; regeneration refuses while v0 exists
+- [x] Named baseline sets in the harness: `check(record, baseline_set)`, `REGENERATE_PARITY=setup-v0|setup-v1`, `baseline/setup-v0/`, `baseline/setup-current/`, `setup-v0.sha256`, per-set refusal, `SETUP_REFERENCE`; call-policy files unchanged (test)
+- [x] Setup seed (connected account, session at the line step, no phone, a number catalog); account-step seed for S18; test-only route for S19
+- [x] Clock: patch `datetime` in `app.services.wizard`, `app.services.e911`, `app.repositories.wizard`, `app.repositories.phone`, `app.models.wizard`; self-test that writers write and comparers read the frozen time
+- [x] Scrub secrets to stable per-value tokens (`<secret#n>`) across calls, responses, stored state and world objects (spec §7.1)
+- [x] Setup-only recorders (`phone` row, `step_data`, sub-accounts, DIDs, E911 records); `createSubAccount` password spy (tokens only); mock `Did` gains POP and billing type, with defaults
+- [x] Scenarios S1–S25 incl. S14b (spec §7.2), both tenancies where listed
+- [x] Record `baseline/setup-v0/` at the stamped base SHA; `setup-v0.sha256` hash test; regeneration refuses while v0 exists
 
 ## P2 — Behaviour suite and the cloud seam
 - [ ] `tests/behaviour/test_setup_behaviour.py` with `SetupView`, VoIP.ms dedicated and shared variants; password consistency assertion (spec §8.3)

@@ -1,0 +1,78 @@
+{
+  "create_passwords": [],
+  "deviations": [],
+  "faults": [],
+  "planted_passwords": [],
+  "scenario": "cancel_after_line",
+  "state": {
+    "phones": [],
+    "provider_accounts": 1,
+    "sessions": [
+      {
+        "active": false,
+        "current_step": "did_purchase",
+        "phone": null,
+        "step_data": {
+          "account_connection": {
+            "completed_at": ""
+          },
+          "sub_account": {
+            "completed_at": "<ts>",
+            "friendly_name": "Kitchen",
+            "pop_server": "denver.voip.ms",
+            "server_pop": "5",
+            "sub_account_id": "<id#1>",
+            "sub_account_name": "100000_kitchen",
+            "sub_account_password": "<secret#1>"
+          },
+          "welcome": {
+            "completed_at": ""
+          }
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "body": null,
+      "calls": [
+        [
+          "delSubAccount",
+          {
+            "id": "<id#1>"
+          }
+        ]
+      ],
+      "request": "POST /api/v1/wizard/cancel",
+      "response": null,
+      "status": 204
+    },
+    {
+      "body": null,
+      "calls": [],
+      "request": "GET /api/v1/wizard/status",
+      "response": {
+        "detail": "No active setup wizard. Start one at POST /api/v1/wizard/start"
+      },
+      "status": 404
+    }
+  ],
+  "tenancy": "dedicated",
+  "world": {
+    "dids": [],
+    "e911": {},
+    "lines": [
+      {
+        "account": "100000_neighbour",
+        "callerid_number": "",
+        "client": "",
+        "id": "77009",
+        "max_expiry": "3600",
+        "nextbilling": "",
+        "package": "",
+        "password": "",
+        "settings": {}
+      }
+    ]
+  }
+}

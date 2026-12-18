@@ -1,0 +1,220 @@
+{
+  "create_passwords": [
+    "<secret#1>"
+  ],
+  "deviations": [],
+  "faults": [
+    {
+      "fault": {
+        "after": 0,
+        "apply": false,
+        "effect": {
+          "code": null,
+          "kind": "status",
+          "message": "parity test failure",
+          "ms": null,
+          "status": "internal_error"
+        },
+        "match": {
+          "all": false,
+          "kind": null,
+          "operations": [
+            "setSubAccount"
+          ]
+        },
+        "times": 1
+      },
+      "fired": 1
+    }
+  ],
+  "planted_passwords": [],
+  "scenario": "line_settings_write_fails_then_resumes",
+  "state": {
+    "phones": [],
+    "provider_accounts": 1,
+    "sessions": [
+      {
+        "active": true,
+        "current_step": "did_purchase",
+        "phone": null,
+        "step_data": {
+          "account_connection": {
+            "completed_at": ""
+          },
+          "sub_account": {
+            "completed_at": "<ts>",
+            "friendly_name": "Kitchen",
+            "pop_server": "denver.voip.ms",
+            "server_pop": "5",
+            "sub_account_id": "<id#1>",
+            "sub_account_name": "100000_kitchen",
+            "sub_account_password": "<secret#1>"
+          },
+          "welcome": {
+            "completed_at": ""
+          }
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "body": {
+        "friendly_name": "Kitchen",
+        "pop_server": "denver.voip.ms",
+        "username": "kitchen"
+      },
+      "calls": [
+        [
+          "getServersInfo",
+          {}
+        ],
+        [
+          "getSubAccounts",
+          {
+            "account": "client-kitchen"
+          }
+        ],
+        [
+          "createSubAccount",
+          {
+            "allowed_codecs": "ulaw;g729",
+            "auth_type": "1",
+            "canada_routing": "1",
+            "device_type": "2",
+            "dtmf_mode": "auto",
+            "international_route": "1",
+            "lock_international": "1",
+            "music_on_hold": "default",
+            "nat": "yes",
+            "protocol": "1",
+            "reseller_client": "client-kitchen",
+            "reseller_nextbilling": "2026-07-15",
+            "reseller_package": "pkg-kitchen",
+            "username": "kitchen"
+          }
+        ],
+        [
+          "getSubAccounts",
+          {
+            "account": "client-kitchen"
+          }
+        ],
+        [
+          "setSubAccount",
+          {
+            "allowed_codecs": "ulaw;g729",
+            "auth_type": "1",
+            "canada_routing": "1",
+            "device_type": "2",
+            "dtmf_mode": "auto",
+            "id": "<id#1>",
+            "international_route": "1",
+            "lock_international": "1",
+            "max_expiry": "120",
+            "music_on_hold": "default",
+            "nat": "yes",
+            "protocol": "1",
+            "reseller_client": "client-kitchen",
+            "reseller_nextbilling": "2026-07-15",
+            "reseller_package": "pkg-kitchen"
+          }
+        ]
+      ],
+      "request": "POST /api/v1/wizard/create-sub-account",
+      "response": {
+        "detail": "A VoIP.ms error occurred. Please try again."
+      },
+      "status": 502
+    },
+    {
+      "body": {
+        "friendly_name": "Kitchen",
+        "pop_server": "denver.voip.ms",
+        "username": "kitchen"
+      },
+      "calls": [
+        [
+          "getSubAccounts",
+          {
+            "account": "client-kitchen"
+          }
+        ],
+        [
+          "getSubAccounts",
+          {
+            "account": "client-kitchen"
+          }
+        ],
+        [
+          "setSubAccount",
+          {
+            "allowed_codecs": "ulaw;g729",
+            "auth_type": "1",
+            "canada_routing": "1",
+            "device_type": "2",
+            "dtmf_mode": "auto",
+            "id": "<id#1>",
+            "international_route": "1",
+            "lock_international": "1",
+            "max_expiry": "120",
+            "music_on_hold": "default",
+            "nat": "yes",
+            "protocol": "1",
+            "reseller_client": "client-kitchen",
+            "reseller_nextbilling": "2026-07-15",
+            "reseller_package": "pkg-kitchen"
+          }
+        ]
+      ],
+      "request": "POST /api/v1/wizard/create-sub-account",
+      "response": {
+        "pop_server": "denver.voip.ms",
+        "sip_password": "<secret#1>",
+        "sip_username": "100000_kitchen",
+        "sub_account_name": "100000_kitchen"
+      },
+      "status": 200
+    }
+  ],
+  "tenancy": "shared",
+  "world": {
+    "dids": [],
+    "e911": {},
+    "lines": [
+      {
+        "account": "100000_neighbour",
+        "callerid_number": "",
+        "client": "client-neighbour",
+        "id": "77009",
+        "max_expiry": "3600",
+        "nextbilling": "",
+        "package": "pkg-neighbour",
+        "password": "",
+        "settings": {}
+      },
+      {
+        "account": "100000_kitchen",
+        "callerid_number": "",
+        "client": "client-kitchen",
+        "id": "<id#1>",
+        "max_expiry": "120",
+        "nextbilling": "2026-07-15",
+        "package": "pkg-kitchen",
+        "password": "<secret#1>",
+        "settings": {
+          "allowed_codecs": "ulaw;g729",
+          "auth_type": "1",
+          "canada_routing": "1",
+          "device_type": "2",
+          "dtmf_mode": "auto",
+          "international_route": "1",
+          "lock_international": "1",
+          "music_on_hold": "default",
+          "nat": "yes",
+          "protocol": "1"
+        }
+      }
+    ]
+  }
+}

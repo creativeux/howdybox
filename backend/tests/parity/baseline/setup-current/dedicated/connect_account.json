@@ -1,0 +1,112 @@
+{
+  "create_passwords": [],
+  "deviations": [],
+  "faults": [],
+  "planted_passwords": [],
+  "scenario": "connect_account",
+  "state": {
+    "phones": [],
+    "provider_accounts": 1,
+    "sessions": [
+      {
+        "active": true,
+        "current_step": "sub_account",
+        "phone": null,
+        "step_data": {
+          "account_connection": {
+            "balance": "999.00",
+            "completed_at": "<ts>"
+          },
+          "welcome": {
+            "completed_at": ""
+          }
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "body": {
+        "api_password": "<secret#1>",
+        "api_username": "kitchen@example.com"
+      },
+      "calls": [
+        [
+          "getBalance",
+          {}
+        ]
+      ],
+      "request": "POST /api/v1/wizard/connect-account",
+      "response": {
+        "detail": "Invalid credentials. Check your VoIP.ms API password (this is separate from your portal login password)."
+      },
+      "status": 401
+    },
+    {
+      "body": {
+        "api_password": "<secret#2>",
+        "api_username": "kitchen@example.com"
+      },
+      "calls": [
+        [
+          "getBalance",
+          {}
+        ],
+        [
+          "getIP",
+          {}
+        ]
+      ],
+      "request": "POST /api/v1/wizard/connect-account",
+      "response": {
+        "balance": "999.00",
+        "connected": true,
+        "low_balance_warning": false,
+        "server_ip": "203.0.113.9"
+      },
+      "status": 200
+    },
+    {
+      "body": null,
+      "calls": [],
+      "request": "GET /api/v1/wizard/status",
+      "response": {
+        "account_connected": true,
+        "account_username": "kitchen@example.com",
+        "current_step": "sub_account",
+        "existing_phones": [],
+        "path": "has_hardware",
+        "phone_id": null,
+        "session_id": "<uuid#1>",
+        "step_data": {
+          "account_connection": {
+            "balance": "999.00",
+            "completed_at": "<ts>"
+          },
+          "welcome": {
+            "completed_at": ""
+          }
+        }
+      },
+      "status": 200
+    }
+  ],
+  "tenancy": "dedicated",
+  "world": {
+    "dids": [],
+    "e911": {},
+    "lines": [
+      {
+        "account": "100000_neighbour",
+        "callerid_number": "",
+        "client": "",
+        "id": "77009",
+        "max_expiry": "3600",
+        "nextbilling": "",
+        "package": "",
+        "password": "",
+        "settings": {}
+      }
+    ]
+  }
+}

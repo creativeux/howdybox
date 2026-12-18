@@ -15,3 +15,8 @@ DEVIATIONS: dict[str, str] = {
     "D16": "a definite filter delete error is followed by a read-back",
     "D18": "contact changes rebuild hours when the entry ref is empty",
 }
+
+# The reviewed deviations from the setup baseline (WS8b-2 spec §7.3), cited
+# as ``REGENERATE_PARITY=setup-D<n>``. It starts empty: the contract change
+# is meant to send VoIP.ms exactly what it gets today.
+SETUP_DEVIATIONS: dict[str, str] = {}

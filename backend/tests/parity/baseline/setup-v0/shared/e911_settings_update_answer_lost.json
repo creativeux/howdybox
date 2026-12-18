@@ -1,0 +1,285 @@
+{
+  "create_passwords": [],
+  "deviations": [],
+  "faults": [
+    {
+      "fault": {
+        "after": 0,
+        "apply": false,
+        "effect": {
+          "code": null,
+          "kind": "drop",
+          "message": "",
+          "ms": null,
+          "status": null
+        },
+        "match": {
+          "all": false,
+          "kind": null,
+          "operations": [
+            "e911Update"
+          ]
+        },
+        "times": 1
+      },
+      "fired": 1
+    }
+  ],
+  "planted_passwords": [],
+  "scenario": "e911_settings_update_answer_lost",
+  "state": {
+    "phones": [
+      {
+        "activated": true,
+        "billing_type": "per_minute",
+        "did": "7205550199",
+        "e911_configured": true,
+        "friendly_name": "Kitchen",
+        "line_id": "<id#1>",
+        "line_name": "100000_kitchen",
+        "line_password": "<secret#1>",
+        "pop_server": "denver.voip.ms",
+        "status": "active"
+      }
+    ],
+    "provider_accounts": 1,
+    "sessions": [
+      {
+        "active": false,
+        "current_step": "test_call",
+        "phone": "7205550199",
+        "step_data": {
+          "account_connection": {
+            "completed_at": ""
+          },
+          "ata_config": {
+            "completed_at": "<ts>"
+          },
+          "did_purchase": {
+            "billing_type": "per_minute",
+            "completed_at": "<ts>",
+            "did": "7205550199",
+            "monthly_cost": "0.85"
+          },
+          "e911_setup": {
+            "completed_at": "<ts>"
+          },
+          "sub_account": {
+            "completed_at": "<ts>",
+            "friendly_name": "Kitchen",
+            "pop_server": "denver.voip.ms",
+            "server_pop": "5",
+            "sub_account_id": "<id#1>",
+            "sub_account_name": "100000_kitchen",
+            "sub_account_password": "<secret#1>"
+          },
+          "welcome": {
+            "completed_at": ""
+          }
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "body": {
+        "address_number": "2B",
+        "address_type": "Apartment",
+        "city": "Denver",
+        "email": "family@example.com",
+        "full_name": "Pat Example",
+        "state": "CO",
+        "street_name": "Elm St",
+        "street_number": "100",
+        "zip_code": "80202"
+      },
+      "calls": [
+        [
+          "e911Validate",
+          {
+            "address_number": "2B",
+            "address_type": "Apartment",
+            "city": "Denver",
+            "country": "US",
+            "did": "7205550199",
+            "email": "family@example.com",
+            "full_name": "Pat Example",
+            "language": "EN",
+            "state": "CO",
+            "street_name": "Elm St",
+            "street_number": "100",
+            "zip_code": "80202"
+          }
+        ],
+        [
+          "e911Info",
+          {
+            "did": "7205550199"
+          }
+        ],
+        [
+          "e911Update",
+          {
+            "address_number": "2B",
+            "address_type": "Apartment",
+            "city": "Denver",
+            "country": "US",
+            "did": "7205550199",
+            "email": "family@example.com",
+            "full_name": "Pat Example",
+            "language": "EN",
+            "state": "CO",
+            "street_name": "Elm St",
+            "street_number": "100",
+            "zip_code": "80202"
+          }
+        ]
+      ],
+      "request": "PUT /api/v1/phones/{number}/e911",
+      "response": {
+        "detail": "We couldn't confirm whether the address was saved."
+      },
+      "status": 504
+    },
+    {
+      "body": {
+        "address_number": "2B",
+        "address_type": "Apartment",
+        "city": "Denver",
+        "email": "family@example.com",
+        "full_name": "Pat Example",
+        "state": "CO",
+        "street_name": "Elm St",
+        "street_number": "100",
+        "zip_code": "80202"
+      },
+      "calls": [
+        [
+          "e911Validate",
+          {
+            "address_number": "2B",
+            "address_type": "Apartment",
+            "city": "Denver",
+            "country": "US",
+            "did": "7205550199",
+            "email": "family@example.com",
+            "full_name": "Pat Example",
+            "language": "EN",
+            "state": "CO",
+            "street_name": "Elm St",
+            "street_number": "100",
+            "zip_code": "80202"
+          }
+        ],
+        [
+          "e911Info",
+          {
+            "did": "7205550199"
+          }
+        ],
+        [
+          "e911Update",
+          {
+            "address_number": "2B",
+            "address_type": "Apartment",
+            "city": "Denver",
+            "country": "US",
+            "did": "7205550199",
+            "email": "family@example.com",
+            "full_name": "Pat Example",
+            "language": "EN",
+            "state": "CO",
+            "street_name": "Elm St",
+            "street_number": "100",
+            "zip_code": "80202"
+          }
+        ],
+        [
+          "e911Info",
+          {
+            "did": "7205550199"
+          }
+        ]
+      ],
+      "request": "PUT /api/v1/phones/{number}/e911",
+      "response": {
+        "address": {
+          "address_number": "2B",
+          "address_type": "Apartment",
+          "city": "Denver",
+          "country": "US",
+          "email": "family@example.com",
+          "full_name": "Pat Example",
+          "state": "CO",
+          "street_name": "Elm St",
+          "street_number": "100",
+          "zip_code": "80202"
+        },
+        "configured": true
+      },
+      "status": 200
+    }
+  ],
+  "tenancy": "shared",
+  "world": {
+    "dids": [
+      {
+        "billing_type": "1",
+        "client": "client-kitchen",
+        "did": "7205550199",
+        "pop": "5",
+        "routing": "account:100000_kitchen"
+      }
+    ],
+    "e911": {
+      "7205550199": {
+        "address_number": "2B",
+        "address_type": "Apartment",
+        "city": "Denver",
+        "country": "US",
+        "email": "family@example.com",
+        "full_name": "Pat Example",
+        "language": "EN",
+        "state": "CO",
+        "street_name": "Elm St",
+        "street_number": "100",
+        "zip_code": "80202"
+      }
+    },
+    "lines": [
+      {
+        "account": "100000_neighbour",
+        "callerid_number": "",
+        "client": "client-neighbour",
+        "id": "77009",
+        "max_expiry": "3600",
+        "nextbilling": "",
+        "package": "pkg-neighbour",
+        "password": "",
+        "settings": {}
+      },
+      {
+        "account": "100000_kitchen",
+        "callerid_number": "7205550199",
+        "client": "client-kitchen",
+        "id": "<id#1>",
+        "max_expiry": "120",
+        "nextbilling": "2026-07-15",
+        "package": "pkg-kitchen",
+        "password": "<secret#1>",
+        "settings": {
+          "allowed_codecs": "ulaw;g729",
+          "auth_type": "1",
+          "canada_routing": "1",
+          "device_type": "2",
+          "dtmf_mode": "auto",
+          "international_route": "1",
+          "lock_international": "1",
+          "music_on_hold": "default",
+          "nat": "yes",
+          "protocol": "1"
+        }
+      }
+    ]
+  }
+}

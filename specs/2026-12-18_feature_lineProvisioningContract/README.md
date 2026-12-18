@@ -218,6 +218,32 @@ Q6 no; Q7 per provider; Q8 not a contract rule; Q9 yes.
 Approved. `/glados:implement-feature` from P1, then P2 and the release and
 extension PR (§10). P3–P5 wait (Q1).
 
+## Implementation
+
+### P1 — setup parity baseline (2026-12-18)
+
+Tests only; no product code changes (devtools mock only). The VoIP.ms mock records the `pop` and
+`billing_type` an order sends (defaults keep other tests unchanged).
+
+- Named baseline sets: `harness.check(record, baseline)`; the call-policy
+  set is the default and its files and hashes are unchanged.
+  `REGENERATE_PARITY=setup-v0` records only the setup set and refuses while
+  `baseline/setup-v0/` or `setup-v0.sha256` exists; `setup-D<n>` cites
+  `SETUP_DEVIATIONS` (empty).
+- `tests/parity/setup_harness.py`: seeds (line step; account step, with or
+  without a provider row), steps and between-step actions, the
+  `createSubAccount` password spy, setup-only recorders, per-value secret
+  tokens and a guard that fails a record holding any untokenised password.
+  S19 drives `complete_account_connection` through a route mounted only for
+  the scenario.
+- `setup_clock` freezes the five setup modules on top of `frozen_clock`; a
+  self-test shows the writers write and both windows read the frozen time.
+- `tests/parity/test_setup_parity.py`: S1–S25 and S14b, 49 recordings
+  (S11 and S18 dedicated only, S17 and S19 shared only).
+- `baseline/setup-v0/` recorded at main `0b27329`;
+  `tests/parity/test_setup_baseline.py` holds the hash test, one file per
+  scenario, the set isolation tests and the clock and secret tests.
+
 ## Files created
 
 - `specs/2026-12-18_feature_lineProvisioningContract/requirements.md`

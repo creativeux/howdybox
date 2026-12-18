@@ -1,0 +1,135 @@
+{
+  "create_passwords": [],
+  "deviations": [],
+  "faults": [],
+  "planted_passwords": [],
+  "scenario": "earlier_order_rings_another_household",
+  "state": {
+    "phones": [],
+    "provider_accounts": 1,
+    "sessions": [
+      {
+        "active": true,
+        "current_step": "did_purchase",
+        "phone": null,
+        "step_data": {
+          "account_connection": {
+            "completed_at": ""
+          },
+          "sub_account": {
+            "completed_at": "<ts>",
+            "friendly_name": "Kitchen",
+            "pop_server": "denver.voip.ms",
+            "server_pop": "5",
+            "sub_account_id": "<id#1>",
+            "sub_account_name": "100000_kitchen",
+            "sub_account_password": "<secret#1>"
+          },
+          "welcome": {
+            "completed_at": ""
+          }
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "body": {
+        "billing_type": "per_minute",
+        "did": "7205550199"
+      },
+      "calls": [
+        [
+          "getDIDsInfo",
+          {
+            "did": "7205550198"
+          }
+        ]
+      ],
+      "request": "POST /api/v1/wizard/purchase-number",
+      "response": {
+        "detail": "That number is no longer available. Please select a different number."
+      },
+      "status": 409
+    },
+    {
+      "body": null,
+      "calls": [],
+      "request": "GET /api/v1/wizard/status",
+      "response": {
+        "account_connected": true,
+        "account_username": "Managed phone service",
+        "current_step": "did_purchase",
+        "existing_phones": [],
+        "path": "has_hardware",
+        "phone_id": null,
+        "session_id": "<uuid#1>",
+        "step_data": {
+          "account_connection": {
+            "completed_at": ""
+          },
+          "sub_account": {
+            "completed_at": "<ts>",
+            "friendly_name": "Kitchen",
+            "pop_server": "denver.voip.ms",
+            "server_pop": "5",
+            "sub_account_id": "<id#1>",
+            "sub_account_name": "100000_kitchen"
+          },
+          "welcome": {
+            "completed_at": ""
+          }
+        }
+      },
+      "status": 200
+    }
+  ],
+  "tenancy": "shared",
+  "world": {
+    "dids": [
+      {
+        "billing_type": "",
+        "client": "client-neighbour",
+        "did": "7205550198",
+        "pop": "",
+        "routing": "account:100000_neighbour"
+      }
+    ],
+    "e911": {},
+    "lines": [
+      {
+        "account": "100000_neighbour",
+        "callerid_number": "",
+        "client": "client-neighbour",
+        "id": "77009",
+        "max_expiry": "3600",
+        "nextbilling": "",
+        "package": "pkg-neighbour",
+        "password": "",
+        "settings": {}
+      },
+      {
+        "account": "100000_kitchen",
+        "callerid_number": "",
+        "client": "client-kitchen",
+        "id": "<id#1>",
+        "max_expiry": "120",
+        "nextbilling": "2026-07-15",
+        "package": "pkg-kitchen",
+        "password": "<secret#1>",
+        "settings": {
+          "allowed_codecs": "ulaw;g729",
+          "auth_type": "1",
+          "canada_routing": "1",
+          "device_type": "2",
+          "dtmf_mode": "auto",
+          "international_route": "1",
+          "lock_international": "1",
+          "music_on_hold": "default",
+          "nat": "yes",
+          "protocol": "1"
+        }
+      }
+    ]
+  }
+}

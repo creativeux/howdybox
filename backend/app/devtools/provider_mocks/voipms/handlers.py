@@ -638,7 +638,15 @@ def order_did(world: VoipMsWorld, p: Params) -> Payload:
         raise ProviderStatus("did_not_available")
     account = p.get("account")
     client = world.client_for_sub_account(account) if account else ""
-    world.dids.append(Did(did=did, routing=routing, client=client))
+    world.dids.append(
+        Did(
+            did=did,
+            routing=routing,
+            client=client,
+            pop=p.get_or("pop", ""),
+            billing_type=p.get_or("billing_type", ""),
+        )
+    )
     return {"did": did}
 
 

@@ -11,12 +11,15 @@ from app.config import settings
 from app.providers.credentials import register_credential_resolver
 from app.services.provisioning import register_strategy
 from tests.parity.harness import (
+    SETUP_MODE_PREFIX,
     V0,
     V0_FROZEN,
     V0_HASHES,
+    BaselineSet,
     regenerate_mode,
     write_v0_hashes,
 )
+from tests.parity.setup_harness import setup_set
 
 # Imported, never edited (R11): the encryption key fixture (autouse here
 # too), and the shared-tenancy operator and strategy.
@@ -60,6 +63,33 @@ def frozen_clock(monkeypatch: pytest.MonkeyPatch):
     return freeze
 
 
+# Where setup's windows read and write the time (WS8b-2 spec §7.1): the
+# services compare (``_may_still_arrive``, ``_recently_started``,
+# ``_just_finished``) against times the repositories and the models' default
+# factories wrote. Both sides must read the frozen clock.
+SETUP_CLOCK_WRITERS = (
+    "app.repositories.wizard",
+    "app.repositories.phone",
+    "app.models.wizard",
+)
+SETUP_CLOCK_READERS = ("app.services.wizard", "app.services.e911")
+
+
+@pytest.fixture
+def setup_clock(monkeypatch: pytest.MonkeyPatch, frozen_clock):
+    """``frozen_clock``, plus setup's own clock reads. Returns a function to
+    move it."""
+
+    def freeze(at: datetime = FROZEN_AT) -> None:
+        frozen_clock(at)
+        cls = frozen_datetime(at)
+        for module in (*SETUP_CLOCK_WRITERS, *SETUP_CLOCK_READERS):
+            monkeypatch.setattr(f"{module}.datetime", cls)
+
+    freeze()
+    return freeze
+
+
 @pytest.fixture(autouse=True)
 def deterministic_randbelow(monkeypatch: pytest.MonkeyPatch) -> None:
     """Shared tenancy allocates mailbox numbers with ``secrets.randbelow``
@@ -81,15 +111,39 @@ def tenancy(request, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
     yield request.param
 
 
+def _recording() -> BaselineSet | None:
+    """The set a ``REGENERATE_PARITY`` value records, if it records one."""
+    mode = regenerate_mode()
+    if mode == "v0":
+        return None  # the call-policy set (the module's own names)
+    if mode.startswith(SETUP_MODE_PREFIX) and mode.removeprefix(
+        SETUP_MODE_PREFIX
+    ).startswith("v"):
+        return setup_set(mode)
+    raise LookupError(mode)
+
+
 def pytest_sessionstart(session) -> None:
-    # A v0 recording starts from nothing: no hash file and no v0 directory,
-    # so a partial run cannot leave files from two recordings side by side.
-    if regenerate_mode() == "v0" and (V0_HASHES.exists() or V0.exists()):
-        pytest.exit(V0_FROZEN, returncode=2)
+    # A recording starts from nothing: no hash file and no recording
+    # directory, so a partial run cannot leave files from two recordings side
+    # by side. Each set is refused on its own files only.
+    try:
+        recording = _recording()
+    except LookupError:
+        return
+    if recording is None:
+        if V0_HASHES.exists() or V0.exists():
+            pytest.exit(V0_FROZEN, returncode=2)
+    elif recording.hashes.exists() or recording.v0.exists():
+        pytest.exit(recording.frozen_message, returncode=2)
 
 
 def pytest_sessionfinish(session, exitstatus) -> None:
-    if regenerate_mode() == "v0" and exitstatus == 0:
+    try:
+        recording = _recording()
+    except LookupError:
+        return
+    if exitstatus == 0:
         # The main-line commit the recording describes; the branch itself
         # carries only the harness and the mock.
         base = subprocess.run(
@@ -98,4 +152,4 @@ def pytest_sessionfinish(session, exitstatus) -> None:
             text=True,
             check=True,
         ).stdout.strip()
-        write_v0_hashes(base)
+        write_v0_hashes(base, recording)
