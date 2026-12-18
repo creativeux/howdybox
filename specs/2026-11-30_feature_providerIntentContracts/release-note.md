@@ -1,30 +1,30 @@
 # Release note draft: WS8b-1 (provider intent contracts, P4–P7)
 
-Paste into the GitHub release that first ships P4–P7. Production deploys on
-release, so the release itself is an owner action.
+Paste this into the GitHub release that first ships P4–P7. Publishing a
+release deploys production, so the release itself is an owner action.
 
 ---
 
-**Parental controls: more reliable changes**
+**Parental controls: safer saving**
 
-Behind the scenes, parental controls now talk to the phone provider through
-a new provider-neutral contract. Most families will notice nothing. A few
-things now work better:
+We reworked how HowdyBox saves your parental-control settings to your phone
+service. Most families will notice nothing. A few things now work better:
 
-- **A lost international-calling lock comes back on a sync.** "Fix it"
-  from the diagnostics page now re-applies the lock along with the rest of
-  the settings.
-- **A failed first setup leaves the phone ringing.** If turning parental
-  controls on fails partway, controls show **off** and the phone rings for
-  everyone, as it did before. Trying again reuses the same voicemail box
-  instead of making another one.
-- **A chosen voicemail box takes effect when controls are turned back on.**
-- **Removing a contact that is already gone at the provider no longer
-  shows an error.**
-- **Ringing hours recover after an earlier failure.** Adding, removing or
-  changing a contact rebuilds ringing hours that a failed save left
-  incomplete, instead of letting that contact ring at any hour.
+- **If turning parental controls on fails partway, the phone keeps
+  ringing.** Controls show **off**, the phone rings for everyone as before,
+  and trying again reuses the same voicemail box instead of making another.
+- **A voicemail box you choose when turning controls back on is now the one
+  used.**
+- **Removing a contact that is already gone from your phone service no
+  longer shows an error.**
+- **Ringing hours repair themselves after an earlier failed save.** Adding,
+  removing or changing a contact rebuilds ringing hours that a failed save
+  left incomplete, so that contact no longer rings at any hour.
 
-For self-hosters: no configuration or database change is needed. A sync
-now makes two more VoIP.ms API calls (reading and saving the line's
-settings to re-apply the lock).
+**For self-hosters.** No configuration or database change is needed.
+- The parental-controls sync endpoint
+  (`POST /api/diagnostics/remediate/parental-controls-sync`) now also
+  re-applies the international-calling lock. That costs two more VoIP.ms
+  API calls per sync.
+- A sync for a line VoIP.ms no longer lists now reports a failure instead
+  of a partial success.

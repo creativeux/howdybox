@@ -1047,9 +1047,10 @@ CD-006×2); ruff clean.
   Parity `sync_two_windows_and_contacts` was regenerated with
   `REGENERATE_PARITY=D7`; the diff is only the appended `getSubAccounts`
   and `setSubAccount`.
-  - **Metrics check (§14).** Sync's only caller is remediation
-    (`RemediationService.sync_parental_controls`, run on a parent's "fix"),
-    so the two extra calls per sync are low volume. Both go through
+  - **Metrics check (§14).** Sync's only caller is the remediation
+    endpoint `POST /api/diagnostics/remediate/parental-controls-sync`.
+    No page in the app calls it, so the two extra calls per sync are low
+    volume. Both go through
     `VoipMsTransport.call`, so `app.metrics.voipms` logs them per method
     like any other call.
 - **Interim mapping removed (§3.6).** No interim code path or comment
@@ -1061,4 +1062,41 @@ CD-006×2); ruff clean.
   deploys production, which is an owner action. P8 checks the draft rather
   than a changelog entry.
 
-**Gate:** backend 2615 passed, 2 skipped, 2 xfailed (CD-006); ruff clean.
+**Review fixes (#107).**
+- **Lock after a failed first enable.** The new row records the
+  household's default lock (on), while the failed write may have been the
+  lock itself, and the page shows the lock while off. So after a failed
+  **first** enable, the best-effort restore also applies `{INTERNATIONAL}`
+  as the row records it. "Off" then means what it means after a disable:
+  ringing for everyone, with the lock shown.
+  - Departure from §3.4/§4.2, where the restore is `reconcile(off)` only.
+  - Parity: one `setSubAccount` (lock on) is appended to
+    `enable_first_fails_at_set_sub_account` (re-recorded under D10).
+  - B12 now starts the line unlocked and asserts that the line's lock
+    matches the row.
+  - Not done: creating the row unlocked would make a retry quietly drop the
+    safe default.
+- **A database failure after a successful push.** The restore now starts
+  from the handles the push returned, not the ones before it, so nothing it
+  made is orphaned.
+- **D7, line not listed.** A sync for a line VoIP.ms no longer lists now
+  fails at `getSubAccounts`, where before it reported success. A mismatched
+  answer raises `ValueError`, which remediation now maps to a failed result
+  instead of a 500. This is in the release note.
+- **Frontend.** `useEnableControls` invalidates the controls `onSettled`,
+  so a failed first enable shows "off" straight away.
+- **Tests.**
+  - Both `_keep_handles` paths, the restore's handles and the lock step are
+    pinned. Each was mutation-checked.
+  - The release note no longer promises a "fix" button (no page calls
+    sync) and avoids jargon.
+- **Accepted limit (§6, concurrency).** Now that enable commits early, a
+  second enable that overlaps a first one takes the re-enable path and
+  pushes as well. On a first enable the policy has no contacts or windows,
+  so both pushes are idempotent. But if A fails and A's restore lands after
+  B succeeds, the row says on while the line rings for everyone, until the
+  next save or sync. This is the same class as §6's "concurrent writes to
+  one line", and it is left as is.
+
+**Gate:** backend 2621 passed, 2 skipped, 2 xfailed (CD-006); frontend 824
+passed; ruff clean.

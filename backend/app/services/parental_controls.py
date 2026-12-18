@@ -91,7 +91,8 @@ class ParentalControlsService:
     Each operation states the call policy it wants and hands it to the
     provider's ``CallPolicyRepository`` with the handles stored now; the
     provider decides the calls. On success the rows and the new handles are
-    committed together. On a ``PolicyApplyError`` the rows roll back, the
+    committed together (enable first commits its row off, D10). On a
+    ``PolicyApplyError`` the rows roll back, the
     handles the provider reports (which exist now) are stored, and the
     original error is raised, so the HTTP mapping is as before.
     """
@@ -251,31 +252,41 @@ class ParentalControlsService:
         current = self._repo.handles(did)
         self._repo.update_enabled(did, enabled=True)
         desired = self._policy(did)
+        # What exists at the provider, for the restore if anything fails.
+        now = current
         try:
-            handles = await self._provider.reconcile(desired, current)
-            self._store(did, handles)
+            now = await self._provider.reconcile(desired, current)
+            self._store(did, now)
             self._session.commit()
         except Exception as exc:
             self._failed(did, "enable_controls")
             cause = exc
-            now = current
             if isinstance(exc, PolicyApplyError):
                 cause = exc.cause
                 now = exc.handles
                 self._keep_handles(did, exc)
-            await self._restore_off(did, now)
+            await self._restore_off(did, now, first=existing is None)
             if cause is exc:
                 raise
             raise cause from cause.__cause__
 
         return await self.get_status(did)
 
-    async def _restore_off(self, did: str, current: PolicyHandles) -> None:
+    async def _restore_off(
+        self, did: str, current: PolicyHandles, *, first: bool
+    ) -> None:
         """Best effort after a failed enable: reconcile the line off, so it
         rings for everyone as the row (off) says. The parent's next enable
-        converges it if this fails too."""
+        converges it if this fails too.
+
+        After a failed **first** enable the line's international lock is
+        unknown (it may be the write that failed), while the new row records
+        the household's default. So the lock is applied as recorded too,
+        and "off" then means what it means after a disable: ringing for
+        everyone, with the lock as shown.
+        """
+        off = self._policy(did)
         try:
-            off = self._policy(did)
             handles = await self._provider.reconcile(off, current)
         except PolicyApplyError as exc:
             self._log_restore_failure(did)
@@ -294,6 +305,21 @@ class ParentalControlsService:
                 did,
                 exc_info=True,
             )
+            return
+        if first:
+            try:
+                await self._provider.apply(
+                    off,
+                    handles,
+                    PolicyChange(aspects=frozenset({PolicyAspect.INTERNATIONAL})),
+                )
+            except Exception:
+                logger.warning(
+                    "Could not apply the international lock for DID %s after "
+                    "a failed first enable",
+                    did,
+                    exc_info=True,
+                )
 
     @staticmethod
     def _log_restore_failure(did: str) -> None:

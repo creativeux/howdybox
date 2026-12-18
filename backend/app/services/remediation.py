@@ -126,7 +126,9 @@ class RemediationService:
                 new_value="",
                 detail="Parental controls not configured for this phone",
             )
-        except ProviderLookupError as exc:
+        except (ProviderLookupError, ValueError) as exc:
+            # ValueError: the provider no longer lists the line or the number
+            # (sync reads the line's settings to re-assert the lock, D7).
             logger.error(
                 "Failed to sync parental controls for DID %s: %s",
                 did,

@@ -162,6 +162,17 @@ class TestSyncParentalControls:
         assert "Unable to sync" in result.detail
 
     @pytest.mark.asyncio
+    async def test_a_line_the_provider_no_longer_lists_is_a_failure_result(self):
+        # Sync reads the line's settings to re-assert the lock (D7); a line
+        # the provider no longer lists raises ValueError, not a 500.
+        service = RemediationService(
+            pc_service=self._pc(sync_side_effect=ValueError("not found"))
+        )
+        result = await service.sync_parental_controls(did="5551234567")
+        assert result.success is False
+        assert "Unable to sync" in result.detail
+
+    @pytest.mark.asyncio
     async def test_no_pc_service_returns_session_required(self):
         service = RemediationService()
         result = await service.sync_parental_controls(did="5551234567")

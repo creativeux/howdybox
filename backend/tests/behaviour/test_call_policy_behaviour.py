@@ -252,12 +252,21 @@ def _retry_heals(env: Env, method: str, path: str, body=None) -> None:
 
 
 def test_b12_first_enable_failure_leaves_the_line_ringing(env: Env) -> None:
+    if env.memory is None:
+        # A line that starts unlocked, so the lock's state is observable.
+        for sub in env.world.sub_accounts:
+            sub.settings["lock_international"] = "0"
     inject(env, on("setSubAccount", effect=FAILED))
     fails(env, "POST", "controls/enable", {})
     # The row shows controls off, holding the line and the box (§4.2).
     stored = stored_policy(env)
     assert stored is not None and not stored.enabled
     agree(env)  # nothing changed for callers: the line still rings
+    if env.memory is None:
+        # The lock shown is the lock the line has (the failed write was it).
+        line = next(a for a in env.world.sub_accounts if a.account == stored.line_ref)
+        expected = "1" if stored.lock_international else "0"
+        assert line.settings.get("lock_international") == expected
 
 
 def test_b12_first_enable_retry_heals(env: Env) -> None:
