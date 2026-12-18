@@ -70,7 +70,6 @@ def _pc_context(
             ScheduleType(s["schedule_type"]): s["provider_ref"] for s in schedules
         },
         "enabled": enabled,
-        "sub_account_id": sub_id,
         "voicemail_id": vm_id,
         "allow_all_callers": allow_all,
         "after_hours_action": after_hours,
@@ -211,6 +210,34 @@ class TestRoutingConfigDrift:
                 }
             ],
         )
+        data = _base_data()
+        data["did_config"]["routing"] = "tc:99"
+        assert _check_routing_config_drift(data, ctx) is None
+
+    def _empty_window(self, *, allow_all: bool) -> dict:
+        """A legacy row with start == end, which ``plan`` refuses."""
+        return _pc_context(
+            allow_all=allow_all,
+            schedules=[
+                {
+                    "schedule_type": "weekday",
+                    "provider_ref": "10",
+                    "active_start": "08:00",
+                    "active_end": "08:00",
+                }
+            ],
+        )
+
+    def test_an_empty_window_still_checks_the_enforced_list(self):
+        ctx = self._empty_window(allow_all=False)
+        data = _base_data()
+        data["did_config"]["routing"] = "vm:100"
+        assert _check_routing_config_drift(data, ctx) is None
+        data["did_config"]["routing"] = "account:100000_VoIP"
+        assert _check_routing_config_drift(data, ctx) is not None
+
+    def test_an_empty_window_with_anyone_allowed_is_not_checked(self):
+        ctx = self._empty_window(allow_all=True)
         data = _base_data()
         data["did_config"]["routing"] = "tc:99"
         assert _check_routing_config_drift(data, ctx) is None

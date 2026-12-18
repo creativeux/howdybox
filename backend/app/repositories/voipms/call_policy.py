@@ -10,7 +10,8 @@ Deliberate differences from before (spec §8.4): a schedule save creates each
 condition once and makes no call while off (D4); a failure reports the
 handles that exist now (D6); disable stores ``""`` for the conditions it
 deleted (D8); a filter delete that fails definitely is followed by a read,
-and an absent filter counts as deleted (D16).
+and an absent filter counts as deleted (D16); a contact change on a line
+whose entry condition is unknown rebuilds the hours (D18).
 """
 
 import logging

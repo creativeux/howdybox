@@ -9,6 +9,7 @@ normal translator.
 """
 
 import logging
+from dataclasses import replace
 from datetime import time
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -351,10 +352,15 @@ def _check_routing_config_drift(
     if not did_config:
         return None
 
+    window_refs = pc_context.get("window_refs") or {}
     try:
-        expected = plan(policy, pc_context.get("window_refs") or {}).number_routing
+        expected = plan(policy, window_refs).number_routing
     except EmptyWindowError:
-        return None
+        # A legacy row with start == end. With the list enforced the number's
+        # routing does not depend on the windows, so still check it.
+        if policy.allow_all_callers:
+            return None
+        expected = plan(replace(policy, windows=()), {}).number_routing
     if (
         policy.allow_all_callers
         and policy.windows

@@ -1014,5 +1014,13 @@ policy is the same.
 The only interim mapping left (§3.6) is D7 (sync) and D10 (restore), both
 for P7.
 
-**Gate:** backend 2608 passed, 2 skipped, 5 xfailed (D7, D10×2,
+**Review fixes (#106).**
+- A legacy row with start == end (refused by `plan`) no longer hides drift
+  while the list is enforced: the check expects the held target, which
+  doesn't depend on the windows. With anyone allowed it still skips. Both
+  are tested and mutation-checked.
+- Removed the stale interim comment, added D18 to the adapter docstring,
+  and dropped the context key nothing reads now (`sub_account_id`).
+
+**Gate:** backend 2610 passed, 2 skipped, 5 xfailed (D7, D10×2,
 CD-006×2); ruff clean.

@@ -94,7 +94,6 @@ class SnapshotService:
                 "window_refs": {s.schedule_type: s.provider_ref for s in schedules},
                 "enabled": controls.enabled,
                 "voicemail_id": controls.voicemail_id,
-                "sub_account_id": controls.sub_account_id,
                 "allow_all_callers": controls.allow_all_callers,
                 "after_hours_action": str(controls.after_hours_action),
                 "timezone": controls.timezone,

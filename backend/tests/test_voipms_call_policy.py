@@ -294,9 +294,9 @@ class TestAttachLine:
 
 
 async def test_enable_locks_the_line_it_found(adapter, world) -> None:
-    # Interim (§3.6): re-enable states the stored line, but the lock goes on
-    # the line the number routes to now, with the config attach_line read
-    # (as v0). D11 (P6) makes the found line the desired one throughout.
+    # The lock goes on the line attach_line found, with the config it read
+    # (no second getSubAccounts), whatever line ``desired`` names. Since D11
+    # the service states that same line; this pins the adapter on its own.
     world.sub_accounts.append(SubAccount(id="2", account="100000_old"))
     await adapter.attach_line(DID, requested_voicemail=None, recorded_voicemail="101")
     world.call_log.clear()
