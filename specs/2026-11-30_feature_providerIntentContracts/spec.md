@@ -1,13 +1,22 @@
-# Spec — Intent-Level Provider Contracts (WS8b)
+# Spec — Intent-Level Provider Contracts (WS8b-1)
 
-**Status**: Draft, 2026-11-30. Revised the same day after three persona
-reviews (see `README.md`). Standards gate passed (`README.md`). References
-re-checked against `main` at 58f2baf after the PR #42 review.
+**Status**: Version 2, 2026-12-17. Re-drafted after the re-evaluation in
+[`respec-2026-12-17.md`](respec-2026-12-17.md). The owner chose **Path A**:
+the call-policy half (8b-1) plus the cheap call-time enablers (A1–A4), and
+accepted every recommendation. Version 1 (2026-11-30, against `58f2baf`) is in
+git history.
+
+**Scope**: Version 1 had two halves. This version covers only the call-policy
+half. The provisioning half (`WizardProviderRepository` →
+`LineProvisioningRepository`) is **8b-2**. It is out of scope here and must
+be redrafted from today's wizard and `E911Service` before it is built
+(re-evaluation §1.5).
+
 **Parent**: `specs/2026-07-11_feature_openCoreManagedService/spec.md`, section
 "WS8b".
-**Depends on**: WS1, WS6, WS7 and WS8a as merged to
-`main` (PR #40, including its review fixes). Scheduled after the contract-anchoring tag
-(see the parent's Rollout section).
+
+**Base**: `origin/main` at `99b76a2` or later. The parity baseline stamps the
+SHA it was recorded at.
 
 > **The rule** (parent WS8): contracts state intent in HowdyBox terms, and
 > adapters own mechanism. Nothing outside a provider's package names that
@@ -19,26 +28,26 @@ re-checked against `main` at 58f2baf after the PR #42 review.
 
 | # | Constraint (short) | Met in | How |
 |---|---|---|---|
-| 1 | A diff of previous and desired policy is not enough. The contract needs a convergent `apply` and an explicit `reconcile` | §3.3, §3.4, §5 | `apply(desired, handles, change)` re-asserts the **named aspects** whether or not their value changed. Same-value re-saves therefore send what they send today. `reconcile` rebuilds everything and is used for enable, disable, sync and recovery. There is no `previous` argument, so the adapter cannot skip a call because nothing looked different |
-| 2 | Parity is measured against recorded sequences, plus a reviewed deviation list | §8 | A frozen **v0** baseline is recorded on today's code before any refactor. It is driven over HTTP against the recording fake account, in both tenancies, with one failure path per operation that is proven to fire. It records calls **and** stored state. Each scenario that differs from v0 must cite a deviation id. A hash test enforces that v0 stays frozen |
-| 3 | The policy carries the label, bare-digit numbers and the line's identity, and the spec says where the line handle persists | §2.1, §2.3 | `PolicyContact.label`, numbers exactly as `normalize_phone_number` stored them, and `CallPolicy.line_ref`. The line handle lives in `parental_controls.sub_account_id`, so no migration is needed |
+| 1 | Convergent `apply` **and** an explicit `reconcile` | §3.3, §3.4, §5 | `apply(desired, current, change)` re-asserts the **named aspects** whether or not their value changed, so same-value re-saves still send what they send today. `reconcile` rebuilds everything; enable, disable and sync use it. There is no `previous` argument, so nothing is skipped because it looked unchanged |
+| 2 | Parity against recorded sequences, plus a reviewed deviation list | §8 | A frozen **v0** baseline is recorded on today's code before any refactor. It is driven over HTTP against the devtools VoIP.ms mock in both tenancies, with one proven failure path per operation. It records calls **and** stored state, and a hash test keeps v0 frozen |
+| 3 | The policy carries the label, bare-digit numbers and the line's identity; the spec says where the line handle persists | §2.1, §2.3 | `PolicyContact.label`, numbers as `normalize_phone_number` stored them, and `CallPolicy.line_ref` (stored in `parental_controls.sub_account_id`, no migration) |
 | 4 | Enable must not reorder side effects | §3.2, §5 | `attach_line` resolves the line **then** the voicemail box, in today's order, in one adapter call |
-| 5 | Failure semantics per operation, with an authoritative handle set on failure | §4 | `desired` stays in memory until the provider work succeeds. On failure, only `e.handles` for rows that already exist are committed. Rows the operation would have created are never written, and the adapter compensates for them. Every exception after the first provider write is wrapped |
-| 6 | Concurrency: a lock or version check with a test, **or an accepted limit** | §6 | **Accepted limit**, with the failure mode stated and what a future fix would need (orchestrator decision; see README Decision 4) |
-| 7 | The test strategy is a restructure | §9.1 | Client assertions move to adapter tests. Service tests run against a recording fake. A new behaviour suite drives HTTP over both adapters |
-| 8 | The fake has an observable | §9.2–§9.4 | The memory adapter has a pure `decide(policy, caller, at)`. The VoIP.ms adapter is checked by a routing interpreter over the fake account. The same assertions run for both |
-| 9 | Provisioning: typed requests and recorded sequences | §7, §8 | `LineProvisioningRepository` takes typed requests. The billing plan and the server stay inputs. Exact parity is required. This half can be shipped separately (§11.1) |
-| 10 | Limits surface as domain errors before any write | §3.5 | `check(policy)` is pure and raises `PolicyNotRepresentableError`. An app-level handler maps it to **400** with today's message. Today the error already returns 400 on `/schedule` and `/timezone`, but it is an unmapped **500** on `/controls/after-hours` and `/controls/enable`. That change is deviation **D19**. The parent text said 422, but the status in use today is 400 |
+| 5 | Failure semantics per operation; an authoritative handle set on failure | §4 | `desired` stays in memory until the provider work succeeds. On failure only `e.handles` for existing rows are committed |
+| 6 | Concurrency: a lock or an accepted limit | §6 | **Accepted limit** |
+| 7 | The test strategy is a restructure | §9.1 | Client assertions move to adapter tests; service tests use a recording double; a behaviour suite drives HTTP over both adapters |
+| 8 | The fake has an observable | §3.7, §9 | `decide(policy, caller, at)` lives in `app/` and is the observable for the memory adapter. A routing oracle over the mock checks VoIP.ms. Both are held to the same assertions |
+| 9 | Provisioning: typed requests and recorded sequences | — | **Deferred to 8b-2** (owner decision, Path A) |
+| 10 | Limits surface as domain errors before any write | §3.5 | **Met with nothing to check.** Since overnight hours (`17c62d8`), VoIP.ms can represent every policy the API accepts, and the API already refuses `start == end` with a 422. `check` and `PolicyNotRepresentableError` are dropped. They come back when a provider has a real limit |
 
 ---
 
 ## 1. Shape of the change
 
 ```
-Today                                          After 8b
+Today                                          After 8b-1
 ParentalControlsService                        ParentalControlsService
-  builds tc:/account:/vm:/sys:busy               builds a CallPolicy (HowdyBox terms)
-  builds TC names, chain, Eastern hours          attach_line / apply / reconcile
+  builds tc:/account:/vm:/sys:busy               builds a CallPolicy via policy_for()
+  builds TC names, chain, reference ranges       attach_line / apply / reconcile
   calls filter/TC/routing commands               commits desired + returned handles
         │                                               │
 ParentalControlsProviderRepository (ABC)       CallPolicyRepository (ABC)
@@ -46,18 +55,19 @@ VoipMsParentalControlsRepository               VoipMsCallPolicyRepository
   thin commands                                  plan() + choreography
                                                    └─ VoipMsPolicyCommands (today's
                                                       commands; WS6/WS7 code unchanged)
-WizardService                                  WizardService
-  password rules, order codes, STUN host        typed LineRequest / NumberOrder
-WizardProviderRepository (**params)            LineProvisioningRepository
+diagnostics._is_in_active_window               app/call_decision.py
+                                                 in_ringing_hours() + decide()
 ```
 
 New application files:
 
-- `app/models/call_policy.py`: domain types and errors.
+- `app/models/call_policy.py`: domain types and errors (§2).
+- `app/call_decision.py`: the pure `in_ringing_hours` and `decide` (§3.7).
+- `app/services/call_policy.py`: `CallPolicyService.policy_for` (§3.8).
 - `app/repositories/voipms/call_policy.py`: the adapter.
-- `app/repositories/voipms/reference_clock.py`: the reference-clock conversion,
-  moved out of core.
-- `app/models/provisioning_requests.py`: the typed provisioning requests.
+- `app/repositories/voipms/reference_clock.py`: `to_reference_ranges`,
+  `WeeklyRange`, `Weekday` and `VOIPMS_REFERENCE_TZ`, moved out of core.
+  `resolve_zone` stays in `app/schedule_timezone.py`.
 
 New test files:
 
@@ -65,6 +75,7 @@ New test files:
 - `tests/behaviour/`
 - `tests/fakes/memory_provider.py`
 - `tests/voipms_routing_oracle.py`
+- `tests/test_call_decision.py`
 
 ---
 
@@ -72,9 +83,9 @@ New test files:
 
 ### 2.1 Call policy (`app/models/call_policy.py`)
 
-These are frozen dataclasses. They are domain values, not API models. The
-service builds them from database rows and keeps them **in memory**; a policy
-is never stored as a whole.
+These are frozen dataclasses: domain values, not API models. The service
+builds them from database rows through `policy_for` (§3.8) and keeps them
+**in memory**. A policy is never stored as a whole.
 
 ```python
 @dataclass(frozen=True)
@@ -88,8 +99,9 @@ class PolicyContact:
 @dataclass(frozen=True)
 class PolicyWindow:
     kind: ScheduleType # WEEKDAY = Mon–Fri, WEEKEND = Sat–Sun
-    start: time        # line-local wall clock, start < end (API-validated)
-    end: time
+    start: time        # line-local wall clock
+    end: time          # end <= start: overnight (ends the next morning);
+                       # start == end is refused by the API (422)
 
 @dataclass(frozen=True)
 class CallPolicy:
@@ -105,18 +117,40 @@ class CallPolicy:
     windows: tuple[PolicyWindow, ...]     # 0–2, distinct kinds
 ```
 
-**The meaning of a policy.** This is the user-confirmed routing model from
-`specs/2026-06-28_feature_timezoneAndTrustedCallers/`.
+**The meaning of a policy.** This is the routing model as shipped. "Held"
+means the after-hours action: voicemail or busy.
 
 | Caller | Controls off | On, no windows | On, with windows |
 |---|---|---|---|
 | Emergency contact | ring | ring | ring |
-| Allowed contact | ring | ring | ring in hours, else the after-hours action |
-| Unknown, allow-all on | ring | ring | ring in hours, else the after-hours action |
-| Unknown, allow-all off | ring | voicemail | voicemail (**today: rings in hours, see D1**) |
+| Allowed contact | ring | ring | ring in hours, else held |
+| Unknown, allow-all on | ring | ring | ring in hours, else held |
+| Unknown, allow-all off | ring | held | held |
+| Withheld or anonymous caller ID | as unknown | as unknown | as unknown |
 
-"In hours" means the line's local time falls inside a window whose kind covers
-that local weekday. A day that no window covers is out of hours.
+**In hours.** The line's local time falls in a window whose kind covers the
+day the window **started** on.
+
+- A weekday window starts Mon–Fri. A weekend window starts Sat–Sun.
+- An overnight window (end ≤ start) runs from its start to its end the next
+  morning. The night belongs to the day it started on, so a Friday-night
+  weekday window covers Saturday morning.
+- A window is half-open: `start <= t < end`. The start minute is inside it
+  and the end minute is not. This is today's
+  `_is_in_active_window` rule, kept unchanged.
+- A day no window covers is out of hours.
+- **Known one-minute difference.** VoIP.ms reads a pushed range's end
+  minute as inside (verified live 2026-12-07), so a VoIP.ms line rings
+  through the end minute as well. The exception is an end that falls on
+  reference-clock midnight: it is pushed as 23:59, so VoIP.ms ends exactly
+  at midnight and agrees with `decide`. The difference is observed and kept
+  (§8.4). The oracle models VoIP.ms as it is, and the behaviour scenarios
+  stay off end minutes.
+
+**Matching.** A caller matches a contact when the last 10 digits of both
+are equal. The numbering plan is NANP only, and the spec says so. Caller
+IDs shorter than 10 digits never match, and neither do withheld or
+anonymous ones (`caller=None`).
 
 ### 2.2 Handles
 
@@ -127,12 +161,18 @@ class PolicyHandles:
     windows: Mapping[ScheduleType, str]    # window kind -> provider_ref ("" = none)
 ```
 
-Handles are opaque strings owned by the adapter. VoIP.ms uses filter ids and
-time-condition ids. The memory adapter always returns `""`.
+Handles are opaque strings that the adapter owns. VoIP.ms uses filter ids
+and time-condition ids. An adapter whose capabilities say
+`stores_rules=False` returns `""` for every key (§3.9).
 
-**Key rule.** `current` contains a key for every contact row and window row
-that **exists** (its stored ref, which may be `""`). Contacts and windows that
+**Key rule.** `current` has a key for every contact row and window row that
+**exists**, holding its stored ref, which may be `""`. Contacts and windows
 the operation is adding appear in `desired` but have no key in `current`.
+
+**Contact handles are stable.** VoIP.ms updates a filter in place, so a
+contact's handle changes only when the provider no longer has the filter
+(`invalid_filter` → create). Window handles still change on every rebuild:
+time conditions are deleted and created again.
 
 ### 2.3 Where handles persist (no migration)
 
@@ -140,41 +180,31 @@ the operation is adding appear in `desired` but have no key in `current`.
 |---|---|---|
 | Line (`line_ref`) | `parental_controls.sub_account_id` | Already holds the sub-account **name**. The attribute keeps its name; renaming it is deferred to the `provider_ref` *contract* release, because Railway rolls |
 | Voicemail (`voicemail_ref`) | `parental_controls.voicemail_id` | Provider-allocated (WS6) |
-| Contact rule | `allowed_contact.provider_ref` | WS8a expand mapping and mirror listener are unchanged |
+| Contact rule | `allowed_contact.provider_ref` | The WS8a expand mapping and mirror listener are unchanged |
 | Window rule | `phone_schedule.provider_ref` | Same. `OwnedProviderRefs.time_conditions` keeps reading it |
 
-The DB repository gains `store_handles(did, handles)`, which writes refs onto
-existing rows only. It silently ignores keys whose row does not exist and that
-are not in `desired`, for example a contact that was removed. Any other key it
-cannot place is logged. `update_contact_filtering_id` and
-`update_schedule_tc_id` become its private helpers.
+The DB repository gains `store_handles(did, handles)`. It writes refs onto
+existing rows only. A key whose row does not exist and is not in `desired`
+(for example a removed contact) is silently ignored; any other key it cannot
+place is logged. `update_contact_filtering_id` and `update_schedule_tc_id`
+become its private helpers.
 
 ### 2.4 Errors (`app/models/call_policy.py`)
 
 ```python
-class PolicyNotRepresentableError(Exception):
-    """The provider cannot represent this policy. Raised before any write.
-
-    Deliberately not a ``ValueError``: the contact routes map ``ValueError``
-    to 404 "Contact not found", and this error must never be read as that."""
-
 class PolicyApplyError(Exception):
     handles: PolicyHandles     # full authoritative set (§4.1), never a delta
     orphans: tuple[str, ...]   # refs that may exist with no row to hold them
     cause: Exception           # the original exception, re-raised by the service
 ```
 
-An **app-level handler** maps `PolicyNotRepresentableError` to 400 with
-`detail = str(exc)`, for every route. That covers enable, after-hours and
-sync, which have no mapping today (D19). Because the error is not a
-`ValueError`, the routers' existing `except ValueError` blocks no longer see
-it: on `/schedule` and `/timezone` it reaches the app-level handler and still
-returns 400 with the same detail, and the contact routes' `except ValueError →
-404` can never turn it into "Contact not found". The VoIP.ms adapter raises
-this error with the exact text of today's `ScheduleWrapsMidnightError`.
-Tests: the 400 body is unchanged on `/schedule` and `/timezone`; contact
-add, edit and delete on a legacy line that holds an unrepresentable window
-behave exactly as today (no `check` runs; §3.5).
+There is no `PolicyNotRepresentableError` (§0 #10). The request model
+still refuses `start == end` first (422). The service's backstop becomes a
+plain `start == end` check that raises `EmptyWindowError`, because the guard
+test bans its old route through `to_reference_ranges`.
+
+`LineAttachment`, `PolicyAspect` and `PolicyChange` (§3.1) also live in this
+module. `protocols.py` imports them.
 
 ---
 
@@ -191,8 +221,6 @@ class CallPolicyRepository(ABC):
     async def attach_line(self, number: str, *, requested_voicemail: str | None,
                           recorded_voicemail: str | None) -> LineAttachment: ...
     @abstractmethod
-    def check(self, policy: CallPolicy) -> None: ...
-    @abstractmethod
     async def apply(self, desired: CallPolicy, current: PolicyHandles,
                     change: PolicyChange) -> PolicyHandles: ...
     @abstractmethod
@@ -206,7 +234,7 @@ class LineAttachment:
 
 class PolicyAspect(StrEnum):
     ADMISSION = "admission"          # allow-all-callers
-    HOURS = "hours"                  # windows, timezone
+    HOURS = "hours"                  # windows, timezone, after-hours action
     INTERNATIONAL = "international"  # international dialling lock
 
 @dataclass(frozen=True)
@@ -215,148 +243,290 @@ class PolicyChange:
     contacts: frozenset[uuid.UUID] = frozenset()
 ```
 
-There is no `ENABLED` aspect, because turning controls on or off is a
-`reconcile` of the new state (§3.4). An adapter that decides calls as they
-arrive can ignore `change` and store `desired`.
+There is no `ENABLED` aspect: turning controls on or off is a `reconcile` of
+the new state (§3.4). `close()` is not on the ABC, because the
+`BoundProvider` owns the client. `ParentalControlsService.close()` (which
+`RemediationService` calls) keeps its name and closes the `BoundProvider`
+the service was given.
 
 ### 3.2 `attach_line` (constraint 4)
 
-`attach_line` makes no write before step 1 and runs in today's order:
+`attach_line` makes no write before step 1 and keeps today's order.
 
-1. **Resolve the line** (today's `resolve_sub_account`). If the line is not
-   found, it raises today's `ValueError`, which surfaces as an unmapped 500
-   (observed and unchanged, §8.4).
+1. **Resolve the line** (today's `resolve_sub_account`). A line that cannot
+   be found raises today's `ValueError`, which surfaces as an unmapped 500.
+   This is observed and left unchanged (§8.4).
 2. **Pick the voicemail box.**
    - If `requested_voicemail` is given, it must be in the household's own
-     listing. Otherwise `attach_line` raises `UnknownVoicemailError`.
-   - Otherwise, if `recorded_voicemail` is given, it is used with no provider
-     call. `""` and `None` both mean "none recorded".
+     listing; otherwise `attach_line` raises `UnknownVoicemailError`.
+   - Otherwise, if `recorded_voicemail` is given, it is used with no
+     provider call. `""` and `None` both mean "none recorded".
    - Otherwise it lists the boxes and acts on the count:
-     - 0 boxes: create one. Mailbox `101`, the name "HowdyBox Voicemail" and
-       the password generation move into the adapter, with the WS6
+     - **0 boxes:** create one. The adapter owns mailbox `101`, the name
+       "HowdyBox Voicemail" and password generation, following the WS6
        allocation rule.
-     - 1 box: use it.
-     - More than 1: raise `MultipleVoicemailsError`.
+     - **1 box:** use it.
+     - **More than 1:** raise `MultipleVoicemailsError`.
 
-The repository object keeps the sub-account config it read in step 1 for the
-rest of the request. The `INTERNATIONAL` write uses that config, so enable
-sends no extra `getSubAccounts`.
+For the rest of the request, the repository object keeps the sub-account
+config it read in step 1. The `INTERNATIONAL` write uses that config, so
+enable sends no extra `getSubAccounts`.
 
 ### 3.3 `apply`: convergent and scoped by aspect
 
-`apply` makes the provider hold `desired` for every aspect in `change.aspects`
-and every contact in `change.contacts`.
+`apply` makes the provider hold `desired` for every aspect in
+`change.aspects` and every contact in `change.contacts`.
 
 - It works from `current` and does no diffing.
-- Aspects that are not named make no provider call.
+- Aspects it is not given make no provider call.
 - It returns the full new set of handles.
 
-**Self-heal (D18).** Suppose controls are enabled, `desired` has windows, and
-any desired window has an empty or missing handle (for example after an
-earlier failure). The adapter then treats `HOURS` as changed. Without this,
-non-emergency contacts would be routed by the empty-entry fallback, which
-today means they ring at all hours.
+**Self-heal.** Controls are on, `desired` has windows, and the **entry**
+window's handle is empty (for example after an earlier failure). In that
+case `ADMISSION` (today) and contact changes (**D18**) also run `HOURS`.
+Today, contact operations instead fall back to `account:`, so the contact
+rings at all hours. `INTERNATIONAL` never triggers it, and neither does an
+empty handle on a non-entry window.
 
 ### 3.4 `reconcile`: full rebuild
 
-`reconcile` treats every aspect and every contact as changed and deletes what
-`current` names. It is used by:
+`reconcile` brings the whole line to `desired`.
 
-- enable (`desired.enabled=True`), for both the first enable and re-enables;
+- **On:** every aspect and every contact.
+- **Off:** routing, contacts and windows only. It never touches
+  `INTERNATIONAL`, as disable does not today (§3.6).
+
+It is used by:
+
+- enable (`desired.enabled=True`), both first enable and re-enable;
 - disable (`desired.enabled=False`);
-- sync (`sync_config`). For a disabled line the service keeps today's early
-  return, so no provider call is made;
+- sync (`sync_config`). For a line that is off, the service keeps today's
+  early return, so sync makes no provider call;
 - recovery: after any failure, sync converges the line from its stored
   handles.
 
-### 3.5 `check`: limits before any write (constraint 10)
+### 3.5 Representability
 
-`check` is pure. It runs only for operations that change HOURS
-(`desired.windows` or `desired.timezone`), **whether or not controls are on**
-(D13), and on enable. Contact-only operations (add, remove, set emergency)
-and disable never call it. When it runs, the service calls it on `desired`
-before any provider call and before any DB write, and `apply` and `reconcile`
-call it again first under the same rule.
-
-In the VoIP.ms adapter, `check` raises when a window converted to the
-reference clock has `start >= end`. It also runs on enable, so a disabled line that already holds a window
-that cannot be represented is refused at enable with the 400 and its message.
-The parent fixes the schedule first. Such lines can only exist if the
-timezone changed while controls were off before 8b.
+Removed (§0 #10). If an adapter ever has a limit, a pure `check` comes back
+as a separate change with its own error type and tests.
 
 ### 3.6 VoIP.ms realisation (adapter-internal, `voipms/call_policy.py`)
 
-`plan(policy, window_refs) -> VoipMsPlan` is pure. It is the **only** place
-that builds a routing string. `window_refs` maps each window kind to its TC
-id: the stored handles, or the ids just created during a rebuild. The entry
-TC is the weekday one when both windows exist, otherwise the only one.
+`plan(policy, window_refs) -> VoipMsPlan` is pure, and it is the **only**
+place a routing string is built. `window_refs` maps each window kind to its
+TC id: the stored handles, or the ids just created during a rebuild. The
+entry TC is the weekday one when both windows exist, otherwise the only
+one.
 
-| Plan item | Rule |
+| Plan item | Rule (today's code) |
 |---|---|
-| after-hours target | `sys:busy` if BUSY, else `vm:<voicemail>` |
-| DID routing | off → `account:<line>`. On, no windows → `account:<line>` if allow-all, else `vm:<vm>`. On, with windows → `tc:<entry>` (after **D1**: `tc:<entry>` if allow-all, else `vm:<vm>`). **Empty entry ref** → as on with no windows (today's `_entry_tc_routing` fallback, pinned) |
-| TCs (on, with windows) | One TC per window. Name `HB{wd\|we}_<did>`[:15]. Match `account:<line>`. Hours converted to the reference clock. Weekdays `mon–fri` / `sat–sun`. With a single window, nomatch is the after-hours target. With two, the weekend nomatch is the after-hours target and the weekday nomatch is `tc:<weekend>` |
-| contact rule | Emergency → `account:<line>`. Otherwise, on with a non-empty entry ref → `tc:<entry>`, else `account:<line>`. The note is the label; callerid is the number |
+| Held target | `sys:busy` if BUSY, else `vm:<voicemail>` |
+| Number routing | Off → `account:<line>`. On and allow-all off → held target, with or without windows. On and allow-all on → `tc:<entry>` with windows, else `account:<line>`. **Empty entry ref** → as with no windows (pinned) |
+| TCs (on, with windows) | One TC per window, named `HB{wd\|we}_<did>`[:15]. Match → `account:<line>`. Ranges come from `to_reference_ranges` (the reference clock; an overnight window splits into an evening range and a next-day morning range **in its own kind's TC**, even where the morning lands on the other kind's day). With one window, nomatch is the held target. With two, the weekend nomatch is the held target and the weekday nomatch is `tc:<weekend>` |
+| Contact rule | Emergency, or controls off → `account:<line>`. Otherwise `tc:<entry>` with a non-empty entry ref, else `account:<line>`. The note is the label, and the callerid is the number |
 
-Each aspect sends the following calls, in today's order unless a deviation id
-says otherwise.
+Each aspect sends the following calls, in **today's order** unless a
+deviation id says otherwise.
 
-**`INTERNATIONAL`**, whether controls are on or off:
-1. `getSubAccounts account=<line>`, skipped if `attach_line` already read the
-   config.
-2. `setSubAccount`. It sends the same call again on a same-value re-save, as
-   today.
+**Contacts in `change.contacts`**, whether controls are on or off, in DB
+order:
 
-**Contacts in `change.contacts`**, whether controls are on or off: for each
-contact in DB order, delete its handle if it has one, then create the rule
-again if the contact is still desired. Creation uses WS7 confirmation and the
-`used_filter` reuse.
+| Case | Calls |
+|---|---|
+| A new contact | Create (`setCallerIDFiltering`), with WS7 confirmation and `used_filter` reuse |
+| An existing contact with a handle | Route in place (`setCallerIDFiltering filter=<id>`). `invalid_filter` → create |
+| An existing contact with no handle | Create |
+| A removed contact | Delete (`delCallerIDFiltering`), with the D16 read-back |
 
 **`ADMISSION`:**
-- On, no windows: `setDIDRouting`.
-- On, with windows: **no call, as today**. After D1: `setDIDRouting`.
-- Off: no call.
+
+| State | Calls |
+|---|---|
+| On, entry ref present or no windows | `setDIDRouting` |
+| On, windows with an empty entry ref | `HOURS` instead (today's self-heal) |
+| Off | `setDIDRouting account:<line>` (only the failed re-enable restore uses it until P7; the service sends allow-all while off to the database only) |
 
 **`HOURS`:**
-- On, with windows:
-  1. For each window kind (weekend first, then weekday): delete its handle,
-     then create the TC.
-  2. Delete handles for window kinds no longer desired.
-  3. `setDIDRouting`.
-  4. Refresh **all** contacts (delete and create each).
-- On, no windows:
-  1. Delete the window handles.
-  2. `setDIDRouting`.
-  3. Refresh all contacts.
 
-  This is today's `set_timezone` sequence. For remove-schedules, the refresh
-  is new (D5).
-- Off: **no call**. Today, saving schedules while off creates TCs; that
-  change is D4.
+| State | Calls, in order |
+|---|---|
+| On, with windows | 1. For each desired kind (weekend first, then weekday): delete its handle, create the TC. 2. `setDIDRouting`. 3. Route every contact (see the contacts table above). 4. Delete the handles of kinds no longer desired |
+| On, no windows | 1. `setDIDRouting`. 2. Route every contact. 3. Delete the window handles |
+| Off | Delete the handles of kinds no longer desired (today's remove-schedules while off). No other call (**D4**: today, saving schedules while off creates TCs that nothing uses) |
 
-**`reconcile`, on:** the TC rebuild (step 1 of `HOURS`), then `setDIDRouting`,
-then `INTERNATIONAL` (for sync this is D7), then refresh all contacts. Before
-D2, a re-enable keeps today's sequence (no-window routing, and new rules only
-for contacts with empty refs) as a named, commented quirk branch.
+This is today's sequence for schedules, after-hours, timezone and
+remove-schedules. Saving schedules while on **deletes before routing**, so
+the number briefly names a deleted TC. That stays as it is (§14).
 
-**`reconcile`, off:**
+**`INTERNATIONAL`**, whether controls are on or off:
+
+1. `getSubAccounts account=<line>`. This is skipped if `attach_line` already
+   read the config.
+2. `setSubAccount`. A same-value re-save sends it again, as today.
+
+**`reconcile`, on.** First enable, re-enable and sync all follow one
+sequence:
+
+1. the `HOURS` (on) sequence;
+2. `INTERNATIONAL`;
+3. any contact still without a handle: create.
+
+Step 3 is today's trailing loop. It creates with `account:<line>`, whatever
+the contact or the hours, and only fires when routing a contact created
+nothing.
+
+- A first enable with no windows and no contacts sends `setDIDRouting` then
+  `setSubAccount`, as today.
+- Sync gains step 2 (**D7**).
+
+**`reconcile`, off.**
+
 1. `setDIDRouting account:<line>`.
-2. Point non-emergency contacts at the line (D3; before D3, no contact call).
-3. Delete every window handle and return `""` (D8; before D8, the stored ids
-   are kept).
+2. If any window handle is non-empty, route **every** contact to
+   `account:<line>`, emergency contacts included. A contact with no handle
+   gets a filter created.
+3. Delete every window handle and return `""` (**D8**; today the stored
+   ids are kept).
+
+No `INTERNATIONAL` call is made.
 
 **Deletes.**
+
 - If a delete's outcome is still indeterminate after its WS7 retry, the
   handle **keeps its old ref**.
 - If a filter delete fails definitely, the adapter re-reads
   `getCallerIDFiltering did=<did>`. If the id is gone, the delete counts as
-  done; otherwise the error stands (**D16**). This holds whatever status the
-  provider returns, so no live check is needed.
+  done (**D16**). Otherwise the error stands. This does not depend on the
+  status the provider returns (the mock says `invalid_filtering`).
+
+**Interim mapping (P4 until P6/P7).** P4 must reproduce v0 exactly, but
+three behaviours of today's code cannot be expressed through the contract.
+So the service uses an interim mapping, each part named after the deviation
+that removes it:
+
+| Behaviour | Interim at P4 | Removed by |
+|---|---|---|
+| Sync sends no international lock | `sync_config` = `apply({HOURS}, contacts=all)` | **D7** (P7): `sync_config` = `reconcile` |
+| A failed re-enable only re-routes the number | Restore = `apply(D off, H, {ADMISSION})`, with the resolved line | **D10** (P7): restore = `reconcile(off)` |
+| Re-enable uses the stored line; only the restore uses the resolved one | `desired.line_ref` = the stored line | **D11** (P6): the resolved line throughout |
+
+A failed first enable keeps today's rollback until D10: no early commit and
+no restore.
 - `delTimeCondition` already tolerates a missing condition.
 
-The reference-clock conversion (`to_reference_hhmm`, `VOIPMS_REFERENCE_TZ`)
-moves to `voipms/reference_clock.py`. `resolve_zone` stays in core, where
-`services/diagnostics.py` uses it.
+### 3.7 `decide` and the ringing-hours rule (`app/call_decision.py`)
+
+These two pure functions move into `app/`, so that a call-time adapter built
+outside this repository can use them (A1):
+
+```python
+class CallOutcome(StrEnum):
+    RING = "ring"
+    VOICEMAIL = "voicemail"
+    BUSY = "busy"
+
+def in_ringing_hours(windows: Sequence[PolicyWindow], tz_name: str,
+                     at: datetime) -> bool: ...
+def decide(policy: CallPolicy, caller: str | None, at: datetime) -> CallOutcome: ...
+```
+
+- **`in_ringing_hours`** is today's
+  `services/diagnostics.py::_is_in_active_window`, moved and typed on
+  `PolicyWindow` with its behaviour unchanged:
+  - half-open windows, compared at second resolution;
+  - no windows means always in hours;
+  - `at` is now required. The diagnostics service passes `datetime.now(…)`
+    where it relied on the default, so the diagnostic does not change.
+
+  The diagnostics service calls it from its new home, so the diagnostic and
+  the decision share one rule. `test_diagnostics_repository.py`'s boundary
+  tests stay as they are.
+- **`decide`** implements the §2.1 table.
+  - `at` must carry a timezone, and is converted to `policy.timezone`
+    (`resolve_zone`). It never uses the VoIP.ms reference zone.
+  - `caller=None` means withheld.
+- **Both are pure:** no I/O, no clock reads. The caller passes `at`.
+- **The table test** (`tests/test_call_decision.py`) pins every §2.1 cell,
+  plus the following:
+  - overnight windows: the evening part, the morning tail, and Fri→Sat
+    and Sun→Mon;
+  - the start and end minutes (half-open);
+  - matching on the last 10 digits;
+  - short, withheld and anonymous caller IDs;
+  - Denver, Phoenix and Honolulu on pinned dates.
+- **The table test lands before the memory adapter** (P2).
+- **Status:** internal and provisional, like the adapter contracts. It is
+  promised to extensions only if the adapter contracts are (Path B, owner
+  Q6).
+
+### 3.8 `policy_for` (`app/services/call_policy.py`)
+
+```python
+class CallPolicyService:
+    def policy_for(self, provider_account_id: uuid.UUID, did: str) -> CallPolicy | None
+```
+
+- **One builder.** The single place a `CallPolicy` is built from rows.
+  `ParentalControlsService` uses it for `desired` (a private `with_…`
+  helper derives the changed policy), and so can a call-time webhook.
+- **Database only.** It never opens provider access and never calls a
+  provider.
+- **Scoped like `get_provider`.** Let `pa` be the `provider_account` row
+  and `phone` the row for `did` owned by `pa.account_id`. A policy is
+  returned only if one of these holds:
+  - `phone.provider_account_id == pa.id`;
+  - `phone.provider_account_id` is null **and** `pa` is that account's
+    row for `settings.provider`. This is the legacy fallback
+    `app.dependencies.get_provider` uses.
+
+  So another household's number, or a number linked to another of the same
+  household's provider accounts, returns `None`. A call-time adapter
+  resolves `provider_account_id` from the webhook's verified signature,
+  never from the number alone, so tenancy scoping (R11) cannot be bypassed.
+- **`None` result.** No controls row, or a number outside the scope. For a
+  call-time adapter, `None` means ring.
+- **Budget.** At most five indexed queries (provider account, phone,
+  controls, contacts, schedules) and no N+1. A test asserts the query
+  count, so a call-time decision stays well under the provider's webhook
+  timeout.
+- **Logging.** Contact numbers stay in memory only and are never logged
+  (compliance-awareness).
+
+### 3.9 Capabilities (A3, A4)
+
+`ProviderCapabilities` gains two fields. Each has a default, so the VoIP.ms
+adapter is unchanged:
+
+```python
+@dataclass(frozen=True)
+class ProviderCapabilities:
+    account_snapshot: bool
+    shared_tenancy: bool
+    stores_rules: bool = True         # provider holds rules (filters, TCs)
+    registration_tuning: bool = True  # RemediationRepository is available
+```
+
+**`stores_rules=False`.** The adapter decides calls as they arrive.
+
+- `attach_line` points the number at the adapter's decision endpoint.
+- `apply` and `reconcile` only confirm that, and return `""` for every key.
+- The service skips `store_handles` and orphan logging. No core code may
+  read an empty `provider_ref` on such a line as degraded.
+- **Fallback when unreachable** (owner decision Q2, 2026-12-17): the adapter
+  must set the provider's fallback to **ring the line**. The contract
+  docstring and the standards doc state this.
+  - "Unreachable" covers a connection failure, a timeout and any 5xx or
+    malformed answer from the decision endpoint.
+  - The trade-off, accepted: during an outage the household's rules stop
+    applying, and the parent is not told at that moment.
+
+**`registration_tuning=False`.** `BoundProvider.remediation()` becomes a
+concrete method, like `account_snapshot()`. It raises
+`CapabilityUnavailableError` (→ 409, existing handler) before any provider
+call. `_remediation_repository()` is the new abstract builder.
+
+The memory adapter sets `stores_rules=False`, `registration_tuning=False`
+and `account_snapshot=False`. Each flag is tested on it.
 
 ---
 
@@ -365,47 +535,43 @@ moves to `voipms/reference_clock.py`. `resolve_zone` stays in core, where
 ### 4.1 What the adapter guarantees
 
 Once its first provider write has been sent, `apply` and `reconcile` turn
-**every** exception into `PolicyApplyError` with `cause` set to the original.
-That includes provider errors, `ProviderWriteUnconfirmedError`, and the
-`ValueError` from a sub-account lookup inside `INTERNATIONAL`. Exceptions
-raised before the first write propagate unwrapped.
+**every** exception into `PolicyApplyError`, with `cause` set to the
+original. That includes provider errors, `ProviderWriteUnconfirmedError`,
+and the `ValueError` from a sub-account lookup inside `INTERNATIONAL`.
+Exceptions raised before the first write propagate unwrapped.
 
 - `handles` contains every key of `current`, each set to the ref that exists
   now:
-  - the old ref, if untouched or if an indeterminate delete left it;
+  - the old ref, if the object was untouched, routed in place, or left by
+    an indeterminate delete;
   - `""` if the object was destroyed;
-  - the new ref, if the object was re-created.
-- Keys that are not in `current` never appear in `handles`. For those, the
-  adapter deletes whatever it created as a best effort. If that fails, or the
-  create's outcome is unknown, the ref (when known) goes into `orphans`.
+  - the new ref, if it was re-created.
+- Keys that are not in `current` never appear in `handles`. The adapter
+  deletes whatever it created for them, as a best effort. If that fails, or
+  the create's outcome is unknown, the ref (when known) goes into `orphans`.
 
 ### 4.2 What the service does
 
 ```
-P, H = load stored policy + handles          # nothing written yet
+P, H = policy_for(...) + stored handles       # nothing written yet
 D    = desired(P, request)                    # in memory; domain validation
-if touches_hours(change) or is_enable(request):
-    call_policy.check(D)                      # 400, no write (§3.5)
 try:
     H2 = await call_policy.apply(D, H, change)   # or reconcile
 except PolicyApplyError as e:
-    session.rollback()                        # discards nothing of ours: D was never written
-    store_handles(e.handles); commit          # existing rows only
+    session.rollback()
+    if stores_rules: store_handles(e.handles); commit   # existing rows only
     log e.orphans (did + ref only)
     raise e.cause                             # same HTTP mapping as today
-write D + H2; commit                          # one commit on success
+write D (+ H2 if stores_rules); commit        # one commit on success
 ```
 
-The service never writes `desired` before the provider work. The
-rollback-then-second-commit design from the first draft is gone. The DB
-repository's mid-transaction flushes therefore have nothing to undo.
+**Add contact.** The contact's uuid is generated in memory. A
+`contact_exists(did, number)` query checks for a duplicate before `apply`
+and raises `DuplicateContactError`, as today. The row is inserted, with its
+handle, only on success. The unique constraint stays as a backstop.
 
-**Add contact** generates the contact's uuid in memory. It checks for a
-duplicate before `apply` (a new `contact_exists(did, number)` query, which
-raises `DuplicateContactError` as today) and inserts the row with its handle
-only on success. The unique constraint stays as a backstop.
-
-**Enable** writes before the provider work, deliberately (D10):
+**Enable**, from P7 (until then, see the interim mapping in §3.6), writes
+before the provider work, deliberately (**D10**):
 
 1. `attach_line` runs.
 2. The row is inserted (first enable) or updated (re-enable) with
@@ -415,32 +581,30 @@ only on success. The unique constraint stays as a backstop.
 5. On failure:
    - Store the handles.
    - Call `reconcile(D with enabled=False, e.handles)` as a best effort, so
-     the line **rings for everyone again**. This matches the "off" the parent
-     sees.
-   - If that also fails, log it. The mismatch is accepted: the line may route
-     unknown callers to voicemail while showing "off". The parent's next
-     enable converges it. Sync cannot, because it skips disabled lines.
-   - Store the handles again and commit.
-   - Raise the original cause.
+     the line **rings for everyone again**. Today a failed re-enable
+     already re-routes the number. A failed first enable leaves no row, and
+     the retry creates another mailbox.
+   - If that also fails, log it. The parent's next enable converges the
+     line.
+   - Store the handles again, commit, and raise the original cause.
 
 ### 4.3 Per operation
 
 | Operation | Calls | Stored policy after failure | Handles stored after failure | Line in the meantime | Retry |
 |---|---|---|---|---|---|
-| **Enable** (first or re-) | `attach_line` + `reconcile` | `attach_line` failed: as before the request, so no row on a first enable. `reconcile` failed: the row shows off and holds the line and box (D10) | Authoritative (windows and contacts that existed) | Routed back to ringing (best effort, §4.2) | Enable again. The recorded box is reused |
-| **Disable** | `reconcile` (off) | Shows on | Windows: `""` where deleted. Contacts: re-pointed id, or `""` where the delete succeeded but the create failed | The DID may already ring for everyone, which is what was asked | Disable again |
-| **Add contact** | `apply` contacts {new} | No row | None. A definite failure created nothing. An unconfirmed create is a possible orphan, which a re-add adopts through `used_filter` only: since PR #40 the WS7 read-back never adopts a filter that existed before the create | The contact is treated as unknown | Add again |
-| **Set emergency** | `apply` contacts {id} | Previous flag | `""` if the delete succeeded and the create failed, otherwise the new id | In the `""` case, the contact is treated as unknown | Toggle again (any value) |
-| **Remove contact** | `apply` contacts {id} | Row kept | `""` if deleted (D16), the old ref if the outcome is unknown | — | Remove again |
-| **Schedules, two windows** (on) | `apply` {HOURS} | Previous windows; a newly added kind's row is not written | Each existing kind is authoritative. A new kind is compensated or becomes an orphan. Contacts are authoritative | The DID may name a deleted TC, so calls fail until a retry (as today; §14) | Save again. The next `apply` also self-heals through D18 |
-| **Schedules, one window** (on) | as above | as above | as above | as above | as above |
+| **Enable** (first or re-) | `attach_line` + `reconcile` | If `attach_line` failed: as before the request (no row on a first enable). If `reconcile` failed: the row shows off and holds the line and box (D10) | Authoritative | Routed back to ringing (best effort) | Enable again; the recorded box is reused |
+| **Disable** | `reconcile` (off) | Shows on | Windows: `""` where deleted. Contacts: unchanged (routed in place), or a new id where a filter was created | The number may already ring for everyone, which is what was asked | Disable again |
+| **Add contact** | `apply` contacts {new} | No row | None. An unconfirmed create is a possible orphan; a re-add adopts it through `used_filter` only | The contact is treated as unknown | Add again |
+| **Set emergency** | `apply` contacts {id} | Previous flag | Unchanged, or the new id after `invalid_filter` | Old or new routing | Toggle again |
+| **Remove contact** | `apply` contacts {id} | Row kept | `""` if deleted (D16); the old ref if the outcome is unknown | — | Remove again |
+| **Schedules** (on) | `apply` {HOURS} | Previous windows; a newly added kind's row is not written | Each existing kind is authoritative; a new kind is compensated or becomes an orphan | The number may name a deleted TC until a retry (as today; §14) | Save again; D18 self-heals |
 | **Schedules** (off) | `apply` {HOURS}: no call (D4) | — | — | — | — |
-| **Remove schedules** | `apply` {HOURS} | Rows kept | Windows `""` where deleted. Contacts authoritative | as schedules | Remove again |
-| **After-hours action** | On with windows: `apply` {HOURS}. Otherwise **database only, no provider call (as today)** | Previous action | as schedules | as schedules | Resend |
-| **Timezone** | On: `apply` {HOURS}. Off: `check`, then database only | Previous zone | as schedules | as schedules | Resend |
+| **Remove schedules** | `apply` {HOURS} | Rows kept | Windows: `""` where deleted | Routed before any delete | Remove again |
+| **After-hours action** | On: `apply` {HOURS}, with or without windows. Off: database only | Previous action | As schedules | As schedules | Resend |
+| **Timezone** | On: `apply` {HOURS}. Off: database only | Previous zone | As schedules | As schedules | Resend |
 | **International lock** | `apply` {INTERNATIONAL} | Previous flag | None | Old or new lock | Resend |
-| **Allow-all** | `apply` {ADMISSION} | Previous flag | None | Old or new DID routing | Resend |
-| **Sync** | `reconcile` (on); a line that is off returns early | Unchanged | Authoritative | Partly rebuilt | Sync again. `RemediationService` already turns `ProviderLookupError` into a failed result. `ProviderWriteUnconfirmedError` keeps its app-level 503, and `PolicyNotRepresentableError` now returns 400 (D19) |
+| **Allow-all** | On: `apply` {ADMISSION}. Off: database only | Previous flag | As schedules if it self-healed | Old or new routing | Resend |
+| **Sync** | `reconcile` (on); a line that is off returns early | Unchanged | Authoritative | Partly rebuilt | Sync again. `RemediationService` already turns `ProviderLookupError` into a failed result, and `ProviderWriteUnconfirmedError` keeps its app-level 503 |
 
 ---
 
@@ -453,208 +617,182 @@ only on success. The unique constraint stays as a backstop.
 | `add_contact` / `set_contact_emergency` / `remove_contact` | ± contact | `apply(contacts={id})` |
 | `set_schedules` | upserted windows (omitted kinds are kept, as today) | `apply({HOURS})` |
 | `remove_schedules` | no windows | `apply({HOURS})` |
-| `set_after_hours_action` | action | `apply({HOURS})` only if on with windows |
-| `set_timezone` | zone (`check` always runs) | `apply({HOURS})` only if on |
+| `set_after_hours_action` | action | `apply({HOURS})` if on |
+| `set_timezone` | zone | `apply({HOURS})` if on |
 | `set_lock_international` | flag | `apply({INTERNATIONAL})` |
-| `set_allow_all_callers` | flag | `apply({ADMISSION})` |
-| `sync_config` | stored (off → return) | `reconcile` |
+| `set_allow_all_callers` | flag | `apply({ADMISSION})` if on |
+| `sync_config` | stored (off → return) | `reconcile` (P4–P6: `apply({HOURS}, contacts=all)`, §3.6 interim) |
 
 ---
 
 ## 6. Concurrency (constraint 6): accepted limit
 
-**Decision: record this as an accepted limit (no lock in 8b).** The first
-draft proposed a lease, and review showed it does not work as written:
+**Decision: an accepted limit, with no lock in 8b.** Review showed that the
+version-1 lease does not work as written:
 
-- The DB repository flushes inside the request transaction, so the claim is
-  not a short, separately committed statement.
-- On PostgreSQL, request B waits for A's transaction and then proceeds.
-- On SQLite, B gets "database is locked" (a 500) instead of a 409.
+- The DB repository flushes inside the request transaction.
+- PostgreSQL makes request B wait, then proceed.
+- SQLite fails with "database is locked" (a 500) instead of a 409.
 
-A lock would also need a migration for a race that happens rarely: one
-household, changes made through the UI, mutations that are not retried
+A lock would also cost a migration, for a race that is rare: one household,
+changes made through the UI, and mutations that are not retried
 automatically.
 
-**Failure mode, stated.** Two overlapping changes to one line read the same
+**Failure mode.** Two overlapping changes to one line read the same
 handles. The results can be:
 
 - double deletes, which are tolerated (D16, `delTimeCondition`);
-- provider objects created by the losing request with no stored handle
-  (orphans);
-- contact rules or the DID briefly pointing at a deleted time condition.
+- TCs created by the losing request with no stored handle (orphans);
+- contact rules or the number briefly pointing at a deleted TC.
 
 The last commit's handles win. The next schedule save or sync converges the
-line, but it does not remove orphans. Two concurrent **first** enables can
-create two mailboxes, and the second insert fails with today's 500.
+line, but does not remove orphans. Two concurrent **first** enables can
+create two mailboxes; the second insert fails with today's 500. Contact
+filters update in place now, so overlapping contact changes no longer
+orphan filters.
 
 **What a future fix needs:**
 
 - a claim committed in its own short transaction on a separate session,
-  before any provider call. The DB repository must not hold the request
-  transaction open across that claim;
-- a lock-wait timeout mapped to 409 on both databases (SQLite `busy_timeout`
-  plus catching `OperationalError`; on PostgreSQL, `lock_timeout` or
-  `NOWAIT`);
-- a test with two real sessions on a file-backed SQLite database;
-- an orphan sweep (VoIP.ms: TCs named `HB*_<did>` and filters on the DID
-  with no stored handle) if orphans are ever observed.
-
-This is logged as a known limit in `README.md`.
+  before any provider call;
+- a lock-wait timeout mapped to 409 on both databases;
+- a two-session test on a file-backed SQLite database;
+- an orphan sweep (TCs named `HB*_<did>` with no stored handle), if orphans
+  are ever observed.
 
 ---
 
-## 7. Provisioning contract (constraint 9)
+## 7. Provisioning contract
 
-### 7.1 The ABC
+**Deferred to 8b-2** (owner decision, 2026-12-17). `WizardProviderRepository`
+keeps its current shape, including its `**params` methods, until then.
+Before 8b-2 is built, its section must be redrafted from today's code. That
+means:
 
-`LineProvisioningRepository` replaces `WizardProviderRepository`. The catalog
-reads (`list_locations`, `list_rate_centers`, `list_available_numbers`,
-`list_servers`, `list_e911_address_types`, `get_registration_status`) keep
-their domain-typed signatures. The ABC's `validate_credentials` method is
-removed, and the adapter uses it internally for
-`verify_connection`. `check_scope` and `from_credentials` were never on the
-ABC; they stay on the concrete class.
+- `find_did`, `find_sub_account` and `sub_account_has`;
+- the `pending_*` markers and the order settle window;
+- the background caller-ID save;
+- `E911Service` serving Settings;
+- the typed parameter bags;
+- STUN in `services/phones.py`;
+- the Path B items A5–A8 if the owner chooses them.
 
-```python
-class LineProvisioningRepository(ABC):
-    async def purchase_balance(self) -> str            # was get_balance; raw string
-    async def create_line(self, request: LineRequest) -> ProvisionedLine
-    async def assign_number(self, line: LineSecret, number: str) -> None
-    async def order_number(self, order: NumberOrder) -> DIDOrderResult
-    async def find_number(self, number: str) -> ProvisionedDID | None
-    async def validate_emergency_address(self, number: str, address: EmergencyAddress) -> None
-    async def register_emergency_address(self, number: str, address: EmergencyAddress) -> None
-    async def delete_line(self, line_id: str) -> None
+**Binding on 8b-2 and Path B** (owner decision, 2026-12-17): a provider
+without hosted voicemail offers **busy only** as the after-hours action.
+- A line that already uses voicemail keeps it while it stays on VoIP.ms.
+- Moving a line to such a provider asks the parent to choose again.
+- Recording and storing messages in HowdyBox is a separate future feature.
 
-@dataclass(frozen=True)
-class LineRequest:      name_hint: str | None; server: ServerOption
-@dataclass(frozen=True)
-class ProvisionedLine:  line_id: str; line_name: str; sip_password: str
-                        server_hostname: str; server_ref: str
-@dataclass(frozen=True)
-class LineSecret:       line_id: str; sip_password: str
-@dataclass(frozen=True)
-class NumberOrder:      number: str; line_name: str; billing: BillingType; server_ref: str
-EmergencyAddress = ConfigureE911Request
-```
-
-### 7.2 Inputs and internals
-
-| Stays an input (the parent's choice) | Becomes adapter-internal (hard-coded today) |
-|---|---|
-| Billing plan (`BillingType`) | Billing code `1`/`2`, `dialtime=60`, `cnam=0`, the `account:` routing |
-| Registration server (`ServerOption`; the service picks the recommended default, as today) | Point-of-presence lookup. The service passes the `ServerOption` it already listed, so there is no extra call |
-| Line name hint | Alphanumeric clean-up, the `phoneNNNN` fallback, the taken-name retry (3 attempts) |
-| — | SIP password rules, the `setSubAccount` field set, `max_expiry=120` |
-| — | STUN host: `ProviderAdapter.stun_server: str \| None`, read by `get_ata_config` |
-
-Step-data keys are unchanged (`server_pop` now holds `server_ref`), so
-sessions that are in flight keep working. `connect_account` takes
-`credentials: Mapping[str, str]`. The API's `ConnectAccountRequest` is
-unchanged.
-
-### 7.3 Failure semantics
-
-WS7 behaviour is unchanged:
-
-- An order is never re-sent. An unconfirmed order leaves a pending marker,
-  and the next submission reads back first.
-- A line create is confirmed by read-back, adopting only a line that is new
-  since the snapshot.
-- A number another household already holds a `phone` row for is refused
-  before any order (`owners_by_did` precheck → `DIDNotAvailableError`).
-- If recording a purchased number loses a race (`DidAlreadyRecordedError`),
-  the row is completed when it belongs to the same household; otherwise the
-  error is logged and raised after the purchase.
-- An `assign_number` failure is logged and swallowed.
-- An E911 register failure raises `E911ProvisioningError`.
-- A failed delete on cancel is logged.
-
-**No provisioning deviation is expected.** Parity must be exact.
+See re-evaluation §1.5 and §2.
 
 ---
 
-## 8. Parity method (constraints 2 and 9)
+## 8. Parity method (constraint 2)
 
 ### 8.1 Harness (test-only; lands before any refactor)
 
-- **Recorder.** `FakeVoipMs` already records `(method, params)`. It gains
-  the following:
-  - **Failure injection**:
-    `world.fail(method, *, nth=1, times=1, error=..., applied=False)`.
-    - `times` makes the next `times` matching calls fail, which lets a test
-      defeat the WS7 single retry.
-    - `applied=True` makes the write take effect in the world before the
-      error is raised. This is the indeterminate-but-done case.
-    - Each injection **asserts that it fired** by the end of the scenario.
-      An injection that never fires fails the test.
-  - `setCallerIDFiltering` returns `used_filter` when a filter for the same
-    callerid and DID exists.
-  - Filters record their `note`.
-  - Sub-accounts keep `lock_international` in the world state.
-- **Environments.** Import the dedicated and shared environment builders
-  from `tests/test_shared_tenancy_isolation.py` without moving them. That
-  suite stays **unedited**.
-- **Driver.** Scenarios drive HTTP through `TestClient`, so they survive any
-  internal refactor.
-- **Recorded per scenario:**
-  - the calls;
-  - the response status and body;
-  - the stored state afterwards: controls fields, contacts and windows with
-    their `provider_ref`, and the wizard's `step_data` keys;
-  - the household's world objects: DID routing, filters with notes, TCs,
-    mailboxes, and sub-accounts with their lock state.
-- **Normalisation:**
-  - World ids are mapped to symbolic names in first-seen order (`<tc#1>`,
-    `<filter#2>`, …).
-  - Generated passwords, random mailboxes, random `phoneNNNN` names and
-    timestamps are replaced with `<random>` or `<ts>`.
-  - Zones are limited to `America/New_York` and `America/Denver`, whose
-    offset to the reference clock does not depend on the season.
-- **Storage:**
-  - `tests/parity/baseline/v0/` is **frozen**. `tests/parity/v0.sha256`
-    lists a hash per file, and a test fails if any v0 file changes, is added
-    or is removed.
-  - `tests/parity/baseline/current/` holds the working baseline.
-  - `REGENERATE_PARITY=D<n>` rewrites `current/` and stamps `D<n>` into the
-    `deviations` list of **every** scenario it changed. It refuses an id that
-    is not in `tests/parity/deviations.py`.
+**Fake account.** The devtools mock: `app/devtools/provider_mocks/voipms/`
+(`world.py`, `handlers.py`, `FaultEngine` in `faults.py`). It already
+records calls and filter notes, supports `apply`, `times` and `after` on
+faults with a `fired` counter, and handles `invalid_filter` and
+`invalid_timecondition`. P1 adds:
+
+- **`used_filter` on create:** `setCallerIDFiltering` without a filter id
+  returns `used_filter` when a filter for the same callerid and DID exists.
+  Today's code reaches it on add-contact, and on re-enable and sync for
+  contacts with an empty ref.
+- **A teardown check** that every armed fault fired **exactly** `times`
+  times (`fired == times`). A fault that fired fewer times fails the test.
+- **Pinned behaviour,** each with a mock test:
+  - an in-place filter update changes only `routing`;
+  - `delTimeCondition` with an unknown id succeeds;
+  - sub-accounts keep `lock_international`.
+- **A pinned clock.** HTTP-driven scenarios cannot pass `on_date`, and
+  `reference_offset_minutes` reads `datetime.now`. A `frozen_clock(at)`
+  fixture therefore monkeypatches the `datetime` name in
+  `app.schedule_timezone` (and in `app.services.diagnostics` until P2) with
+  a subclass whose `now()` returns `at`. No new dependency is added.
+
+**Environments.** The tenancy wiring lives inside
+`tests/test_shared_tenancy_isolation.py` (`_env`, `_world`, the autouse
+`_key`, and the `shared_env`/`dedicated_env` fixtures). Its `_seed` creates
+controls that are already on, which would turn a first enable into a 409.
+
+- Scenarios **import** the wiring helpers from that module, without editing
+  it.
+- They seed through their own `seed_*` functions, not `_seed`.
+- R11 ("unedited") holds as long as nobody refactors that module. If it
+  ever must change, the wiring is copied into `tests/parity/` first.
+
+**Driver.** Scenarios drive HTTP through `TestClient`, so they survive any
+internal refactor.
+
+**Recorded per scenario:**
+
+- the calls;
+- the response status and body;
+- the stored state afterwards: controls fields, and contacts and windows
+  with their `provider_ref`;
+- the household's world objects: number routing, filters with notes, TCs
+  with their raw `;`-joined ranges, mailboxes, and sub-accounts with their
+  lock state.
+
+**Normalisation.**
+
+- World ids become symbolic names in first-seen order (`<tc#1>`,
+  `<filter#2>`).
+- Generated passwords, random mailboxes and timestamps become `<random>` or
+  `<ts>`.
+- Zones are pinned with dates.
+
+**Storage.**
+
+- `tests/parity/baseline/v0/` is **frozen**. `tests/parity/v0.sha256` holds
+  a hash per file plus the base SHA (`99b76a2` or later). A test fails if
+  any v0 file changes, is added or is removed.
+- `tests/parity/baseline/current/` is the working baseline.
+- `REGENERATE_PARITY=D<n>` rewrites `current/` and stamps `D<n>` on **every**
+  scenario it changed. It refuses an id that is not in
+  `tests/parity/deviations.py`.
 
 ### 8.2 Scenarios (both tenancies unless noted)
 
-Each failure is injected at a call that **fires on today's code**, and the
-setup states the seeded state.
+Each failure is injected at a call that **fires on today's code**, and P1
+proves it with the teardown check. Each row's setup states:
+
+- the seeded state;
+- the fault's **effect**: a definite status, an applied-then-dropped
+  answer, or a dropped answer with nothing applied;
+- its `after=` value. Faults match by method only, so "second" and
+  "weekday" are encoded as `after=`.
+
+Where a retry or read-back is meant to be defeated, the row says how many
+firings it expects:
+
+- **Add contact.** A definite status, and three indeterminate runs:
+  - `apply`, `times=1`: the read-back adopts the filter;
+  - `apply=False`, `times=2`: the second firing defeats the single retry,
+    giving 503 unconfirmed;
+  - an existing filter: `used_filter`.
+- **Remove contact.** A dropped answer with nothing applied, `times=2`.
+  Plus **D16**: a stale ref (the filter is already gone), or applied then
+  dropped. Today the retry fails with `invalid_filtering`.
 
 | Operation | Happy paths | Failure injected at (seed) |
 |---|---|---|
-| enable | first (auto box, one box, explicit box); re-enable with two windows and contacts | first: `setSubAccount`; re-enable: `setSubAccount` |
+| enable | first (auto box, one box, explicit box); re-enable with two windows and contacts; re-enable with an explicit box | first: `setSubAccount`; re-enable: weekday `setTimeCondition` |
 | disable | two windows and two contacts | second `delTimeCondition` |
-| add contact | normal; emergency; while off | `setCallerIDFiltering` (definite); a second run with `applied=True`, indeterminate, `times=2` |
-| set emergency | to true; same-value re-save | `setCallerIDFiltering` after the delete (contact with a ref) |
-| remove contact | with a ref; without | `delCallerIDFiltering` (with a ref, `times=2`) |
-| schedules | one window; two windows; while off; adding a second kind | **two windows, on**: second `setTimeCondition` |
-| remove schedules | two windows, on | `setDIDRouting` |
-| after-hours | with windows; without (no call) | weekday `setTimeCondition` (two windows) |
-| timezone | Denver with windows; on with no windows; off | first `setTimeCondition` (windows) |
+| add contact | normal; emergency; while off; an existing filter (`used_filter`) | `setCallerIDFiltering`: definite; applied+dropped `times=1`; not-applied+dropped `times=2` |
+| set emergency | to true; same-value re-save; a stale handle (`invalid_filter`) | the in-place `setCallerIDFiltering` |
+| remove contact | with a ref; without; a stale ref (D16) | `delCallerIDFiltering`: not-applied+dropped `times=2`; applied+dropped (D16) |
+| schedules | one window; two windows; overnight; while off; adding a second kind | **two windows, on**: second `setTimeCondition` (after its delete) |
+| remove schedules | two windows, on; while off | `setDIDRouting` |
+| after-hours | on with windows; on without windows | `setDIDRouting` (no windows); weekday `setTimeCondition` (two windows) |
+| timezone | Denver with windows; on with no windows; off | first `setTimeCondition` |
 | international lock | lock, unlock, same value | `setSubAccount` |
-| allow-all | without windows; with windows (no call) | `setDIDRouting` (**without windows**) |
-| sync | on with two windows and contacts; off (no-op) | first `setCallerIDFiltering` |
-| window that cannot be represented | schedules, after-hours, timezone, enable | — (asserts zero writes; records today's 400/500) |
-
-Provisioning (both tenancies; connect is dedicated only,
-`complete-account-connection` is shared only):
-
-- **create line**: normal, a taken name, and an indeterminate create that is
-  adopted;
-- **purchase**: normal, unconfirmed, re-submit adopts, a different number
-  adopts, scoped fees, a number held by another household (refused before
-  any order), and a lost recording race (same household completes, other
-  household raises);
-- **assign failure**: swallowed;
-- **E911**: normal, and a register failure;
-- **cancel with a line**;
-- **connect**;
-- **`complete-account-connection`**.
+| allow-all | on without windows; on with windows; with windows and an empty entry ref (self-heal) | `setDIDRouting` |
+| sync | on with two windows and contacts; off (no-op) | first in-place `setCallerIDFiltering` |
+| empty window (`start == end`) | schedules | — (asserts a 422 and zero writes) |
 
 ### 8.3 The check
 
@@ -666,51 +804,43 @@ Provisioning (both tenancies; connect is dedicated only,
 
 ### 8.4 Deviation list
 
-"Owner" means the change needs the owner's confirmation before its step
-merges. Until a deviation's step lands, the behaviour suite marks the
-affected cases `xfail(strict=True, reason="D<n>")`. If the owner declines
-one, the quirk stays as a named branch of `plan()`/`reconcile`. Its xfail
-reason then becomes "accepted quirk D<n>", and the two adapters deliberately
-disagree on that cell; the memory adapter keeps the model in §2.1.
+**Owner approvals.** The owner approved D7 and D10 on 2026-12-17. The
+remaining ids need no owner approval. Until a deviation's step lands, the
+behaviour suite marks the affected cases
+`xfail(strict=True, reason="D<n>")`.
 
-| Id | Operation(s) | Today | After 8b | What the parent notices | Step | Owner |
-|---|---|---|---|---|---|---|
-| D1 | allow-all, schedules, enable | With windows, the DID routes to the TC whatever allow-all says | With allow-all off and windows, the DID goes to `vm:`. Contacts still go through the TC | Unknown callers go to voicemail during hours when allow-all is off. Today they ring | P7 | **yes** |
-| D2 | re-enable | Pushes no-window routing although windows exist (their TCs were deleted at disable). Only refs that are empty are re-pushed | `reconcile`: TCs, routing, lock, all contacts | Schedules work again after turning controls off and on. Today they silently stop | P5 | no |
-| D3 | disable | Non-emergency filters are left pointing at the TCs it deletes | Re-pointed to the line first | Turning controls off reliably lets everyone ring | P5 | **yes** |
-| D4 | schedules | When on, each submitted TC is created twice. When off, TCs nothing uses are created | Created once. No call while off | None | P3 | no |
-| D5 | remove schedules | Non-emergency filters are left pointing at deleted TCs | `HOURS` refreshes all contacts | Allowed contacts ring again after schedules are removed. Today they may not | P5 | no |
-| D6 | all failure paths | Rollback discards created ids and keeps deleted ones | Authoritative handles are stored (§4) | Fewer "phone service" errors on retry | P3 | no |
-| D7 | sync | Does not touch the international lock | `reconcile` re-asserts it (+`getSubAccounts`, `setSubAccount`) | No visible change | P6 | **yes** |
-| D8 | disable | Keeps the deleted TC ids | Stores `""` | None | P3 | no |
-| D10 | enable, failure | A first enable leaves no row (a WS6 mailbox leak on retry). The line may stay partly controlled | The row is kept off with the line and box. The line is routed back to ringing (§4.2) | After a failed first setup, the screen shows controls **off** instead of "not set up". The phone keeps ringing as before | P6 | **yes** |
-| D11 | re-enable | Routes with the freshly resolved line but keeps the old one stored | Stored on success | None | P5 | no |
-| D12 | re-enable with an explicit box | Routes to the box but does not store it | Stored on success | The chosen box shows up in the status | P5 | no |
-| D13 | timezone | A window that can no longer be represented is only rejected while on | Rejected on or off | A timezone change can be refused while controls are off | P6 | **yes** |
-| D16 | contact deletes | An unknown filter id is an error | A definite delete error is followed by a read: if the filter is absent, the delete counts as done | Retries stop failing | P3 | no |
-| D18 | apply while on with windows | An empty entry handle makes contacts route to the line (ring at all hours) | `HOURS` is forced, rebuilding the chain | Hours apply again after an earlier failure | P5 | no |
-| D19 | after-hours, enable, sync | A window that cannot be represented is an unmapped 500 | 400 with today's message (app-level handler) | A clear message instead of "something went wrong" | P3 | no |
+| Id | Operation(s) | Today | After 8b-1 | What the parent notices | Step |
+|---|---|---|---|---|---|
+| D4 | schedules | When on, each submitted TC is created, then created again by the rebuild. When off, TCs that nothing uses are created | Created once; no call while off | None (fewer provider calls) | P4 |
+| D6 | all failure paths | Rollback discards created ids and keeps deleted ones | Authoritative handles are stored (§4) | Retrying after a failed schedule or contact change no longer errors on items that are already gone | P4 |
+| D7 | sync | Does not touch the international lock | `reconcile` re-asserts it (+`getSubAccounts`, `setSubAccount`) | A lost lock is restored by a sync, instead of waiting for the parent to save again | P7 |
+| D8 | disable | Keeps the deleted TC ids | Stores `""` | None | P4 |
+| D10 | enable, failure | A failed **first** enable leaves no row (a WS6 mailbox leak on retry). A failed re-enable re-routes the number only | The row is kept off with the line and box, and `reconcile(off)` routes everything back to ringing | After a failed first setup, controls show **off** and the phone rings as before. Retrying reuses the same box | P7 |
+| D11 | re-enable | Routes with the **stored** line. The freshly resolved line is used only for the failure restore and for trailing contact creates | The resolved line is used throughout and stored on success | Normally none. If the line was changed at the provider, calls now go to the current line instead of the old one | P6 |
+| D12 | re-enable with an explicit box | The box is validated, but neither routed to nor stored | Routed to and stored on success | The chosen box takes effect | P6 |
+| D16 | contact deletes | An unknown filter id is an error | A definite delete error is followed by a read: an absent filter counts as deleted | Removing a contact that is already gone at the provider no longer shows an error | P4 |
+| D18 | contact operations while on with windows | An empty entry ref makes the contact route to the line (rings at all hours) | `HOURS` is forced, rebuilding the chain | Hours apply again after an earlier failure | P6 |
 
-(D9, D14, D15 and D17 were withdrawn and their ids are not reused.)
+These ids were withdrawn and are not reused:
 
-**D1 rollout.** Before P7 merges:
-
-1. Run a read-only count of affected lines on each deployment: controls on,
-   allow-all off, at least one `phone_schedule` row. That is a single SQL
-   query on HowdyBox's own database, with no provider call.
-2. Add a self-host release-note entry: "Unknown callers now go to voicemail
-   during active hours when 'allow all callers' is off, as the setting
-   describes. Turn 'allow all callers' on to keep the previous behaviour."
-3. If any hosted households are affected, the owner decides whether to tell
-   them, and does so before the deploy.
+- D1, D2, D3 and D5 shipped before 8b-1;
+- D13 and D19 have no trigger since overnight hours;
+- D9, D14, D15 and D17 were withdrawn in version 1.
 
 **Observed and deliberately not changed:**
 
 - An unresolvable DID on enable is a 500.
-- The post-purchase `setSubAccount` omits `max_expiry`. It is unverified
-  whether that resets it (§15).
-- Filters cannot be made before the old ones are broken, because of
-  `used_filter`.
+- Saving schedules while on deletes a TC before the number is re-routed
+  (§14).
+- An overnight window's morning tail stays in its own kind's TC.
+- A VoIP.ms line rings through a window's end minute, while `decide` and the
+  diagnostic treat that minute as out of hours (§2.1). The exception is an
+  end on reference midnight.
+- D7 adds `getSubAccounts` and `setSubAccount` to every sync. This is
+  accepted, and P7 checks it against the per-call metrics
+  (`app.metrics.voipms`).
+- Zones whose DST does not track Eastern drift by an hour until the next
+  push (CD-006).
 
 ---
 
@@ -719,70 +849,71 @@ disagree on that cell; the memory adapter keeps the model in §2.1.
 ### 9.1 A restructure
 
 The router suites mock the services. `test_parental_controls_service.py`
-asserts provider behaviour through the mock VoIP.ms client: there are 202
-references to it and about 37 call-assertion sites (16 of them `assert_*`). `test_wizard_service.py`
-does the same for provisioning.
+asserts provider behaviour through a mock VoIP.ms client. P5 recounts its
+call-assertion sites before it writes its mapping table.
 
-| Suite | After 8b |
+| Suite | After 8b-1 |
 |---|---|
-| `test_voipms_call_policy.py` (new) | Adapter level: `(desired, current, change)` → exact client calls and returned handles; `plan()` table tests, including the empty-entry rule; `check()`; wrapping and compensation on failure. **Receives the client assertions** |
-| `test_parental_controls_service.py` | Rewritten against `RecordingCallPolicy`, which records the arguments and can raise `PolicyApplyError`. Covers: the `desired`/`change` per operation, `check` before any write, nothing written before success, handles stored on failure, the D10 enable path, the duplicate check |
+| `test_voipms_call_policy.py` (new) | Adapter level: `(desired, current, change)` → exact client calls and returned handles; `plan()` table tests, including the empty-entry rule and overnight ranges; wrapping and compensation on failure. **Receives the client assertions** |
+| `test_parental_controls_service.py` | Rewritten against `RecordingCallPolicy`, which records arguments and can raise `PolicyApplyError`. Covers `desired`/`change` per operation, nothing written before success, handles stored on failure, the D10 enable path, the duplicate check, and the `stores_rules=False` skip |
+| `test_call_decision.py` (new) | §3.7 table test |
+| `test_call_policy_service.py` (new) | `policy_for`: scoping (another account's number → `None`), the query count, and no provider access |
 | `test_voipms_parental_controls_repository.py`, `test_provider_write_reliability.py`, `test_provider_scope.py` | Import rename only (`VoipMsPolicyCommands`) |
-| Wizard provider assertions | Move to `test_voipms_wizard_provider_repository.py`. The service suite uses an in-memory provisioning double |
-| Router suites | Wiring only, plus a test for the app-level 400 handler |
+| Router suites | Wiring only, plus the remediation 409 when `registration_tuning=False` |
 | `test_shared_tenancy_isolation.py` | **Unedited at every step** (R11) |
-
-The P4 PR carries a mapping table: each old test, its new location or
-"deleted because …".
 
 ### 9.2 In-memory adapter (`tests/fakes/memory_provider.py`)
 
-`MemoryAdapter` (slug `"memory"`): `account_snapshot=False`,
-`shared_tenancy=True`, `stun_server=None`. It is registered through the
-registry fixture.
+`MemoryAdapter` (slug `"memory"`) models a call-time provider. Its
+capabilities are `account_snapshot=False`, `shared_tenancy=True`,
+`stores_rules=False` and `registration_tuning=False`. A test extension's
+`register(app)` registers it through `register_provider`, as an outside
+package would (§12 check 7).
 
 `MemoryCallPolicy`:
-- `attach_line` returns `line_ref=number`; voicemail behaviour is
+
+- `attach_line` returns `line_ref=number`. Its voicemail behaviour is
   configurable.
-- `apply`/`reconcile` store `desired` per number and return `""` for every
-  key. **It holds no provider objects.**
-- `check` accepts everything unless the test sets an `unrepresentable` rule.
+- `apply` and `reconcile` store nothing and return `""` for every key.
 - `fail_next()` raises `PolicyApplyError`.
 
-`MemoryProvisioning` keeps lines and numbers in memory and supports
-`fail_next` on orders. The observable is `decide(number, caller, at)`.
+**The observable.** `decide(policy_for(account, number), caller, at)`: the
+production `decide` (§3.7) over the stored policy.
 
 ### 9.3 `decide`
 
-`decide(policy, caller, at) -> CallOutcome` (RING, BUSY or VOICEMAIL)
-implements the §2.1 table.
-
-- **Matching.** A caller matches on its last 10 digits. `at` is converted to
-  the policy's timezone.
-- **Windows.** A window covers `start <= t < end`. Tests stay off the exact
-  end minute.
-- **Placement.** It lives in `tests/` and moves to core when a call-time
-  adapter needs it.
-- **Pinning.** A table test checks each cell.
+`decide` is in `app/` (§3.7). The behaviour suite compares it with the
+VoIP.ms oracle on every scenario. The scenarios stay off end minutes,
+because that is the one minute where the two rules **disagree** (§2.1).
+Two tests pin that minute: the table test (half-open) and an oracle unit
+test (inclusive, except at reference midnight).
 
 ### 9.4 Behaviour suite (`tests/behaviour/`)
 
 **Setup.**
+
 - A real SQLite session, with the auth dependencies overridden.
-- Each test gets a real `provider_account` row for the adapter under test, so
-  `get_provider` runs unpatched.
+- Each test gets a real `provider_account` row for the adapter under test,
+  so `get_provider` runs unpatched.
+- The clock is pinned.
 
 **Variants.**
-- `voipms-dedicated` (on `FakeVoipMs`) and `memory` run every scenario.
+
+- `voipms-dedicated` (on the devtools mock) and `memory` run every scenario.
 - `voipms-shared` runs a smoke subset: enable, add contact, schedules, sync.
 
 **VoIP.ms oracle** (`tests/voipms_routing_oracle.py::decide(world, did,
 caller, at)`):
-1. A matching filter is used if one exists, otherwise the DID routing.
+
+1. A matching filter is used if one exists; otherwise the number's routing.
+   A filter matches by §2.1's rule: the last 10 digits, and `caller=None`
+   (withheld) never matches.
 2. `account:<line>` gives RING, `vm:` gives VOICEMAIL, `sys:busy` gives BUSY.
-3. `tc:` is evaluated in US Eastern and followed recursively, to a depth of
-   4.
-4. A missing `tc:` target gives `BROKEN`, which fails any assertion.
+3. `tc:` is evaluated on the reference clock by parsing the TC's
+   `;`-joined ranges, end minute inclusive. It is followed recursively, to
+   a depth of 4.
+4. A missing `tc:` target gives `BROKEN`, which fails any assertion except
+   where a scenario expects it (B12).
 
 **Scenarios.**
 
@@ -792,63 +923,80 @@ caller, at)`):
 | B2 | Allow-all on |
 | B3 | One weekday window × in/out of hours × contact / emergency / unknown (allow-all on and off) × voicemail or busy, plus Saturday |
 | B4 | Two windows |
-| B5 | Disable (D3) |
-| B6 | Re-enable with windows (D2) |
-| B7 | Remove windows (D5) |
-| B8 | Denver vs Eastern |
+| B5 | Disable |
+| B6 | Re-enable with windows; re-enable with an explicit box (D12) |
+| B7 | Remove windows |
+| B8 | Denver vs Eastern; a window that splits only because of the offset (Denver 16:00–22:30) |
 | B9 | Emergency toggle |
-| B10 | Removed contact becomes unknown |
-| B11 | A window that cannot be represented: 400 plus message, nothing changed, zero writes, on both adapters |
-| B12 | Per operation: injected failure, then retry, then correct decisions |
-| B13 | Hand-edited drift, then sync, then decisions restored |
-| B14 | _Withdrawn during persona review; the number is kept free so later references stay stable._ |
-| B15 | Wizard happy path, cancel, unconfirmed order then re-submit (provisioning) |
+| B10 | A removed contact becomes unknown |
+| B11 | An empty window (`start == end`): 422, nothing changed, zero writes, on both adapters |
+| B12 | Per operation: injected failure, then retry, then correct decisions. Includes a failure at `setTimeCondition` after its delete, where the oracle shows `BROKEN` until the retry, and a remove-contact delete that was applied but whose answer was lost (D16) |
+| B13 | Hand-edited drift, then sync, then decisions restored, including a lost international lock (D7) |
+| B14 | _Withdrawn in version 1; the number is kept free._ |
+| B15 | _Moved to 8b-2 (wizard flows)._ |
+| B16 | Overnight windows: the evening part, the morning tail, crossing midnight |
+| B17 | Morning tail on the other kind's day: weekday-only Fri→Sat, weekend-only Sun→Mon, both kinds |
+| B18 | Busy as the held target for unknown callers, allow-all off, at any hour |
+| B19 | Withheld, anonymous and short caller IDs |
+| B20 | Phoenix and Honolulu. **Same side:** push and decide on the same pinned date, before or after a US DST change; both variants pass. **Across:** push on a date before the change and decide after it; only this case is `xfail(strict=True)` for VoIP.ms as the accepted quirk CD-006, and memory passes |
+
+**Xfails by variant.** An xfail covers only the variants its deviation
+affects:
+
+| Deviation | Variants affected |
+|---|---|
+| D6, D8, D16 | VoIP.ms only (provider objects) |
+| D7, D12, D18 | VoIP.ms only (provider state). The memory adapter stores no rules |
+| D10 | Both (service behaviour) |
+
+From P5, the memory variant carries only the D10 xfail until P7.
 
 **Invariants after each step (VoIP.ms):**
-- Every stored ref exists in the world. On P2 this is xfail after a disable
-  (D8: stale ids).
-- No orphans: every household TC and filter is referenced. On P2 this is
+
+- Every stored ref exists in the world. In P3 this is xfail after a disable
+  (D8).
+- No orphans: every household TC and filter is referenced. In P3 this is
   xfail after injected failures (D6), except for expected orphans.
 
-**What green over the memory adapter proves, and does not.**
+**What green over the memory adapter proves:**
 
-It proves that the service:
-- builds the right policy for every operation;
-- states its intent through the contract and needs no handle content;
-- leaves stored state correct on failure.
+- the service builds the right policy for every operation;
+- it states its intent through the contract and needs no handle content;
+- stored state is correct on failure;
+- a `stores_rules=False` adapter works end to end.
 
-It does **not** prove:
-- that VoIP.ms realises the policy; the VoIP.ms variant and the oracle cover
-  that;
-- shared-tenancy scoping; the isolation suite covers that;
-- anything about a real provider. No live calls are made.
+**What it does not prove:**
 
-**User-visible errors (success criterion).** For every failure path above,
-the response carries a `detail` string that the existing frontend shows. No
-mutation is retried automatically: TanStack mutations default to no retry,
-and only queries set `retry: 1`. A frontend test checks this for one
-parental-controls mutation.
+- that VoIP.ms realises the policy (the VoIP.ms variant and the oracle do);
+- shared-tenancy scoping (the isolation suite does);
+- anything about a real provider.
+
+**User-visible errors.** For every failure path, the response carries a
+`detail` string that the existing frontend shows. No mutation is retried
+automatically. A frontend test checks this for one parental-controls
+mutation.
 
 ---
 
 ## 10. WS6 and WS7 move unchanged
 
 - `VoipMsParentalControlsRepository` is renamed **`VoipMsPolicyCommands`**
-  and no longer implements a public ABC. Its WS6 and WS7 logic is unchanged:
-  scoped fallback, `owned_voicemails`, mailbox allocation, `used_filter`
-  reuse, `create_confirmed`, the TC and CallerID-filter snapshots, and the
-  single retry.
-  `VoipMsCallPolicyRepository` composes it and adds `plan`, ordering, handle
-  bookkeeping, wrapping and the D16 read.
+  and no longer implements a public ABC. Its WS6 and WS7 logic is
+  unchanged: the scoped fallback, `owned_voicemails`, mailbox allocation,
+  `used_filter` reuse, in-place routing, `create_confirmed`, the TC and
+  CallerID-filter snapshots, and the single retry.
+  `VoipMsCallPolicyRepository` composes it and adds `plan`, ordering,
+  handle bookkeeping, wrapping and the D16 read.
 - `VoipMsAccess`, `VoipMsScope` and `OwnedProviderRefs` are unchanged.
-- `VoipMsWizardProviderRepository` becomes `VoipMsLineProvisioning`. Its
-  scoped parameters and WS7 rules are unchanged.
 - `BoundProvider.parental_controls()` becomes `call_policy()`.
-  `provisioning()` returns the new ABC.
+  `provisioning()` is unchanged until 8b-2.
 - The snapshot drift check (`_check_routing_config_drift`) switches to
-  `plan(policy, window_refs)` in P7, built from `pc_context` and the stored
-  refs. When the entry ref is empty, it uses the same fallback rule as
-  `plan`. It must not flag D1-fixed lines.
+  `plan(policy, window_refs)` in P6.
+  - `services/snapshot.py::_build_pc_context` builds the policy with
+    `policy_for` and passes it in; the repository never calls the service.
+  - Today's skip when the weekday ref is empty
+    (`repositories/voipms/snapshot.py:357-363`) is kept as an explicit rule,
+    so the check flags nothing new.
 
 ---
 
@@ -856,78 +1004,104 @@ parental-controls mutation.
 
 | Step | Content | Behaviour change |
 |---|---|---|
-| **P1** | Harness and fake additions (§8.1); **v0 baseline**; hash test | none (tests) |
-| **P2** | Oracle and behaviour suite on today's code (VoIP.ms only); xfails cite D1, D2, D3, D5, D6, D8 | none (tests) |
-| **P3** | Domain types, `CallPolicyRepository`, the VoIP.ms adapter (with `plan`, the reference-clock move, voicemail auto-create, wrapping, D16), the new write model, the app-level 400 handler, the service switch. The old service tests are kept, with wiring changes and deviation-cited edits only | D4, D6, D8, D16, D19 |
-| **P4** | Test restructure (§9.1); memory adapter added to the behaviour suite | none |
-| **P5** | Routing-chain consistency | D2, D5, D11, D12, D18; D3 (owner) |
-| **P6** | Enable and sync robustness | D7, D10, D13 (owner) |
-| **P7** | D1 plus the drift check via `plan()`, after the D1 rollout checks | D1 (owner) |
-| **P8** | `LineProvisioningRepository`, typed requests, the VoIP.ms adapter, the wizard switch, `stun_server`, neutral connect credentials. **Exact** parity | none |
-| **P9** | `MemoryProvisioning` and wizard behaviour flows | none |
-| **P10** | Removal and checks (§12) | none |
+| **P1** | Mock additions (§8.1); **v0 baseline** at the stamped base SHA; hash test | none (tests) |
+| **P2** | `app/call_decision.py`: `in_ringing_hours` moved from diagnostics, `decide`, `CallOutcome`; the table test | none |
+| **P3** | Oracle and behaviour suite on today's code (VoIP.ms only); xfails cite D6, D7, D8, D10, D12, D16, D18 | none (tests) |
+| **P4** | Domain types, `CallPolicyRepository`, `policy_for`, the VoIP.ms adapter (with `plan`, the reference-clock move, voicemail auto-create, wrapping, D16), the new write model, the service switch, and the §3.6 interim mapping. The old service tests are kept, with only wiring changes and deviation-cited edits | D4, D6, D8, D16 |
+| **P5** | Test restructure (§9.1); the capabilities (§3.9) and the remediation gate; the memory adapter joins the behaviour suite | none |
+| **P6** | Routing consistency, and the drift check through `plan()` | D11, D12, D18 |
+| **P7** | Enable and sync robustness (removes the interim mapping) | D7, D10 |
+| **P8** | Removal and checks (§12) | none |
 
-### 11.1 The provisioning half can ship separately
+**Release note.** The release that ships P4–P7 carries one self-host note
+listing what a parent may notice:
 
-P8–P9 and the wizard half of P10 are independent of P1–P7. The owner may ship
-**"8b-1"** on its own: P1–P7 plus the call-policy half of P10 (delete
-`ParentalControlsProviderRepository`, remove the thin-command exception, add
-the guard test for `services/parental_controls.py`). Provisioning would follow
-as "8b-2".
+- a lost international lock is restored by a sync (D7);
+- a failed first setup shows controls off, with the phone ringing (D10);
+- a chosen voicemail box takes effect on re-enable (D12);
+- removing a contact that is already gone no longer errors (D16);
+- hours recover after an earlier failure (D18).
 
-The trade-off is this. 8b-1 delivers every user-visible fix (D1–D19) and ends
-the standards exception, and that is the part a call-time provider needs.
-Until 8b-2 lands, though, `WizardProviderRepository` keeps its `**params`
-shape, and the success criterion 9b is only half met. A second provider still
-could not be added without touching `services/wizard.py`. Deferring
-provisioning loses no safety, because its parity requirement is "exact".
+P7 drafts it, and P8 checks it is in the changelog.
 
 ---
 
-## 12. Standards, enforcement and the final 9b checks
+## 12. Standards, enforcement and the final checks
 
-- `backend-layered-architecture.md`:
-  - delete the "Thin-command variant" paragraph;
-  - replace the "Until WS8b replaces …" sentence: a provider implements
-    `CallPolicyRepository` and `LineProvisioningRepository` and proves it with
-    the behaviour suite;
-  - add a short "Call-policy contract" section covering aspects, handles, the
-    failure contract and the concurrency limit.
-- **Guard test**, in `tests/test_architecture.py`, with its own fixture
-  self-test: `services/parental_controls.py` and `services/wizard.py` contain
-  no string literal starting `tc:`, `account:`, `vm:` or `sys:busy`, no
-  `stun.`, and no import of `to_reference_hhmm`.
-- `ProviderAdapter` and `BoundProvider` **stay provisional** until a second
-  adapter exists (PM). The parent's contracts table is unchanged.
-- `timezone-strategy.md`: the conversion's new path. The rule itself is
-  unchanged.
+**`backend-layered-architecture.md`.**
 
-**P10's exact 9b checks** (each one recorded in the trace):
-1. `ParentalControlsProviderRepository` and `WizardProviderRepository` are
-   absent from `app/`.
-2. The guard test passes and its self-test fails on the fixture.
-3. The behaviour suite passes for `voipms-dedicated`, `voipms-shared` (smoke
-   subset) and `memory`, with no xfail other than an "accepted quirk" the
-   owner declined.
-4. The parity tests pass: v0 hashes intact, and every changed scenario cites
-   ids that exist.
-5. `test_shared_tenancy_isolation.py` has had no edits since the 8b base
-   commit (`git diff --exit-code <base> -- <file>`).
-6. The standards doc no longer contains "Thin-command".
-7. The full backend and frontend gate is green.
+- Narrow the "Thin-command variant" paragraph to the provisioning contract
+  only, until 8b-2.
+- Replace "Until WS8b replaces …" for call policy: a provider implements
+  `CallPolicyRepository` and proves it with the behaviour suite.
+- Add a short "Call-policy contract" section covering aspects, handles,
+  `stores_rules`, the ring-on-unreachable fallback, the failure contract and
+  the concurrency limit.
+
+**Guard test** in `tests/test_architecture.py`, with a fixture self-test.
+`services/parental_controls.py` and `services/call_policy.py` must contain
+none of the following:
+
+- a string literal starting `tc:`, `account:`, `vm:` or `sys:busy`;
+- a `.voip.ms` host;
+- an import of `to_reference_ranges`, `WeeklyRange` or
+  `VOIPMS_REFERENCE_TZ`.
+
+Core outside `repositories/voipms/` no longer imports
+`VOIPMS_REFERENCE_TZ`.
+
+**Stays provisional.** `ProviderAdapter`, `BoundProvider`,
+`CallPolicyRepository`, `decide` and `policy_for` stay **provisional**
+(owner decision Q6: promote only on Path B, once a second adapter exists).
+`extension-architecture.md` says so in one line.
+
+**`timezone-strategy.md`.** Update two paths:
+
+- the conversion now lives in `repositories/voipms/reference_clock.py`;
+- the in-hours rule is now `app/call_decision.py::in_ringing_hours`.
+
+The rules themselves are unchanged.
+
+**P8's exact checks** (each recorded in the trace):
+
+1. `ParentalControlsProviderRepository` is absent from `app/`.
+2. The guard test passes, and its self-test fails on the fixture.
+3. The behaviour suite passes for `voipms-dedicated`, `voipms-shared`
+   (smoke subset) and `memory`. Its only xfail is B20's VoIP.ms variant
+   (CD-006).
+4. The parity tests pass: the v0 hashes are intact, and every changed
+   scenario cites ids that exist.
+5. `test_shared_tenancy_isolation.py` has had no edits since the base SHA.
+6. The standards doc's thin-command text covers provisioning only.
+7. The success measure holds: `MemoryAdapter` passes the behaviour suite as
+   an outside package would. That means all three of the following:
+   - it is registered through `register_provider` from a test extension's
+     `register(app)`, not by a registry fixture;
+   - it imports only the contract names: `CallPolicyRepository`,
+     `BoundProvider`, `ProviderAdapter`, `ProviderCapabilities`, the
+     `app.models.call_policy` types, `decide`, `in_ringing_hours` and
+     `CallPolicyService`. A guard test enforces that import list;
+   - it needs no core edit after P7.
+
+   This proves the contract is sufficient. It proves nothing about any real
+   provider's timing or reliability.
+8. The full backend and frontend gate is green.
 
 ---
 
 ## 13. Non-goals
 
-- No second provider. The memory adapter exists only in tests.
-- No inbound call-decision endpoint.
-- No UI or copy change.
-- No API schema change.
+- No second provider adapter, and no webhook endpoint. An extension can
+  mount one through `register(app)`.
+- No provisioning change (8b-2).
+- No hosted-voicemail capability, neutral number catalog or adapter-settings
+  profile (Path B). The busy-only rule for providers without hosted
+  voicemail (§7) is decided but not built here.
+- No promised extension contract (Path B).
+- No outbound call decisions: `lock_international` is the only outbound
+  aspect.
+- No UI or copy change, and no API schema change.
 - No column rename or handle-format change.
-- No unified balance read.
-- No real fees in `PurchaseRequest`.
-- No change to the diagnostics API.
 - No concurrency lock (§6).
 
 ---
@@ -937,12 +1111,12 @@ provisioning loses no safety, because its parity requirement is "exact".
 | Idea | Why not now |
 |---|---|
 | `apply(previous, desired)` with plan diffing | That is constraint 1's failure mode. Aspects plus `reconcile` are simpler |
-| Make-before-break TC rebuild | It needs a persisted "retired refs" set, and there is no column for it. Retry, sync and D18 cover recovery |
-| In-place TC or filter update | Unverified provider behaviour (§15). It is the best follow-up: TC ids would stay stable and the contact refresh would go away |
-| Lease, advisory lock or `FOR UPDATE` | §6. The lease did not work as drafted, it costs a migration, and the race is rare |
-| `decide` in `app/` | No production caller yet |
+| Route-first schedule save, or make-before-break TC rebuild | Today's save deletes before it re-routes. Changing the order changes v0 and needs its own deviation, and make-before-break needs a persisted "retired refs" set. Retry, sync and D18 cover recovery |
+| In-place TC update | Unverified provider behaviour (§15). It is the best follow-up: TC ids would stay stable, and contacts would no longer need refreshing |
+| A lease, advisory lock or `FOR UPDATE` | §6 |
+| `check` / representability | Nothing to check (§0 #10) |
 | `ensure_voicemail` | Forbidden by constraint 4 |
-| Shared-tenancy behaviour for every scenario | The isolation suite already covers scoping |
+| Shared-tenancy behaviour for every scenario | The isolation suite covers scoping |
 | Renames | They need expand/contract |
 
 ---
@@ -950,13 +1124,11 @@ provisioning loses no safety, because its parity requirement is "exact".
 ## 15. Open live checks (none blocks the refactor)
 
 1. Whether a filter routed to a deleted TC fails the call. This sets how
-   urgent D3 and D5 are.
+   much the brief window during a schedule save matters.
 2. Whether `setTimeCondition` with an id updates in place. If it does, the
    §14 follow-up becomes possible.
-3. Whether a post-purchase `setSubAccount` without `max_expiry` resets it.
-4. Whether a TC's end minute is inclusive. Only the oracle's boundary
-   handling depends on this.
 
-D16 no longer needs a live check, because absence is verified by a read
-whatever status the provider returns. Any live check must be read-only, and must never touch objects HowdyBox
-did not create.
+The other two checks are closed: the post-purchase `max_expiry` is now sent
+with the caller ID, and the TC end minute was verified inclusive on
+2026-12-07. Any live check must be read-only, and must never touch objects
+HowdyBox did not create.
