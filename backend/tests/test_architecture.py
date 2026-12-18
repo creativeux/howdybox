@@ -498,6 +498,10 @@ CALL_POLICY_SERVICES = (
 )
 SHAPES_FIXTURE = FIXTURE.parent / "provider_shapes.py"
 _ROUTING_PREFIXES = ("tc:", "account:", "vm:", "sys:busy")
+# A bare stem is how a routing string is built indirectly ("%s:%s" % ("tc",
+# x), ":".join(["vm", x])). Limits: a stem split across literals ("t" +
+# "c:") or a constant imported from another module is not seen.
+_ROUTING_STEMS = {"tc", "account", "vm", "sys"}
 _REFERENCE_CLOCK_NAMES = {"to_reference_ranges", "WeeklyRange", "VOIPMS_REFERENCE_TZ"}
 
 
@@ -509,7 +513,9 @@ def provider_shapes(source: str) -> list[tuple[int, str]]:
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             if node.value.startswith(_ROUTING_PREFIXES):
                 found.append((node.lineno, f"routing literal {node.value!r}"))
-            if "voip.ms" in node.value.lower() and "://" in node.value:
+            elif node.value.rstrip(":") in _ROUTING_STEMS:
+                found.append((node.lineno, f"routing stem {node.value!r}"))
+            if "voip.ms" in node.value.lower():
                 found.append((node.lineno, "voip.ms host"))
         elif isinstance(node, ast.ImportFrom):
             for alias in node.names:
@@ -533,6 +539,7 @@ def test_the_provider_shape_check_flags_the_fixture() -> None:
     }
     found = [what for _, what in provider_shapes(SHAPES_FIXTURE.read_text())]
     assert kinds == {"routing", "voip.ms", "import"}, found
+    assert any(what.startswith("routing stem") for what in found), found
     for prefix in _ROUTING_PREFIXES:
         assert any(prefix in what for what in found), prefix
     for name in _REFERENCE_CLOCK_NAMES:
@@ -554,12 +561,12 @@ def test_core_outside_the_voipms_package_never_names_the_reference_clock() -> No
 # --- WS8b §12 check 7: the memory provider uses only the contract --------------------
 
 MEMORY_FAKE = TESTS / "fakes" / "memory_provider.py"
-# The names an outside call-time provider may import from core. Beyond the
-# spec's list (the contract types, decide, in_ringing_hours,
-# CallPolicyService) are the names ``BoundProvider`` and ``ProviderAdapter``
-# still force on any adapter: their other abstract repositories, the
-# account it binds to, and the voicemail outcomes of ``attach_line``
-# (recorded in the WS8b trace, P5 and P8).
+# The names an outside call-time provider may import from core: the spec's
+# list (the contract types, decide, in_ringing_hours, CallPolicyService),
+# whether or not the fake uses each. Beyond it are the names that
+# BoundProvider and ProviderAdapter still force on any adapter: their other
+# abstract repositories, the account it binds to, and the voicemail
+# outcomes of attach_line (recorded in the WS8b trace, P5 and P8).
 MEMORY_ALLOWED: dict[str, set[str]] = {
     "app.models.call_policy": {
         "CallOutcome",
@@ -604,12 +611,38 @@ MEMORY_ALLOWED: dict[str, set[str]] = {
 
 
 def core_imports_outside(source: str, allowed: dict[str, set[str]]) -> list[str]:
-    """Each ``app`` import in ``source`` that ``allowed`` does not list."""
+    """Each ``app`` import in ``source`` that ``allowed`` does not list, any
+    ``importlib.import_module`` / ``__import__`` of an ``app`` module, and any
+    ``tests`` import (another test module could re-export core)."""
     bad: list[str] = []
     for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Call) and node.args:
+            func = node.func
+            name = (
+                func.attr
+                if isinstance(func, ast.Attribute)
+                else (func.id if isinstance(func, ast.Name) else "")
+            )
+            arg = node.args[0]
+            if (
+                name in {"import_module", "__import__"}
+                and isinstance(arg, ast.Constant)
+                and isinstance(arg.value, str)
+                and (_under(arg.value, "app") or _under(arg.value, "tests"))
+            ):
+                bad.append(arg.value)
+            continue
         if isinstance(node, ast.Import):
-            bad += [a.name for a in node.names if _under(a.name, "app")]
-        elif isinstance(node, ast.ImportFrom) and node.module:
+            bad += [
+                a.name
+                for a in node.names
+                if _under(a.name, "app") or _under(a.name, "tests")
+            ]
+            continue
+        if isinstance(node, ast.ImportFrom) and node.module:
+            if _under(node.module, "tests"):
+                bad += [f"{node.module}.{a.name}" for a in node.names]
+                continue
             if not _under(node.module, "app"):
                 continue
             names = allowed.get(node.module, set())
@@ -629,9 +662,18 @@ def test_the_contract_import_check_flags_other_core_names() -> None:
         "from app.services.parental_controls import ParentalControlsService\n"
         "import app.config\n"
         "from app.providers.base import BoundProvider\n"
+        "import importlib\n"
+        "importlib.import_module('app.repositories.voipms.call_policy')\n"
+        "__import__('app.clients.voipms')\n"
+        "from tests.fakes.recording_call_policy import RecordingBoundProvider\n"
     )
-    assert core_imports_outside(source, MEMORY_ALLOWED) == [
-        "app.repositories.voipms.call_policy.plan",
-        "app.services.parental_controls.ParentalControlsService",
-        "app.config",
-    ]
+    assert sorted(core_imports_outside(source, MEMORY_ALLOWED)) == sorted(
+        [
+            "app.repositories.voipms.call_policy.plan",
+            "app.services.parental_controls.ParentalControlsService",
+            "app.config",
+            "app.repositories.voipms.call_policy",
+            "app.clients.voipms",
+            "tests.fakes.recording_call_policy.RecordingBoundProvider",
+        ]
+    )

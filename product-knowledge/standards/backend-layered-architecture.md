@@ -196,8 +196,9 @@ provider must still implement the mechanism-shaped `WizardProviderRepository`.
 
 `ParentalControlsService` states the `CallPolicy` it wants (`app/models/call_policy.py`)
 and hands it to the provider's `CallPolicyRepository` with the handles stored now.
-The provider decides the calls; no routing string or provider object is built in
-a service (enforced by `tests/test_architecture.py`).
+The provider decides the calls; the call-policy services
+(`services/parental_controls.py`, `services/call_policy.py`) build no routing
+string and name no provider object (enforced by `tests/test_architecture.py`).
 
 - **Aspects.** `apply(desired, current, change)` makes the provider hold `desired`
   for the aspects (`ADMISSION`, `HOURS`, `INTERNATIONAL`) and contacts `change`
@@ -208,11 +209,14 @@ a service (enforced by `tests/test_architecture.py`).
   the service and passed back as `current`. `apply` and `reconcile` return the full
   new set.
 - **`stores_rules`.** A provider that keeps rules (VoIP.ms) answers real handles; a
-  call-time provider (`stores_rules=False`) answers `""`, stores nothing, and decides
-  each call with `decide(policy_for(...))` (`app/call_decision.py`,
-  `app/services/call_policy.py`).
-- **Ring on unreachable.** A call-time provider that cannot reach HowdyBox lets the
-  phone ring: the safe fallback for a child's home phone.
+  call-time provider (`stores_rules=False`) answers `""` and stores nothing. Such an
+  adapter is expected to decide each call with `decide(policy_for(...))`
+  (`app/call_decision.py`, `app/services/call_policy.py`). No call-time adapter or
+  decision endpoint exists yet; the tests' memory provider stands in for one.
+- **Ring on unreachable (a requirement).** A call-time adapter **must** set the
+  provider's fallback to ring the line when its decision endpoint is unreachable
+  (connection failure, timeout, 5xx or a malformed answer): the safe default for a
+  child's home phone.
 - **Failure contract.** Once a write has been sent, any failure is a
   `PolicyApplyError` carrying the handles that exist now (authoritative) and the
   refs that may be orphaned. The service rolls the rows back, stores those handles,

@@ -30,7 +30,6 @@ from app.models.parental_controls import VoicemailOption
 from app.repositories.protocols import (
     ProviderLookupError,
     ProviderWriteUnconfirmedError,
-    SubAccountConfig,
 )
 from app.repositories.voipms.errors import (
     classify_scoped_error,
@@ -99,6 +98,11 @@ def _mailbox_taken(exc: VoipMsError) -> bool:
     of those is treated as taken. Unverified live — see the WS6 README.
     """
     return exc.status.startswith("used_")
+
+
+# A line's VoIP.ms sub-account settings, read to re-send them with the
+# international lock changed (setSubAccount replaces every field).
+SubAccountConfig = dict[str, str]
 
 
 def _random_mailbox() -> str:

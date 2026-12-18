@@ -1140,7 +1140,7 @@ passed; ruff clean.
 2. **Pass.** The guard test passes, and its self-test flags the fixture.
 3. **Pass.** The behaviour suite gives 99 passed and 2 xfailed:
    `voipms-dedicated` (every scenario), `memory` (every scenario except the
-   3 that are `voipms_only`), and `voipms-shared` (smoke, 3). The only
+   4 that are `voipms_only`), and `voipms-shared` (smoke, 3). The only
    xfails are B20 × 2 on `voipms-dedicated` (CD-006); B20 passes on
    memory.
 4. **Pass.** Parity gives 123 passed and 2 skipped (two shared-only
@@ -1165,6 +1165,36 @@ passed; ruff clean.
 **Release note.** The draft is in `release-note.md`. There is no changelog
 file: the note goes on the GitHub release that first ships P4–P8. Publishing
 that release deploys production, so it is the owner's step.
+
+**Review fixes (#108).**
+- **Stale references removed.** `extension-architecture.md` now names
+  `provider.call_policy()`, and the provisional note in `providers/base.py`
+  cites Q6 and WS8b-2.
+- **The standard no longer states "ring on unreachable" as fact.** It is
+  now a requirement a call-time adapter must meet (§3.9, Q2), and the
+  standard says no call-time adapter exists yet. Its "enforced" sentence is
+  now scoped to the two call-policy services; the wizard and snapshot
+  exemptions still build routing strings.
+- **Guards tightened.**
+  - A bare routing stem (`"tc"`, `"vm"`, `"account"`, `"sys"`) is flagged,
+    which catches `%`, `.format` and `.join` construction.
+  - Any `voip.ms` string is flagged, with no scheme needed.
+  - The memory-provider import check also catches
+    `importlib.import_module`, `__import__` and any `tests.*` import (a
+    re-export path).
+  - Fixture and self-tests were extended to cover each of these, and a
+    planted `":".join(["vm", ...])` in a service fails the guard.
+  - Remaining limits are documented in the test: a stem split across
+    literals, and a constant imported from another module.
+  - `MEMORY_ALLOWED` is kept at the spec's list plus the forced names; a
+    comment says some of them are permitted but unused.
+- **`SubAccountConfig`** moved from `repositories/protocols.py` to
+  `repositories/voipms/policy_commands.py`. It is a VoIP.ms shape, used
+  only there and in `voipms/call_policy.py`.
+- **Trace corrected.** Four scenarios are `voipms_only`, not three.
+- **Not changed.** `VoipMsPolicyCommands` keeps `owns_client`/`close()`.
+  The tests in `test_provider_scope.py` use the default, and the
+  production path passes `owns_client=False`.
 
 **Gate:** backend 2623 passed, 2 skipped, 2 xfailed (CD-006); frontend 824
 passed; ruff, prettier, eslint, typecheck and e2e tsc clean.

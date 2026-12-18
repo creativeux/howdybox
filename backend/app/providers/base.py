@@ -6,8 +6,8 @@ stored in ``provider_account.provider``). ``bind`` turns one stored
 account, handing out the repository ABCs from ``app/repositories/protocols.py``.
 
 **Provisional.** ``ProviderAdapter`` and ``BoundProvider`` are not a promised
-extension contract until WS8b settles the two accessors that will change
-(``parental_controls()`` and ``provisioning()``).
+extension contract until a second real adapter exists (WS8b decision Q6);
+``provisioning()`` still changes in WS8b-2.
 
 This module imports no provider package (enforced by
 ``tests/test_architecture.py``).

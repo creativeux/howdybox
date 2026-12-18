@@ -11,4 +11,5 @@ LINE = "account:100000_line"
 CONDITION = f"tc:{LINE}"
 BOX = "vm:101"
 HELD = "sys:busy"
-HOST = "https://voip.ms/api/v1/rest.php"
+HOST = "api.voip.ms"
+INDIRECT = ":".join(["tc", LINE])

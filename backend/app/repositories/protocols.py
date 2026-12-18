@@ -250,11 +250,6 @@ class CallPolicyRepository(ABC):
         ...
 
 
-# Opaque provider sub-account config the parental-controls service shuttles
-# between resolve/lock commands without inspecting its fields.
-SubAccountConfig = dict[str, str]
-
-
 class WizardProviderRepository(ABC):
     """Provider-side provisioning for the setup wizard: credential validation,
     DID/location/rate-center/server catalogs, sub-account create/configure, DID

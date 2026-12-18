@@ -156,7 +156,7 @@ time-condition id, a mailbox, or any future equivalent.
 ### Provider adapters (WS8a)
 
 - Provider access is a `BoundProvider` from `get_provider`; repositories come
-  from its accessors (`provider.cdr()`, `provider.parental_controls()`, …).
+  from its accessors (`provider.cdr()`, `provider.call_policy()`, …).
   The caller closes the bound provider once (`await provider.close()`);
   repository `close()` calls on bound repositories are no-ops.
 - Adapters are registered by string slug in `app/providers/registry.py`
