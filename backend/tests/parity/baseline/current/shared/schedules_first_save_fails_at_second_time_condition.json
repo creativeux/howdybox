@@ -1,5 +1,8 @@
 {
-  "deviations": [],
+  "deviations": [
+    "D4",
+    "D6"
+  ],
   "faults": [
     {
       "fault": {
@@ -75,24 +78,6 @@
         [
           "setTimeCondition",
           {
-            "endhour": "20",
-            "endminute": "00",
-            "name": "HBwd_3035550100",
-            "routing_match": "account:100000_kitchen",
-            "routing_nomatch": "vm:101",
-            "starthour": "07",
-            "startminute": "00",
-            "weekdayend": "fri",
-            "weekdaystart": "mon"
-          }
-        ],
-        [
-          "getTimeConditions",
-          {}
-        ],
-        [
-          "setTimeCondition",
-          {
             "endhour": "21",
             "endminute": "00",
             "name": "HBwe_3035550100",
@@ -102,6 +87,30 @@
             "startminute": "00",
             "weekdayend": "sun",
             "weekdaystart": "sat"
+          }
+        ],
+        [
+          "getTimeConditions",
+          {}
+        ],
+        [
+          "setTimeCondition",
+          {
+            "endhour": "20",
+            "endminute": "00",
+            "name": "HBwd_3035550100",
+            "routing_match": "account:100000_kitchen",
+            "routing_nomatch": "tc:<id#3>",
+            "starthour": "07",
+            "startminute": "00",
+            "weekdayend": "fri",
+            "weekdaystart": "mon"
+          }
+        ],
+        [
+          "delTimeCondition",
+          {
+            "timecondition": "<id#3>"
           }
         ]
       ],
@@ -149,19 +158,6 @@
     "mailboxes": [
       "101"
     ],
-    "time_conditions": [
-      {
-        "endhour": "20",
-        "endminute": "00",
-        "id": "<id#3>",
-        "name": "HBwd_3035550100",
-        "routing_match": "account:100000_kitchen",
-        "routing_nomatch": "vm:101",
-        "starthour": "07",
-        "startminute": "00",
-        "weekdayend": "fri",
-        "weekdaystart": "mon"
-      }
-    ]
+    "time_conditions": []
   }
 }

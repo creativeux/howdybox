@@ -30,12 +30,12 @@ from zoneinfo import ZoneInfo
 
 from app.call_decision import CallOutcome
 from app.devtools.provider_mocks.voipms.world import TimeCondition, VoipMsWorld
-from app.schedule_timezone import Weekday
+from app.repositories.voipms.reference_clock import Weekday
 
 MAX_DEPTH = 4
 _MATCH_DIGITS = 10
 _WEEK = list(Weekday)
-# VoIP.ms's clock. Deliberately not ``app.schedule_timezone``'s constant: the
+# VoIP.ms's clock. Deliberately not the adapter's ``VOIPMS_REFERENCE_TZ``: the
 # oracle must not share the app's idea of it.
 _REFERENCE = ZoneInfo("America/New_York")
 

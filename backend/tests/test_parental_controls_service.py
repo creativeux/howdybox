@@ -25,15 +25,12 @@ from app.repositories.voipms.models.parental_controls import (
     VoipMsSetFilteringResponse,
     VoipMsSetTimeConditionResponse,
 )
-from app.repositories.voipms.parental_controls import (
-    VoipMsParentalControlsRepository,
-)
-from app.repositories.voipms.scope import VoipMsAccess
 from app.services.parental_controls import (
     ParentalControlsService,
     _parse_time,
 )
 from tests.conftest import TEST_ACCOUNT_ID
+from tests.provider_fakes import bound_provider
 
 
 @pytest.fixture
@@ -53,7 +50,7 @@ def _make_service(
     # through unchanged. Provider failures surface as ProviderLookupError.
     client = AsyncMock(spec=VoipMsClient)
     service = ParentalControlsService(
-        session, VoipMsParentalControlsRepository(VoipMsAccess(client)), TEST_ACCOUNT_ID
+        session, bound_provider(client, session), TEST_ACCOUNT_ID
     )
     # The account's own mailbox: a supplied voicemail_id must be one of them
     # (WS6 review). Tests that need other boxes override this.
@@ -600,8 +597,6 @@ class TestSchedules:
         await self._enable(service)
         service._client.set_time_condition = AsyncMock(
             side_effect=[
-                VoipMsSetTimeConditionResponse(status="success", timecondition="1"),
-                VoipMsSetTimeConditionResponse(status="success", timecondition="2"),
                 VoipMsSetTimeConditionResponse(status="success", timecondition="we"),
                 VoipMsSetTimeConditionResponse(status="success", timecondition="wd"),
             ]
@@ -624,7 +619,9 @@ class TestSchedules:
         )
 
         calls = [c.kwargs for c in service._client.set_time_condition.call_args_list]
-        weekend, weekday = calls[2], calls[3]
+        # D4 (WS8b): one save builds each condition once, weekend first.
+        assert len(calls) == 2
+        weekend, weekday = calls[0], calls[1]
         assert weekend["name"] == "HBwe_5551234567"
         assert weekend["weekdaystart"] == "sat;mon;sun"
         assert weekend["weekdayend"] == "sun;mon;sun"
@@ -1087,9 +1084,10 @@ class TestWeekdayWeekendTCChaining:
         await service.set_allow_all_callers("5551234567", True)
         final_routing = service._client.set_did_routing.await_args.kwargs["routing"]
         assert final_routing == f"tc:{last_wd_id}"
-        # The re-created weekday TC is deleted immediately before being re-set
-        # (del-before-set — VoIP.ms has no update, only create/delete).
-        assert order[-2:] == ["del", "set"]
+        # D4 (WS8b): a first save creates each condition once, so there is
+        # nothing to delete. (Del-before-set on a re-save is pinned by the
+        # parity baseline.)
+        assert order == ["set", "set"]
 
 
 class TestSyncConfig:

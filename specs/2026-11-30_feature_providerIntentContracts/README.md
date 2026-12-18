@@ -790,3 +790,85 @@ It confirmed every xfail fails for its stated reason. Fixes:
 Counts after review: 54 behaviour tests (42 pass, 12 strict xfails) and 12
 oracle unit tests. That replaces the "58 tests" figure above, which had
 counted the 9 oracle tests in with the 49 behaviour tests.
+
+### P4 delivered (2026-12-17): the contract and the service switch
+
+**Files**
+
+- `backend/app/models/call_policy.py`: adds `PolicyHandles`,
+  `LineAttachment`, `PolicyAspect`, `PolicyChange` and `PolicyApplyError`
+  (§2.2, §2.4, §3.1).
+- `backend/app/repositories/protocols.py`: `CallPolicyRepository`
+  (`attach_line`, `apply`, `reconcile`).
+- `backend/app/providers/base.py`: `BoundProvider.call_policy()`.
+- `backend/app/repositories/voipms/call_policy.py`: the adapter. `plan` is
+  pure and is the only place a routing string is built. `VoipMsCallPolicy`
+  sends today's calls through the WS7-hardened commands in
+  `voipms/parental_controls.py` (confirmation, retry, `used_filter` reuse
+  unchanged). After its first write, every failure becomes
+  `PolicyApplyError`: the handles that exist now for the keys of `current`,
+  a best-effort delete of what it made for other keys, and anything it
+  could not delete as an orphan. A filter delete that fails definitely is
+  followed by a `getCallerIDFiltering` read (D16); an outcome still
+  unknown after the WS7 retry keeps the old ref.
+- `backend/app/repositories/voipms/reference_clock.py`: `to_reference_ranges`,
+  `to_reference_hhmm`, `reference_offset_minutes`, `WeeklyRange`, `Weekday`
+  and `VOIPMS_REFERENCE_TZ`, moved out of `app/schedule_timezone.py`. Core
+  keeps `resolve_zone` (with its own US Eastern fallback) and
+  `EmptyWindowError`.
+- `backend/app/services/call_policy.py`: `build_policy` (rows →
+  `CallPolicy`, shared with the service) and `CallPolicyService.policy_for`.
+- `backend/app/repositories/parental_controls.py`: `handles`,
+  `store_handles`, `contact_exists`, `insert_contact`.
+- `backend/app/services/parental_controls.py`: the §4.2 write model. The
+  service takes the `BoundProvider` (its `close()` closes it, as §3.1
+  says) and states the policy; no routing string or reference-clock import
+  is left in it.
+- Tests: `test_voipms_call_policy.py` (`plan`, the failure contract,
+  compensation and orphans, D16, `attach_line`, one `getSubAccounts` per
+  enable) and `test_call_policy_service.py` (`policy_for` scoping, at most
+  5 queries, no provider access).
+
+**Interim mapping (§3.6), as built.** Sync is `apply({HOURS},
+contacts=all)`. A failed re-enable stores the handles, then restores with
+`apply(off, {ADMISSION})` on the resolved line. Re-enable uses the stored
+line and box. A failed first enable rolls back, with no restore.
+
+**Parity.** 42 recordings changed (21 scenarios × 2 tenancies; v0 untouched), each
+reviewed and citing only P4's deviations:
+
+| Deviation | Scenarios |
+|---|---|
+| D4 | `schedules_one_window`, `_overnight`, `_two_windows`, `_add_second_kind`, `_while_off`; with D6: `schedules_fail_at_second_time_condition`, `schedules_first_save_fails_at_second_time_condition`, `after_hours_fails_at_weekday_time_condition`, `sync_fails_at_first_contact` (setup ids renumber: one create per save) |
+| D6 | `disable_fails_at_second_time_condition_delete`, `timezone_fails_at_first_time_condition`; with D8: `reenable_fails_at_weekday_time_condition` |
+| D8 | `disable_two_windows_two_contacts`, `reenable_two_windows_and_contacts`, `remove_schedules_while_off`, and the `*_while_off` setups for add contact, after-hours, sync and timezone (disable leaves `""`, so nothing stale is deleted later) |
+| D16 | `remove_contact_already_gone`, `remove_contact_applied_but_answer_lost` (204, contact removed, one `getCallerIDFiltering` read) |
+
+No other recording changed, and none changed with the reference-clock
+move.
+
+**Behaviour suite.** `held_policy` is now `CallPolicyService.policy_for`.
+The xfails for D6 (×4), D8 and D16 pass and are removed. The disable
+retry now checks both invariants. 54 tests: 48 pass and 6 are strict xfails
+(D7, D10, D12, D18, CD-006 ×2).
+
+**Old service tests.** Wiring only (`bound_provider` over the mocked
+client; `_tc_name`/`_tc_ranges` imported from the adapter), plus two
+D4-cited edits: a first two-window save makes two creates and no delete.
+
+**Decisions and departures from the spec text**
+
+- **`update_contact_filtering_id` and `update_schedule_tc_id` stay
+  public.** §2.3 makes them private helpers of `store_handles`, but
+  `tests/test_shared_tenancy_isolation.py` calls both and must not be
+  edited (R11). Nothing in `app/` calls them any more.
+- **`store_handles` does not log an unplaced key.** The repository cannot
+  tell a removed contact from any other missing row. In the service, every
+  missing row is a removal or a kind the failed save never wrote, which
+  §2.3 says to ignore.
+- **The old ABC loses its two time-condition methods now.** After the move,
+  `protocols.py` could not import `WeeklyRange` (the architecture guard
+  forbids a provider import there). The adapter calls the concrete
+  commands class, so nothing used them through the ABC. The rest of
+  `ParentalControlsProviderRepository` goes in P8.
+- **Gate:** backend 2470 passed, 2 skipped, 6 xfailed; ruff clean.

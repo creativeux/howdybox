@@ -1,3 +1,4 @@
+import logging
 import uuid
 from datetime import UTC, datetime, time
 
@@ -5,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 from sqlmodel.sql.expression import SelectOfScalar
 
+from app.models.call_policy import PolicyHandles
 from app.models.parental_controls import (
     AfterHoursAction,
     AllowedContact,
@@ -14,6 +16,8 @@ from app.models.parental_controls import (
     ScheduleType,
 )
 from app.phone import phone_match_key
+
+logger = logging.getLogger(__name__)
 
 
 class ParentalControlsRepository:
@@ -156,6 +160,68 @@ class ParentalControlsRepository:
         self._session.delete(contact)
         self._session.flush()
         return contact
+
+    def contact_exists(self, did: str, phone_number: str) -> bool:
+        stmt = select(AllowedContact.id).where(
+            AllowedContact.did == did,
+            AllowedContact.account_id == self._account_id,
+            AllowedContact.phone_number == phone_number,
+        )
+        return self._session.exec(stmt).first() is not None
+
+    def insert_contact(
+        self,
+        contact_id: uuid.UUID,
+        did: str,
+        phone_number: str,
+        display_name: str,
+        emergency: bool,
+        provider_ref: str,
+    ) -> AllowedContact:
+        """Insert a contact whose provider work is done (WS8b §4.2). The
+        unique constraint stays as the backstop for a duplicate."""
+        contact = AllowedContact(
+            id=contact_id,
+            account_id=self._account_id,
+            did=did,
+            phone_number=phone_number,
+            display_name=display_name,
+            emergency=emergency,
+            provider_ref=provider_ref,
+        )
+        self._session.add(contact)
+        try:
+            self._session.flush()
+        except IntegrityError as exc:
+            self._session.rollback()
+            raise DuplicateContactError() from exc
+        return contact
+
+    # --- Provider handles (WS8b §2.3) ---
+
+    def handles(self, did: str) -> PolicyHandles:
+        """The stored handle of every contact and window row of ``did``."""
+        return PolicyHandles(
+            contacts={c.id: c.provider_ref for c in self.get_contacts(did)},
+            windows={s.schedule_type: s.provider_ref for s in self.get_schedules(did)},
+        )
+
+    def store_handles(self, did: str, handles: PolicyHandles) -> None:
+        """Write refs onto the rows that exist. A key with no row (a contact
+        removed, a window kind not saved) is skipped."""
+        contacts = {c.id: c for c in self.get_contacts(did)}
+        for contact_id, ref in handles.contacts.items():
+            contact = contacts.get(contact_id)
+            if contact is not None and contact.provider_ref != ref:
+                contact.provider_ref = ref
+                self._session.add(contact)
+        windows = {s.schedule_type: s for s in self.get_schedules(did)}
+        for kind, ref in handles.windows.items():
+            window = windows.get(kind)
+            if window is not None and window.provider_ref != ref:
+                window.provider_ref = ref
+                self._session.add(window)
+        self._session.flush()
 
     # --- Provider references recorded for the account (WS6) ---
 

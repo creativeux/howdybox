@@ -12,10 +12,15 @@ type checker.
 """
 
 from abc import ABC, abstractmethod
-from collections.abc import Sequence
 from typing import Literal
 
 from app.models.balance import AccountBalance
+from app.models.call_policy import (
+    CallPolicy,
+    LineAttachment,
+    PolicyChange,
+    PolicyHandles,
+)
 from app.models.cdr import CallRecord
 from app.models.diagnostics import LineDiagnostics
 from app.models.parental_controls import DIDOption, ProviderLine, VoicemailOption
@@ -32,7 +37,6 @@ from app.models.wizard import (
     ServerOption,
     SubAccountCreateResult,
 )
-from app.schedule_timezone import WeeklyRange
 
 # Why a provider read failed, in HowdyBox terms — so the router can map to the
 # right HTTP status/message without importing provider exception types.
@@ -201,14 +205,59 @@ class RemediationRepository(ABC):
     async def close(self) -> None: ...
 
 
+class CallPolicyRepository(ABC):
+    """What a household wants its line to do with incoming calls (WS8b §3).
+
+    Obtained from ``BoundProvider.call_policy()``, which owns the client (so
+    there is no ``close``). Provider-neutral: the service states the policy it
+    wants and the handles it holds; the adapter decides the provider calls.
+
+    An adapter that holds the rules at the provider (``stores_rules``) returns
+    its handles; one that decides each call as it arrives returns ``""`` for
+    every key and must set the provider's fallback, for when its decision
+    endpoint is unreachable, to **ring the line**.
+
+    Failure contract: once its first provider write has been sent, ``apply``
+    and ``reconcile`` raise only ``PolicyApplyError`` (§4.1).
+    """
+
+    @abstractmethod
+    async def attach_line(
+        self,
+        number: str,
+        *,
+        requested_voicemail: str | None,
+        recorded_voicemail: str | None,
+    ) -> LineAttachment:
+        """Find the number's line and the voicemail box to use (creating one
+        if the household has none). Raises ``UnknownVoicemailError``,
+        ``MultipleVoicemailsError``, or ``ValueError`` for an unknown line."""
+        ...
+
+    @abstractmethod
+    async def apply(
+        self, desired: CallPolicy, current: PolicyHandles, change: PolicyChange
+    ) -> PolicyHandles:
+        """Make the provider hold ``desired`` for the aspects and contacts in
+        ``change``; nothing else. Returns the full new handles."""
+        ...
+
+    @abstractmethod
+    async def reconcile(
+        self, desired: CallPolicy, current: PolicyHandles
+    ) -> PolicyHandles:
+        """Bring the whole line to ``desired`` (enable, disable, recovery)."""
+        ...
+
+
 # Opaque provider sub-account config the parental-controls service shuttles
 # between resolve/lock commands without inspecting its fields.
 SubAccountConfig = dict[str, str]
 
 
 class ParentalControlsProviderRepository(ABC):
-    """Provider-side provisioning for parental controls: DID routing, time
-    conditions, CallerID filtering, sub-account lock-international, and
+    """Provider-side provisioning for parental controls: DID routing,
+    CallerID filtering, sub-account lock-international, and
     voicemail. Provider-scoped and owns its client.
 
     Distinct from the DB-backed ``ParentalControlsRepository`` (which persists
@@ -265,25 +314,6 @@ class ParentalControlsProviderRepository(ABC):
 
     @abstractmethod
     async def delete_caller_id_filter(self, filtering_id: str) -> None: ...
-
-    @abstractmethod
-    async def create_time_condition(
-        self,
-        *,
-        name: str,
-        routing_match: str,
-        routing_nomatch: str,
-        ranges: Sequence[WeeklyRange],
-    ) -> str:
-        """Create a time condition; returns the new timecondition id.
-
-        The condition matches when the provider's clock falls in any of
-        ``ranges`` (already converted to the provider's reference clock), so
-        an overnight window arrives as an evening and a morning range."""
-        ...
-
-    @abstractmethod
-    async def delete_time_condition(self, tc_id: str) -> None: ...
 
     @abstractmethod
     async def close(self) -> None: ...

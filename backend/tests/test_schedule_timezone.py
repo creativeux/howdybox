@@ -11,18 +11,17 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from app.models.parental_controls import PhoneSchedule, ScheduleType
-from app.schedule_timezone import (
+from app.repositories.voipms.call_policy import _tc_name, _tc_ranges
+from app.repositories.voipms.reference_clock import (
     VOIPMS_REFERENCE_TZ,
-    EmptyWindowError,
     Weekday,
     WeeklyRange,
     reference_offset_minutes,
-    resolve_zone,
     to_reference_hhmm,
     to_reference_ranges,
 )
+from app.schedule_timezone import EmptyWindowError, resolve_zone
 from app.services.diagnostics import _is_in_active_window
-from app.services.parental_controls import _tc_name, _tc_ranges
 
 SUMMER = date(2026, 6, 27)  # DST in effect for US zones
 WINTER = date(2026, 1, 14)  # standard time

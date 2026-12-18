@@ -51,6 +51,7 @@ from app.providers.registry import (
 from app.repositories.phone import PhoneRepository
 from app.repositories.protocols import (
     BalanceRepository,
+    CallPolicyRepository,
     CdrRepository,
     DiagnosticsRepository,
     LineDirectoryRepository,
@@ -177,6 +178,9 @@ class FakeBound(BoundProvider):
         raise NotImplementedError
 
     def parental_controls(self) -> ParentalControlsProviderRepository:
+        raise NotImplementedError
+
+    def call_policy(self) -> CallPolicyRepository:
         raise NotImplementedError
 
     def provisioning(self) -> WizardProviderRepository:

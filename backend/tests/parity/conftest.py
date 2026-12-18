@@ -51,7 +51,7 @@ def frozen_clock(monkeypatch: pytest.MonkeyPatch):
 
     def freeze(at: datetime = FROZEN_AT) -> None:
         cls = frozen_datetime(at)
-        monkeypatch.setattr("app.schedule_timezone.datetime", cls)
+        monkeypatch.setattr("app.repositories.voipms.reference_clock.datetime", cls)
         monkeypatch.setattr("app.services.diagnostics.datetime", cls)
         # The provider's "today" (a shared line's next billing date).
         monkeypatch.setattr("app.repositories.voipms.scope.datetime", cls)

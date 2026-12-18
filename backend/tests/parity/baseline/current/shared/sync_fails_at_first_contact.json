@@ -1,5 +1,8 @@
 {
-  "deviations": [],
+  "deviations": [
+    "D4",
+    "D6"
+  ],
   "faults": [
     {
       "fault": {
@@ -71,7 +74,7 @@
         [
           "delTimeCondition",
           {
-            "timecondition": "<id#4>"
+            "timecondition": "<id#5>"
           }
         ],
         [
@@ -95,7 +98,7 @@
         [
           "delTimeCondition",
           {
-            "timecondition": "<id#3>"
+            "timecondition": "<id#6>"
           }
         ],
         [
@@ -109,7 +112,7 @@
             "endminute": "00",
             "name": "HBwd_3035550100",
             "routing_match": "account:100000_kitchen",
-            "routing_nomatch": "tc:<id#5>",
+            "routing_nomatch": "tc:<id#4>",
             "starthour": "07",
             "startminute": "00",
             "weekdayend": "fri",
@@ -130,7 +133,7 @@
             "did": "3035550100",
             "filter": "<id#1>",
             "note": "Grandma",
-            "routing": "tc:<id#6>"
+            "routing": "tc:<id#3>"
           }
         ]
       ],
@@ -163,7 +166,7 @@
         "did": "3035550100",
         "id": "<id#1>",
         "note": "Grandma",
-        "routing": "tc:<id#3>"
+        "routing": "tc:<id#6>"
       },
       {
         "callerid": "3035552222",
@@ -186,10 +189,10 @@
       {
         "endhour": "20",
         "endminute": "00",
-        "id": "<id#6>",
+        "id": "<id#3>",
         "name": "HBwd_3035550100",
         "routing_match": "account:100000_kitchen",
-        "routing_nomatch": "tc:<id#5>",
+        "routing_nomatch": "tc:<id#4>",
         "starthour": "07",
         "startminute": "00",
         "weekdayend": "fri",
@@ -198,7 +201,7 @@
       {
         "endhour": "21",
         "endminute": "00",
-        "id": "<id#5>",
+        "id": "<id#4>",
         "name": "HBwe_3035550100",
         "routing_match": "account:100000_kitchen",
         "routing_nomatch": "vm:101",

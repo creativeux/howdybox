@@ -1,5 +1,8 @@
 {
-  "deviations": [],
+  "deviations": [
+    "D6",
+    "D8"
+  ],
   "faults": [
     {
       "fault": {
@@ -53,13 +56,13 @@
       {
         "end": "20:00",
         "kind": "weekday",
-        "provider_ref": "<id#3>",
+        "provider_ref": "",
         "start": "07:00"
       },
       {
         "end": "21:00",
         "kind": "weekend",
-        "provider_ref": "<id#4>",
+        "provider_ref": "<id#3>",
         "start": "09:00"
       }
     ]
@@ -81,12 +84,6 @@
           }
         ],
         [
-          "delTimeCondition",
-          {
-            "timecondition": "<id#4>"
-          }
-        ],
-        [
           "getTimeConditions",
           {}
         ],
@@ -105,12 +102,6 @@
           }
         ],
         [
-          "delTimeCondition",
-          {
-            "timecondition": "<id#3>"
-          }
-        ],
-        [
           "getTimeConditions",
           {}
         ],
@@ -121,7 +112,7 @@
             "endminute": "00",
             "name": "HBwd_3035550100",
             "routing_match": "account:100000_kitchen",
-            "routing_nomatch": "tc:<id#5>",
+            "routing_nomatch": "tc:<id#3>",
             "starthour": "07",
             "startminute": "00",
             "weekdayend": "fri",
@@ -184,7 +175,7 @@
       {
         "endhour": "21",
         "endminute": "00",
-        "id": "<id#5>",
+        "id": "<id#3>",
         "name": "HBwe_3035550100",
         "routing_match": "account:100000_kitchen",
         "routing_nomatch": "vm:101",

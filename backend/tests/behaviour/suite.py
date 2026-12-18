@@ -20,14 +20,24 @@ from zoneinfo import ZoneInfo
 from sqlmodel import select
 
 from app.call_decision import CallOutcome, decide
-from app.models.call_policy import CallPolicy, PolicyContact, PolicyWindow
+from app.models.call_policy import CallPolicy
 from app.models.parental_controls import (
     AfterHoursAction,
     AllowedContact,
-    ParentalControls,
     PhoneSchedule,
 )
-from tests.parity.harness import DID, DOCTOR, GRANDMA, SUB, Env, Step, send
+from app.models.provider import ProviderAccount
+from app.services.call_policy import CallPolicyService
+from tests.parity.harness import (
+    ACCOUNT_ID,
+    DID,
+    DOCTOR,
+    GRANDMA,
+    SUB,
+    Env,
+    Step,
+    send,
+)
 from tests.voipms_routing_oracle import Outcome, route
 from tests.voipms_routing_oracle import decide as oracle
 
@@ -128,48 +138,28 @@ def sync(env: Env) -> dict[str, Any]:
 
 
 def held_policy(env: Env) -> CallPolicy:
-    """The household's policy, from its rows (P4: ``policy_for``)."""
+    """The household's policy, as ``CallPolicyService.policy_for`` serves it
+    (the provider account's view of the number). No controls row: a line
+    that is off."""
     with env.session() as s:
-        controls = s.exec(
-            select(ParentalControls).where(ParentalControls.did == DID)
-        ).first()
-        contacts = s.exec(
-            select(AllowedContact)
-            .where(AllowedContact.did == DID)
-            .order_by(AllowedContact.created_at)  # type: ignore[arg-type]
-        ).all()
-        schedules = s.exec(select(PhoneSchedule).where(PhoneSchedule.did == DID)).all()
-        if controls is None:
-            return CallPolicy(
-                number=DID,
-                line_ref=SUB,
-                voicemail_ref="",
-                timezone="America/New_York",
-                enabled=False,
-                allow_all_callers=False,
-                after_hours=AfterHoursAction.VOICEMAIL,
-                lock_international=True,
-                contacts=(),
-                windows=(),
-            )
-        return CallPolicy(
-            number=DID,
-            line_ref=controls.sub_account_id,
-            voicemail_ref=controls.voicemail_id,
-            timezone=controls.timezone,
-            enabled=controls.enabled,
-            allow_all_callers=controls.allow_all_callers,
-            after_hours=controls.after_hours_action,
-            lock_international=controls.lock_international,
-            contacts=tuple(
-                PolicyContact(c.id, c.phone_number, c.display_name, c.emergency)
-                for c in contacts
-            ),
-            windows=tuple(
-                PolicyWindow(w.schedule_type, w.active_start, w.active_end)
-                for w in schedules
-            ),
-        )
+        pa = s.exec(
+            select(ProviderAccount).where(ProviderAccount.account_id == ACCOUNT_ID)
+        ).one()
+        policy = CallPolicyService(s).policy_for(pa.id, DID)
+    if policy is not None:
+        return policy
+    return CallPolicy(
+        number=DID,
+        line_ref=SUB,
+        voicemail_ref="",
+        timezone="America/New_York",
+        enabled=False,
+        allow_all_callers=False,
+        after_hours=AfterHoursAction.VOICEMAIL,
+        lock_international=True,
+        contacts=(),
+        windows=(),
+    )
 
 
 # --- the checks -----------------------------------------------------------------------

@@ -1,5 +1,7 @@
 {
-  "deviations": [],
+  "deviations": [
+    "D4"
+  ],
   "faults": [],
   "scenario": "schedules_add_second_kind",
   "state": {
@@ -69,30 +71,6 @@
           "delTimeCondition",
           {
             "timecondition": "<id#4>"
-          }
-        ],
-        [
-          "getTimeConditions",
-          {}
-        ],
-        [
-          "setTimeCondition",
-          {
-            "endhour": "21",
-            "endminute": "00",
-            "name": "HBwe_3035550100",
-            "routing_match": "account:100000_kitchen",
-            "routing_nomatch": "vm:101",
-            "starthour": "09",
-            "startminute": "00",
-            "weekdayend": "sun",
-            "weekdaystart": "sat"
-          }
-        ],
-        [
-          "delTimeCondition",
-          {
-            "timecondition": "<id#5>"
           }
         ],
         [

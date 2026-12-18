@@ -75,6 +75,7 @@ from app.repositories.voipms.models.wizard import (
 from app.repositories.voipms.parental_controls import (
     VoipMsParentalControlsRepository,
 )
+from app.repositories.voipms.reference_clock import Weekday, WeeklyRange
 from app.repositories.voipms.scope import VoipMsAccess, VoipMsScope
 from app.repositories.voipms.wizard import VoipMsWizardProviderRepository
 from app.repositories.wizard import (
@@ -84,7 +85,6 @@ from app.repositories.wizard import (
     WizardRepository,
 )
 from app.routers.wizard import _save_caller_id_detached
-from app.schedule_timezone import Weekday, WeeklyRange
 from app.services.wizard import WizardService
 from tests.conftest import CSRF_HEADERS
 

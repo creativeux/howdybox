@@ -1,5 +1,7 @@
 {
-  "deviations": [],
+  "deviations": [
+    "D8"
+  ],
   "faults": [],
   "scenario": "remove_schedules_while_off",
   "state": {
@@ -25,20 +27,7 @@
   "steps": [
     {
       "body": null,
-      "calls": [
-        [
-          "delTimeCondition",
-          {
-            "timecondition": "<id#2>"
-          }
-        ],
-        [
-          "delTimeCondition",
-          {
-            "timecondition": "<id#3>"
-          }
-        ]
-      ],
+      "calls": [],
       "request": "DELETE schedule",
       "response": null,
       "status": 204

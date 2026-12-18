@@ -53,7 +53,7 @@ async def parental_controls_service(
 ) -> AsyncGenerator[ParentalControlsService, None]:
     """Yield a ParentalControlsService, handling common VoIP.ms errors."""
     provider = get_provider(session, account_id, did)
-    service = ParentalControlsService(session, provider.parental_controls(), account_id)
+    service = ParentalControlsService(session, provider, account_id)
     try:
         yield service
     except ProviderLookupError as exc:
