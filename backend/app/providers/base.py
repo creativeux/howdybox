@@ -97,6 +97,13 @@ class ProviderCapabilities:
     account_snapshot: bool
     # Correct under a shared provider account (ProviderTenancy.SHARED, WS6).
     shared_tenancy: bool
+    # The provider holds the call rules (filters, time conditions) and the
+    # adapter returns handles for them (WS8b §3.9). False: the adapter
+    # decides each call as it arrives and returns "" for every handle.
+    stores_rules: bool = True
+    # ``BoundProvider.remediation()`` (registration-interval tuning) is
+    # available.
+    registration_tuning: bool = True
 
 
 @dataclass(frozen=True)
@@ -167,8 +174,18 @@ class BoundProvider(ABC):
     @abstractmethod
     def diagnostics(self) -> DiagnosticsRepository: ...
 
+    def remediation(self) -> RemediationRepository:
+        """Registration tuning, or ``CapabilityUnavailableError`` (no provider
+        call is made) when the adapter does not offer it."""
+        if not self.capabilities.registration_tuning:
+            raise CapabilityUnavailableError("registration_tuning")
+        return self._remediation_repository()
+
     @abstractmethod
-    def remediation(self) -> RemediationRepository: ...
+    def _remediation_repository(self) -> RemediationRepository:
+        """Build the repository; only called when the capability is
+        available."""
+        ...
 
     @abstractmethod
     def parental_controls(self) -> ParentalControlsProviderRepository: ...

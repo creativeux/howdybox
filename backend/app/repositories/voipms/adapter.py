@@ -48,7 +48,7 @@ from app.repositories.protocols import (
     WizardProviderRepository,
 )
 from app.repositories.voipms.balance import VoipMsBalanceRepository
-from app.repositories.voipms.call_policy import VoipMsCallPolicy
+from app.repositories.voipms.call_policy import VoipMsCallPolicyRepository
 from app.repositories.voipms.cdr import VoipMsCdrRepository
 from app.repositories.voipms.client_factory import make_client
 from app.repositories.voipms.credentials import (
@@ -58,8 +58,8 @@ from app.repositories.voipms.credentials import (
 )
 from app.repositories.voipms.diagnostics import VoipMsDiagnosticsRepository
 from app.repositories.voipms.line_directory import VoipMsLineDirectoryRepository
-from app.repositories.voipms.parental_controls import (
-    VoipMsParentalControlsRepository,
+from app.repositories.voipms.policy_commands import (
+    VoipMsPolicyCommands,
 )
 from app.repositories.voipms.remediation import VoipMsRemediationRepository
 from app.repositories.voipms.scope import (
@@ -176,14 +176,14 @@ class VoipMsBoundProvider(BoundProvider):
     def diagnostics(self) -> DiagnosticsRepository:
         return VoipMsDiagnosticsRepository(self._access, owns_client=False)
 
-    def remediation(self) -> RemediationRepository:
+    def _remediation_repository(self) -> RemediationRepository:
         return VoipMsRemediationRepository(self._access, owns_client=False)
 
     def parental_controls(self) -> ParentalControlsProviderRepository:
-        return VoipMsParentalControlsRepository(self._access, owns_client=False)
+        return VoipMsPolicyCommands(self._access, owns_client=False)
 
     def call_policy(self) -> CallPolicyRepository:
-        return VoipMsCallPolicy(self._access)
+        return VoipMsCallPolicyRepository(self._access)
 
     def provisioning(self) -> WizardProviderRepository:
         return VoipMsWizardProviderRepository(self._access, owns_client=False)

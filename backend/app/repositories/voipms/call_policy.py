@@ -2,8 +2,8 @@
 the number's routing and the line's international lock.
 
 ``plan`` is pure and is the only place a VoIP.ms routing string is built.
-``VoipMsCallPolicy`` sends the calls, in the order the service sent them
-before WS8b, through the commands in ``VoipMsParentalControlsRepository``
+``VoipMsCallPolicyRepository`` sends the calls, in the order the service sent them
+before WS8b, through the commands in ``VoipMsPolicyCommands``
 (which keep the WS7 confirmation, retry and ``used_filter`` reuse).
 
 Deliberate differences from before (spec §8.4): a schedule save creates each
@@ -43,8 +43,8 @@ from app.repositories.protocols import (
     ProviderWriteUnconfirmedError,
     SubAccountConfig,
 )
-from app.repositories.voipms.parental_controls import (
-    VoipMsParentalControlsRepository,
+from app.repositories.voipms.policy_commands import (
+    VoipMsPolicyCommands,
 )
 from app.repositories.voipms.reference_clock import WeeklyRange, to_reference_ranges
 from app.repositories.voipms.scope import VoipMsAccess
@@ -199,13 +199,13 @@ class _Run:
         )
 
 
-class VoipMsCallPolicy(CallPolicyRepository):
+class VoipMsCallPolicyRepository(CallPolicyRepository):
     """``CallPolicyRepository`` on VoIP.ms. One per request (it keeps the line
     config ``attach_line`` read, so enable sends no second
     ``getSubAccounts``)."""
 
     def __init__(self, access: VoipMsAccess) -> None:
-        self._commands = VoipMsParentalControlsRepository(access, owns_client=False)
+        self._commands = VoipMsPolicyCommands(access, owns_client=False)
         self._line_config: tuple[str, SubAccountConfig] | None = None
 
     # --- attach_line ---------------------------------------------------------

@@ -36,7 +36,7 @@ from app.models.parental_controls import (
     ScheduleType,
     UnknownVoicemailError,
 )
-from app.repositories.voipms.call_policy import VoipMsCallPolicy, plan
+from app.repositories.voipms.call_policy import VoipMsCallPolicyRepository, plan
 from app.repositories.voipms.scope import VoipMsAccess
 from app.schedule_timezone import EmptyWindowError
 
@@ -136,7 +136,7 @@ def world():
 @pytest.fixture
 async def adapter(world):
     client = voipms_client(world)
-    yield VoipMsCallPolicy(VoipMsAccess(client))
+    yield VoipMsCallPolicyRepository(VoipMsAccess(client))
     await client.close()
 
 

@@ -72,8 +72,8 @@ from app.repositories.voipms.models.parental_controls import (
 from app.repositories.voipms.models.wizard import (
     VoipMsCreateSubAccountResponse,
 )
-from app.repositories.voipms.parental_controls import (
-    VoipMsParentalControlsRepository,
+from app.repositories.voipms.policy_commands import (
+    VoipMsPolicyCommands,
 )
 from app.repositories.voipms.reference_clock import Weekday, WeeklyRange
 from app.repositories.voipms.scope import VoipMsAccess, VoipMsScope
@@ -1435,7 +1435,7 @@ class TestCallerIdFilterCreate:
                 _filters(("800", "15559990000"), ("901", "15551112222")),
             ]
         )
-        repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
+        repo = VoipMsPolicyCommands(VoipMsAccess(client))
 
         filtering_id = await repo.set_caller_id_filter(
             callerid="5551112222", did=DID, routing="account:x", note=""
@@ -1453,7 +1453,7 @@ class TestCallerIdFilterCreate:
         client.get_caller_id_filtering = AsyncMock(
             return_value=_filters(("777", "15551112222"))
         )
-        repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
+        repo = VoipMsPolicyCommands(VoipMsAccess(client))
 
         with pytest.raises(ProviderWriteUnconfirmedError):
             await repo.set_caller_id_filter(
@@ -1473,7 +1473,7 @@ class TestCallerIdFilterCreate:
         client.get_caller_id_filtering = AsyncMock(
             return_value=_filters(("777", "15551112222"))
         )
-        repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
+        repo = VoipMsPolicyCommands(VoipMsAccess(client))
 
         filtering_id = await repo.set_caller_id_filter(
             callerid="5551112222", did=DID, routing="account:x", note=""
@@ -1492,7 +1492,7 @@ class TestCallerIdFilterCreate:
                 _filters(("901", "15551112222")),
             ]
         )
-        repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
+        repo = VoipMsPolicyCommands(VoipMsAccess(client))
 
         with pytest.raises(ProviderWriteUnconfirmedError):
             await repo.set_caller_id_filter(
@@ -1512,7 +1512,7 @@ class TestCallerIdFilterCreate:
         client.get_caller_id_filtering = AsyncMock(
             return_value=VoipMsCallerIDFilteringResponse(status="no_filter")
         )
-        repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
+        repo = VoipMsPolicyCommands(VoipMsAccess(client))
 
         filtering_id = await repo.set_caller_id_filter(
             callerid="5551112222", did=DID, routing="account:x", note=""
@@ -1528,7 +1528,7 @@ class TestCallerIdFilterCreate:
         client.get_caller_id_filtering = AsyncMock(
             side_effect=httpx.ConnectError("down")
         )
-        repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
+        repo = VoipMsPolicyCommands(VoipMsAccess(client))
 
         with pytest.raises(ProviderWriteUnconfirmedError):
             await repo.set_caller_id_filter(
@@ -1543,7 +1543,7 @@ class TestCallerIdFilterCreate:
             side_effect=VoipMsError(status="http_error", message="HTTP 403")
         )
         client.get_caller_id_filtering = AsyncMock()
-        repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
+        repo = VoipMsPolicyCommands(VoipMsAccess(client))
 
         with pytest.raises(ProviderLookupError):
             await repo.set_caller_id_filter(
@@ -1612,7 +1612,7 @@ class TestTimeConditionCreate:
         client.get_time_conditions = AsyncMock(
             side_effect=[_tcs(stale), _tcs(stale, ours)]
         )
-        repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
+        repo = VoipMsPolicyCommands(VoipMsAccess(client))
 
         tc_id = await repo.create_time_condition(**_TC_ARGS)
 
@@ -1632,7 +1632,7 @@ class TestTimeConditionCreate:
             ]
         )
         client.get_time_conditions = AsyncMock(return_value=_tcs(theirs))
-        repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
+        repo = VoipMsPolicyCommands(VoipMsAccess(client))
 
         tc_id = await repo.create_time_condition(**_TC_ARGS)
 
@@ -1646,7 +1646,7 @@ class TestTimeConditionCreate:
         client.get_time_conditions = AsyncMock(
             return_value=VoipMsTimeConditionsResponse(status="no_timecondition")
         )
-        repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
+        repo = VoipMsPolicyCommands(VoipMsAccess(client))
 
         with pytest.raises(ProviderWriteUnconfirmedError):
             await repo.create_time_condition(**_TC_ARGS)
@@ -1659,7 +1659,7 @@ class TestTimeConditionCreate:
             side_effect=VoipMsError(status="http_error", message="HTTP 403")
         )
         client.get_time_conditions = AsyncMock(return_value=_tcs())
-        repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
+        repo = VoipMsPolicyCommands(VoipMsAccess(client))
 
         with pytest.raises(ProviderLookupError):
             await repo.create_time_condition(**_TC_ARGS)
@@ -1675,7 +1675,7 @@ class TestTimeConditionCreate:
             )
         )
         client.get_time_conditions = AsyncMock(return_value=_tcs())
-        repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
+        repo = VoipMsPolicyCommands(VoipMsAccess(client))
 
         assert await repo.create_time_condition(**_OVERNIGHT_ARGS) == "90"
         client.set_time_condition.assert_awaited_once_with(**_OVERNIGHT_TC)
@@ -1710,7 +1710,7 @@ class TestTimeConditionCreate:
         client.get_time_conditions = AsyncMock(
             side_effect=[_tcs(), _tcs(evening_only, ours)]
         )
-        repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
+        repo = VoipMsPolicyCommands(VoipMsAccess(client))
 
         assert await repo.create_time_condition(**_OVERNIGHT_ARGS) == "78"
         client.set_time_condition.assert_awaited_once()
@@ -1734,7 +1734,7 @@ class TestTimeConditionCreate:
         client.get_time_conditions = AsyncMock(
             side_effect=[_tcs(), _tcs(swapped), _tcs(swapped), _tcs(swapped)]
         )
-        repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
+        repo = VoipMsPolicyCommands(VoipMsAccess(client))
 
         with pytest.raises(ProviderWriteUnconfirmedError):
             await repo.create_time_condition(**_OVERNIGHT_ARGS)
@@ -1748,7 +1748,7 @@ class TestIdempotentRetry:
     async def test_did_routing_retried_once(self):
         client = AsyncMock()
         client.set_did_routing = AsyncMock(side_effect=[_indeterminate(), None])
-        repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
+        repo = VoipMsPolicyCommands(VoipMsAccess(client))
 
         await repo.apply_did_routing(DID, "tc:77")
 
@@ -1758,7 +1758,7 @@ class TestIdempotentRetry:
     async def test_second_indeterminate_surfaces_as_provider_failure(self):
         client = AsyncMock()
         client.del_time_condition = AsyncMock(side_effect=_indeterminate())
-        repo = VoipMsParentalControlsRepository(VoipMsAccess(client))
+        repo = VoipMsPolicyCommands(VoipMsAccess(client))
 
         with pytest.raises(ProviderLookupError):
             await repo.delete_time_condition("77")

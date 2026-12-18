@@ -77,8 +77,8 @@ from app.repositories.voipms.credentials import (
 )
 from app.repositories.voipms.diagnostics import VoipMsDiagnosticsRepository
 from app.repositories.voipms.line_directory import VoipMsLineDirectoryRepository
-from app.repositories.voipms.parental_controls import (
-    VoipMsParentalControlsRepository,
+from app.repositories.voipms.policy_commands import (
+    VoipMsPolicyCommands,
 )
 from app.repositories.voipms.remediation import VoipMsRemediationRepository
 from app.repositories.voipms.routing import resolve_did_to_sub_account
@@ -568,13 +568,11 @@ async def test_scoped_voicemails_are_the_households_own_only() -> None:
 
     # A recorded mailbox counts too, even when no DID routes to it.
     world.dids[0].routing = f"account:{SUB_A}"
-    recorded = VoipMsParentalControlsRepository(
-        _access(world, _scope(), boxes=frozenset({"7171"}))
-    )
+    recorded = VoipMsPolicyCommands(_access(world, _scope(), boxes=frozenset({"7171"})))
     assert [v.mailbox for v in await recorded.list_voicemails()] == ["7171"]
 
     # Nothing owned → nothing listed, never the unfiltered list.
-    none = VoipMsParentalControlsRepository(_access(world, _scope()))
+    none = VoipMsPolicyCommands(_access(world, _scope()))
     assert await none.list_voicemails() == []
 
 
@@ -635,7 +633,7 @@ async def test_scoped_diagnostics_never_lists_every_sub_account() -> None:
 async def test_scoped_sub_account_fallback_scan() -> None:
     world = _world()
     world.dids[0].routing = "sys:hangup"  # forces the callerid fallback
-    repo = VoipMsParentalControlsRepository(_access(world, _scope()))
+    repo = VoipMsPolicyCommands(_access(world, _scope()))
     account, _ = await repo.resolve_sub_account(DID_A)
     assert account == SUB_A
     assert ("getSubAccounts", {"account": CLIENT_A}) in world.calls
@@ -772,7 +770,7 @@ async def test_unscoped_configure_sends_no_reseller_fields() -> None:
 
 async def test_lock_international_moves_a_past_billing_date_to_today() -> None:
     world = _world()
-    repo = VoipMsParentalControlsRepository(_access(world, _scope()))
+    repo = VoipMsPolicyCommands(_access(world, _scope()))
     config = {
         "id": "1",
         "account": SUB_A,
@@ -972,7 +970,7 @@ def test_owned_refs_read_the_accounts_own_rows(engine) -> None:
 async def test_mailbox_allocation_picks_again_when_taken() -> None:
     world = _world()
     world.mailboxes.append(Mailbox("101"))  # another household's box
-    repo = VoipMsParentalControlsRepository(_access(world, _scope()))
+    repo = VoipMsPolicyCommands(_access(world, _scope()))
     created = await repo.create_voicemail(digits="101", name="HB", password="pw")
     assert created != "101"
     assert [m for m, _ in world.calls] == ["createVoicemail", "createVoicemail"]
@@ -984,7 +982,7 @@ async def test_mailbox_allocation_gives_up_after_three_attempts() -> None:
     world.faults.add(
         F.on("createVoicemail", effect=F.status("used_number"), times=None)
     )
-    repo = VoipMsParentalControlsRepository(_access(world, _scope()))
+    repo = VoipMsPolicyCommands(_access(world, _scope()))
     with pytest.raises(ProviderLookupError):
         await repo.create_voicemail(digits="101", name="HB", password="pw")
     assert world.methods().count("createVoicemail") == 3
@@ -992,7 +990,7 @@ async def test_mailbox_allocation_gives_up_after_three_attempts() -> None:
 
 async def test_mailbox_first_choice_is_kept_when_free() -> None:
     world = _world()
-    repo = VoipMsParentalControlsRepository(_access(world))
+    repo = VoipMsPolicyCommands(_access(world))
     assert await repo.create_voicemail(digits="101", name="HB", password="pw") == "101"
 
 
@@ -1226,7 +1224,7 @@ async def test_sub_account_lookups_reject_a_different_line() -> None:
 
     world = _world()
     remediation = VoipMsRemediationRepository(_access(world, _scope()))
-    controls = VoipMsParentalControlsRepository(_access(world, _scope()))
+    controls = VoipMsPolicyCommands(_access(world, _scope()))
     # A client id as the key returns that client's (other) line.
     with pytest.raises(ValueError):
         await remediation.get_max_expiry(CLIENT_B)
@@ -1266,6 +1264,6 @@ async def test_resolve_sub_account_fast_path_rejects_a_different_line() -> None:
     world = _world()
     world.dids[0].routing = f"account:{CLIENT_B}"  # read as a reseller client
     world.sub_accounts[0].callerid_number = ""  # no fallback match either
-    controls = VoipMsParentalControlsRepository(_access(world, _scope()))
+    controls = VoipMsPolicyCommands(_access(world, _scope()))
     with pytest.raises(ValueError):
         await controls.resolve_sub_account(DID_A)
