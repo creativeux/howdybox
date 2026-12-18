@@ -69,6 +69,21 @@ class ParentalControlsRepository:
         self._session.flush()
         return controls
 
+    def update_attachment(
+        self, did: str, line_ref: str, voicemail_ref: str
+    ) -> ParentalControls:
+        """Record the line and the voicemail box the provider attached."""
+        controls = self.get_controls(did)
+        if controls is None:
+            msg = f"No controls for DID {did}"
+            raise ValueError(msg)
+        controls.sub_account_id = line_ref
+        controls.voicemail_id = voicemail_ref
+        controls.updated_at = datetime.now(UTC)
+        self._session.add(controls)
+        self._session.flush()
+        return controls
+
     # --- Contacts ---
 
     def get_contacts(self, did: str) -> list[AllowedContact]:

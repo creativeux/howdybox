@@ -1,5 +1,9 @@
 """Tests for parental controls anomaly checks in snapshot repository."""
 
+from datetime import time
+
+from app.models.call_policy import CallPolicy, PolicyWindow
+from app.models.parental_controls import AfterHoursAction, ScheduleType
 from app.repositories.voipms.snapshot import (
     _check_missing_filtering_rules,
     _check_missing_time_conditions,
@@ -22,6 +26,17 @@ def _base_data() -> dict:
     }
 
 
+def _window(row: dict) -> PolicyWindow | None:
+    """The policy's window for a schedule row; ``None`` for a row whose
+    times don't parse (the other checks' unreadable-row cases)."""
+    try:
+        start = time.fromisoformat(row["active_start"])
+        end = time.fromisoformat(row["active_end"])
+    except ValueError:
+        return None
+    return PolicyWindow(ScheduleType(row["schedule_type"]), start, end)
+
+
 def _pc_context(
     *,
     enabled: bool = True,
@@ -29,18 +44,39 @@ def _pc_context(
     sub_id: str = "100000_VoIP",
     vm_id: str = "100",
     timezone: str = "America/New_York",
+    after_hours: str = "voicemail",
     contacts: list | None = None,
     schedules: list | None = None,
 ) -> dict:
+    """The context ``SnapshotService._build_pc_context`` builds: the policy
+    and window refs the drift check plans from, and the rows' fields the
+    other checks read."""
+    schedules = schedules or []
+    policy = CallPolicy(
+        number="5551234567",
+        line_ref=sub_id,
+        voicemail_ref=vm_id,
+        timezone=timezone,
+        enabled=enabled,
+        allow_all_callers=allow_all,
+        after_hours=AfterHoursAction(after_hours),
+        lock_international=True,
+        contacts=(),
+        windows=tuple(_window(s) for s in schedules if _window(s) is not None),
+    )
     return {
+        "policy": policy,
+        "window_refs": {
+            ScheduleType(s["schedule_type"]): s["provider_ref"] for s in schedules
+        },
         "enabled": enabled,
         "sub_account_id": sub_id,
         "voicemail_id": vm_id,
         "allow_all_callers": allow_all,
-        "after_hours_action": "voicemail",
+        "after_hours_action": after_hours,
         "timezone": timezone,
         "contacts": contacts or [],
-        "schedules": schedules or [],
+        "schedules": schedules,
     }
 
 
@@ -135,8 +171,7 @@ class TestRoutingConfigDrift:
         assert _check_routing_config_drift(data, ctx) is None
 
     def test_list_enforced_with_busy_chosen_expects_busy(self):
-        ctx = _pc_context()
-        ctx["after_hours_action"] = "busy"
+        ctx = _pc_context(after_hours="busy")
         data = _base_data()
         data["did_config"]["routing"] = "sys:busy"
         assert _check_routing_config_drift(data, ctx) is None
@@ -162,6 +197,30 @@ class TestRoutingConfigDrift:
         assert flag.id == "routing_config_drift"
         assert flag.actionable is True
         assert "anyone can ring it" in flag.detail
+
+    def test_an_unknown_entry_condition_is_not_flagged(self):
+        """Kept rule (§10): anyone allowed, hours set, entry id not stored."""
+        ctx = _pc_context(
+            allow_all=True,
+            schedules=[
+                {
+                    "schedule_type": "weekday",
+                    "provider_ref": "",
+                    "active_start": "08:00",
+                    "active_end": "20:00",
+                }
+            ],
+        )
+        data = _base_data()
+        data["did_config"]["routing"] = "tc:99"
+        assert _check_routing_config_drift(data, ctx) is None
+
+    def test_a_context_without_a_policy_is_not_checked(self):
+        ctx = _pc_context()
+        del ctx["policy"]
+        data = _base_data()
+        data["did_config"]["routing"] = "tc:99"
+        assert _check_routing_config_drift(data, ctx) is None
 
     def test_two_schedules_uses_weekday_tc(self):
         ctx = _pc_context(

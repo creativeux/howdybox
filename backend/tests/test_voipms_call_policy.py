@@ -753,6 +753,70 @@ class TestContactSends:
         assert handles.contacts[DOCTOR] == "f2"
 
 
+class TestContactSelfHeal:
+    """§3.3 self-heal for contact changes (D18): controls on, windows set
+    and the entry condition unknown, so the hours are rebuilt rather than
+    the contact ringing at every hour."""
+
+    @pytest.mark.parametrize("operation", ["add", "remove", "emergency"])
+    async def test_a_contact_change_rebuilds_unknown_hours(
+        self, adapter, world, operation
+    ):
+        _with_filters(world)
+        grandma, doctor = policy().contacts
+        contacts = {
+            "add": (grandma, doctor),
+            "remove": (doctor,),
+            "emergency": (replace(grandma, emergency=True), doctor),
+        }[operation]
+        current = PolicyHandles(
+            {GRANDMA: "f1", DOCTOR: "f2"} if operation != "add" else {DOCTOR: "f2"},
+            {WD: ""},
+        )
+        if operation == "add":
+            world.filters[:] = [f for f in world.filters if f.filtering == "f2"]
+        desired = policy(contacts=contacts, windows=(OFFICE,))
+
+        handles = await adapter.apply(
+            desired, current, PolicyChange(contacts=frozenset({GRANDMA}))
+        )
+
+        tc = handles.windows[WD]
+        assert tc, "the hours were rebuilt"
+        assert _number(world) == "vm:101"  # strangers: voicemail
+        routing = _filters(world)
+        if operation == "remove":
+            assert "3035551111" not in routing
+        else:
+            expected = f"account:{LINE}" if operation == "emergency" else f"tc:{tc}"
+            assert routing["3035551111"] == expected
+        assert routing["3035552222"] == f"account:{LINE}"  # the emergency one
+
+    async def test_known_hours_are_not_rebuilt(self, adapter, world):
+        _with_filters(world)
+        _tc(world, "wd")
+        world.call_log.clear()
+        desired = policy(windows=(OFFICE,))
+        current = PolicyHandles({GRANDMA: "f1", DOCTOR: "f2"}, {WD: "wd"})
+        toggled = replace(desired, contacts=(desired.contacts[1],))
+
+        await adapter.apply(
+            toggled, current, PolicyChange(contacts=frozenset({GRANDMA}))
+        )
+
+        assert "setTimeCondition" not in world.call_log.operations()
+
+    async def test_the_lock_never_rebuilds_hours(self, adapter, world):
+        world.call_log.clear()
+        desired = policy(windows=(OFFICE,))
+
+        await adapter.apply(
+            desired, PolicyHandles(BOTH_FILTERS.contacts, {WD: ""}), INTERNATIONAL
+        )
+
+        assert "setTimeCondition" not in world.call_log.operations()
+
+
 class TestOffAndLockSends:
     async def test_turning_off_points_filters_at_the_phone_then_deletes(
         self, adapter, world

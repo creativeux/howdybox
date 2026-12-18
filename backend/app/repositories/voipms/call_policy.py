@@ -287,14 +287,15 @@ class VoipMsCallPolicyRepository(CallPolicyRepository):
     ) -> None:
         aspects = set(change.aspects)
         if (
-            PolicyAspect.ADMISSION in aspects
+            (PolicyAspect.ADMISSION in aspects or change.contacts)
             and desired.enabled
             and desired.windows
             and not self._entry_ref(desired, run.windows)
         ):
             # Hours are set but their entry condition is not known (an
             # earlier push did not finish): never route around the hours;
-            # rebuild them, which routes the number as well.
+            # rebuild them, which routes the number and the contacts as well
+            # (§3.3 self-heal; contact changes since D18).
             aspects.add(PolicyAspect.HOURS)
 
         routed: set[uuid.UUID] = set()

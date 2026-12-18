@@ -22,8 +22,10 @@ from app.clients.voipms import (
     VoipMsIndeterminateError,
     is_provider_timeout,
 )
+from app.models.call_policy import CallPolicy
 from app.models.parental_controls import SCHEDULE_DAYS, ScheduleType
 from app.models.snapshot import AnomalyFlag, AnomalySeverity, SnapshotData
+from app.repositories.voipms.call_policy import plan
 from app.repositories.voipms.models.cdr import VoipMsCDRResponse
 from app.repositories.voipms.models.diagnostics import (
     VoipMsBalanceAdvancedResponse,
@@ -52,6 +54,7 @@ from app.repositories.voipms.time_conditions import (
     encode_ranges,
     same_hours,
 )
+from app.schedule_timezone import EmptyWindowError
 
 logger = logging.getLogger(__name__)
 
@@ -336,44 +339,44 @@ def _check_routing_config_drift(
     data: dict[str, Any],
     pc_context: dict[str, Any] | None = None,
 ) -> AnomalyFlag | None:
-    """Check if actual DID routing matches what parental controls DB expects."""
+    """Check that the number routes where ``plan()`` says the policy needs it
+    (§10): ``pc_context["policy"]`` is the household's ``CallPolicy`` and
+    ``pc_context["window_refs"]`` its stored time-condition ids."""
     if not pc_context or not pc_context.get("enabled"):
+        return None
+    policy = pc_context.get("policy")
+    if not isinstance(policy, CallPolicy) or not policy.enabled:
         return None
     did_config = data.get("did_config")
     if not did_config:
         return None
 
+    try:
+        expected = plan(policy, pc_context.get("window_refs") or {}).number_routing
+    except EmptyWindowError:
+        return None
+    if (
+        policy.allow_all_callers
+        and policy.windows
+        and expected == f"account:{policy.line_ref}"
+    ):
+        # Kept rule: with anyone allowed and hours set, an entry condition
+        # whose id is not stored yet is not flagged (``plan`` would expect
+        # the line there).
+        return None
+
     actual_routing = did_config.get("routing", "")
-    sub_id = pc_context.get("sub_account_id", "")
-    vm_id = pc_context.get("voicemail_id", "")
-    allow_all = pc_context.get("allow_all_callers", False)
-    schedules = pc_context.get("schedules", [])
-
-    # The number's own routing is what a caller meets when no contact's filter
-    # matches. With the list enforced that is voicemail, with or without
-    # ringing hours; only when anyone may call does it lead to the hours (the
-    # weekday time condition, or the only one) or straight to the phone.
-    if not allow_all:
-        # The household's choice for callers who may not ring the phone.
-        busy = pc_context.get("after_hours_action") == "busy"
-        expected = "sys:busy" if busy else f"vm:{vm_id}"
-    elif schedules:
-        weekday = [s for s in schedules if s.get("schedule_type") == "weekday"]
-        entry = weekday[0] if weekday else schedules[0]
-        expected_tc_id = entry.get("provider_ref", "")
-        if not expected_tc_id:
-            return None
-        expected = f"tc:{expected_tc_id}"
-    else:
-        expected = f"account:{sub_id}"
-
     if actual_routing == expected:
         return None
     detail = (
         f"DID routing is '{actual_routing}' but parental controls "
         f"expects '{expected}'. Re-apply the configuration to correct it."
     )
-    if not allow_all and schedules and actual_routing.startswith("tc:"):
+    if (
+        not policy.allow_all_callers
+        and policy.windows
+        and actual_routing.startswith("tc:")
+    ):
         # How this app routed such a number before it enforced the list
         # during ringing hours. Re-pushing the configuration corrects it.
         detail = (

@@ -217,8 +217,9 @@ class ParentalControlsService:
         builds the whole policy at the provider. ``timezone`` sets the
         phone's timezone if it is a supported one; anything else leaves the
         default.
-        Re-enable (after disable): reuses the recorded box, sets
-        enabled=True, and rebuilds the policy.
+        Re-enable (after disable): the line as the provider finds it now and
+        the requested box (else the recorded one), stored on success; sets
+        enabled=True and rebuilds the policy.
         """
         existing = self._repo.get_controls(did)
         if existing is not None and existing.enabled:
@@ -239,7 +240,9 @@ class ParentalControlsService:
                 timezone=(timezone if timezone in SUPPORTED_TIMEZONE_IDS else None),
             )
         else:
-            # Interim (§3.6): the stored line and box (D11, D12 at P6).
+            # The line and box the provider resolved now, stored on success
+            # (D11: the current line; D12: a requested box takes effect).
+            self._repo.update_attachment(did, attached.line_ref, attached.voicemail_ref)
             self._repo.update_enabled(did, enabled=True)
         desired = self._policy(did)
 
