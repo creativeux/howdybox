@@ -148,7 +148,7 @@ def test_ringing_hours(windows, when, expected) -> None:
 
 
 def test_hours_are_read_on_the_line_clock() -> None:
-    # 12:00 UTC is 08:00 in New York (in hours) and 05:00 in Denver (not).
+    # 12:00 UTC is 08:00 in New York (in hours) and 06:00 in Denver (not).
     noon_utc = datetime(2026, 7, 15, 12, 0, tzinfo=UTC)
     assert in_ringing_hours((DAY,), "America/New_York", noon_utc) is True
     assert in_ringing_hours((DAY,), "America/Denver", noon_utc) is False

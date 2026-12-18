@@ -680,3 +680,16 @@ All are fixed above. v0 was re-recorded before merge (the base is unchanged).
   API refuses such numbers anyway (10–15 digits).
 - **The parity baseline is unchanged.** It records no diagnostic, and the
   parental-controls path does not read the rule.
+
+**Review (PR #102).** An independent review compared the old and new hours
+rule on 20,000 random cases and found 0 mismatches. It found `decide`
+agreeing with today's push in every §2.1 cell, apart from the documented end
+minute. It found no blocking issue. These follow-ups are applied:
+
+- §15 gains open check 3: how VoIP.ms matches caller IDs, last 10 digits or
+  exact. Until it is checked, P3 keeps its contacts and callers to 10
+  digits.
+- §3.7 now states the time handling as built.
+- §3.7 now notes that `resolve_zone` falls back to US Eastern for an
+  unknown zone.
+- A Denver comment in the table test is corrected.

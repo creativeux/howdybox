@@ -77,14 +77,16 @@ def decide(policy: CallPolicy, caller: str | None, at: datetime) -> CallOutcome:
     """What the line does with a call from ``caller`` at ``at``.
 
     ``caller`` is the caller ID as received; ``None`` is a withheld one.
-    ``at`` must carry a timezone; it is read on the policy's clock.
+    ``at`` must carry a timezone; it is read on the policy's clock. A blank
+    or unknown ``policy.timezone`` falls back to US Eastern
+    (``resolve_zone``), as the diagnostic and the provider push do.
 
-    | Caller                 | Off  | On, no windows | On, with windows      |
-    |------------------------|------|----------------|-----------------------|
-    | Emergency contact      | ring | ring           | ring                  |
+    | Caller                 | Off  | On, no windows | On, with windows         |
+    |------------------------|------|----------------|--------------------------|
+    | Emergency contact      | ring | ring           | ring                     |
     | Allowed contact        | ring | ring           | ring in hours, else held |
     | Unknown, allow-all on  | ring | ring           | ring in hours, else held |
-    | Unknown, allow-all off | ring | held           | held                  |
+    | Unknown, allow-all off | ring | held           | held                     |
 
     Withheld and anonymous callers are unknown. "Held" is the after-hours
     action: voicemail or busy.
