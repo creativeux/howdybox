@@ -693,3 +693,62 @@ minute. It found no blocking issue. These follow-ups are applied:
 - §3.7 now notes that `resolve_zone` falls back to US Eastern for an
   unknown zone.
 - A Denver comment in the table test is corrected.
+
+### P3 delivered (2026-12-17): oracle and behaviour suite
+
+**Files**
+
+- `backend/tests/voipms_routing_oracle.py`: what VoIP.ms does with a call,
+  read off the mock's world (§9.4). A matching filter, else the number's
+  routing; `tc:` read on the reference clock with the end minute
+  inclusive; followed to depth 4; a missing target is `BROKEN`.
+- `backend/tests/test_voipms_routing_oracle.py`: 9 unit tests, among them
+  the one minute where the oracle and `decide` differ, and reference
+  midnight, where they agree.
+- `backend/tests/behaviour/`: `conftest.py` (variants, the clock),
+  `suite.py` (the API helpers, `held_policy`, `agree`, `expect`, the
+  invariants) and `test_call_policy_behaviour.py` (B1–B20). That makes 58
+  tests: 48 pass and 10 are strict xfails.
+- `backend/tests/parity/harness.py`: `_send` is now `send`, shared with
+  the behaviour suite. The baseline is unchanged.
+
+**How it checks.** `agree` compares, for six callers at two probes an hour
+over a whole week (2,016 decisions):
+
+- **meant:** `decide` over the policy HowdyBox holds;
+- **done:** the oracle over the world.
+
+The callers are a contact, an emergency contact, an unknown caller, a
+withheld caller, `anonymous`, and a short number. The probes fall at :17
+and :43, never on an end minute. `expect` pins chosen cells on both sides.
+
+**Xfails on today's code, each checked for its stated reason:**
+
+| Test | Deviation | Fails because |
+|---|---|---|
+| B5 stale refs | D8 | disable keeps refs to the TCs it deleted |
+| B6 explicit box | D12 | the re-enable keeps 101; 102 was asked for |
+| B12 first enable fails | D10 | the number stays on voicemail with the row off (2,016 decisions differ) |
+| B12 schedules failure, refs | D6 | the refs name the deleted TCs |
+| B12 after-hours failure, orphan | D6 | the TC created before the failure is never stored and outlives the retry |
+| B12 remove contact, applied and lost | D16 | the retry gets 502 for ever |
+| B13 international lock | D7 | sync leaves the lock off |
+| B13 empty entry ref | D18 | the new contact rings at every hour |
+| B20 across a DST change (Phoenix, Honolulu) | CD-006 | an hour off, 20 decisions each |
+
+**Decisions**
+
+- **The policy comes from the rows in P3.** `policy_for` is P4. Until then,
+  `suite.held_policy` builds the `CallPolicy` from the household's rows the
+  way §3.8 describes. P4 replaces it, and the suite must stay green.
+- **Re-enable with windows is not a deviation.** It heals on today's code,
+  so it is a plain test.
+- **A failure's message is checked at the API.** §9.4 says the frontend
+  shows the response's `detail`. In fact the parental-controls screens show
+  their own wording ("We couldn't add Theo."), and
+  `Controls.test.tsx` already pins that for a failed add. P3 checks the API
+  half instead: every injected failure in the suite answers with a
+  non-empty `detail` string. Mutations are not retried automatically: they
+  use TanStack Query's default of no retry for mutations.
+- **Contacts and callers stay at 10 digits** until open check §15.3 is
+  answered.

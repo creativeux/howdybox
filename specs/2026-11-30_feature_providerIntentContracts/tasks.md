@@ -93,8 +93,18 @@ Branch `feature/ws8b-p1-parity-harness` off `origin/main`.
     actions; hours edges and overnight; matching; Denver, Phoenix and
     Honolulu on pinned dates.
   - [x] Gate; trace; PR.
-- [ ] **P3** — oracle and behaviour suite on today's code (VoIP.ms), with
+- [x] **P3** — oracle and behaviour suite on today's code (VoIP.ms), with
   xfails D6, D7, D8, D10, D12, D16 and D18.
+  - [x] `tests/voipms_routing_oracle.py` and its unit tests, including the
+    end minute (inclusive) and reference midnight.
+  - [x] `tests/behaviour/`: B1–B13 and B16–B20 on `voipms-dedicated`; the
+    smoke subset (B1, B4, B13 routing sync) on `voipms-shared`.
+  - [x] The policy HowdyBox means comes from the rows (`held_policy`); P4
+    swaps in `policy_for`.
+  - [x] Xfails (strict) cite D6, D7, D8, D10, D12, D16, D18 and CD-006, and
+    each one's failure was checked against its reason.
+  - [x] Every injected failure answers with a `detail` string.
+  - [x] Gate; trace; PR.
 - [ ] **P4** — domain types, `CallPolicyRepository`, `policy_for`, the
   VoIP.ms adapter, the write model, the service switch and the interim
   mapping. Deviations D4, D6, D8, D16.
