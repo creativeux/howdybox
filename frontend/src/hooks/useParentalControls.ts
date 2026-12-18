@@ -42,7 +42,9 @@ export function useEnableControls(did: string) {
           body: JSON.stringify({ timezone: browserTimezone(), ...body }),
         },
       ),
-    onSuccess: () => {
+    // Also on failure: a failed first enable leaves controls recorded off
+    // (with the voicemail box), so the page moves from "turn on" to "off".
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: controlsKey(did) });
     },
   });

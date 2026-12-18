@@ -15,7 +15,7 @@ import pytest
 
 from app.devtools.provider_mocks.faults import drop, on, status
 from app.models.parental_controls import ScheduleType
-from tests.behaviour.conftest import ALL, VOIPMS
+from tests.behaviour.conftest import VOIPMS
 from tests.behaviour.suite import (
     BUSY,
     RING,
@@ -251,14 +251,22 @@ def _retry_heals(env: Env, method: str, path: str, body=None) -> None:
     agree(env)
 
 
-@deviation("D10", "a failed first enable leaves no row", variants=ALL)
 def test_b12_first_enable_failure_leaves_the_line_ringing(env: Env) -> None:
+    if env.memory is None:
+        # A line that starts unlocked, so the lock's state is observable.
+        for sub in env.world.sub_accounts:
+            sub.settings["lock_international"] = "0"
     inject(env, on("setSubAccount", effect=FAILED))
     fails(env, "POST", "controls/enable", {})
     # The row shows controls off, holding the line and the box (§4.2).
     stored = stored_policy(env)
     assert stored is not None and not stored.enabled
     agree(env)  # nothing changed for callers: the line still rings
+    if env.memory is None:
+        # The lock shown is the lock the line has (the failed write was it).
+        line = next(a for a in env.world.sub_accounts if a.account == stored.line_ref)
+        expected = "1" if stored.lock_international else "0"
+        assert line.settings.get("lock_international") == expected
 
 
 def test_b12_first_enable_retry_heals(env: Env) -> None:
@@ -440,7 +448,6 @@ def test_b13_sync_restores_a_deleted_time_condition(env: Env) -> None:
 
 
 @voipms_only
-@deviation("D7", "sync does not re-assert the international lock")
 def test_b13_sync_restores_the_international_lock(env: Env) -> None:
     _on_with(env, DAY)
     for sub in env.world.sub_accounts:

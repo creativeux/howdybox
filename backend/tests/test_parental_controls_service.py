@@ -285,11 +285,15 @@ class TestFirstEnable:
         assert env.repo.get_controls(DID) is None
 
     @pytest.mark.parametrize("wrapped", [False, True])
-    async def test_a_failure_leaves_no_row_and_restores_nothing(self, env, wrapped):
-        # Interim until D10: a first enable that fails is simply not on.
+    async def test_a_failure_keeps_the_row_off_and_reconciles_it_off(
+        self, env, wrapped
+    ):
+        # D10: the row was committed off, holding the line and the box, before
+        # the push; the rollback after the failure leaves it there.
         cause = Boom()
+        reported = PolicyHandles(windows={WD: "made-before-failing"})
         if wrapped:
-            env.rec.fail_next(PolicyApplyError(PolicyHandles(), (), cause))
+            env.rec.fail_next(PolicyApplyError(reported, (), cause))
         else:
             env.rec.fail_next(cause)
 
@@ -297,9 +301,41 @@ class TestFirstEnable:
             await env.service.enable_controls(DID)
 
         assert info.value is cause
-        assert [c.method for c in env.calls] == ["attach_line", "reconcile"]
+        assert [c.method for c in env.calls] == [
+            "attach_line",
+            "reconcile",
+            "reconcile",
+            "apply",
+        ]
         env.session.expire_all()
-        assert env.repo.get_controls(DID) is None
+        controls = env.repo.get_controls(DID)
+        assert controls is not None and controls.enabled is False
+        assert (controls.sub_account_id, controls.voicemail_id) == (LINE, BOX)
+        _, _, restore, lock = env.calls
+        assert restore.desired == _policy(enabled=False)
+        # The restore starts from what exists now: the reported handles.
+        assert restore.current == (reported if wrapped else PolicyHandles())
+        # The lock is applied as the new row records it (shown while off).
+        _assert_apply(
+            lock,
+            _policy(enabled=False),
+            lock.current,
+            PolicyChange(aspects=frozenset({PolicyAspect.INTERNATIONAL})),
+        )
+        assert controls.lock_international is True
+
+    async def test_a_retry_after_a_failure_reuses_the_box(self, env):
+        env.rec.fail_next(Boom())
+        with pytest.raises(Boom):
+            await env.service.enable_controls(DID)
+        env.clear()
+
+        await env.service.enable_controls(DID)
+
+        assert env.calls[0] == Call(
+            "attach_line", requested_voicemail=None, recorded_voicemail=BOX
+        )
+        assert env.repo.get_controls(DID).enabled is True
 
     async def test_already_enabled_is_refused_without_a_provider_call(self, env):
         await _on(env)
@@ -371,7 +407,9 @@ class TestReenable:
         assert env.last().desired.voicemail_ref == "102"
         assert result.voicemail_id == "102"
 
-    async def test_a_failure_keeps_the_stored_line_and_box(self, env):
+    async def test_a_failure_keeps_the_found_line_and_box_with_controls_off(self, env):
+        # D10: the line and box attach found are committed (off) before the
+        # push, so a failure keeps them (D11/D12 then stand for the retry).
         await _on(env, off=True)
         env.rec.attachment = LineAttachment("100000_moved", BOX)
         env.rec.fail_next(Boom())
@@ -381,14 +419,14 @@ class TestReenable:
 
         env.session.expire_all()
         controls = env.repo.get_controls(DID)
-        assert (controls.sub_account_id, controls.voicemail_id) == (LINE, BOX)
+        assert controls.enabled is False
+        assert (controls.sub_account_id, controls.voicemail_id) == (
+            "100000_moved",
+            "102",
+        )
 
-    async def test_a_failure_keeps_the_reported_handles_and_puts_the_number_back(
-        self, env
-    ):
+    async def test_a_failure_keeps_the_reported_handles_and_reconciles_off(self, env):
         await _on(env, contacts=2, windows=(DAY,), off=True)
-        # The number routes to another line now: the restore uses the one
-        # attach found (the row keeps the stored one, as the write failed).
         env.rec.attachment = LineAttachment("100000_moved", BOX)
         error = env.fail_with(Boom())
 
@@ -396,13 +434,23 @@ class TestReenable:
             await env.service.enable_controls(DID)
 
         assert info.value is error.cause
-        assert [c.method for c in env.calls] == ["attach_line", "reconcile", "apply"]
+        assert [c.method for c in env.calls] == [
+            "attach_line",
+            "reconcile",
+            "reconcile",
+        ]
         assert env.repo.get_controls(DID).enabled is False
-        assert env.handles() == error.handles
-        off = replace(env.policy(), enabled=False, line_ref="100000_moved")
-        _assert_apply(env.last(), off, error.handles, ADMISSION)
+        restore = env.last()
+        # Off, on the line found now, from the handles that exist now.
+        assert restore.desired == replace(
+            env.policy(), enabled=False, line_ref="100000_moved"
+        )
+        assert restore.desired.enabled is False
+        assert restore.current == error.handles
+        # What the restore answered is stored (windows cleared, D8).
+        assert env.handles().windows == {WD: ""}
 
-    async def test_an_unwrapped_failure_still_puts_the_number_back(self, env):
+    async def test_an_unwrapped_failure_still_reconciles_off(self, env):
         await _on(env, contacts=1, windows=(DAY,), off=True)
         before = env.handles()
         env.rec.fail_next(Boom())
@@ -410,25 +458,101 @@ class TestReenable:
         with pytest.raises(Boom):
             await env.service.enable_controls(DID)
 
-        assert env.handles() == before
         assert env.repo.get_controls(DID).enabled is False
-        off = replace(env.policy(), enabled=False)
-        _assert_apply(env.last(), off, before, ADMISSION)
+        restore = env.last()
+        assert restore.method == "reconcile"
+        assert restore.desired == env.policy()
+        assert restore.desired.enabled is False
+        assert restore.current == before
 
-    async def test_a_failed_restore_still_raises_the_original_error(self, session):
+    @pytest.mark.parametrize("wrapped", [False, True])
+    async def test_a_failed_restore_still_raises_the_original_error(
+        self, session, caplog, wrapped
+    ):
         class RestoreFails(RecordingCallPolicy):
-            async def apply(self, desired, current, change):
-                self.calls.append(Call("apply", desired, current, change))
-                raise RuntimeError("restore failed")
+            armed = False
 
-        env = _env(session, RestoreFails())
-        await _on(env, off=True)
+            async def reconcile(self, desired, current):
+                if self.armed and not desired.enabled:
+                    self.calls.append(Call("reconcile", desired, current))
+                    if wrapped:
+                        raise PolicyApplyError(
+                            PolicyHandles(windows={WD: "left-by-restore"}),
+                            (),
+                            RuntimeError(),
+                        )
+                    raise RuntimeError("restore failed")
+                return await super().reconcile(desired, current)
+
+        rec = RestoreFails()
+        env = _env(session, rec)
+        await _on(env, windows=(DAY,), off=True)
+        rec.armed = True
         env.rec.fail_next(Boom())
+
+        with caplog.at_level(logging.WARNING), pytest.raises(Boom):
+            await env.service.enable_controls(DID)
+
+        assert [c.method for c in env.calls] == [
+            "attach_line",
+            "reconcile",
+            "reconcile",
+        ]
+        assert "Could not restore routing" in caplog.text
+        assert env.repo.get_controls(DID).enabled is False
+        if wrapped:
+            # What the failed restore reports is stored too.
+            assert env.handles().windows == {WD: "left-by-restore"}
+
+    async def test_a_wrapped_failure_then_a_failed_restore_keeps_the_handles(
+        self, session
+    ):
+        class RestoreFails(RecordingCallPolicy):
+            armed = False
+
+            async def reconcile(self, desired, current):
+                if self.armed and not desired.enabled:
+                    self.calls.append(Call("reconcile", desired, current))
+                    raise RuntimeError("restore failed")
+                return await super().reconcile(desired, current)
+
+        rec = RestoreFails()
+        env = _env(session, rec)
+        await _on(env, windows=(DAY,), off=True)
+        rec.armed = True
+        error = env.fail_with(Boom(), PolicyHandles({}, {WD: "made-then-failed"}))
 
         with pytest.raises(Boom):
             await env.service.enable_controls(DID)
 
-        assert [c.method for c in env.calls] == ["attach_line", "reconcile", "apply"]
+        assert env.handles() == error.handles
+
+    async def test_a_database_failure_after_success_restores_from_the_answer(
+        self, env, monkeypatch
+    ):
+        # The push succeeded but storing it failed: the restore must start
+        # from what the push made, not from the handles before it.
+        await _on(env, windows=(DAY,), off=True)
+        original = env.repo.store_handles
+        calls = 0
+
+        def fails_once(did, handles):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise RuntimeError("database down")
+            return original(did, handles)
+
+        monkeypatch.setattr(env.repo, "store_handles", fails_once)
+        monkeypatch.setattr(env.service._repo, "store_handles", fails_once)
+
+        with pytest.raises(RuntimeError):
+            await env.service.enable_controls(DID)
+
+        _, push, restore = env.calls
+        assert push.current.windows == {WD: ""}  # disable deleted it (D8)
+        # The push made a condition; the restore is told about it.
+        assert restore.current.windows[WD].startswith("ref-")
 
 
 # --- disable -----------------------------------------------------------------------
@@ -955,19 +1079,17 @@ class TestAllowAllCallers:
 
 
 class TestSyncConfig:
-    async def test_while_on_applies_the_hours_and_every_contact(self, env):
-        # Interim (§3.6, until D7): not the international lock.
+    async def test_while_on_reconciles_the_whole_policy(self, env):
+        # D7: reconcile, so the international lock is re-asserted too.
         await _on(env, contacts=2, windows=(DAY,))
         before = env.handles()
 
         await env.service.sync_config(DID)
 
-        desired = env.policy()
-        change = PolicyChange(
-            aspects=frozenset({PolicyAspect.HOURS}),
-            contacts=frozenset(env.contact_ids()),
-        )
-        _assert_apply(env.last(), desired, before, change)
+        (write,) = env.calls
+        assert write.method == "reconcile"
+        assert write.desired == env.policy()
+        assert write.current == before
 
     async def test_a_contact_without_a_handle_gets_the_one_returned(self, env):
         await _on(env, contacts=1)
@@ -1154,7 +1276,7 @@ class TestCallTimeProvider:
         await env.service.sync_config(DID)
 
         # The service still states the policy; the refs answered are dropped.
-        assert env.last().method == "apply"
+        assert env.last().method == "reconcile"
         handles = env.handles()
         assert handles.contacts == {grandma: ""}
         assert handles.windows == {WD: "", WE: ""}
@@ -1195,5 +1317,6 @@ class TestCallTimeProvider:
         with pytest.raises(Boom):
             await env.service.enable_controls(DID)
 
-        assert env.last().change == ADMISSION
+        assert env.last().method == "reconcile"
+        assert env.last().desired.enabled is False
         assert env.handles().windows == {WD: ""}

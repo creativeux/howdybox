@@ -91,7 +91,8 @@ class ParentalControlsService:
     Each operation states the call policy it wants and hands it to the
     provider's ``CallPolicyRepository`` with the handles stored now; the
     provider decides the calls. On success the rows and the new handles are
-    committed together. On a ``PolicyApplyError`` the rows roll back, the
+    committed together (enable first commits its row off, D10). On a
+    ``PolicyApplyError`` the rows roll back, the
     handles the provider reports (which exist now) are stored, and the
     original error is raised, so the HTTP mapping is as before.
     """
@@ -211,15 +212,19 @@ class ParentalControlsService:
         voicemail_id: str | None = None,
         timezone: str | None = None,
     ) -> ControlsStatusResponse:
-        """Enable parental controls for a DID.
+        """Enable parental controls for a DID (§4.2, D10).
 
-        First-time: finds the line and the voicemail box, creates the row and
-        builds the whole policy at the provider. ``timezone`` sets the
-        phone's timezone if it is a supported one; anything else leaves the
-        default.
-        Re-enable (after disable): the line as the provider finds it now and
-        the requested box (else the recorded one), stored on success; sets
-        enabled=True and rebuilds the policy.
+        ``attach_line`` finds the line and the box (the requested one, else
+        the recorded one, else the household's only or a new one). The row
+        is then committed **off**, holding them, before any rule is pushed:
+        a failed first enable leaves controls off with the box recorded, so
+        a retry reuses it. On success the row is turned on with the
+        handles. On failure the handles are stored, the line is
+        reconciled off (best effort, so it rings for everyone again) and
+        the original error is raised.
+
+        ``timezone`` sets a first enable's timezone if it is a supported
+        one; anything else, and any re-enable, keeps the row's.
         """
         existing = self._repo.get_controls(did)
         if existing is not None and existing.enabled:
@@ -230,60 +235,99 @@ class ParentalControlsService:
             requested_voicemail=voicemail_id,
             recorded_voicemail=existing.voicemail_id if existing else None,
         )
-        current = self._repo.handles(did)
-
         if existing is None:
             self._repo.create_controls(
                 did=did,
                 sub_account_id=attached.line_ref,
                 voicemail_id=attached.voicemail_ref,
                 timezone=(timezone if timezone in SUPPORTED_TIMEZONE_IDS else None),
+                enabled=False,
             )
         else:
-            # The line and box the provider resolved now, stored on success
-            # (D11: the current line; D12: a requested box takes effect).
+            # D11/D12: the line found now and the chosen box.
             self._repo.update_attachment(did, attached.line_ref, attached.voicemail_ref)
-            self._repo.update_enabled(did, enabled=True)
-        desired = self._policy(did)
+        # D10: committed off before the push, deliberately.
+        self._session.commit()
 
+        current = self._repo.handles(did)
+        self._repo.update_enabled(did, enabled=True)
+        desired = self._policy(did)
+        # What exists at the provider, for the restore if anything fails.
+        now = current
         try:
-            handles = await self._provider.reconcile(desired, current)
-            self._store(did, handles)
+            now = await self._provider.reconcile(desired, current)
+            self._store(did, now)
             self._session.commit()
         except Exception as exc:
             self._failed(did, "enable_controls")
             cause = exc
             if isinstance(exc, PolicyApplyError):
                 cause = exc.cause
-                if existing is not None:
-                    self._keep_handles(did, exc)
-            if existing is not None:
-                # Interim until D10 (P7): turning back on failed, so this app
-                # still records controls as off. Put the number back where an
-                # "off" phone's goes, so what rings matches what the parent
-                # sees. Best effort: the original error is what the parent
-                # needs to see.
-                await self._restore_off(did, attached.line_ref)
+                now = exc.handles
+                self._keep_handles(did, exc)
+            await self._restore_off(did, now, first=existing is None)
             if cause is exc:
                 raise
             raise cause from cause.__cause__
 
         return await self.get_status(did)
 
-    async def _restore_off(self, did: str, line_ref: str) -> None:
+    async def _restore_off(
+        self, did: str, current: PolicyHandles, *, first: bool
+    ) -> None:
+        """Best effort after a failed enable: reconcile the line off, so it
+        rings for everyone as the row (off) says. The parent's next enable
+        converges it if this fails too.
+
+        After a failed **first** enable the line's international lock is
+        unknown (it may be the write that failed), while the new row records
+        the household's default. So the lock is applied as recorded too,
+        and "off" then means what it means after a disable: ringing for
+        everyone, with the lock as shown.
+        """
+        off = self._policy(did)
         try:
-            off = replace(self._policy(did), enabled=False, line_ref=line_ref)
-            await self._provider.apply(
-                off,
-                self._repo.handles(did),
-                PolicyChange(aspects=frozenset({PolicyAspect.ADMISSION})),
-            )
+            handles = await self._provider.reconcile(off, current)
+        except PolicyApplyError as exc:
+            self._log_restore_failure(did)
+            self._keep_handles(did, exc)
+            return
         except Exception:
+            self._log_restore_failure(did)
+            return
+        try:
+            self._store(did, handles)
+            self._session.commit()
+        except Exception:
+            self._session.rollback()
             logger.warning(
-                "Could not restore routing for DID %s after a failed re-enable",
+                "Could not store provider handles for DID %s after a restore",
                 did,
                 exc_info=True,
             )
+            return
+        if first:
+            try:
+                await self._provider.apply(
+                    off,
+                    handles,
+                    PolicyChange(aspects=frozenset({PolicyAspect.INTERNATIONAL})),
+                )
+            except Exception:
+                logger.warning(
+                    "Could not apply the international lock for DID %s after "
+                    "a failed first enable",
+                    did,
+                    exc_info=True,
+                )
+
+    @staticmethod
+    def _log_restore_failure(did: str) -> None:
+        logger.warning(
+            "Could not restore routing for DID %s after a failed enable",
+            did,
+            exc_info=True,
+        )
 
     async def disable_controls(self, did: str) -> ControlsStatusResponse:
         controls = self._repo.get_controls(did)
@@ -559,11 +603,11 @@ class ParentalControlsService:
         return await self.get_status(did)
 
     async def sync_config(self, did: str) -> None:
-        """Re-push the line's whole policy to the provider.
+        """Re-push the line's whole policy to the provider (``reconcile``),
+        including the international lock (D7).
 
         Used by remediation when config drift is detected. A line that is
-        off makes no provider call. Interim (§3.6, until D7 at P7): the
-        hours and every contact, but not the international lock.
+        off makes no provider call.
         """
         controls = self._repo.get_controls(did)
         if controls is None:
@@ -573,12 +617,8 @@ class ParentalControlsService:
 
         current = self._repo.handles(did)
         desired = self._policy(did)
-        change = PolicyChange(
-            aspects=frozenset({PolicyAspect.HOURS}),
-            contacts=frozenset(c.contact_id for c in desired.contacts),
-        )
         await self._write(
             did,
             "sync_config",
-            lambda: self._provider.apply(desired, current, change),
+            lambda: self._provider.reconcile(desired, current),
         )

@@ -110,4 +110,24 @@ describe("useEnableControls", () => {
     const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
     expect(body).toEqual({ timezone: "America/Denver", voicemail_id: "101" });
   });
+
+  it("refreshes the controls after a failed enable too", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 502,
+        json: () => Promise.resolve({ detail: "Could not reach the provider" }),
+      }),
+    );
+    const queryClient = new QueryClient();
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    const { result } = renderHook(() => useEnableControls("5551234567"), {
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client: queryClient }, children),
+    });
+
+    act(() => result.current.enable({}));
+    await waitFor(() => expect(invalidate).toHaveBeenCalled());
+  });
 });
