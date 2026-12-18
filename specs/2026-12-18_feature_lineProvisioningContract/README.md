@@ -1,0 +1,221 @@
+# Trace — Line Provisioning Contract (WS8b-2)
+
+## Summary
+
+Replace the VoIP.ms-shaped `WizardProviderRepository` with a provider-neutral
+`LineProvisioningRepository`, so that setup (`services/wizard.py`,
+`services/e911.py`, `services/phones.py`) states intent and the VoIP.ms
+adapter owns mechanism. This is the provisioning half that WS8b-1
+(`specs/2026-11-30_feature_providerIntentContracts/`, released in v1.9.0)
+deferred. Exact parity with today's VoIP.ms calls; no migration; no API
+break; the cloud keeps working.
+
+- [`requirements.md`](requirements.md)
+- [`spec.md`](spec.md)
+- [`tasks.md`](tasks.md)
+
+## Session Log
+
+- **2026-12-18: spec drafted (draft 1), reviewed, revised (draft 2); drafts 2 and 3 each reviewed against the code and revised (drafts 3 and 4)** (`/glados:spec-feature`), against `main` at
+  `47215f8` (v1.9.0). The owner asked to move on to the next phase of the
+  architecture work after v1.9.0 shipped.
+  - Research: three read-only agents inventoried the backend wizard contract
+    and its callers, the frontend steps and the cloud's use of core, and the
+    earlier design material (WS8b spec version 1's provisioning half from git
+    history, the 2026-12-17 re-evaluation §1.5 and §2, the parent spec).
+  - Spec version 1's provisioning design (`b4f4902`) was the starting point.
+    It predates the v1.8.x reliability work, so its ABC was redrawn from
+    today's code.
+
+## Findings from reading the code
+
+1. **The leak grew after WS8b spec version 1.** `_LINE_SETTINGS` (SIP
+   protocol `1`, codecs, DTMF, NAT, international lock), `max_expiry=120`, the
+   full `setSubAccount` field set for the caller ID, the password rules and
+   the `phone%04d` names all live in `services/wizard.py` (lines 107–145,
+   887–919, 986–1087). `orderDID`'s routing string, POP, dial time, CNAM and
+   billing codes are built at 696–703.
+2. **The 911 address quirk lives in the model layer**:
+   `ConfigureE911Request.provider_params(replacing=)` (`models/wizard.py:181`)
+   omits or blanks the unit fields the way VoIP.ms needs.
+3. **`stun.voip.ms`** is hard-coded in `services/phones.py:21`.
+4. **The cloud calls a repository directly**:
+   `provider.provisioning().get_registration_status(line)`. Everything
+   else it uses is a `WizardService` or
+   `E911Service` method, `ServerOption`, or `adapter_settings` values.
+5. **Line names and call policy agree**: VoIP.ms routes to the full
+   sub-account name, which is `Phone.sub_account_name` and WS8b-1's
+   `CallPolicy.line_ref`. The spec's `LineHandle.username` is that value.
+6. **Parity detail**: line creation lists servers even when one is given, and
+   looks for an earlier line only when the `pending_sub_account` marker
+   exists. The spec keeps both.
+
+## Decisions made in drafting (for owner confirmation)
+
+1. **Credentials are proposed by the adapter, stored by the service.**
+   `propose_line` makes no provider call, so the service can store the
+   encrypted marker before `create_line`, keeping the resume rule.
+2. **`create_line` includes the settings write.** Today the service calls
+   `configure_sub_account` right after the create; the adapter now does both,
+   in the same order. `resume_line` does the same for a found line.
+3. **Safety rules stay in the service** (markers, the 10-minute window,
+   repeatable finish, adoption gate, locks). They are HowdyBox rules, not
+   provider mechanism.
+4. **Two capabilities only**: `registrar_choice` and `number_plans`.
+5. **No renames, no migration, no API change** apart from additive behaviour
+   behind capabilities (empty server list, a 422 for a plan not offered).
+6. **A separate parity baseline** (`setup-v0`) so the call-policy v0 stays
+   frozen.
+
+## Persona Review — Spec draft 1 (2026-12-18)
+
+A fresh agent reviewed draft 1 against the code, read-only.
+
+**Architect: BLOCK**, then resolved in draft 2:
+1. **The purchase order was described wrongly.** Built as written, a strategy
+   veto would have left a pending order marker, and the next purchase would
+   fail for 10 minutes. Draft 2 writes out today's order and puts the plan
+   check on the new-order branch only (§4.1).
+2. **The 911 mapping lost `language`** and stated one of the three
+   unit-field rules. It also missed that validation always uses the
+   first-time shape. Draft 2 adds `language` and spells out five rules,
+   none of which strip values (§3.1).
+3. **`PhoneSettingsService` would have had to open provider access itself**,
+   and the cloud builds that service directly. Draft 2 passes the repository
+   and the `LineProfile` in as arguments (§3.3, §4.4).
+4. **§9 missed the cloud's test import of `adapter_settings`.** Added.
+5. **Server choice on line create** (the default, and a host not in the list)
+   was unspecified. Now written out, with scenario S6.
+6. **`LineHandle.username` = `CallPolicy.line_ref`** is a VoIP.ms fact, not a
+   contract rule. It is now pinned by a behaviour test (Q8).
+7. **Leftovers.** `remediation.py`'s `"120"`, BYO connect keys, the server-IP
+   step, and docstrings naming VoIP.ms. These are now accepted limits or
+   P3 work (§13, Q9).
+8. **Nits, all applied.** Exact-match guard shapes; the existing
+   `models/provisioning.py` left alone (new module `line_provisioning.py`);
+   one address shape for reads and writes.
+
+**Product Manager: APPROVE WITH CHANGES**, applied:
+- Q1 is reframed with its cost and three options. The recommendation is
+  P1–P2 now and P3–P5 if a second adapter is added.
+- The frontend picker change is dropped as having no user.
+- A staging check is added before the P3 release.
+
+**QA: BLOCK**, then resolved:
+- **Clock.** The parity clock now also patches the wizard and E911 modules.
+- **Secrets.** Response passwords and world passwords are scrubbed, and a
+  test scans baselines for plaintext.
+- **Seed.** A setup seed and new mock `Did` fields are specified.
+- **Memory variant.** It needs `settings.provider` set to the memory slug.
+- **Taken-name retry.** It keeps one password (`rename_line`).
+- **Scenarios.** Five added (S5, S6, S11, S13, S15 additions).
+- **Cancel gap.** Recorded as an accepted limit.
+
+**Re-review.** Draft 2 addresses every finding. No persona blocks on draft 2
+as written. The owner's answers to §14 may change scope.
+
+## Review of draft 2 (PR #110, fresh reviewer)
+
+A fresh read-only reviewer checked draft 2 against the code at `47215f8`
+and the cloud at its v1.9.0 pin. **Verdict: block, narrowly.** It confirmed
+the create-line and purchase order, the five address rules and retries,
+the row locks, the line references, the test counts and §9.
+
+Blockers, fixed in draft 3:
+
+1. **Where `LineProfile` comes from.** `WizardService` holds no
+   `BoundProvider`, and the adapter-settings route is synchronous and opens
+   no provider access; calling `get_provider` there would add 403/503
+   outcomes and break `test_phone_settings.py`'s phones without an account
+   row. Now a class attribute on `ProviderAdapter`, read through
+   `get_adapter(settings.provider)` or `self._adapter` (§3.3).
+2. **The parity clock.** Only the comparing services were patched; the
+   stored times are written by `repositories/wizard.py`,
+   `repositories/phone.py` and `models/wizard.py` defaults with the real
+   clock, so S8 could never reach "after 10 minutes" and S14/S15 changed.
+   All five modules are patched, with a self-test (§7.1).
+
+Should-fix, fixed: per-method error subtypes and the `find_number` /
+`emergency_address` return rules (§3.1); `ensure_caller_id` swallows exactly
+today's four errors (§3.1); secrets become stable per-value tokens plus a
+password-consistency assertion (§7.1, §8.3); the shape guard reads keyword
+names (§8.4); `MEMORY_ALLOWED` listed in full (§8.4); three more test files
+counted, ~340 tests in seven files (§8.1, Q1); S21–S23 for the 911 update,
+the validate retry and a failed cancel delete (§7.2); a re-recording rule if
+P3 waits (§7.3); `PlanNotOfferedError` moved to P4 with an orval regen.
+
+Nits, fixed: `LineCredentials` docstring; `EmergencyAddress.language` on
+reads and `_as_submitted`'s strip; the adoption gate also covers read-backs;
+`registration_status` for an unowned number or no line name; the
+PROJECT_STATUS entry order; Q1 reworded so it does not speculate about
+provider plans.
+
+Correction found while fixing: `billing_type` and `pop` are legitimate
+HowdyBox keyword names (`Phone(billing_type=…)`, `ServerOption(pop=…)`), so
+the keyword guard leaves them out (§8.4).
+
+## Review of draft 3 (PR #110, second fresh reviewer)
+
+**Verdict: approve with changes, block on one item.** It confirmed draft
+3's fixes: the profile source, the clock list, `ensure_caller_id`'s four
+errors, the shape guard against the services after the switch, the address
+rules, the extension line references and repo hygiene of the diff.
+
+Blocker, fixed in draft 4: **draft 3's error table was wrong** for
+`ensure_caller_id`, `resume_line`, `delete_line` and `create_line`'s settings
+step. They raise `ProviderLookupError` today (an unsettled `update_confirmed`
+re-raises the indeterminate error and `_translate` classifies it), and the
+services depend on it: finishing maps exactly that to 502, cancel swallows
+it and still closes the session. The base class would have been 503 and
+left cancel open, and no scenario would have noticed. Table and memory
+provider corrected; S24 and S25 pin it.
+
+Should-fix, fixed: `LineProfile` and both attributes arrive in P2 (the
+extension PR needs them; `BoundProvider` gets its own attribute set by
+`bind()`); named baseline sets in the harness, since today's refuses any v0
+recording while the call-policy v0 exists; re-recording decided by running
+parity on unchanged `main`, not a file list; a `createSubAccount` password
+spy, since tokens alone cannot see a rename's new password; setup-only
+recorders so call-policy hashes stay put; two more test files (about 375 in
+nine) and all of them changed in P3 so the suite imports; extension impact
+described generically (the public spec named private files); S14 split into
+applied and not-applied; S19 through a test-only route; an account-step
+seed for S18.
+
+Nits, fixed: the adoption gate line reference; `delete_line` keeps today's
+"already gone is an error"; the clock self-test wording; "v0, or v1"; the
+"no line" check stays before opening provider access; `PlanNotOfferedError`
+out of `MEMORY_ALLOWED`; PROJECT_STATUS; an overlong line.
+
+## Standards Gate Report (pre-implementation, draft 4)
+
+| Standard / philosophy | Scope | Severity | Verdict |
+|---|---|---|---|
+| backend-layered-architecture | backend | must | ✅ PASSES. Services take provider values as arguments; draft 1's violation is fixed. ℹ️ Accepted limits in §13 |
+| extension-architecture | backend, api, frontend | must | ✅ PASSES. The cloud breaks are listed, with the order to fix them (§9, Q5) |
+| type-flow | api, backend, frontend | must | ✅ PASSES. No API change beyond `PlanNotOfferedError`'s 422 (P4): handler, OpenAPI entry, regenerated types |
+| quality-gate | all | must | ✅ PASSES. Full gate per step; P3 adds direct adapter tests for moved logic |
+| frontend-state-management | frontend | must | ✅ PASSES. No hand-written frontend change (P4 regenerates orval types for the new 422) |
+| auth-strategy | backend, frontend, api | must | ✅ PASSES. Not affected |
+| timezone-strategy | backend | must | ✅ PASSES. Windows use UTC `now`; the harness controls them |
+| separation-of-concerns (philosophy) | — | — | ✅ PASSES. ⚠️ Accepted limits in §13 |
+| compliance-awareness (philosophy) | — | — | ✅ PASSES. Secrets have `repr=False`; no address logging; no plaintext passwords in baselines |
+
+No violations. Proceeding to owner review.
+
+## Owner questions
+
+See spec §14 (Q1–Q9). Q1 matters most: build all of it now, P1–P2 now with
+the rest if a second adapter is added (recommended), or wait.
+
+## Handoff
+
+Waiting on owner answers to spec §14. Then `/glados:implement-feature` from
+P1.
+
+## Files created
+
+- `specs/2026-12-18_feature_lineProvisioningContract/requirements.md`
+- `specs/2026-12-18_feature_lineProvisioningContract/spec.md`
+- `specs/2026-12-18_feature_lineProvisioningContract/tasks.md`
+- `specs/2026-12-18_feature_lineProvisioningContract/README.md`
