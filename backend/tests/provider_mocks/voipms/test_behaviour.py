@@ -272,3 +272,57 @@ async def test_e911_validate_can_be_made_to_refuse(world) -> None:
     with pytest.raises(VoipMsError) as raised:
         await voipms_client(world).e911_validate("7205550199", street_name="Main St")
     assert raised.value.status == "invalid_address"
+
+
+# --- WS8b P1: behaviour the parity harness relies on (spec §8.1) -------------
+
+
+async def test_a_second_filter_for_the_same_number_and_did_is_used_filter(
+    world,
+) -> None:
+    client = voipms_client(world)
+    await client.set_caller_id_filtering("5550001111", "3035550100", "account:a")
+    with pytest.raises(VoipMsError) as exc:
+        await client.set_caller_id_filtering("5550001111", "3035550100", "vm:1")
+    # Another number, or the same number on another DID, is a new filter.
+    await client.set_caller_id_filtering("5550002222", "3035550100", "account:a")
+    await client.set_caller_id_filtering("5550001111", "3035550199", "account:a")
+    await client.close()
+    assert exc.value.status == "used_filter"
+    assert len(world.filters) == 3
+
+
+async def test_an_in_place_filter_update_changes_only_the_routing(world) -> None:
+    client = voipms_client(world)
+    created = await client.set_caller_id_filtering(
+        "5550001111", "3035550100", "account:a", note="Grandma"
+    )
+    fid = str(created.filtering)
+    await client.set_caller_id_filtering(
+        "5559999999", "3035550199", "tc:42", note="Other", filtering=fid
+    )
+    await client.close()
+    (only,) = world.filters
+    assert (only.filtering, only.callerid, only.did, only.note) == (
+        fid,
+        "5550001111",
+        "3035550100",
+        "Grandma",
+    )
+    assert only.routing == "tc:42"
+
+
+async def test_deleting_an_unknown_time_condition_succeeds(world) -> None:
+    client = voipms_client(world)
+    await client.del_time_condition("no-such-tc")
+    await client.close()
+    assert world.time_conditions == []
+
+
+async def test_set_sub_account_keeps_the_international_lock(world) -> None:
+    sub_id, _ = await _line(world)
+    client = voipms_client(world)
+    await client.set_sub_account(id=sub_id, lock_international="0")
+    await client.close()
+    (sub,) = world.sub_accounts
+    assert sub.settings["lock_international"] == "0"

@@ -1,0 +1,67 @@
+{
+  "deviations": [],
+  "faults": [],
+  "scenario": "enable_first_explicit_box",
+  "state": {
+    "contacts": [],
+    "controls": null,
+    "schedules": []
+  },
+  "steps": [
+    {
+      "body": {
+        "voicemail_id": "102"
+      },
+      "calls": [
+        [
+          "getDIDsInfo",
+          {
+            "did": "3035550100"
+          }
+        ],
+        [
+          "getSubAccounts",
+          {
+            "account": "100000_kitchen"
+          }
+        ],
+        [
+          "getVoicemails",
+          {}
+        ],
+        [
+          "getDIDsInfo",
+          {
+            "client": "client-kitchen"
+          }
+        ]
+      ],
+      "request": "POST controls/enable",
+      "response": {
+        "detail": "Voicemail box not found"
+      },
+      "status": 400
+    }
+  ],
+  "tenancy": "shared",
+  "world": {
+    "dids": [
+      {
+        "did": "3035550100",
+        "routing": "account:100000_kitchen"
+      }
+    ],
+    "filters": [],
+    "lines": [
+      {
+        "account": "100000_kitchen",
+        "lock_international": "1"
+      }
+    ],
+    "mailboxes": [
+      "101",
+      "102"
+    ],
+    "time_conditions": []
+  }
+}

@@ -1,0 +1,75 @@
+{
+  "deviations": [],
+  "faults": [],
+  "scenario": "sync_while_off",
+  "state": {
+    "contacts": [
+      {
+        "emergency": false,
+        "label": "Grandma",
+        "number": "3035551111",
+        "provider_ref": "<id#1>"
+      }
+    ],
+    "controls": {
+      "after_hours_action": "voicemail",
+      "allow_all_callers": false,
+      "enabled": false,
+      "line": "100000_kitchen",
+      "lock_international": true,
+      "timezone": "America/New_York",
+      "voicemail": "101"
+    },
+    "schedules": [
+      {
+        "end": "20:00",
+        "kind": "weekday",
+        "provider_ref": "<id#2>",
+        "start": "07:00"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "body": null,
+      "calls": [],
+      "request": "POST /api/diagnostics/remediate/parental-controls-sync?did=3035550100",
+      "response": {
+        "action": "sync_parental_controls",
+        "detail": "Parental controls configuration re-synced to VoIP.ms for DID 3035550100",
+        "new_value": "",
+        "previous_value": "",
+        "success": true
+      },
+      "status": 200
+    }
+  ],
+  "tenancy": "dedicated",
+  "world": {
+    "dids": [
+      {
+        "did": "3035550100",
+        "routing": "account:100000_kitchen"
+      }
+    ],
+    "filters": [
+      {
+        "callerid": "3035551111",
+        "did": "3035550100",
+        "id": "<id#1>",
+        "note": "Grandma",
+        "routing": "account:100000_kitchen"
+      }
+    ],
+    "lines": [
+      {
+        "account": "100000_kitchen",
+        "lock_international": "1"
+      }
+    ],
+    "mailboxes": [
+      "101"
+    ],
+    "time_conditions": []
+  }
+}

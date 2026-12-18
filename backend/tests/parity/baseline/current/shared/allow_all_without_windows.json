@@ -1,0 +1,91 @@
+{
+  "deviations": [],
+  "faults": [],
+  "scenario": "allow_all_without_windows",
+  "state": {
+    "contacts": [
+      {
+        "emergency": false,
+        "label": "Grandma",
+        "number": "3035551111",
+        "provider_ref": "<id#1>"
+      }
+    ],
+    "controls": {
+      "after_hours_action": "voicemail",
+      "allow_all_callers": true,
+      "enabled": true,
+      "line": "100000_kitchen",
+      "lock_international": true,
+      "timezone": "America/New_York",
+      "voicemail": "3000"
+    },
+    "schedules": []
+  },
+  "steps": [
+    {
+      "body": {
+        "allow_all_callers": true
+      },
+      "calls": [
+        [
+          "setDIDRouting",
+          {
+            "did": "3035550100",
+            "routing": "account:100000_kitchen"
+          }
+        ]
+      ],
+      "request": "PUT controls/allow-all",
+      "response": {
+        "after_hours_action": "voicemail",
+        "allow_all_callers": true,
+        "contacts": [
+          {
+            "created_at": "<ts>",
+            "display_name": "Grandma",
+            "emergency": false,
+            "id": "<uuid#1>",
+            "phone_number": "3035551111"
+          }
+        ],
+        "did": "3035550100",
+        "enabled": true,
+        "lock_international": true,
+        "schedules": [],
+        "timezone": "America/New_York",
+        "voicemail_id": "3000"
+      },
+      "status": 200
+    }
+  ],
+  "tenancy": "shared",
+  "world": {
+    "dids": [
+      {
+        "did": "3035550100",
+        "routing": "account:100000_kitchen"
+      }
+    ],
+    "filters": [
+      {
+        "callerid": "3035551111",
+        "did": "3035550100",
+        "id": "<id#1>",
+        "note": "Grandma",
+        "routing": "account:100000_kitchen"
+      }
+    ],
+    "lines": [
+      {
+        "account": "100000_kitchen",
+        "lock_international": "1"
+      }
+    ],
+    "mailboxes": [
+      "101",
+      "3000"
+    ],
+    "time_conditions": []
+  }
+}

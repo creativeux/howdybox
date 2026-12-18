@@ -1,0 +1,98 @@
+{
+  "deviations": [],
+  "faults": [
+    {
+      "fault": {
+        "after": 0,
+        "apply": false,
+        "effect": {
+          "code": null,
+          "kind": "status",
+          "message": "parity test failure",
+          "ms": null,
+          "status": "internal_error"
+        },
+        "match": {
+          "all": false,
+          "kind": null,
+          "operations": [
+            "setDIDRouting"
+          ]
+        },
+        "times": 1
+      },
+      "fired": 1
+    }
+  ],
+  "scenario": "allow_all_fails_at_routing",
+  "state": {
+    "contacts": [
+      {
+        "emergency": false,
+        "label": "Grandma",
+        "number": "3035551111",
+        "provider_ref": "<id#1>"
+      }
+    ],
+    "controls": {
+      "after_hours_action": "voicemail",
+      "allow_all_callers": false,
+      "enabled": true,
+      "line": "100000_kitchen",
+      "lock_international": true,
+      "timezone": "America/New_York",
+      "voicemail": "3000"
+    },
+    "schedules": []
+  },
+  "steps": [
+    {
+      "body": {
+        "allow_all_callers": true
+      },
+      "calls": [
+        [
+          "setDIDRouting",
+          {
+            "did": "3035550100",
+            "routing": "account:100000_kitchen"
+          }
+        ]
+      ],
+      "request": "PUT controls/allow-all",
+      "response": {
+        "detail": "Unable to configure phone restrictions"
+      },
+      "status": 502
+    }
+  ],
+  "tenancy": "shared",
+  "world": {
+    "dids": [
+      {
+        "did": "3035550100",
+        "routing": "vm:3000"
+      }
+    ],
+    "filters": [
+      {
+        "callerid": "3035551111",
+        "did": "3035550100",
+        "id": "<id#1>",
+        "note": "Grandma",
+        "routing": "account:100000_kitchen"
+      }
+    ],
+    "lines": [
+      {
+        "account": "100000_kitchen",
+        "lock_international": "1"
+      }
+    ],
+    "mailboxes": [
+      "101",
+      "3000"
+    ],
+    "time_conditions": []
+  }
+}

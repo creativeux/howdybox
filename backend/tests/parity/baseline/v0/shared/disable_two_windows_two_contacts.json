@@ -1,0 +1,165 @@
+{
+  "deviations": [],
+  "faults": [],
+  "scenario": "disable_two_windows_two_contacts",
+  "state": {
+    "contacts": [
+      {
+        "emergency": false,
+        "label": "Grandma",
+        "number": "3035551111",
+        "provider_ref": "<id#1>"
+      },
+      {
+        "emergency": true,
+        "label": "Doctor",
+        "number": "3035552222",
+        "provider_ref": "<id#2>"
+      }
+    ],
+    "controls": {
+      "after_hours_action": "voicemail",
+      "allow_all_callers": false,
+      "enabled": false,
+      "line": "100000_kitchen",
+      "lock_international": true,
+      "timezone": "America/New_York",
+      "voicemail": "3000"
+    },
+    "schedules": [
+      {
+        "end": "20:00",
+        "kind": "weekday",
+        "provider_ref": "<id#3>",
+        "start": "07:00"
+      },
+      {
+        "end": "21:00",
+        "kind": "weekend",
+        "provider_ref": "<id#4>",
+        "start": "09:00"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "body": null,
+      "calls": [
+        [
+          "setDIDRouting",
+          {
+            "did": "3035550100",
+            "routing": "account:100000_kitchen"
+          }
+        ],
+        [
+          "setCallerIDFiltering",
+          {
+            "callerid": "3035551111",
+            "did": "3035550100",
+            "filter": "<id#1>",
+            "note": "Grandma",
+            "routing": "account:100000_kitchen"
+          }
+        ],
+        [
+          "setCallerIDFiltering",
+          {
+            "callerid": "3035552222",
+            "did": "3035550100",
+            "filter": "<id#2>",
+            "note": "Doctor",
+            "routing": "account:100000_kitchen"
+          }
+        ],
+        [
+          "delTimeCondition",
+          {
+            "timecondition": "<id#3>"
+          }
+        ],
+        [
+          "delTimeCondition",
+          {
+            "timecondition": "<id#4>"
+          }
+        ]
+      ],
+      "request": "POST controls/disable",
+      "response": {
+        "after_hours_action": "voicemail",
+        "allow_all_callers": false,
+        "contacts": [
+          {
+            "created_at": "<ts>",
+            "display_name": "Grandma",
+            "emergency": false,
+            "id": "<uuid#1>",
+            "phone_number": "3035551111"
+          },
+          {
+            "created_at": "<ts>",
+            "display_name": "Doctor",
+            "emergency": true,
+            "id": "<uuid#2>",
+            "phone_number": "3035552222"
+          }
+        ],
+        "did": "3035550100",
+        "enabled": false,
+        "lock_international": true,
+        "schedules": [
+          {
+            "active_end": "20:00",
+            "active_start": "07:00",
+            "schedule_type": "weekday"
+          },
+          {
+            "active_end": "21:00",
+            "active_start": "09:00",
+            "schedule_type": "weekend"
+          }
+        ],
+        "timezone": "America/New_York",
+        "voicemail_id": "3000"
+      },
+      "status": 200
+    }
+  ],
+  "tenancy": "shared",
+  "world": {
+    "dids": [
+      {
+        "did": "3035550100",
+        "routing": "account:100000_kitchen"
+      }
+    ],
+    "filters": [
+      {
+        "callerid": "3035551111",
+        "did": "3035550100",
+        "id": "<id#1>",
+        "note": "Grandma",
+        "routing": "account:100000_kitchen"
+      },
+      {
+        "callerid": "3035552222",
+        "did": "3035550100",
+        "id": "<id#2>",
+        "note": "Doctor",
+        "routing": "account:100000_kitchen"
+      }
+    ],
+    "lines": [
+      {
+        "account": "100000_kitchen",
+        "lock_international": "1"
+      }
+    ],
+    "mailboxes": [
+      "101",
+      "3000"
+    ],
+    "time_conditions": []
+  }
+}

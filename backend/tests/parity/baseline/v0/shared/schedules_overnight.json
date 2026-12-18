@@ -1,0 +1,157 @@
+{
+  "deviations": [],
+  "faults": [],
+  "scenario": "schedules_overnight",
+  "state": {
+    "contacts": [
+      {
+        "emergency": false,
+        "label": "Grandma",
+        "number": "3035551111",
+        "provider_ref": "<id#1>"
+      }
+    ],
+    "controls": {
+      "after_hours_action": "voicemail",
+      "allow_all_callers": false,
+      "enabled": true,
+      "line": "100000_kitchen",
+      "lock_international": true,
+      "timezone": "America/New_York",
+      "voicemail": "3000"
+    },
+    "schedules": [
+      {
+        "end": "07:00",
+        "kind": "weekday",
+        "provider_ref": "<id#2>",
+        "start": "19:00"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "body": {
+        "schedules": [
+          {
+            "active_end": "07:00",
+            "active_start": "19:00",
+            "schedule_type": "weekday"
+          }
+        ]
+      },
+      "calls": [
+        [
+          "getTimeConditions",
+          {}
+        ],
+        [
+          "setTimeCondition",
+          {
+            "endhour": "23;07",
+            "endminute": "59;00",
+            "name": "HBwd_3035550100",
+            "routing_match": "account:100000_kitchen",
+            "routing_nomatch": "vm:3000",
+            "starthour": "19;00",
+            "startminute": "00;00",
+            "weekdayend": "fri;sat",
+            "weekdaystart": "mon;tue"
+          }
+        ],
+        [
+          "delTimeCondition",
+          {
+            "timecondition": "<id#3>"
+          }
+        ],
+        [
+          "getTimeConditions",
+          {}
+        ],
+        [
+          "setTimeCondition",
+          {
+            "endhour": "23;07",
+            "endminute": "59;00",
+            "name": "HBwd_3035550100",
+            "routing_match": "account:100000_kitchen",
+            "routing_nomatch": "vm:3000",
+            "starthour": "19;00",
+            "startminute": "00;00",
+            "weekdayend": "fri;sat",
+            "weekdaystart": "mon;tue"
+          }
+        ],
+        [
+          "setDIDRouting",
+          {
+            "did": "3035550100",
+            "routing": "vm:3000"
+          }
+        ],
+        [
+          "setCallerIDFiltering",
+          {
+            "callerid": "3035551111",
+            "did": "3035550100",
+            "filter": "<id#1>",
+            "note": "Grandma",
+            "routing": "tc:<id#2>"
+          }
+        ]
+      ],
+      "request": "PUT schedule",
+      "response": [
+        {
+          "active_end": "07:00",
+          "active_start": "19:00",
+          "schedule_type": "weekday"
+        }
+      ],
+      "status": 200
+    }
+  ],
+  "tenancy": "shared",
+  "world": {
+    "dids": [
+      {
+        "did": "3035550100",
+        "routing": "vm:3000"
+      }
+    ],
+    "filters": [
+      {
+        "callerid": "3035551111",
+        "did": "3035550100",
+        "id": "<id#1>",
+        "note": "Grandma",
+        "routing": "tc:<id#2>"
+      }
+    ],
+    "lines": [
+      {
+        "account": "100000_kitchen",
+        "lock_international": "1"
+      }
+    ],
+    "mailboxes": [
+      "101",
+      "3000"
+    ],
+    "time_conditions": [
+      {
+        "endhour": "23;07",
+        "endminute": "59;00",
+        "id": "<id#2>",
+        "name": "HBwd_3035550100",
+        "routing_match": "account:100000_kitchen",
+        "routing_nomatch": "vm:3000",
+        "starthour": "19;00",
+        "startminute": "00;00",
+        "weekdayend": "fri;sat",
+        "weekdaystart": "mon;tue"
+      }
+    ]
+  }
+}

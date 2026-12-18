@@ -1,0 +1,163 @@
+{
+  "deviations": [],
+  "faults": [
+    {
+      "fault": {
+        "after": 1,
+        "apply": false,
+        "effect": {
+          "code": null,
+          "kind": "status",
+          "message": "parity test failure",
+          "ms": null,
+          "status": "internal_error"
+        },
+        "match": {
+          "all": false,
+          "kind": null,
+          "operations": [
+            "setTimeCondition"
+          ]
+        },
+        "times": 1
+      },
+      "fired": 1
+    }
+  ],
+  "scenario": "schedules_fail_at_second_time_condition",
+  "state": {
+    "contacts": [
+      {
+        "emergency": false,
+        "label": "Grandma",
+        "number": "3035551111",
+        "provider_ref": "<id#1>"
+      },
+      {
+        "emergency": true,
+        "label": "Doctor",
+        "number": "3035552222",
+        "provider_ref": "<id#2>"
+      }
+    ],
+    "controls": {
+      "after_hours_action": "voicemail",
+      "allow_all_callers": false,
+      "enabled": true,
+      "line": "100000_kitchen",
+      "lock_international": true,
+      "timezone": "America/New_York",
+      "voicemail": "101"
+    },
+    "schedules": []
+  },
+  "steps": [
+    {
+      "body": {
+        "schedules": [
+          {
+            "active_end": "20:00",
+            "active_start": "07:00",
+            "schedule_type": "weekday"
+          },
+          {
+            "active_end": "21:00",
+            "active_start": "09:00",
+            "schedule_type": "weekend"
+          }
+        ]
+      },
+      "calls": [
+        [
+          "getTimeConditions",
+          {}
+        ],
+        [
+          "setTimeCondition",
+          {
+            "endhour": "20",
+            "endminute": "00",
+            "name": "HBwd_3035550100",
+            "routing_match": "account:100000_kitchen",
+            "routing_nomatch": "vm:101",
+            "starthour": "07",
+            "startminute": "00",
+            "weekdayend": "fri",
+            "weekdaystart": "mon"
+          }
+        ],
+        [
+          "getTimeConditions",
+          {}
+        ],
+        [
+          "setTimeCondition",
+          {
+            "endhour": "21",
+            "endminute": "00",
+            "name": "HBwe_3035550100",
+            "routing_match": "account:100000_kitchen",
+            "routing_nomatch": "vm:101",
+            "starthour": "09",
+            "startminute": "00",
+            "weekdayend": "sun",
+            "weekdaystart": "sat"
+          }
+        ]
+      ],
+      "request": "PUT schedule",
+      "response": {
+        "detail": "Unable to configure phone restrictions"
+      },
+      "status": 502
+    }
+  ],
+  "tenancy": "dedicated",
+  "world": {
+    "dids": [
+      {
+        "did": "3035550100",
+        "routing": "vm:101"
+      }
+    ],
+    "filters": [
+      {
+        "callerid": "3035551111",
+        "did": "3035550100",
+        "id": "<id#1>",
+        "note": "Grandma",
+        "routing": "account:100000_kitchen"
+      },
+      {
+        "callerid": "3035552222",
+        "did": "3035550100",
+        "id": "<id#2>",
+        "note": "Doctor",
+        "routing": "account:100000_kitchen"
+      }
+    ],
+    "lines": [
+      {
+        "account": "100000_kitchen",
+        "lock_international": "1"
+      }
+    ],
+    "mailboxes": [
+      "101"
+    ],
+    "time_conditions": [
+      {
+        "endhour": "20",
+        "endminute": "00",
+        "id": "<id#3>",
+        "name": "HBwd_3035550100",
+        "routing_match": "account:100000_kitchen",
+        "routing_nomatch": "vm:101",
+        "starthour": "07",
+        "startminute": "00",
+        "weekdayend": "fri",
+        "weekdaystart": "mon"
+      }
+    ]
+  }
+}

@@ -1,0 +1,137 @@
+{
+  "deviations": [],
+  "faults": [
+    {
+      "fault": {
+        "after": 0,
+        "apply": true,
+        "effect": {
+          "code": null,
+          "kind": "drop",
+          "message": "",
+          "ms": null,
+          "status": null
+        },
+        "match": {
+          "all": false,
+          "kind": null,
+          "operations": [
+            "setCallerIDFiltering"
+          ]
+        },
+        "times": 1
+      },
+      "fired": 1
+    }
+  ],
+  "scenario": "add_contact_applied_but_answer_lost",
+  "state": {
+    "contacts": [
+      {
+        "emergency": false,
+        "label": "Grandma",
+        "number": "3035551111",
+        "provider_ref": "<id#1>"
+      }
+    ],
+    "controls": {
+      "after_hours_action": "voicemail",
+      "allow_all_callers": false,
+      "enabled": true,
+      "line": "100000_kitchen",
+      "lock_international": true,
+      "timezone": "America/New_York",
+      "voicemail": "101"
+    },
+    "schedules": [
+      {
+        "end": "20:00",
+        "kind": "weekday",
+        "provider_ref": "<id#2>",
+        "start": "07:00"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "body": {
+        "display_name": "Grandma",
+        "emergency": false,
+        "phone_number": "3035551111"
+      },
+      "calls": [
+        [
+          "getCallerIDFiltering",
+          {
+            "did": "3035550100"
+          }
+        ],
+        [
+          "setCallerIDFiltering",
+          {
+            "callerid": "3035551111",
+            "did": "3035550100",
+            "note": "Grandma",
+            "routing": "tc:<id#2>"
+          }
+        ],
+        [
+          "getCallerIDFiltering",
+          {
+            "did": "3035550100"
+          }
+        ]
+      ],
+      "request": "POST contacts",
+      "response": {
+        "created_at": "<ts>",
+        "display_name": "Grandma",
+        "emergency": false,
+        "id": "<uuid#1>",
+        "phone_number": "3035551111"
+      },
+      "status": 201
+    }
+  ],
+  "tenancy": "dedicated",
+  "world": {
+    "dids": [
+      {
+        "did": "3035550100",
+        "routing": "vm:101"
+      }
+    ],
+    "filters": [
+      {
+        "callerid": "3035551111",
+        "did": "3035550100",
+        "id": "<id#1>",
+        "note": "Grandma",
+        "routing": "tc:<id#2>"
+      }
+    ],
+    "lines": [
+      {
+        "account": "100000_kitchen",
+        "lock_international": "1"
+      }
+    ],
+    "mailboxes": [
+      "101"
+    ],
+    "time_conditions": [
+      {
+        "endhour": "20",
+        "endminute": "00",
+        "id": "<id#2>",
+        "name": "HBwd_3035550100",
+        "routing_match": "account:100000_kitchen",
+        "routing_nomatch": "vm:101",
+        "starthour": "07",
+        "startminute": "00",
+        "weekdayend": "fri",
+        "weekdaystart": "mon"
+      }
+    ]
+  }
+}

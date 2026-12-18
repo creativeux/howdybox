@@ -562,3 +562,64 @@ The spec is ready for `/glados:implement-feature`, starting at **P1**:
 - the v0 baseline at `origin/main` `99b76a2` or later.
 
 8b-2 (provisioning) needs its own spec session when Path B is chosen.
+
+## Implementation (started 2026-12-17)
+
+Session opened with `/glados:implement-feature`, starting at P1.
+
+**Active capabilities.** The session can use:
+
+- subagents, for context-isolated review and verification;
+- the GitHub CLI, for PRs and CI;
+- the devtools VoIP.ms mock, in-process.
+
+No browser or DB tools are needed for P1. Breakdown:
+[`tasks.md`](tasks.md).
+
+**Decision (P1).** The isolation suite's `_env` always seeds its own two
+households with controls already on. The harness therefore imports only
+`_key`, `OperatorResolver`, `ManagedStrategy` and `RESOLVER`, unedited, and
+builds and seeds its own single-household environments. This follows the
+spec's §8.1 rule (import, never edit); R11 holds.
+
+### P1 delivered (2026-12-17): parity harness and v0 baseline
+
+**Files**
+
+- `backend/app/devtools/provider_mocks/voipms/handlers.py`: a second filter
+  for the same number and DID is refused with `used_filter`, as on VoIP.ms.
+  The full suite stayed green, so nothing depended on the old behaviour.
+- `backend/tests/provider_mocks/voipms/test_behaviour.py`: four pin tests
+  covering `used_filter`, an in-place update changing only `routing`,
+  deleting an unknown time condition, and the lock kept in `settings`.
+- `backend/tests/parity/`:
+  - `harness.py`: the environments, recorder, normaliser and check;
+  - `conftest.py`: `frozen_clock`, the tenancy parameter and the v0 hash
+    stamp;
+  - `deviations.py`;
+  - `test_call_policy_parity.py`: 55 scenarios, 109 recordings;
+  - `test_baseline.py`: v0 frozen, one file per scenario, and the check's
+    own self-tests;
+  - `baseline/{v0,current}/`;
+  - `v0.sha256`, with base `c869c5b`.
+
+**Decisions**
+
+- **Shared tenancy has no explicit-box re-enable.** A shared household lists
+  only its own mailbox, so choosing box 102 is refused at setup. The row runs
+  dedicated only. `enable_first_explicit_box` records the shared refusal (400).
+- **Random mailbox numbers are pinned.** Shared tenancy draws mailbox digits
+  from `secrets.randbelow`. The parity conftest replaces it with a fixed
+  sequence; without that, the shared recordings differed on every run.
+- **The fault check is inline, not a teardown fixture.** Each recording keeps
+  each fault's `fired` count. The test asserts `fired == times` before the
+  baseline comparison, so a fault that never fired fails the scenario.
+- **Timestamps are frozen.** The clock is Wednesday 15 July 2026, 12:00
+  Eastern (summer, inside weekday hours). Denver keeps its two-hour offset.
+
+**v0 facts the later phases change** (now recorded, not assumed):
+
+- A stale filter on removal gives 502 (D16).
+- A failed re-enable routes back to `account:` and leaves the row on (D10).
+- Sync while off makes no calls.
+- Disable stores the time-condition refs it just deleted (D8).

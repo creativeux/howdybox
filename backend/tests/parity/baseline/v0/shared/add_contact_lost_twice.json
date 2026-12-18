@@ -1,0 +1,134 @@
+{
+  "deviations": [],
+  "faults": [
+    {
+      "fault": {
+        "after": 0,
+        "apply": false,
+        "effect": {
+          "code": null,
+          "kind": "drop",
+          "message": "",
+          "ms": null,
+          "status": null
+        },
+        "match": {
+          "all": false,
+          "kind": null,
+          "operations": [
+            "setCallerIDFiltering"
+          ]
+        },
+        "times": 2
+      },
+      "fired": 2
+    }
+  ],
+  "scenario": "add_contact_lost_twice",
+  "state": {
+    "contacts": [],
+    "controls": {
+      "after_hours_action": "voicemail",
+      "allow_all_callers": false,
+      "enabled": true,
+      "line": "100000_kitchen",
+      "lock_international": true,
+      "timezone": "America/New_York",
+      "voicemail": "3000"
+    },
+    "schedules": [
+      {
+        "end": "20:00",
+        "kind": "weekday",
+        "provider_ref": "<id#1>",
+        "start": "07:00"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "body": {
+        "display_name": "Grandma",
+        "emergency": false,
+        "phone_number": "3035551111"
+      },
+      "calls": [
+        [
+          "getCallerIDFiltering",
+          {
+            "did": "3035550100"
+          }
+        ],
+        [
+          "setCallerIDFiltering",
+          {
+            "callerid": "3035551111",
+            "did": "3035550100",
+            "note": "Grandma",
+            "routing": "tc:<id#1>"
+          }
+        ],
+        [
+          "getCallerIDFiltering",
+          {
+            "did": "3035550100"
+          }
+        ],
+        [
+          "setCallerIDFiltering",
+          {
+            "callerid": "3035551111",
+            "did": "3035550100",
+            "note": "Grandma",
+            "routing": "tc:<id#1>"
+          }
+        ],
+        [
+          "getCallerIDFiltering",
+          {
+            "did": "3035550100"
+          }
+        ]
+      ],
+      "request": "POST contacts",
+      "response": {
+        "detail": "The phone service did not confirm the change. Please try again."
+      },
+      "status": 503
+    }
+  ],
+  "tenancy": "shared",
+  "world": {
+    "dids": [
+      {
+        "did": "3035550100",
+        "routing": "vm:3000"
+      }
+    ],
+    "filters": [],
+    "lines": [
+      {
+        "account": "100000_kitchen",
+        "lock_international": "1"
+      }
+    ],
+    "mailboxes": [
+      "101",
+      "3000"
+    ],
+    "time_conditions": [
+      {
+        "endhour": "20",
+        "endminute": "00",
+        "id": "<id#1>",
+        "name": "HBwd_3035550100",
+        "routing_match": "account:100000_kitchen",
+        "routing_nomatch": "vm:3000",
+        "starthour": "07",
+        "startminute": "00",
+        "weekdayend": "fri",
+        "weekdaystart": "mon"
+      }
+    ]
+  }
+}

@@ -1,0 +1,75 @@
+{
+  "deviations": [],
+  "faults": [],
+  "scenario": "remove_schedules_while_off",
+  "state": {
+    "contacts": [
+      {
+        "emergency": false,
+        "label": "Grandma",
+        "number": "3035551111",
+        "provider_ref": "<id#1>"
+      }
+    ],
+    "controls": {
+      "after_hours_action": "voicemail",
+      "allow_all_callers": false,
+      "enabled": false,
+      "line": "100000_kitchen",
+      "lock_international": true,
+      "timezone": "America/New_York",
+      "voicemail": "101"
+    },
+    "schedules": []
+  },
+  "steps": [
+    {
+      "body": null,
+      "calls": [
+        [
+          "delTimeCondition",
+          {
+            "timecondition": "<id#2>"
+          }
+        ],
+        [
+          "delTimeCondition",
+          {
+            "timecondition": "<id#3>"
+          }
+        ]
+      ],
+      "request": "DELETE schedule",
+      "response": null,
+      "status": 204
+    }
+  ],
+  "tenancy": "dedicated",
+  "world": {
+    "dids": [
+      {
+        "did": "3035550100",
+        "routing": "account:100000_kitchen"
+      }
+    ],
+    "filters": [
+      {
+        "callerid": "3035551111",
+        "did": "3035550100",
+        "id": "<id#1>",
+        "note": "Grandma",
+        "routing": "account:100000_kitchen"
+      }
+    ],
+    "lines": [
+      {
+        "account": "100000_kitchen",
+        "lock_international": "1"
+      }
+    ],
+    "mailboxes": [
+      "101"
+    ],
+    "time_conditions": []
+  }
+}

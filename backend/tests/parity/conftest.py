@@ -1,0 +1,77 @@
+"""Fixtures for the WS8b parity harness (spec §8.1)."""
+
+import itertools
+import subprocess
+from collections.abc import Iterator
+from datetime import UTC, datetime, tzinfo
+
+import pytest
+
+from app.config import settings
+from app.providers.credentials import register_credential_resolver
+from app.services.provisioning import register_strategy
+from tests.parity.harness import regenerate_mode, write_v0_hashes
+
+# Imported, never edited (R11): the encryption key fixture (autouse here
+# too), and the shared-tenancy operator and strategy.
+from tests.test_shared_tenancy_isolation import (  # noqa: F401
+    ManagedStrategy,
+    OperatorResolver,
+    _key,
+)
+
+# Wednesday 15 July 2026, noon in US Eastern: summer, so Eastern and Denver
+# keep their usual two-hour offset, and inside the scenarios' weekday hours.
+FROZEN_AT = datetime(2026, 7, 15, 16, 0, tzinfo=UTC)
+
+
+def frozen_datetime(at: datetime) -> type[datetime]:
+    class FrozenDatetime(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> "FrozenDatetime":  # type: ignore[override]
+            moment = at.astimezone(tz) if tz is not None else at.replace(tzinfo=None)
+            return cls.combine(moment.date(), moment.timetz())
+
+    return FrozenDatetime
+
+
+@pytest.fixture
+def frozen_clock(monkeypatch: pytest.MonkeyPatch):
+    """Pin ``datetime.now`` where schedules read it: the reference-clock
+    conversion and the diagnostic's in-hours check. Returns a function to
+    move it."""
+
+    def freeze(at: datetime = FROZEN_AT) -> None:
+        cls = frozen_datetime(at)
+        monkeypatch.setattr("app.schedule_timezone.datetime", cls)
+        monkeypatch.setattr("app.services.diagnostics.datetime", cls)
+
+    freeze()
+    return freeze
+
+
+@pytest.fixture(autouse=True)
+def deterministic_randbelow(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Shared tenancy allocates mailbox numbers with ``secrets.randbelow``
+    (WS6). Give it a fixed sequence, wherever the caller lives, so the
+    recorded mailbox is the same every run (3000, 3001, … for
+    ``1000 + randbelow(9000)``; well clear of the mock's 5000+ ids)."""
+    sequence = itertools.count(2000)
+    monkeypatch.setattr("secrets.randbelow", lambda n: next(sequence) % n)
+
+
+@pytest.fixture(params=["dedicated", "shared"])
+def tenancy(request, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
+    if request.param == "shared":
+        register_credential_resolver(OperatorResolver())
+        register_strategy(ManagedStrategy())
+        monkeypatch.setattr(settings, "provisioning_strategy", "managed_test")
+    yield request.param
+
+
+def pytest_sessionfinish(session, exitstatus) -> None:
+    if regenerate_mode() == "v0" and exitstatus == 0:
+        base = subprocess.run(
+            ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+        ).stdout.strip()
+        write_v0_hashes(base)

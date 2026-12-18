@@ -447,12 +447,16 @@ def set_caller_id_filtering(world: VoipMsWorld, p: Params) -> Payload:
                 f.routing = routing
                 return {"filtering": existing}
         raise ProviderStatus("invalid_filter")
+    callerid, did = p.require("callerid"), p.require("did")
+    if any(f.callerid == callerid and f.did == did for f in world.filters):
+        # VoIP.ms keeps one filter per number per DID.
+        raise ProviderStatus("used_filter")
     fid = world.next_id()
     world.filters.append(
         CallerIdFilter(
             filtering=fid,
-            callerid=p.require("callerid"),
-            did=p.require("did"),
+            callerid=callerid,
+            did=did,
             routing=routing,
             note=p.get_or("note", ""),
         )
