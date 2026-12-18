@@ -1165,3 +1165,6 @@ passed; ruff clean.
 **Release note.** The draft is in `release-note.md`. There is no changelog
 file: the note goes on the GitHub release that first ships P4–P8. Publishing
 that release deploys production, so it is the owner's step.
+
+**Gate:** backend 2623 passed, 2 skipped, 2 xfailed (CD-006); frontend 824
+passed; ruff, prettier, eslint, typecheck and e2e tsc clean.
