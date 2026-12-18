@@ -198,7 +198,15 @@ def test_state_is_the_world_without_credentials(
     assert (state["provider"], state["scenario"]) == ("voipms", "fresh-account")
     assert state["operator_balance"] == "50.00"
     assert state["sub_accounts"][0]["account"] == LINE
-    assert state["dids"] == [{"did": DID, "routing": f"account:{LINE}", "client": ""}]
+    assert state["dids"] == [
+        {
+            "did": DID,
+            "routing": f"account:{LINE}",
+            "client": "",
+            "pop": "",
+            "billing_type": "",
+        }
+    ]
     assert "secret-pw" not in api.get("/_mock/state").text
 
 

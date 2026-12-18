@@ -1,0 +1,333 @@
+{
+  "create_passwords": [],
+  "deviations": [],
+  "faults": [
+    {
+      "fault": {
+        "after": 0,
+        "apply": false,
+        "effect": {
+          "code": null,
+          "kind": "status",
+          "message": "parity test failure",
+          "ms": null,
+          "status": "internal_error"
+        },
+        "match": {
+          "all": false,
+          "kind": null,
+          "operations": [
+            "setSubAccount"
+          ]
+        },
+        "times": 1
+      },
+      "fired": 1
+    },
+    {
+      "fault": {
+        "after": 0,
+        "apply": false,
+        "effect": {
+          "code": null,
+          "kind": "drop",
+          "message": "",
+          "ms": null,
+          "status": null
+        },
+        "match": {
+          "all": false,
+          "kind": null,
+          "operations": [
+            "setSubAccount"
+          ]
+        },
+        "times": 2
+      },
+      "fired": 2
+    }
+  ],
+  "scenario": "caller_id_write_unsettled_at_finish",
+  "state": {
+    "phones": [
+      {
+        "activated": true,
+        "billing_type": "per_minute",
+        "did": "7205550199",
+        "e911_configured": false,
+        "friendly_name": "Kitchen",
+        "line_id": "<id#1>",
+        "line_name": "100000_kitchen",
+        "line_password": "<secret#1>",
+        "pop_server": "denver.voip.ms",
+        "status": "active"
+      }
+    ],
+    "provider_accounts": 1,
+    "sessions": [
+      {
+        "active": false,
+        "current_step": "ata_config",
+        "phone": "7205550199",
+        "step_data": {
+          "account_connection": {
+            "completed_at": ""
+          },
+          "did_purchase": {
+            "billing_type": "per_minute",
+            "completed_at": "<ts>",
+            "did": "7205550199",
+            "monthly_cost": "0.85"
+          },
+          "sub_account": {
+            "completed_at": "<ts>",
+            "friendly_name": "Kitchen",
+            "pop_server": "denver.voip.ms",
+            "server_pop": "5",
+            "sub_account_id": "<id#1>",
+            "sub_account_name": "100000_kitchen",
+            "sub_account_password": "<secret#1>"
+          },
+          "welcome": {
+            "completed_at": ""
+          }
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "body": {
+        "billing_type": "per_minute",
+        "did": "7205550199"
+      },
+      "calls": [
+        [
+          "orderDID",
+          {
+            "account": "100000_kitchen",
+            "billing_type": "1",
+            "cnam": "0",
+            "dialtime": "60",
+            "did": "7205550199",
+            "minute": "0.01",
+            "monthly": "2.00",
+            "pop": "5",
+            "routing": "account:100000_kitchen",
+            "setup": "0.00"
+          }
+        ],
+        [
+          "getSubAccounts",
+          {
+            "account": "client-kitchen"
+          }
+        ],
+        [
+          "setSubAccount",
+          {
+            "allowed_codecs": "ulaw;g729",
+            "auth_type": "1",
+            "callerid_number": "7205550199",
+            "canada_routing": "1",
+            "device_type": "2",
+            "dtmf_mode": "auto",
+            "id": "<id#1>",
+            "international_route": "1",
+            "lock_international": "1",
+            "max_expiry": "120",
+            "music_on_hold": "default",
+            "nat": "yes",
+            "protocol": "1",
+            "reseller_client": "client-kitchen",
+            "reseller_nextbilling": "2026-07-15",
+            "reseller_package": "pkg-kitchen"
+          }
+        ]
+      ],
+      "request": "POST /api/v1/wizard/purchase-number",
+      "response": {
+        "adopted_earlier_order": false,
+        "billing_type": "per_minute",
+        "did": "7205550199",
+        "display_number": "(720) 555-0199",
+        "monthly_cost": "0.85",
+        "phone_id": "<uuid#1>"
+      },
+      "status": 200
+    },
+    {
+      "body": null,
+      "calls": [
+        [
+          "getSubAccounts",
+          {
+            "account": "client-kitchen"
+          }
+        ],
+        [
+          "getSubAccounts",
+          {
+            "account": "client-kitchen"
+          }
+        ],
+        [
+          "setSubAccount",
+          {
+            "allowed_codecs": "ulaw;g729",
+            "auth_type": "1",
+            "callerid_number": "7205550199",
+            "canada_routing": "1",
+            "device_type": "2",
+            "dtmf_mode": "auto",
+            "id": "<id#1>",
+            "international_route": "1",
+            "lock_international": "1",
+            "max_expiry": "120",
+            "music_on_hold": "default",
+            "nat": "yes",
+            "protocol": "1",
+            "reseller_client": "client-kitchen",
+            "reseller_nextbilling": "2026-07-15",
+            "reseller_package": "pkg-kitchen"
+          }
+        ],
+        [
+          "getSubAccounts",
+          {
+            "account": "client-kitchen"
+          }
+        ],
+        [
+          "setSubAccount",
+          {
+            "allowed_codecs": "ulaw;g729",
+            "auth_type": "1",
+            "callerid_number": "7205550199",
+            "canada_routing": "1",
+            "device_type": "2",
+            "dtmf_mode": "auto",
+            "id": "<id#1>",
+            "international_route": "1",
+            "lock_international": "1",
+            "max_expiry": "120",
+            "music_on_hold": "default",
+            "nat": "yes",
+            "protocol": "1",
+            "reseller_client": "client-kitchen",
+            "reseller_nextbilling": "2026-07-15",
+            "reseller_package": "pkg-kitchen"
+          }
+        ],
+        [
+          "getSubAccounts",
+          {
+            "account": "client-kitchen"
+          }
+        ]
+      ],
+      "request": "POST /api/v1/wizard/complete",
+      "response": {
+        "detail": "We couldn't confirm that calls from this phone show its number. Please try again."
+      },
+      "status": 502
+    },
+    {
+      "body": null,
+      "calls": [
+        [
+          "getSubAccounts",
+          {
+            "account": "client-kitchen"
+          }
+        ],
+        [
+          "getSubAccounts",
+          {
+            "account": "client-kitchen"
+          }
+        ],
+        [
+          "setSubAccount",
+          {
+            "allowed_codecs": "ulaw;g729",
+            "auth_type": "1",
+            "callerid_number": "7205550199",
+            "canada_routing": "1",
+            "device_type": "2",
+            "dtmf_mode": "auto",
+            "id": "<id#1>",
+            "international_route": "1",
+            "lock_international": "1",
+            "max_expiry": "120",
+            "music_on_hold": "default",
+            "nat": "yes",
+            "protocol": "1",
+            "reseller_client": "client-kitchen",
+            "reseller_nextbilling": "2026-07-15",
+            "reseller_package": "pkg-kitchen"
+          }
+        ]
+      ],
+      "request": "POST /api/v1/wizard/complete",
+      "response": {
+        "did": "7205550199",
+        "display_number": "(720) 555-0199",
+        "e911_configured": false,
+        "friendly_name": "Kitchen",
+        "phone_id": "<uuid#1>",
+        "pop_server": "denver.voip.ms",
+        "status": "active"
+      },
+      "status": 200
+    }
+  ],
+  "tenancy": "shared",
+  "world": {
+    "dids": [
+      {
+        "billing_type": "1",
+        "client": "client-kitchen",
+        "did": "7205550199",
+        "pop": "5",
+        "routing": "account:100000_kitchen"
+      }
+    ],
+    "e911": {},
+    "lines": [
+      {
+        "account": "100000_neighbour",
+        "callerid_number": "",
+        "client": "client-neighbour",
+        "id": "77009",
+        "max_expiry": "3600",
+        "nextbilling": "",
+        "package": "pkg-neighbour",
+        "password": "",
+        "settings": {}
+      },
+      {
+        "account": "100000_kitchen",
+        "callerid_number": "7205550199",
+        "client": "client-kitchen",
+        "id": "<id#1>",
+        "max_expiry": "120",
+        "nextbilling": "2026-07-15",
+        "package": "pkg-kitchen",
+        "password": "<secret#1>",
+        "settings": {
+          "allowed_codecs": "ulaw;g729",
+          "auth_type": "1",
+          "canada_routing": "1",
+          "device_type": "2",
+          "dtmf_mode": "auto",
+          "international_route": "1",
+          "lock_international": "1",
+          "music_on_hold": "default",
+          "nat": "yes",
+          "protocol": "1"
+        }
+      }
+    ]
+  }
+}

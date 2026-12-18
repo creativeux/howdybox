@@ -1,0 +1,291 @@
+{
+  "create_passwords": [],
+  "deviations": [],
+  "faults": [],
+  "scenario": "reads",
+  "state": {
+    "phones": [
+      {
+        "activated": false,
+        "billing_type": "per_minute",
+        "did": "7205550199",
+        "e911_configured": false,
+        "friendly_name": "Kitchen",
+        "line_id": "<id#1>",
+        "line_name": "100000_kitchen",
+        "line_password": "<secret#1>",
+        "pop_server": "denver.voip.ms",
+        "status": "provisioning"
+      }
+    ],
+    "provider_accounts": 1,
+    "sessions": [
+      {
+        "active": true,
+        "current_step": "ata_config",
+        "phone": "7205550199",
+        "step_data": {
+          "account_connection": {
+            "completed_at": ""
+          },
+          "did_purchase": {
+            "billing_type": "per_minute",
+            "completed_at": "<ts>",
+            "did": "7205550199",
+            "monthly_cost": "0.85"
+          },
+          "sub_account": {
+            "completed_at": "<ts>",
+            "friendly_name": "Kitchen",
+            "pop_server": "denver.voip.ms",
+            "server_pop": "5",
+            "sub_account_id": "<id#1>",
+            "sub_account_name": "100000_kitchen",
+            "sub_account_password": "<secret#1>"
+          },
+          "welcome": {
+            "completed_at": ""
+          }
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "body": null,
+      "calls": [],
+      "request": "GET /api/v1/wizard/servers",
+      "response": {
+        "default_server": "denver.voip.ms",
+        "servers": [
+          {
+            "country": "USA",
+            "hostname": "denver.voip.ms",
+            "name": "Denver",
+            "pop": "5",
+            "recommended": true
+          },
+          {
+            "country": "USA",
+            "hostname": "seattle.voip.ms",
+            "name": "Seattle",
+            "pop": "9",
+            "recommended": false
+          }
+        ]
+      },
+      "status": 200
+    },
+    {
+      "body": null,
+      "calls": [
+        [
+          "getStates",
+          {}
+        ]
+      ],
+      "request": "GET /api/v1/wizard/locations?country=US",
+      "response": {
+        "country": "US",
+        "locations": [
+          {
+            "label": "Colorado",
+            "value": "CO"
+          }
+        ]
+      },
+      "status": 200
+    },
+    {
+      "body": null,
+      "calls": [
+        [
+          "getRateCentersUSA",
+          {
+            "state": "CO"
+          }
+        ]
+      ],
+      "request": "GET /api/v1/wizard/rate-centers?country=US&location=CO",
+      "response": {
+        "rate_centers": [
+          {
+            "label": "Denver",
+            "value": "DENVER"
+          }
+        ]
+      },
+      "status": 200
+    },
+    {
+      "body": null,
+      "calls": [
+        [
+          "getDIDsUSA",
+          {
+            "ratecenter": "DENVER",
+            "state": "CO"
+          }
+        ]
+      ],
+      "request": "GET /api/v1/wizard/available-numbers?country=US&location=CO&rate_center=DENVER",
+      "response": {
+        "numbers": [
+          {
+            "did": "7205550198",
+            "display_number": "(720) 555-0198",
+            "flat_monthly": "4.25",
+            "flat_rate": "0.00",
+            "per_minute_monthly": "0.85",
+            "per_minute_rate": "0.01",
+            "rate_center": "DENVER",
+            "setup_fee": "0.00",
+            "sms_capable": true
+          },
+          {
+            "did": "7205550197",
+            "display_number": "(720) 555-0197",
+            "flat_monthly": "4.25",
+            "flat_rate": "0.00",
+            "per_minute_monthly": "0.85",
+            "per_minute_rate": "0.01",
+            "rate_center": "DENVER",
+            "setup_fee": "0.00",
+            "sms_capable": true
+          }
+        ],
+        "total": 2
+      },
+      "status": 200
+    },
+    {
+      "body": null,
+      "calls": [
+        [
+          "e911AddressTypes",
+          {}
+        ]
+      ],
+      "request": "GET /api/v1/wizard/e911-address-types",
+      "response": {
+        "address_types": [
+          {
+            "code": "Apartment",
+            "label": "Apartment"
+          },
+          {
+            "code": "Building",
+            "label": "Building"
+          },
+          {
+            "code": "Suite",
+            "label": "Suite"
+          },
+          {
+            "code": "Unit",
+            "label": "Unit"
+          }
+        ]
+      },
+      "status": 200
+    },
+    {
+      "body": null,
+      "calls": [],
+      "request": "GET /api/v1/wizard/ata-config",
+      "response": {
+        "authenticate_id": "100000_kitchen",
+        "authenticate_password": "<secret#1>",
+        "nat_traversal": "Keep-Alive",
+        "primary_sip_server": "denver.voip.ms",
+        "sip_user_id": "100000_kitchen",
+        "stun_server": "stun.voip.ms",
+        "use_random_rtp_port": true,
+        "use_random_sip_port": true
+      },
+      "status": 200
+    },
+    {
+      "body": null,
+      "calls": [],
+      "request": "GET /api/v1/phones/{number}/adapter-settings",
+      "response": {
+        "authenticate_id": "100000_kitchen",
+        "authenticate_password": "<secret#1>",
+        "nat_traversal": "Keep-Alive",
+        "primary_sip_server": "denver.voip.ms",
+        "sip_user_id": "100000_kitchen",
+        "stun_server": "stun.voip.ms",
+        "use_random_rtp_port": true,
+        "use_random_sip_port": true
+      },
+      "status": 200
+    },
+    {
+      "body": null,
+      "calls": [
+        [
+          "getRegistrationStatus",
+          {
+            "account": "100000_kitchen"
+          }
+        ]
+      ],
+      "request": "GET /api/v1/wizard/registration-status",
+      "response": {
+        "register_ip": null,
+        "registered": false,
+        "server": null
+      },
+      "status": 200
+    }
+  ],
+  "tenancy": "shared",
+  "world": {
+    "dids": [
+      {
+        "billing_type": "1",
+        "client": "client-kitchen",
+        "did": "7205550199",
+        "pop": "5",
+        "routing": "account:100000_kitchen"
+      }
+    ],
+    "e911": {},
+    "lines": [
+      {
+        "account": "100000_neighbour",
+        "callerid_number": "",
+        "client": "client-neighbour",
+        "id": "77009",
+        "max_expiry": "3600",
+        "nextbilling": "",
+        "package": "pkg-neighbour",
+        "password": "",
+        "settings": {}
+      },
+      {
+        "account": "100000_kitchen",
+        "callerid_number": "7205550199",
+        "client": "client-kitchen",
+        "id": "<id#1>",
+        "max_expiry": "120",
+        "nextbilling": "2026-07-15",
+        "package": "pkg-kitchen",
+        "password": "<secret#1>",
+        "settings": {
+          "allowed_codecs": "ulaw;g729",
+          "auth_type": "1",
+          "canada_routing": "1",
+          "device_type": "2",
+          "dtmf_mode": "auto",
+          "international_route": "1",
+          "lock_international": "1",
+          "music_on_hold": "default",
+          "nat": "yes",
+          "protocol": "1"
+        }
+      }
+    ]
+  }
+}

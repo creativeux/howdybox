@@ -512,6 +512,44 @@ V0_FROZEN = (
     "phases regenerate baseline/current with REGENERATE_PARITY=D<n>."
 )
 
+# Modes that belong to the setup baseline (WS8b-2): ``setup-v0`` and
+# ``setup-v1`` record it, ``setup-D<n>`` cites one of its deviations. The
+# call-policy set ignores them, and the setup set ignores every other mode,
+# so one ``REGENERATE_PARITY`` never touches the other set's files.
+SETUP_MODE_PREFIX = "setup-"
+
+
+@dataclass(frozen=True)
+class BaselineSet:
+    """One frozen recording and its working copy (WS8b-2 spec §7.1).
+
+    ``record_mode`` is the ``REGENERATE_PARITY`` value that records ``v0``
+    (refused while ``hashes`` exists); a mode ``owns`` says whether a
+    ``REGENERATE_PARITY`` value is this set's to act on; ``deviations`` maps
+    each reviewed deviation's mode to its description."""
+
+    v0: Path
+    current: Path
+    hashes: Path
+    record_mode: str
+    deviations: dict[str, str]
+    owns: Callable[[str], bool]
+    frozen_message: str
+
+
+def call_policy_set() -> BaselineSet:
+    """The WS8b-1 call-policy set, read from the module's names when called
+    (the baseline's own tests point them at a scratch directory)."""
+    return BaselineSet(
+        v0=V0,
+        current=CURRENT,
+        hashes=V0_HASHES,
+        record_mode="v0",
+        deviations=DEVIATIONS,
+        owns=lambda mode: not mode.startswith(SETUP_MODE_PREFIX),
+        frozen_message=V0_FROZEN,
+    )
+
 
 def regenerate_mode() -> str:
     return os.environ.get("REGENERATE_PARITY", "")
@@ -537,24 +575,28 @@ def _body(record: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in record.items() if k != "deviations"}
 
 
-def check(record: dict[str, Any]) -> None:
-    """Compare a normalised record with the baseline, or regenerate it."""
+def check(record: dict[str, Any], baseline: BaselineSet | None = None) -> None:
+    """Compare a normalised record with the baseline, or regenerate it.
+    ``baseline`` defaults to the call-policy set."""
+    base = baseline if baseline is not None else call_policy_set()
     tenancy, name = record["tenancy"], record["scenario"]
-    current_path = baseline_path(CURRENT, tenancy, name)
-    v0_path = baseline_path(V0, tenancy, name)
+    current_path = baseline_path(base.current, tenancy, name)
+    v0_path = baseline_path(base.v0, tenancy, name)
     mode = regenerate_mode()
+    if not base.owns(mode):
+        mode = ""  # another set's recording or deviation: only check this one
 
-    if mode == "v0":
+    if mode == base.record_mode:
         # v0 is recorded once (P1); conftest refuses to start a v0 run over
         # an existing baseline, and this refuses to write over a frozen one.
-        assert not V0_HASHES.exists(), V0_FROZEN
+        assert not base.hashes.exists(), base.frozen_message
         _write(v0_path, record)
         _write(current_path, record)
         return
 
     current = _read(current_path)
     if mode:
-        if mode not in DEVIATIONS:
+        if mode not in base.deviations:
             raise AssertionError(
                 f"REGENERATE_PARITY={mode} is not a reviewed deviation "
                 f"(tests/parity/deviations.py)"
@@ -579,27 +621,30 @@ def check(record: dict[str, Any]) -> None:
     if v0 is None or _body(v0) != _body(current):
         cited = current.get("deviations", [])
         assert cited, f"{tenancy}/{name} differs from v0 but cites no deviation"
-        unknown = [d for d in cited if d not in DEVIATIONS]
+        unknown = [d for d in cited if d not in base.deviations]
         assert not unknown, f"{tenancy}/{name} cites unknown deviations {unknown}"
 
 
-def v0_hashes() -> dict[str, str]:
-    """``relative path → sha256`` for every file under ``baseline/v0``."""
+def v0_hashes(root: Path | None = None) -> dict[str, str]:
+    """``relative path → sha256`` for every file under a set's ``v0``
+    (default: the call-policy ``baseline/v0``)."""
+    root = V0 if root is None else root
     return {
-        str(p.relative_to(V0)): hashlib.sha256(p.read_bytes()).hexdigest()
-        for p in sorted(V0.rglob("*.json"))
+        str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in sorted(root.rglob("*.json"))
     }
 
 
-def write_v0_hashes(base_sha: str) -> None:
+def write_v0_hashes(base_sha: str, baseline: BaselineSet | None = None) -> None:
+    base = baseline if baseline is not None else call_policy_set()
     lines = [f"base {base_sha}"]
-    lines += [f"{digest}  {path}" for path, digest in v0_hashes().items()]
-    V0_HASHES.write_text("\n".join(lines) + "\n")
+    lines += [f"{digest}  {path}" for path, digest in v0_hashes(base.v0).items()]
+    base.hashes.write_text("\n".join(lines) + "\n")
 
 
-def read_v0_hashes() -> tuple[str, dict[str, str]]:
+def read_v0_hashes(hashes: Path | None = None) -> tuple[str, dict[str, str]]:
     base, entries = "", {}
-    for line in V0_HASHES.read_text().splitlines():
+    for line in (V0_HASHES if hashes is None else hashes).read_text().splitlines():
         if line.startswith("base "):
             base = line.removeprefix("base ")
         elif line:

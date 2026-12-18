@@ -1,0 +1,128 @@
+{
+  "create_passwords": [],
+  "deviations": [],
+  "faults": [
+    {
+      "fault": {
+        "after": 0,
+        "apply": false,
+        "effect": {
+          "code": null,
+          "kind": "drop",
+          "message": "",
+          "ms": null,
+          "status": null
+        },
+        "match": {
+          "all": false,
+          "kind": null,
+          "operations": [
+            "delSubAccount"
+          ]
+        },
+        "times": 2
+      },
+      "fired": 2
+    }
+  ],
+  "scenario": "cancel_delete_fails",
+  "state": {
+    "phones": [],
+    "provider_accounts": 1,
+    "sessions": [
+      {
+        "active": false,
+        "current_step": "did_purchase",
+        "phone": null,
+        "step_data": {
+          "account_connection": {
+            "completed_at": ""
+          },
+          "sub_account": {
+            "completed_at": "<ts>",
+            "friendly_name": "Kitchen",
+            "pop_server": "denver.voip.ms",
+            "server_pop": "5",
+            "sub_account_id": "<id#1>",
+            "sub_account_name": "100000_kitchen",
+            "sub_account_password": "<secret#1>"
+          },
+          "welcome": {
+            "completed_at": ""
+          }
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "body": null,
+      "calls": [
+        [
+          "delSubAccount",
+          {
+            "id": "<id#1>"
+          }
+        ],
+        [
+          "delSubAccount",
+          {
+            "id": "<id#1>"
+          }
+        ]
+      ],
+      "request": "POST /api/v1/wizard/cancel",
+      "response": null,
+      "status": 204
+    },
+    {
+      "body": null,
+      "calls": [],
+      "request": "GET /api/v1/wizard/status",
+      "response": {
+        "detail": "No active setup wizard. Start one at POST /api/v1/wizard/start"
+      },
+      "status": 404
+    }
+  ],
+  "tenancy": "shared",
+  "world": {
+    "dids": [],
+    "e911": {},
+    "lines": [
+      {
+        "account": "100000_neighbour",
+        "callerid_number": "",
+        "client": "client-neighbour",
+        "id": "77009",
+        "max_expiry": "3600",
+        "nextbilling": "",
+        "package": "pkg-neighbour",
+        "password": "",
+        "settings": {}
+      },
+      {
+        "account": "100000_kitchen",
+        "callerid_number": "",
+        "client": "client-kitchen",
+        "id": "<id#1>",
+        "max_expiry": "120",
+        "nextbilling": "2026-07-15",
+        "package": "pkg-kitchen",
+        "password": "<secret#1>",
+        "settings": {
+          "allowed_codecs": "ulaw;g729",
+          "auth_type": "1",
+          "canada_routing": "1",
+          "device_type": "2",
+          "dtmf_mode": "auto",
+          "international_route": "1",
+          "lock_international": "1",
+          "music_on_hold": "default",
+          "nat": "yes",
+          "protocol": "1"
+        }
+      }
+    ]
+  }
+}

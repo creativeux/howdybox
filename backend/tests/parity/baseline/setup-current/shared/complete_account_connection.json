@@ -1,0 +1,98 @@
+{
+  "create_passwords": [],
+  "deviations": [],
+  "faults": [],
+  "scenario": "complete_account_connection",
+  "state": {
+    "phones": [],
+    "provider_accounts": 1,
+    "sessions": [
+      {
+        "active": true,
+        "current_step": "sub_account",
+        "phone": null,
+        "step_data": {
+          "account_connection": {
+            "completed_at": "<ts>"
+          },
+          "welcome": {
+            "completed_at": ""
+          }
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "body": null,
+      "calls": [
+        [
+          "getResellerBalance",
+          {
+            "client": "client-kitchen"
+          }
+        ]
+      ],
+      "request": "POST /api/v1/_parity/complete-account-connection",
+      "response": {
+        "account_connected": true,
+        "account_username": "Managed phone service",
+        "current_step": "sub_account",
+        "existing_phones": [],
+        "path": "has_hardware",
+        "phone_id": null,
+        "session_id": "<uuid#1>",
+        "step_data": {
+          "account_connection": {
+            "completed_at": "<ts>"
+          },
+          "welcome": {
+            "completed_at": ""
+          }
+        }
+      },
+      "status": 200
+    },
+    {
+      "body": null,
+      "calls": [],
+      "request": "POST /api/v1/_parity/complete-account-connection",
+      "response": {
+        "account_connected": true,
+        "account_username": "Managed phone service",
+        "current_step": "sub_account",
+        "existing_phones": [],
+        "path": "has_hardware",
+        "phone_id": null,
+        "session_id": "<uuid#1>",
+        "step_data": {
+          "account_connection": {
+            "completed_at": "<ts>"
+          },
+          "welcome": {
+            "completed_at": ""
+          }
+        }
+      },
+      "status": 200
+    }
+  ],
+  "tenancy": "shared",
+  "world": {
+    "dids": [],
+    "e911": {},
+    "lines": [
+      {
+        "account": "100000_neighbour",
+        "callerid_number": "",
+        "client": "client-neighbour",
+        "id": "77009",
+        "max_expiry": "3600",
+        "nextbilling": "",
+        "package": "pkg-neighbour",
+        "password": "",
+        "settings": {}
+      }
+    ]
+  }
+}

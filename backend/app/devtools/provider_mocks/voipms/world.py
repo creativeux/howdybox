@@ -59,6 +59,10 @@ class Did:
     did: str
     routing: str
     client: str = ""
+    # As the order sent them (blank for a number not ordered through the
+    # mock): the registration server and the billing type code.
+    pop: str = ""
+    billing_type: str = ""
 
 
 @dataclass
