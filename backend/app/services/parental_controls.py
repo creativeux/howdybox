@@ -342,7 +342,7 @@ class ParentalControlsService:
                 normalized,
                 display_name,
                 emergency,
-                handles.contacts.get(contact_id, ""),
+                handles.contacts.get(contact_id, "") if self._stores_rules else "",
             )
             self._session.commit()
         except PolicyApplyError as exc:

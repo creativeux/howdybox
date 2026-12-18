@@ -64,6 +64,11 @@ from app.repositories.voipms.credentials import (
 )
 from app.repositories.voipms.scope import DidFees, VoipMsScope
 from tests.conftest import CSRF_HEADERS
+from tests.fakes.memory_provider import (
+    MEMORY,
+    MemoryProviderExtension,
+    MemoryProviderState,
+)
 from tests.parity.deviations import DEVIATIONS
 from tests.test_shared_tenancy_isolation import RESOLVER
 
@@ -140,6 +145,9 @@ class Env:
     world: VoipMsWorld
     http: TestClient
     allocated: list[str] = field(default_factory=list)
+    # The memory provider's state when the household is on it (WS8b §9.2);
+    # ``world`` is then unused.
+    memory: MemoryProviderState | None = None
 
     def session(self) -> Session:
         return Session(self.engine)
@@ -207,8 +215,10 @@ def _world(tenancy: str, boxes: int, foreign_boxes: int) -> VoipMsWorld:
     return world
 
 
-def _seed(session: Session, tenancy: str) -> None:
-    if tenancy == "shared":
+def _seed(session: Session, tenancy: str, provider: str = Provider.VOIPMS) -> None:
+    if provider == MEMORY:
+        blob = ""
+    elif tenancy == "shared":
         blob = encrypt(
             delegated_credentials_payload(
                 RESOLVER,
@@ -222,7 +232,7 @@ def _seed(session: Session, tenancy: str) -> None:
     else:
         blob = VoipMsCredentials("kitchen@example.com", "pw").to_encrypted()
     pa = ProviderAccountRepository(session).create(
-        ACCOUNT_ID, Provider.VOIPMS, encrypted_credentials=blob
+        ACCOUNT_ID, provider, encrypted_credentials=blob
     )
     phones = PhoneRepository(session)
     phone = phones.create(
@@ -238,15 +248,26 @@ def _seed(session: Session, tenancy: str) -> None:
 
 @contextmanager
 def environment(
-    tmp_path: Path, tenancy: str, boxes: int, foreign_boxes: int = 0
+    tmp_path: Path,
+    tenancy: str,
+    boxes: int,
+    foreign_boxes: int = 0,
+    *,
+    memory: MemoryProviderState | None = None,
 ) -> Iterator[Env]:
+    """One household on a fresh database. With ``memory``, its number is on
+    the memory provider (registered by a test extension, as an outside
+    package would); otherwise on the VoIP.ms mock in ``tenancy``."""
     engine = create_engine(
         f"sqlite:///{tmp_path / f'parity-{tenancy}.db'}",
         connect_args={"check_same_thread": False},
     )
     SQLModel.metadata.create_all(engine)
+    if memory is not None:
+        memory.voicemails[:] = [str(101 + n) for n in range(boxes)]
+        MemoryProviderExtension(memory).register(app)
     with Session(engine) as s:
-        _seed(s, tenancy)
+        _seed(s, tenancy, MEMORY if memory is not None else Provider.VOIPMS)
         s.commit()
 
     def _session() -> Iterator[Session]:
@@ -254,7 +275,13 @@ def environment(
             yield s
 
     world = _world(tenancy, boxes, foreign_boxes)
-    env = Env(tenancy, engine, world, TestClient(app, raise_server_exceptions=False))
+    env = Env(
+        tenancy,
+        engine,
+        world,
+        TestClient(app, raise_server_exceptions=False),
+        memory=memory,
+    )
 
     # Name every identifier the mock hands out, in allocation order.
     allocate = world.next_id

@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo
 from sqlmodel import select
 
 from app.call_decision import CallOutcome, decide
+from app.devtools.provider_mocks.faults import Fault
 from app.models.call_policy import CallPolicy
 from app.models.parental_controls import (
     AfterHoursAction,
@@ -137,15 +138,20 @@ def sync(env: Env) -> dict[str, Any]:
 # --- the policy HowdyBox holds --------------------------------------------------------
 
 
-def held_policy(env: Env) -> CallPolicy:
-    """The household's policy, as ``CallPolicyService.policy_for`` serves it
-    (the provider account's view of the number). No controls row: a line
-    that is off."""
+def stored_policy(env: Env) -> CallPolicy | None:
+    """``CallPolicyService.policy_for`` for the household's number, as the
+    provider account sees it; ``None`` without a controls row."""
     with env.session() as s:
         pa = s.exec(
             select(ProviderAccount).where(ProviderAccount.account_id == ACCOUNT_ID)
         ).one()
-        policy = CallPolicyService(s).policy_for(pa.id, DID)
+        return CallPolicyService(s).policy_for(pa.id, DID)
+
+
+def held_policy(env: Env) -> CallPolicy:
+    """The household's policy (``stored_policy``). No controls row: a line
+    that is off."""
+    policy = stored_policy(env)
     if policy is not None:
         return policy
     return CallPolicy(
@@ -166,7 +172,24 @@ def held_policy(env: Env) -> CallPolicy:
 
 
 def done(env: Env, caller: str | None, when: datetime) -> Outcome:
+    """What the provider does with the call. VoIP.ms: the oracle over the
+    world. Memory (a call-time provider): ``decide`` over ``policy_for``,
+    which is what such a provider would run (§9.2)."""
+    if env.memory is not None:
+        return decide(held_policy(env), caller, when)
     return oracle(env.world, DID, caller, when)
+
+
+def _route(env: Env, caller: str | None, when: datetime) -> tuple[Outcome, str]:
+    if env.memory is not None:
+        policy = held_policy(env)
+        outcome = decide(policy, caller, when)
+        return outcome, {
+            CallOutcome.RING: f"account:{policy.line_ref}",
+            CallOutcome.VOICEMAIL: f"vm:{policy.voicemail_ref}",
+            CallOutcome.BUSY: "sys:busy",
+        }[outcome]
+    return route(env.world, DID, caller, when)
 
 
 def meant(env: Env, caller: str | None, when: datetime) -> CallOutcome:
@@ -191,7 +214,7 @@ def agree(
     for caller in callers:
         for when in probes(week) + edge_probes(policy, week):
             want = decide(policy, caller, when)
-            got, target = route(env.world, DID, caller, when)
+            got, target = _route(env, caller, when)
             if got != want or target != targets[want]:
                 wrong.append((caller, when.strftime("%a %H:%M %Z"), want, target))
     assert not wrong, (
@@ -226,8 +249,16 @@ def stored_refs(env: Env) -> tuple[set[str], set[str]]:
     return tcs, filters
 
 
+def assert_no_handles(env: Env) -> None:
+    """A provider that keeps no rules leaves every handle empty (§3.9)."""
+    assert stored_refs(env) == (set(), set())
+
+
 def assert_refs_exist(env: Env) -> None:
     """Every stored ref names an object that exists (§9.4)."""
+    if env.memory is not None:
+        assert_no_handles(env)
+        return
     tcs, filters = stored_refs(env)
     missing_tcs = tcs - {t.timecondition for t in env.world.time_conditions}
     missing_filters = filters - {f.filtering for f in env.world.filters}
@@ -236,6 +267,9 @@ def assert_refs_exist(env: Env) -> None:
 
 def assert_no_orphans(env: Env) -> None:
     """Every household time condition and filter is referenced (§9.4)."""
+    if env.memory is not None:
+        assert_no_handles(env)
+        return
     tcs, filters = stored_refs(env)
     orphan_tcs = {t.timecondition for t in env.world.time_conditions} - tcs
     orphan_filters = {f.filtering for f in env.world.filters if f.did == DID} - filters
@@ -245,3 +279,29 @@ def assert_no_orphans(env: Env) -> None:
 def assert_sound(env: Env) -> None:
     assert_refs_exist(env)
     assert_no_orphans(env)
+
+
+# --- provider-neutral fault injection -------------------------------------------------
+
+
+def inject(env: Env, fault: Fault) -> None:
+    """Make the next write fail: ``fault`` on the VoIP.ms mock; on the memory
+    provider, its next ``apply`` or ``reconcile`` raises."""
+    if env.memory is not None:
+        env.memory.fail_next()
+    else:
+        env.world.faults.add(fault)
+
+
+def clear_provider_calls(env: Env) -> None:
+    if env.memory is not None:
+        env.memory.calls.clear()
+    else:
+        env.world.clear_calls()
+
+
+def provider_calls(env: Env) -> list[str]:
+    """Every provider call since ``clear_provider_calls``."""
+    if env.memory is not None:
+        return list(env.memory.calls)
+    return [str(c) for c in env.world.calls]

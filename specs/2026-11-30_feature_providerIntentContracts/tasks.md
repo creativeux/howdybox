@@ -117,8 +117,15 @@ Branch `feature/ws8b-p1-parity-harness` off `origin/main`.
   - [x] Parity: 42 recordings re-cited (D4, D6, D8, D16 only).
   - [x] Behaviour suite on `policy_for`; the D6, D8 and D16 xfails removed.
   - [x] Gate; trace; PR.
-- [ ] **P5** — test restructure; capabilities and the remediation gate;
+- [x] **P5** — test restructure; capabilities and the remediation gate;
   memory adapter.
+  - [x] `stores_rules`, `registration_tuning`; `remediation()` gated (409).
+  - [x] `VoipMsPolicyCommands`, `VoipMsCallPolicyRepository` renames.
+  - [x] Memory provider via a test extension; each flag tested.
+  - [x] Behaviour suite on memory; per-variant xfails.
+  - [x] Service tests on `RecordingCallPolicy`; client assertions moved to
+    the adapter tests; mapping in `p5-test-mapping.md`.
+  - [x] Gate; trace; PR.
 - [ ] **P6** — D11, D12, D18; drift check through `plan()`.
 - [ ] **P7** — D7 and D10; remove the interim mapping; draft the release note.
 - [ ] **P8** — removal and the §12 checks; standards updates.

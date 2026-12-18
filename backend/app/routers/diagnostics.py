@@ -161,7 +161,13 @@ async def check_registration_interval(
         require_owned_sub_account(session, account, account_id)
 
     provider = get_provider(session, account_id)
-    service = RemediationService(repo=provider.remediation())
+    try:
+        # CapabilityUnavailableError (→ 409) before any provider call.
+        repo = provider.remediation()
+    except Exception:
+        await provider.close()
+        raise
+    service = RemediationService(repo=repo)
     try:
         return await service.check_registration_interval(sub_account=account)
     except ProviderLookupError as exc:
@@ -203,7 +209,13 @@ async def fix_registration_interval(
         require_owned_sub_account(session, account, account_id)
 
     provider = get_provider(session, account_id)
-    service = RemediationService(repo=provider.remediation())
+    try:
+        # CapabilityUnavailableError (→ 409) before any provider call.
+        repo = provider.remediation()
+    except Exception:
+        await provider.close()
+        raise
+    service = RemediationService(repo=repo)
     try:
         return await service.fix_registration_interval(sub_account=account)
     except ProviderLookupError as exc:
