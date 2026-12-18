@@ -82,8 +82,17 @@ Branch `feature/ws8b-p1-parity-harness` off `origin/main`.
 
 ## Later steps (detailed when each starts)
 
-- [ ] **P2** — `app/call_decision.py`: `in_ringing_hours` (moved),
+- [x] **P2** — `app/call_decision.py`: `in_ringing_hours` (moved),
   `decide`, `CallOutcome`; table test.
+  - [x] `app/models/call_policy.py`: `PolicyContact`, `PolicyWindow`,
+    `CallPolicy` only (the rest of the domain types are P4).
+  - [x] Diagnostics keeps `_is_in_active_window` as a thin wrapper over
+    `in_ringing_hours` (its clock read and signature), so its tests stay
+    as they are.
+  - [x] `tests/test_call_decision.py`: every §2.1 cell for both after-hours
+    actions; hours edges and overnight; matching; Denver, Phoenix and
+    Honolulu on pinned dates.
+  - [x] Gate; trace; PR.
 - [ ] **P3** — oracle and behaviour suite on today's code (VoIP.ms), with
   xfails D6, D7, D8, D10, D12, D16 and D18.
 - [ ] **P4** — domain types, `CallPolicyRepository`, `policy_for`, the
