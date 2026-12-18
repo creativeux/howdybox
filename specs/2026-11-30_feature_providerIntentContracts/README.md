@@ -728,7 +728,7 @@ and :43, never on an end minute. `expect` pins chosen cells on both sides.
 |---|---|---|
 | B5 stale refs | D8 | disable keeps refs to the TCs it deleted |
 | B6 explicit box | D12 | the re-enable keeps 101; 102 was asked for |
-| B12 first enable fails | D10 | the number stays on voicemail with the row off (2,016 decisions differ) |
+| B12 first enable fails | D10 | the number stays on voicemail, with no row (2,016 decisions differ) |
 | B12 schedules failure, refs | D6 | the refs name the deleted TCs |
 | B12 after-hours failure, orphan | D6 | the TC created before the failure is never stored and outlives the retry |
 | B12 remove contact, applied and lost | D16 | the retry gets 502 for ever |
@@ -752,3 +752,41 @@ and :43, never on an end minute. `expect` pins chosen cells on both sides.
   use TanStack Query's default of no retry for mutations.
 - **Contacts and callers stay at 10 digits** until open check §15.3 is
   answered.
+
+**Review (PR #103).** An independent review made 13 deliberate code changes
+in a scratch copy. The suite caught 9. It missed:
+
+- routing to a box or line that does not exist;
+- ends pushed 10 minutes late;
+- a wrong reference zone (the oracle had read the app's constant).
+
+It confirmed every xfail fails for its stated reason. Fixes:
+
+- **The oracle checks targets.** An `account:` or `vm:` target must exist
+  in the world, or it is `BROKEN`, and `route` returns the final target.
+  `agree` checks that a call reaches the household's own line
+  (`line_ref`) or box (`voicemail_ref`).
+- **It holds its own US Eastern.** It does not import the app's constant.
+- **It refuses ambiguity.** A day span that wraps the week, or two
+  filters for one caller, is `BROKEN`.
+- **`agree` adds edge probes.** Each window's start minute and the minute
+  before it, and the minutes either side of its end, every day of the
+  week, on the line's clock. The end minute itself stays skipped.
+- **The three missed mutations are now caught.** The wrong box failed 30
+  tests, ends 10 minutes late failed 31, and another line failed 38.
+- **B12 gains three operations:**
+  - remove windows (heals);
+  - re-enable (heals, plus a D6 orphan xfail);
+  - sync (reports `success: false` with a 200, heals, plus a D6 orphan
+    xfail).
+- **Retries check both invariants where they hold.** After-hours checks
+  refs only, because its orphan is D6. Disable checks orphans only,
+  because its stale refs are D8.
+- **§9.4 is corrected.** It now states the frontend wording as it is, and
+  the oracle's stricter rules.
+- **Nits.** The D10 xfail says "no row" (there is none after a failed
+  first enable), and its test is named for what it checks.
+
+Counts after review: 54 behaviour tests (42 pass, 12 strict xfails) and 12
+oracle unit tests. That replaces the "58 tests" figure above, which had
+counted the 9 oracle tests in with the 49 behaviour tests.

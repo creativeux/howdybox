@@ -8,12 +8,14 @@ from app.call_decision import CallOutcome, in_ringing_hours
 from app.devtools.provider_mocks.voipms.world import (
     CallerIdFilter,
     Did,
+    Mailbox,
+    SubAccount,
     TimeCondition,
     VoipMsWorld,
 )
 from app.models.call_policy import PolicyWindow
 from app.models.parental_controls import ScheduleType
-from tests.voipms_routing_oracle import BROKEN, decide
+from tests.voipms_routing_oracle import BROKEN, decide, route
 
 NY = ZoneInfo("America/New_York")
 DID = "3035550100"
@@ -41,6 +43,8 @@ def tc(tc_id: str, start: str, end: str, days: str = "mon;fri", **kw) -> TimeCon
 def world(routing: str, *tcs: TimeCondition, filters=()) -> VoipMsWorld:
     w = VoipMsWorld()
     w.dids.append(Did(DID, routing))
+    w.sub_accounts.append(SubAccount("1", "line"))
+    w.mailboxes.append(Mailbox("101"))
     w.time_conditions.extend(tcs)
     w.filters.extend(filters)
     return w
@@ -146,3 +150,28 @@ def test_a_ragged_condition_is_broken() -> None:
     bad = tc("1", "07:00", "20:00")
     bad.starthour = "07;08"
     assert decide(world("tc:1", bad), DID, None, ny(15, 12, 0)) == BROKEN
+
+
+def test_a_target_that_does_not_exist_is_broken() -> None:
+    at = ny(15, 12, 0)
+    assert decide(world("vm:999"), DID, None, at) == BROKEN
+    assert decide(world("account:someone_else"), DID, None, at) == BROKEN
+    assert route(world("vm:101"), DID, None, at) == (VOICEMAIL, "vm:101")
+    assert route(world("tc:404"), DID, None, at) == (BROKEN, "tc:404")
+
+
+def test_a_wrapping_day_span_is_broken() -> None:
+    w = world("tc:1", tc("1", "07:00", "20:00", days="sun;mon"))
+    assert decide(w, DID, None, ny(19, 12, 0)) == BROKEN
+
+
+def test_two_filters_for_one_caller_are_broken() -> None:
+    w = world(
+        "vm:101",
+        filters=[
+            CallerIdFilter("f1", GRANDMA, DID, "account:line", ""),
+            CallerIdFilter("f2", "1" + GRANDMA, DID, "sys:busy", ""),
+        ],
+    )
+    assert decide(w, DID, GRANDMA, ny(15, 12, 0)) == BROKEN
+    assert decide(w, DID, "3035559999", ny(15, 12, 0)) == VOICEMAIL

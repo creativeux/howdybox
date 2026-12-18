@@ -17,6 +17,7 @@ from tests.behaviour.suite import (
     RING,
     STRANGER,
     SUMMER_WEEK,
+    SYNC,
     VOICEMAIL,
     WINTER_WEEK,
     add_contact,
@@ -236,8 +237,8 @@ def _retry_heals(env: Env, method: str, path: str, body=None) -> None:
     agree(env)
 
 
-@xfail("D10", "a failed first enable leaves the number on voicemail, row off")
-def test_b12_first_enable_fails_then_retry(env: Env) -> None:
+@xfail("D10", "a failed first enable leaves the number on voicemail, no row")
+def test_b12_first_enable_failure_leaves_the_line_ringing(env: Env) -> None:
     env.world.faults.add(on("setSubAccount", effect=FAILED))
     fails(env, "POST", "controls/enable", {})
     agree(env)  # nothing changed for callers: the line still rings
@@ -305,6 +306,53 @@ def test_b12_disable_fails_then_retry(env: Env) -> None:
     _on_with(env, DAY, WEEKEND)
     env.world.faults.add(on("delTimeCondition", effect=FAILED, after=1))
     _retry_heals(env, "POST", "controls/disable")
+    assert_no_orphans(env)  # its stale refs are D8 (B5)
+
+
+def test_b12_remove_windows_fails_then_retry(env: Env) -> None:
+    _on_with(env, DAY, WEEKEND)
+    env.world.faults.add(on("delTimeCondition", effect=FAILED))
+    _retry_heals(env, "DELETE", "schedule")
+    assert_sound(env)
+
+
+def _reenable_fails(env: Env) -> None:
+    _on_with(env, DAY, WEEKEND)
+    ok(env, "POST", "controls/disable")
+    env.world.faults.add(on("setTimeCondition", effect=FAILED, after=1))
+    _retry_heals(env, "POST", "controls/enable", {})
+
+
+def test_b12_reenable_fails_then_retry(env: Env) -> None:
+    _reenable_fails(env)
+    assert_refs_exist(env)
+
+
+@xfail("D6", "the condition created before the failure is never stored: an orphan")
+def test_b12_reenable_failure_leaves_no_orphan(env: Env) -> None:
+    _reenable_fails(env)
+    assert_no_orphans(env)
+
+
+def _sync_fails(env: Env) -> None:
+    _on_with(env, DAY, WEEKEND)
+    env.world.faults.add(on("setTimeCondition", effect=FAILED, after=1))
+    # Sync reports a failure in its body, with a 200.
+    status_code, report = call(env, "POST", SYNC)
+    assert status_code == 200 and report["success"] is False, report
+    assert sync(env)["success"] is True
+    agree(env)
+
+
+def test_b12_sync_fails_then_retry(env: Env) -> None:
+    _sync_fails(env)
+    assert_refs_exist(env)
+
+
+@xfail("D6", "the condition created before the failure is never stored: an orphan")
+def test_b12_sync_failure_leaves_no_orphan(env: Env) -> None:
+    _sync_fails(env)
+    assert_no_orphans(env)
 
 
 @pytest.mark.parametrize(
@@ -337,7 +385,10 @@ def test_b12_change_fails_then_retry(env: Env, path, body, fault) -> None:
     _on_with(env, DAY, WEEKEND)
     env.world.faults.add(fault)
     _retry_heals(env, "PUT", path, body)
-    assert_refs_exist(env)
+    if path == "controls/after-hours":
+        assert_refs_exist(env)  # its orphan is D6, below
+    else:
+        assert_sound(env)
 
 
 @xfail("D6", "the condition created before the failure is never stored: an orphan")

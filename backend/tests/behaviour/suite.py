@@ -28,7 +28,7 @@ from app.models.parental_controls import (
     PhoneSchedule,
 )
 from tests.parity.harness import DID, DOCTOR, GRANDMA, SUB, Env, Step, send
-from tests.voipms_routing_oracle import Outcome
+from tests.voipms_routing_oracle import Outcome, route
 from tests.voipms_routing_oracle import decide as oracle
 
 RING, VOICEMAIL, BUSY = CallOutcome.RING, CallOutcome.VOICEMAIL, CallOutcome.BUSY
@@ -54,10 +54,25 @@ def at(day: date, hh: int, mm: int, zone: str = "America/New_York") -> datetime:
 
 
 def probes(week: date = SUMMER_WEEK) -> list[datetime]:
+    """Two a hour, at :17 and :43 Eastern, all week."""
     start = datetime.combine(week, time(0, 0), tzinfo=EASTERN)
     return [
         start + timedelta(hours=h, minutes=m) for h in range(7 * 24) for m in (17, 43)
     ]
+
+
+def edge_probes(policy: CallPolicy, week: date = SUMMER_WEEK) -> list[datetime]:
+    """Around each window's edges on the line's clock, every day of the week:
+    the minute before and of its start, and the minutes either side of its
+    end. Not the end minute itself, where the two rules differ by design."""
+    zone = ZoneInfo(policy.timezone)
+    out = []
+    for w in policy.windows:
+        for edge, offsets in ((w.start, (-1, 0)), (w.end, (-1, 1))):
+            for days in range(7):
+                base = datetime.combine(week + timedelta(days=days), edge, zone)
+                out += [base + timedelta(minutes=m, seconds=30) for m in offsets]
+    return out
 
 
 # --- the API --------------------------------------------------------------------------
@@ -173,15 +188,22 @@ def agree(
     week: date = SUMMER_WEEK,
     callers: Iterable[str | None] = CALLERS,
 ) -> None:
-    """VoIP.ms does what HowdyBox means, for every caller all week."""
+    """VoIP.ms does what HowdyBox means, for every caller all week, and a call
+    that rings or goes to voicemail reaches the household's own line or box.
+    """
     policy = held_policy(env)
-    wrong = [
-        (caller, when.strftime("%a %H:%M %Z"), want, got)
-        for caller in callers
-        for when in probes(week)
-        if (want := decide(policy, caller, when))
-        != (got := oracle(env.world, DID, caller, when))
-    ]
+    targets = {
+        CallOutcome.RING: f"account:{policy.line_ref}",
+        CallOutcome.VOICEMAIL: f"vm:{policy.voicemail_ref}",
+        CallOutcome.BUSY: "sys:busy",
+    }
+    wrong = []
+    for caller in callers:
+        for when in probes(week) + edge_probes(policy, week):
+            want = decide(policy, caller, when)
+            got, target = route(env.world, DID, caller, when)
+            if got != want or target != targets[want]:
+                wrong.append((caller, when.strftime("%a %H:%M %Z"), want, target))
     assert not wrong, (
         f"{len(wrong)} decisions differ (caller, when, meant, VoIP.ms): {wrong[:8]}"
     )
