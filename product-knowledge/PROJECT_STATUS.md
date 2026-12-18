@@ -6,7 +6,7 @@ History lives in the dated `specs/` directories and `git log`; this page keeps o
 
 ## Project Overview
 **Mission**: [MISSION.md](MISSION.md) — A management application that makes VoIP-based home phones accessible for families, providing screen-free communication for kids with parental controls.
-**Current Phase**: v1.0 MVP complete and released (latest tag `v1.8.5`); post-MVP iteration. The core is AGPL-3.0 and self-hostable, with default-inert extension hooks (`backend/app/extensions.py`, `create_app(extensions=...)`).
+**Current Phase**: v1.0 MVP complete and released (latest tag `v1.9.0`); post-MVP iteration. The core is AGPL-3.0 and self-hostable, with default-inert extension hooks (`backend/app/extensions.py`, `create_app(extensions=...)`).
 
 ## Architecture
 **Stack**: FastAPI (Python 3.12+) + React/Vite (TypeScript) + PostgreSQL + SQLModel/Alembic
