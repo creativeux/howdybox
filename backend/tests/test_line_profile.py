@@ -19,6 +19,9 @@ from tests.fakes.memory_provider import (
 )
 from tests.test_provider_scope import _direct_row, _world
 
+# The encryption key fixture (autouse here too), imported never edited.
+from tests.test_shared_tenancy_isolation import _key  # noqa: F401
+
 
 @pytest.fixture
 def with_memory_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
