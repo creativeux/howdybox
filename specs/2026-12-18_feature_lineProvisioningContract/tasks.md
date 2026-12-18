@@ -14,9 +14,9 @@ second adapter is going to be added. Setup capabilities are deferred (Q2).
 - [x] Record `baseline/setup-v0/` at the stamped base SHA; `setup-v0.sha256` hash test; regeneration refuses while v0 exists
 
 ## P2 — Behaviour suite and the cloud seam
-- [ ] `tests/behaviour/test_setup_behaviour.py` with `SetupView`, VoIP.ms dedicated and shared variants; password consistency assertion (spec §8.3)
-- [ ] `PhoneSettingsService.registration_status(did, provisioning)` (404 for an unowned number; not registered, no provider call, without a line name); tests
-- [ ] `LineProfile` (new `app/models/line_provisioning.py`); `ProviderAdapter.line_profile` and `BoundProvider.line_profile` set by `bind()` (VoIP.ms values; equality test); optional `profile` on `adapter_settings`, default today's values; routers pass `get_adapter(settings.provider).line_profile` (no bind; route stays sync, keeps 200/404)
+- [x] `tests/behaviour/test_setup_behaviour.py` with `SetupView`, VoIP.ms dedicated and shared variants; password consistency assertion (spec §8.3)
+- [x] `PhoneSettingsService.registration_status(did, provisioning)` (404 for an unowned number; not registered, no provider call, without a line name); tests
+- [x] `LineProfile` (new `app/models/line_provisioning.py`); `ProviderAdapter.line_profile` and `BoundProvider.line_profile` set by `bind()` (VoIP.ms values; equality test); optional `profile` on `adapter_settings`, default today's values; routers pass `get_adapter(settings.provider).line_profile` (no bind; route stays sync, keeps 200/404)
 - [ ] Release; one extension PR for registration status and the profile (code and tests); it pins the release
 
 ## P3 — The contract and the switch (exact parity)

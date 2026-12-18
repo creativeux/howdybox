@@ -250,3 +250,28 @@ Tests only; no product code changes (devtools mock only). The VoIP.ms mock recor
 - `specs/2026-12-18_feature_lineProvisioningContract/spec.md`
 - `specs/2026-12-18_feature_lineProvisioningContract/tasks.md`
 - `specs/2026-12-18_feature_lineProvisioningContract/README.md`
+
+### P2 — behaviour suite and the cloud seams (2026-12-18)
+
+No behaviour change: parity (`setup-v0`) and every existing test pass
+unchanged.
+
+- `LineProfile` in the new `app/models/line_provisioning.py`;
+  `ProviderAdapter.line_profile` (VoIP.ms: `stun.voip.ms`, `Keep-Alive`,
+  random ports) and `BoundProvider.line_profile`, set by `bind()`.
+  `tests/test_line_profile.py` checks every registered adapter binds its own.
+- `adapter_settings(phone, profile)` and
+  `PhoneSettingsService.adapter_settings(did, profile)`, defaulting to
+  today's values until P3. The adapter-settings route passes
+  `get_adapter(settings.provider).line_profile` (no bind, still 200/404);
+  `WizardService.get_ata_config` passes its adapter's.
+- `PhoneSettingsService.registration_status(did, provisioning)`: 404 for an
+  unowned number; "not registered" with no provider call without a line.
+- `tests/behaviour/test_setup_behaviour.py`: `SetupView` over the mock
+  world; S1–S5, S7–S12, S14, S16, S17 (shared), S24 and S25 in both
+  VoIP.ms variants; one password at the provider, in the database and in
+  the adapter settings, unchanged by resume and caller-ID writes; after S1
+  and controls on, the policy's `line_ref` is the setup line.
+- The memory provider gains a profile with no STUN server (its
+  provisioning arrives in P4); `LineProfile` joins the memory fake's
+  allowed imports.

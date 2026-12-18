@@ -23,6 +23,7 @@ import httpx
 from sqlmodel import Session
 
 from app.clients import voipms_transport
+from app.models.line_provisioning import LineProfile
 from app.models.provider import Provider, ProviderAccount
 from app.models.provisioning import ProviderTenancy
 from app.models.wizard import InvalidCredentialsError, IpNotWhitelistedError
@@ -80,6 +81,10 @@ VOIPMS_CAPABILITIES = ProviderCapabilities(
 # A scoped binding never captures the whole provider account: under shared
 # tenancy that is every household's configuration (→ 409, no provider call).
 _SCOPED_CAPABILITIES = dataclasses.replace(VOIPMS_CAPABILITIES, account_snapshot=False)
+
+VOIPMS_LINE_PROFILE = LineProfile(
+    stun_server="stun.voip.ms", nat_traversal="Keep-Alive", random_ports=True
+)
 
 # Label for a stored connection whose credential is the deployment's.
 _DELEGATED_LABEL = "Managed phone service"
@@ -146,7 +151,9 @@ class VoipMsBoundProvider(BoundProvider):
         account: ProviderAccount,
         access: VoipMsAccess,
         capabilities: ProviderCapabilities | None = None,
+        line_profile: LineProfile = VOIPMS_LINE_PROFILE,
     ) -> None:
+        self.line_profile = line_profile
         if capabilities is None:
             capabilities = (
                 VOIPMS_CAPABILITIES if access.scope is None else _SCOPED_CAPABILITIES
@@ -195,6 +202,7 @@ class VoipMsBoundProvider(BoundProvider):
 class VoipMsAdapter(ProviderAdapter):
     slug = Provider.VOIPMS.value
     capabilities = VOIPMS_CAPABILITIES
+    line_profile = VOIPMS_LINE_PROFILE
 
     def bind(
         self,
@@ -204,7 +212,9 @@ class VoipMsAdapter(ProviderAdapter):
         tenancy: ProviderTenancy,
     ) -> BoundProvider:
         access = get_voipms_access(session, account, tenancy)
-        return VoipMsBoundProvider(session, account, access)
+        return VoipMsBoundProvider(
+            session, account, access, line_profile=self.line_profile
+        )
 
     async def verify_connection(self, raw: Mapping[str, str]) -> VerifiedConnection:
         try:

@@ -1335,3 +1335,76 @@ async def test_the_repository_files_each_status_the_same_way(status, refusal):
         await repo.validate_e911(did=DID, **NEW_ADDRESS.provider_params())
     if not refusal:
         assert not isinstance(raised.value, E911AddressRejectedError)
+
+
+# --- the provider's profile and registration status (WS8b-2 P2) ---
+
+
+def test_adapter_settings_route_passes_the_deployment_adapters_profile(
+    client, session, monkeypatch
+):
+    """The route reads the profile from the deployment's adapter, with no
+    bind: this household has no provider account row and still gets 200."""
+    from app.config import settings
+    from app.models.line_provisioning import LineProfile
+    from app.providers.registry import get_adapter
+
+    adapter = get_adapter(settings.provider)
+    monkeypatch.setattr(
+        type(adapter),
+        "line_profile",
+        LineProfile(
+            stun_server="stun.example.net", nat_traversal="NAT", random_ports=False
+        ),
+    )
+    _wizard_phone(session)
+    resp = client.get(f"/api/v1/phones/{DID}/adapter-settings")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["stun_server"] == "stun.example.net"
+    assert body["nat_traversal"] == "NAT"
+    assert body["use_random_sip_port"] is False
+
+
+class _Registrations:
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+
+    async def get_registration_status(self, sub_account: str):
+        from app.models.wizard import RegistrationStatusResponse
+
+        self.asked.append(sub_account)
+        return RegistrationStatusResponse(registered=True, server="denver.voip.ms")
+
+
+async def test_registration_status_asks_the_given_repository(session):
+    _wizard_phone(session)
+    repo = _Registrations()
+    status = await PhoneSettingsService(session, TEST_ACCOUNT_ID).registration_status(
+        DID,
+        repo,  # type: ignore[arg-type]
+    )
+    assert status.registered is True
+    assert repo.asked == ["100000_kitchen"]
+
+
+async def test_registration_status_without_a_line_asks_no_one(session):
+    _adopted_phone(session)
+    repo = _Registrations()
+    status = await PhoneSettingsService(session, TEST_ACCOUNT_ID).registration_status(
+        DID,
+        repo,  # type: ignore[arg-type]
+    )
+    assert status.registered is False
+    assert repo.asked == []
+
+
+async def test_registration_status_refuses_another_households_phone(session):
+    _adopted_phone(session, did=OTHER_DID, account=OTHER_ACCOUNT)
+    repo = _Registrations()
+    with pytest.raises(PhoneNotOwnedError):
+        await PhoneSettingsService(session, TEST_ACCOUNT_ID).registration_status(
+            OTHER_DID,
+            repo,  # type: ignore[arg-type]
+        )
+    assert repo.asked == []
