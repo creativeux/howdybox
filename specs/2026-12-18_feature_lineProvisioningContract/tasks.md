@@ -1,7 +1,8 @@
 # Tasks — Line Provisioning Contract (WS8b-2)
 
 One PR per step; the full quality gate green at each; a fresh reviewer per PR.
-Do not start until the owner has answered spec §14.
+Owner answered spec §14 on 2026-12-18: build **P1–P2 now**; P3–P5 wait until a
+second adapter is going to be added. Setup capabilities are deferred (Q2).
 
 ## P1 — Setup parity baseline (tests only)
 - [ ] Named baseline sets in the harness: `check(record, baseline_set)`, `REGENERATE_PARITY=setup-v0|setup-v1`, `baseline/setup-v0/`, `baseline/setup-current/`, `setup-v0.sha256`, per-set refusal, `SETUP_REFERENCE`; call-policy files unchanged (test)
@@ -32,9 +33,7 @@ Do not start until the owner has answered spec §14.
 - [ ] Before release: one full setup on staging (owner approves the purchase) and a read-only `getSubAccounts` compare
 
 ## P4 — Capabilities, memory provisioning, test restructure
-- [ ] `registrar_choice`, `number_plans` (read from `self._adapter.capabilities`); servers endpoint and purchase behaviour (spec §3.2)
-- [ ] `PlanNotOfferedError` (422 handler, OpenAPI); regenerate the frontend's orval types
-- [ ] `MemoryProvisioning` (`lose_answer_next` raises each op's class per spec §3.1, incl. `ProviderLookupError` for the settings step, caller ID and delete); memory variant of the setup suite (plus "no server choice", "plan not offered")
+- [ ] `MemoryProvisioning` (`lose_answer_next` raises each op's class per spec §3.1, incl. `ProviderLookupError` for the settings step, caller ID and delete); memory variant of the setup suite
 - [ ] Service tests on `RecordingProvisioning`; provider assertions to `test_voipms_line_provisioning.py`; `p4-test-mapping.md`
 
 ## P5 — Guards, standards, checks

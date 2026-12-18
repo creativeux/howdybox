@@ -62,8 +62,10 @@ break; the cloud keeps working.
    repeatable finish, adoption gate, locks). They are HowdyBox rules, not
    provider mechanism.
 4. **Two capabilities only**: `registrar_choice` and `number_plans`.
+   *Superseded by the owner's Q2 answer: deferred to a second provider.*
 5. **No renames, no migration, no API change** apart from additive behaviour
    behind capabilities (empty server list, a 422 for a plan not offered).
+   *With Q2, no API change at all.*
 6. **A separate parity baseline** (`setup-v0`) so the call-policy v0 stays
    frozen.
 
@@ -193,9 +195,9 @@ out of `MEMORY_ALLOWED`; PROJECT_STATUS; an overlong line.
 |---|---|---|---|
 | backend-layered-architecture | backend | must | ✅ PASSES. Services take provider values as arguments; draft 1's violation is fixed. ℹ️ Accepted limits in §13 |
 | extension-architecture | backend, api, frontend | must | ✅ PASSES. The cloud breaks are listed, with the order to fix them (§9, Q5) |
-| type-flow | api, backend, frontend | must | ✅ PASSES. No API change beyond `PlanNotOfferedError`'s 422 (P4): handler, OpenAPI entry, regenerated types |
+| type-flow | api, backend, frontend | must | ✅ PASSES. No API change (the 422 left with the deferred capabilities) |
 | quality-gate | all | must | ✅ PASSES. Full gate per step; P3 adds direct adapter tests for moved logic |
-| frontend-state-management | frontend | must | ✅ PASSES. No hand-written frontend change (P4 regenerates orval types for the new 422) |
+| frontend-state-management | frontend | must | ✅ PASSES. No frontend change |
 | auth-strategy | backend, frontend, api | must | ✅ PASSES. Not affected |
 | timezone-strategy | backend | must | ✅ PASSES. Windows use UTC `now`; the harness controls them |
 | separation-of-concerns (philosophy) | — | — | ✅ PASSES. ⚠️ Accepted limits in §13 |
@@ -205,13 +207,16 @@ No violations. Proceeding to owner review.
 
 ## Owner questions
 
-See spec §14 (Q1–Q9). Q1 matters most: build all of it now, P1–P2 now with
-the rest if a second adapter is added (recommended), or wait.
+Answered 2026-12-18 (spec §14): Q1 (b) — P1–P2 now, P3–P5 if a second
+adapter is going to be added; Q2 setup capabilities deferred to a second
+provider; Q3 no capability schema until more provider research; Q4 keep
+names now, rename to HowdyBox language after the refactor works; Q5 yes;
+Q6 no; Q7 per provider; Q8 not a contract rule; Q9 yes.
 
 ## Handoff
 
-Waiting on owner answers to spec §14. Then `/glados:implement-feature` from
-P1.
+Approved. `/glados:implement-feature` from P1, then P2 and the release and
+extension PR (§10). P3–P5 wait (Q1).
 
 ## Files created
 

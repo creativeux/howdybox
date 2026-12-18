@@ -55,7 +55,7 @@ the only real adapter, and families and self-hosters see no change.
 | R1 | A `LineProvisioningRepository` ABC replaces `WizardProviderRepository`. Every write takes a typed request. No method takes `**params` or a provider routing string |
 | R2 | Values the code hard-codes today become adapter internals: line settings (protocol, codecs, DTMF, NAT, registration expiry), dial time, CNAM, billing codes, routing strings, password and username rules, the address-field quirks, the STUN host |
 | R3 | The household's choices stay inputs: the number, the billing plan, the registration server, the line's name and the 911 address |
-| R4 | Choices a provider may not offer are **capabilities**, not stubs: choosing a registration server and choosing a billing plan |
+| R4 | ~~Choices a provider may not offer are capabilities~~ **Deferred (owner, 2026-12-18, Q2):** setup capabilities are designed with a second provider, not in WS8b-2 |
 | R5 | Every WS7 and v1.8.x safety rule is kept, with its state where it is today: an order is never re-sent; the pending order, pending line and pending caller-ID markers; the 10-minute order settle window; line-create adoption by read-back; settings read-back; the E911 row lock and settle window; repeatable finish; the adoption gate for numbers held by another household |
 | R6 | **Exact parity.** Provider call sequences for setup and for the 911 address match a frozen baseline recorded on today's code, in both tenancies, with one failure path per write. The deviation list starts empty, and any entry needs owner review |
 | R7 | The memory provider implements the new contract and passes the setup behaviour scenarios, observed through its own state |

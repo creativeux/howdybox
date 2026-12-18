@@ -18,7 +18,7 @@ History lives in the dated `specs/` directories and `git log`; this page keeps o
 
 ## Current Focus
 - **VoIP.ms mock server** — specced (`specs/2026-12-10_feature_voipmsMockServer/`): run the app and the onboarding wizard locally against an HTTP mock of the VoIP.ms API, with seedable scenarios, a control API and one browser happy-path test. Awaiting owner review; then `/glados:implement-feature` in four PRs.
-- **Line provisioning contract (WS8b-2)** — spec draft 4 awaiting owner answers (`specs/2026-12-18_feature_lineProvisioningContract/`, §14 Q1–Q9): replace the VoIP.ms-shaped `WizardProviderRepository` with a typed `LineProvisioningRepository`, exact parity. Persona review of draft 1 and two code-checking reviews (drafts 2 and 3) all addressed; standards gate passed.
+- **Line provisioning contract (WS8b-2)** — spec approved 2026-12-18; building P1–P2 now, P3–P5 wait for a second adapter (`specs/2026-12-18_feature_lineProvisioningContract/`, §14 Q1–Q9): replace the VoIP.ms-shaped `WizardProviderRepository` with a typed `LineProvisioningRepository`, exact parity. Persona review of draft 1 and two code-checking reviews (drafts 2 and 3) all addressed; standards gate passed.
 - **VoIP.ms API reliability** — every provider call logs `voipms_call method=… outcome=… duration_ms=…` (logger `app.metrics.voipms`, since v1.3.0); summarise with `scripts/voipms_api_stats.py`.
 
 ## Backlog

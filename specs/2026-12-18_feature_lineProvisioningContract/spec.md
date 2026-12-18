@@ -1,9 +1,11 @@
 # Spec — Line Provisioning Contract (WS8b-2)
 
-**Status**: Draft 4, 2026-12-18, for owner review. Draft 1 was reviewed
-by the three personas and the standards gate; drafts 2 and 3 were each
-reviewed against the code by a fresh reviewer (trace `README.md`). Draft 4
-fixes every finding. Owner questions are in §14; nothing is built until they are
+**Status**: Approved 2026-12-18 with the owner's answers (§14). Build
+P1–P2 now; P3–P5 wait until a second adapter is going to be added (Q1).
+Capabilities (§3.2) are deferred to that adapter (Q2). Draft history: draft
+1 was reviewed by the three personas and the standards gate; drafts 2 and 3
+were each reviewed against the code by a fresh reviewer (trace
+`README.md`). Owner questions are in §14; nothing is built until they are
 answered.
 
 **Base**: `main` at `47215f8` (v1.9.0). The parity baseline stamps the SHA it
@@ -72,8 +74,8 @@ class LineAccess:
 
 @dataclass(frozen=True)
 class Registrar:
-    """A registration server the household may choose (capability
-    `registrar_choice`). ref is opaque (VoIP.ms: the POP id)."""
+    """A registration server the household may choose. ref is opaque
+    (VoIP.ms: the POP id)."""
     ref: str
     hostname: str
     name: str
@@ -83,7 +85,7 @@ class Registrar:
 @dataclass(frozen=True)
 class LineRequest:
     credentials: LineCredentials
-    registrar_host: str | None        # as chosen; None without registrar_choice
+    registrar_host: str               # as chosen
 
 @dataclass(frozen=True)
 class ProvisionedLine:
@@ -148,13 +150,9 @@ class LineProfile:
 columns (limit, §13).
 
 **Errors.** `SubAccountUsernameTakenError` becomes `LineNameTakenError` (no
-user outside core). Every other error keeps its name and meaning. New in P4
-(with the capability that raises it, §3.2): `PlanNotOfferedError`, mapped to
-422 by an app-level handler and declared in the purchase route's OpenAPI
-responses. Both errors live in `app/models/wizard.py`. Declaring the 422
-changes the OpenAPI document, so P4 regenerates the frontend's orval types
-(`pnpm run generate-api`) and the cloud's family document follows at its
-next pin; no hand-written frontend code changes.
+user outside core; it lives in `app/models/wizard.py`). Every other error
+keeps its name and meaning. No new error: `PlanNotOfferedError` belonged to
+the deferred capabilities (§3.2).
 
 ---
 
@@ -167,7 +165,7 @@ class LineProvisioningRepository(ABC):
     async def list_regions(self, country: str) -> list[LocationOption]: ...
     async def list_areas(self, country: str, region: str) -> list[RateCenterOption]: ...
     async def search_numbers(self, search: NumberSearch) -> list[AvailableNumber]: ...
-    async def list_registrars(self) -> list[Registrar]: ...        # registrar_choice only
+    async def list_registrars(self) -> list[Registrar]: ...
 
     # lines
     def propose_line(self, name_hint: str | None) -> LineCredentials: ...
@@ -206,7 +204,7 @@ class LineProvisioningRepository(ABC):
 | `delete_line(line)` | Gone. As today, a line that is already gone is not treated as success: VoIP.ms answers `invalid_id`, which raises `ProviderLookupError`, and cancel logs it | `delSubAccount(record_ref)`, `retry_once_if_indeterminate` |
 | `order_number(order)` | **Never re-sent.** Bought and ringing `order.line`. A lost answer is resolved by a read: found → `read_back`; absent → `NumberOrderUnconfirmedError`. Taken → `DIDNotAvailableError` | `orderDID(did, routing=account:<username>, pop=<registrar_ref, "" allowed>, dialtime=60, cnam=0, billing_type=1\|2)`; shared tenancy adds the account and fees |
 | `find_number(number)` | The number if this account holds it, and the line it rings | `getDIDsInfo`; `line_username` from the routing |
-| `list_registrars()` | Called only with `registrar_choice` | `getServersInfo` through the day-long cache, fax servers dropped |
+| `list_registrars()` | The servers the household may choose from | `getServersInfo` through the day-long cache, fax servers dropped |
 | catalog reads | Unchanged | `getStates`/`getProvinces`; `getRateCentersUSA/CAN` (cached, `available=yes`); `getDIDsUSA/CAN` (live) |
 | emergency address | Unchanged; the address is never logged | See the rules below |
 
@@ -248,7 +246,16 @@ second adapter must raise the same ones for the same situations.
 VoIP.ms class, used by `adapter.verify_connection` and `check_connection` as
 today.
 
-### 3.2 Capabilities (`ProviderCapabilities`, `app/providers/base.py`)
+### 3.2 Capabilities: deferred (owner, Q2)
+
+**Not built in WS8b-2.** The owner decided (2026-12-18) that setup
+capabilities exist only once a second provider is added, and are designed
+with it. Until then the contract always offers a registration-server choice
+and both billing plans: `list_registrars()` is always called (as today),
+`LineRequest.registrar_host` is always the chosen host, no 422 exists, and
+the memory provider offers a small fixed server list and both plans. No
+API, OpenAPI or frontend change results. The sketch below is kept only as a
+starting point for that later design:
 
 ```python
 registrar_choice: bool = True
@@ -265,8 +272,7 @@ number_plans: frozenset[BillingType] = frozenset(BillingType)
 - **`number_plans`**: on the new-order branch only (§4.1), a plan outside it
   answers 422 (`PlanNotOfferedError`) before the strategy, the marker or any
   order. Adopting an earlier order is never blocked by it.
-- VoIP.ms keeps both defaults. The memory provider turns both down, so each
-  path has a test.
+- (Sketch only.) VoIP.ms would keep both defaults.
 
 ### 3.3 `LineProfile` (`ProviderAdapter.line_profile`)
 
@@ -289,8 +295,7 @@ them); the rest of `app/models/line_provisioning.py` arrives in P3. VoIP.ms:
   provider access.
 - `WizardService.get_ata_config` uses `self._adapter.line_profile` (the
   service already receives the deployment's `ProviderAdapter`,
-  `dependencies.py`). It holds no `BoundProvider`; the capability checks of
-  §3.2 likewise read `self._adapter.capabilities`.
+  `dependencies.py`). It holds no `BoundProvider`.
 - The cloud's synchronous `_setup_line` passes
   `get_adapter(settings.provider).line_profile` the same way (§9).
 
@@ -306,7 +311,7 @@ The constructor `PhoneSettingsService(session, account_id)` is unchanged.
 
 1. `name_hint` → `propose_line(username)`. Today the username clean-up and
    the `randbelow` draw happen here, before any resume check; that stays.
-2. `list_registrars()` (only with `registrar_choice`) and pick the host:
+2. `list_registrars()` and pick the host:
    the request's `pop_server`, else the recommended server, else the first.
    Match it to a `Registrar` for `server_pop`; an unmatched host keeps the
    request's hostname and `server_pop = ""`, as today.
@@ -317,7 +322,7 @@ The constructor `PhoneSettingsService(session, account_id)` is unchanged.
    `creds = rename_line(creds)`.
 5. Store `step_data.sub_account` (§4.2 table), clear the marker, advance.
 
-**Purchase**, in this order (today's, with the plan check added):
+**Purchase**, in this order (today's, unchanged):
 
 1. `_earlier_order`: only when `pending_did_order` exists, `find_number`.
 2. If adopting: the adoption gate (`OwnedNumber.line_username` vs the
@@ -325,7 +330,7 @@ The constructor `PhoneSettingsService(session, account_id)` is unchanged.
    `_record_number` (`_assert_did_adoptable`, `services/wizard.py:806-814`),
    so it applies to **every** number about to be recorded: an earlier order
    found here, and also a read-back from a lost answer in step 3.
-3. If ordering new: held-by-another-household precheck → **plan check** →
+3. If ordering new: held-by-another-household precheck →
    `strategy.authorize_purchase` → marker + commit →
    `order_number(NumberOrder(did, line, server_pop, plan))`. A definite
    refusal clears the marker; `ProviderWriteUnconfirmedError` keeps it.
@@ -586,8 +591,8 @@ does the rest of the restructure, with a mapping file
 `MemoryProvisioning` keeps lines, numbers (number → line username), caller
 IDs and emergency addresses in `MemoryProviderState`.
 
-- `registrar_choice=False`, `number_plans={PER_MINUTE}`, a `LineProfile`
-  with no STUN server.
+- A small fixed server list, both billing plans, a `LineProfile` with no
+  STUN server.
 - A small fixed catalog: two regions, two areas each, three numbers per area.
 - `fail_next(op)` and `lose_answer_next(op, applied=True)` (the call raises
   the class §3.1 gives for that op; with `applied` the write takes effect):
@@ -617,8 +622,7 @@ class SetupView:
 
 The VoIP.ms variants build it from the mock world (a line counts only when
 its protocol is SIP and `max_expiry` is 120); the memory variant from its
-state. Scenarios S1–S5, S7–S12, S14, S16, S17 (shared), plus memory-only "no
-server choice" and "plan not offered".
+state. Scenarios S1–S5, S7–S12, S14, S16, S17 (shared).
 
 Key assertions: exactly one line after any retry; a number bought once; the
 number rings the session's line; caller ID equals the number after
@@ -661,8 +665,7 @@ username (VoIP.ms variants; §4.2).
     `AvailableNumber`, `E911AddressType`, `RegistrationStatusResponse`,
     `BillingType`, `DIDNotAvailableError`, `E911AddressRejectedError`,
     `LineNameTakenError` (it lives in `app.models.wizard`, beside the errors
-    it sits with today). Not `PlanNotOfferedError`: the service raises that,
-    not the provider;
+    it sits with today);
   - `app.repositories.protocols`: `LineProvisioningRepository`,
     `ProviderLookupError`, `ProviderWriteUnconfirmedError`,
     `NumberOrderUnconfirmedError`, `E911WriteUnconfirmedError`.
@@ -697,7 +700,7 @@ extension then pins the P3 release only once it is merged.
 | — | *Release; cloud PR (§9); cloud pins it* | — |
 | **P3** | Parity on unchanged `main` first (§7.3); the rest of `app/models/line_provisioning.py`, `LineProvisioningRepository`, `VoipMsLineProvisioning`, the service switch, `provider_params` deleted, `WizardProviderRepository` deleted, docstrings reworded, adapter unit tests for moved logic | none: **exact parity** |
 | — | *Before releasing P3: one full setup on staging (owner approves the number purchase), and a read-only `getSubAccounts` compare of the new line against one made before* | — |
-| **P4** | Capabilities (§3.2), `PlanNotOfferedError`, `MemoryProvisioning`, the memory variant, the rest of the restructure (§8.1) | none for VoIP.ms |
+| **P4** | `MemoryProvisioning`, the memory variant, the rest of the restructure (§8.1). (Capabilities deferred, §3.2) | none for VoIP.ms |
 | **P5** | Guards (§8.4), standards and docs (§11), final checks (§12) | none |
 
 P3 is the largest step, as WS8b-1's P4 was. It cannot be split cleanly,
@@ -715,7 +718,7 @@ use `PhoneSettingsService.registration_status`; pass the adapter's
 - **`backend-layered-architecture.md`**: delete the thin-command variant. Add
   "Line provisioning contract" beside "Call-policy contract": typed requests;
   the adapter owns parameter sets, rules and quirks; the service owns
-  markers, windows and commits; capabilities for optional choices; services
+  markers, windows and commits; services
   receive provider values (profile, repository) as arguments. The "enforced"
   sentence covers the five services.
 - **`extension-architecture.md`**: a provider implements
@@ -759,21 +762,25 @@ use `PhoneSettingsService.registration_status`; pass the adapter's
   test that it equals the adapter's value.
 - **Cancel leaves a line behind** if it comes after the line was created but
   before it was recorded (today's gap).
-- **No renames, no second adapter, no inbound endpoint.**
+- **No renames, no second adapter, no inbound endpoint.** Renaming
+  `sub_account`, `pop_server`, `/rate-centers` and similar to HowdyBox's
+  language is a follow-up once the refactor is finished and working (Q4).
+- **No setup capabilities** (Q2) and **no voicemail capability** (Q3): both
+  wait for a second provider and more research on candidates.
 - **`ProviderAdapter` stays provisional** (Q6).
 
 ---
 
-## 14. Owner questions
+## 14. Owner questions (answered 2026-12-18)
 
-| # | Question | Recommendation |
-|---|---|---|
-| Q1 | **When to build.** The 2026-12-17 re-evaluation said to start 8b-2 once a second adapter is actually going to be added. It has no value to families until one exists. Cost: five PRs; P3 is the largest step yet, and about 375 existing tests in nine files change (§8.1). Options: **(a)** build P1–P5 now; **(b)** build P1–P2 now (the baseline, the behaviour suite, and the cloud's service methods, all useful anyway) and P3–P5 if a second adapter is added; **(c)** approve the spec and wait | **(b).** It banks the safety net and fixes the cloud's layering now, and leaves the big refactor for when a second provider is real. Under (b), P3 starts with the re-recording check of §7.3 Choose (a) if you want the contract finished regardless |
-| Q2 | Capabilities: only `registrar_choice` and `number_plans`? | **Yes** |
-| Q3 | The voicemail decision (2026-12-17: a provider without hosted voicemail offers busy only after hours) is binding on 8b-2. Add a `hosted_voicemail` capability here, or with the first call-time adapter? | **With the first call-time adapter.** Nothing exercises it before then |
-| Q4 | Keep the HTTP API, the UI and the names (`sub_account`, `pop_server`, `/rate-centers`) as they are? | **Yes** |
-| Q5 | Cloud sequencing: release after P2; one cloud PR for registration status and the profile; pin P3 only after it? | **Yes** |
-| Q6 | `ProviderAdapter` / `BoundProvider` leave "provisional" when 8b-2 lands? | **No**, per the 2026-12-17 decision; promotion waits for a second real adapter |
-| Q7 | `LineProfile` per provider (on `ProviderAdapter`), not per line? | **Per provider.** No provider in view varies it by line |
-| Q8 | Is "the call policy's line name equals the provisioned line's username" a contract rule, or a VoIP.ms fact pinned by a test? | **A VoIP.ms fact pinned by a test.** A provider may route calls to something other than the registration name |
-| Q9 | BYO connect, the server-IP step and registration tuning's `"120"` stay as accepted limits (§13), not moved? | **Yes**; they only exist for VoIP.ms |
+| # | Question | Recommendation | Owner's answer |
+|---|---|---|---|
+| Q1 | **When to build.** The 2026-12-17 re-evaluation said to start 8b-2 once a second adapter is actually going to be added. It has no value to families until one exists. Cost: five PRs; P3 is the largest step yet, and about 375 existing tests in nine files change (§8.1). Options: **(a)** build P1–P5 now; **(b)** build P1–P2 now (the baseline, the behaviour suite, and the cloud's service methods, all useful anyway) and P3–P5 if a second adapter is added; **(c)** approve the spec and wait | **(b).** It banks the safety net and fixes the cloud's layering now, and leaves the big refactor for when a second provider is real. Under (b), P3 starts with the re-recording check of §7.3 Choose (a) if you want the contract finished regardless | **(b).** Build P1–P2 now; P3–P5 wait |
+| Q2 | Capabilities: only `registrar_choice` and `number_plans`? | **Yes** | **Defer.** They exist only if a second provider is added; §3.2 is not built |
+| Q3 | The voicemail decision (2026-12-17: a provider without hosted voicemail offers busy only after hours) is binding on 8b-2. Add a `hosted_voicemail` capability here, or with the first call-time adapter? | **With the first call-time adapter.** Nothing exercises it before then | **Wait.** No capability schema until more research on potential providers |
+| Q4 | Keep the HTTP API, the UI and the names (`sub_account`, `pop_server`, `/rate-centers`) as they are? | **Yes** | **Yes for now.** Once the refactor is finished and working, rename to HowdyBox's own language (follow-up, §13) |
+| Q5 | Cloud sequencing: release after P2; one cloud PR for registration status and the profile; pin P3 only after it? | **Yes** | **Yes** |
+| Q6 | `ProviderAdapter` / `BoundProvider` leave "provisional" when 8b-2 lands? | **No**, per the 2026-12-17 decision; promotion waits for a second real adapter | **No** |
+| Q7 | `LineProfile` per provider (on `ProviderAdapter`), not per line? | **Per provider.** No provider in view varies it by line | **Per provider** |
+| Q8 | Is "the call policy's line name equals the provisioned line's username" a contract rule, or a VoIP.ms fact pinned by a test? | **A VoIP.ms fact pinned by a test.** A provider may route calls to something other than the registration name | **Not a contract rule** (VoIP.ms fact, pinned by a test) |
+| Q9 | BYO connect, the server-IP step and registration tuning's `"120"` stay as accepted limits (§13), not moved? | **Yes**; they only exist for VoIP.ms | **Yes** |
