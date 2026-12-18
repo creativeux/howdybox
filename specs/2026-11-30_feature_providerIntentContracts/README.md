@@ -301,3 +301,264 @@ the 400-everywhere part of D19 and Decision 3 no longer have an error to
 carry; revisit them before implementing. The only schedule refusal left is
 an empty window (start == end), which the request model rejects (422) and
 the service guards with `EmptyWindowError` (a `ValueError`).
+
+## Re-evaluation before implementation (2026-12-17)
+
+Session resumed with `/glados:spec-feature`, in re-evaluation mode. The owner
+asked what must change in WS8b before implementation. Three inputs drove it:
+
+- code drift since `58f2baf`;
+- whether the contracts admit a call-time provider (a webhook decides each
+  call; no stored rules or hosted mailboxes);
+- the pending owner decisions.
+
+`spec.md` and `requirements.md` are **not edited yet**. They wait on the owner
+questions.
+
+- Created: [`respec-2026-12-17.md`](respec-2026-12-17.md). It covers drift,
+  call-time gaps A1–A8, every pending decision re-assessed, the owner
+  questions and the required spec edits.
+- Method: a read-only code audit of `HEAD` (`e276ec0`, tree-identical to
+  `origin/main` `99b76a2`), with the key claims re-checked by hand.
+
+**Headline findings**
+
+- D1, D2, D3 and D5 already shipped. P7's D1 rollout is gone, and P5 shrinks.
+- Overnight hours (`17c62d8`) removed every unrepresentable policy, so
+  `check`, `PolicyNotRepresentableError`, D13, D19 and B11 are dropped
+  (engineering call).
+- Contact filters update in place. Schedule saves still delete the time
+  condition before creating the new one.
+- The harness must move to the devtools mock's `FaultEngine` and gain
+  `used_filter`.
+- §7 (provisioning) needs a redraft after the v1.8.x wizard work.
+- Call-time readiness splits in two:
+  - **Path A**: 8b-1 plus A1–A4 — `decide` in `app/`, a DB-only
+    `policy_for`, a `stores_rules` capability, and remediation behind a
+    capability.
+  - **Path B**: adds 8b-2 and A5–A8 — hosted voicemail, a neutral catalog,
+    an adapter settings profile, and a promised extension contract.
+  - Path A is recommended now.
+
+### Persona Review — Re-evaluation (2026-12-17)
+
+All three reviewers **approved with required changes**. Every change is
+folded into `respec-2026-12-17.md`.
+
+**[Architect]**: 10/10 drift claims verified. Required changes:
+
+- A3 was wrong. `""` handles would read as "missing" and loop through
+  rebuilds; fixed with a `stores_rules=False` capability.
+- A1/A2 must define the hot path: DB-only reads, scoped by provider account
+  plus number via the webhook signature, the line's timezone, and a latency
+  budget.
+- Add the webhook-failure fallback as an owner question and a contract field.
+- Make `decide` placement consistent with Q1/Q6.
+- Add the `**params` bags to A6.
+
+Notes: avoid capability-flag sprawl (group the flags); declare matching
+NANP-only.
+
+**[QA]**: 8/10 drift claims verified; two were wrong and are now corrected.
+
+- Route-before-delete holds for disable and remove-schedules only. Schedule
+  saves delete first, so a route-first save is a new deviation.
+- PR #99 is merged, so the v0 baseline is pinned to `99b76a2`+.
+
+Required changes:
+
+- list the FaultEngine gaps;
+- re-derive the §8.2 injections;
+- add overnight, morning-tail, offset-split, busy, anonymous-caller, DST
+  and `start == end` scenarios;
+- pin the `decide` end-minute semantics against the oracle.
+
+**[Product Manager]**: Required changes:
+
+- state the parent impact of D7 and D10;
+- restate what parents still get, now that D1–D5 shipped;
+- rewrite the owner questions for a non-engineer, ordered by impact, each
+  with a recommendation;
+- add Path A/B effort and sequencing;
+- add the fail-open/closed and self-host reachability risks;
+- reframe voicemail around the caller and the parent;
+- add a success measure.
+
+Public-repo hygiene is clean: no provider names, prices or reseller detail.
+
+**Synthesis.** No reviewer blocks the revision. The reviewers have not
+re-read it.
+
+### Standards Gate Report (re-evaluation, pre-implementation)
+
+| Standard | Scope | Severity | Verdict |
+|---|---|---|---|
+| backend-layered-architecture | backend | must | ✅ PASSES — `decide` and `policy_for` are provider-neutral domain/service code; mechanism stays in the VoIP.ms adapter; the guard test is extended to `phones.py`/`e911.py` |
+| extension-architecture | backend/api/frontend | must | ✅ PASSES — `policy_for` is scoped by provider account + number (identifier ownership preserved); contracts stay provisional on Path A; promotion is an owner decision (Q6) |
+| type-flow | api/backend/frontend | must | ✅ PASSES — Path A has no API schema change. ℹ️ Path B capabilities may reach the API, so re-gate then |
+| timezone-strategy | backend | must | ✅ PASSES — `decide` works in the line's zone and shares `_is_in_active_window`; CD-006 DST quirk kept as accepted xfail. ℹ️ The standard names `_is_in_active_window`'s location; update it if `decide` moves it |
+| auth-strategy | backend/api | must | ✅ PASSES — no auth surface in 8b. ℹ️ Webhook signature verification is a new surface for whoever mounts the endpoint |
+| quality-gate | all | must | ✅ PASSES — documentation only; each future step keeps the full gate |
+| frontend-state-management | frontend | must | ✅ PASSES — no frontend change |
+| compliance-awareness | all | core philosophy | ✅ PASSES. ℹ️ `policy_for` handles contact numbers per call: in memory only, never logged |
+| separation-of-concerns | all | core philosophy | ✅ PASSES |
+
+No `❌ VIOLATION` and no `⚠️ WARNING`. The gate **passes** for the
+re-evaluation. `spec.md` is re-gated after it is edited.
+
+### Handoff
+
+1. The owner answers Q1–Q6 in `respec-2026-12-17.md` §0.
+2. Edit `spec.md`/`requirements.md` per §4 there, then re-run the persona
+   review and the gate on the edited spec.
+3. Run `/glados:implement-feature` from P1.
+
+### Owner decisions (2026-12-17)
+
+The owner chose **Path A** and accepted every recommendation in
+`respec-2026-12-17.md` §0:
+
+1. **Path A.** The scope is 8b-1 (the call-policy half) plus A1–A4.
+   Provisioning is 8b-2, which needs its own redraft before it is built.
+2. **Fallback when HowdyBox is unreachable: ring for everyone.** Path A
+   records this as an adapter-contract requirement (`stores_rules=False`
+   adapters).
+3. **Providers without hosted voicemail: busy only for now.** This is Path
+   B and not built in 8b-1. Record-and-store becomes its own feature later.
+4. **D7 approved.** Sync re-asserts the international lock.
+5. **D10 approved.** A failed first enable keeps the row off and routes back
+   to ringing.
+6. **Adapter contracts stay provisional.** They are promoted only on Path B,
+   once a second adapter exists.
+
+Engineering calls recorded with them:
+
+- `check`, `PolicyNotRepresentableError`, D13 and D19 are dropped;
+- v0 is recorded at `origin/main` `99b76a2` or later.
+
+### Spec version 2 (2026-12-17)
+
+`spec.md` and `requirements.md` were re-drafted for Path A. The version 1
+spec is in git history.
+
+**Removed:**
+
+- the provisioning half (§7 is now a pointer to 8b-2);
+- D1, D2, D3 and D5 (shipped);
+- D13 and D19 (moot);
+- `check` and `PolicyNotRepresentableError`;
+- the D1 rollout.
+
+**Rewritten:**
+
+- the §2.1 semantics: overnight windows, the held target, inclusive end
+  minute, withheld callers, NANP-only matching;
+- the §3.6 sequences, now matching today's code: contacts routed in place,
+  and saving schedules still deletes before it re-routes;
+- the §8 harness, on the devtools mock;
+- the §8.2 injections;
+- the deviation table;
+- the rollout, now P1–P8.
+
+**Added:**
+
+- `app/call_decision.py` (`in_ringing_hours`, moved from diagnostics, and
+  `decide`);
+- `CallPolicyService.policy_for` (database-only, scoped by provider account
+  and number);
+- the capabilities `stores_rules` and `registration_tuning`, with the
+  ring-on-unreachable rule;
+- behaviour scenarios B16–B20;
+- success measure 9;
+- R15–R17.
+
+### Persona Review — Spec version 2 (2026-12-17)
+
+All three reviewers **approved with required changes**. Each change was
+checked against the code and folded into `spec.md` and `requirements.md`.
+
+**[Architect]** confirmed that most of §3.6 matches today's code. Required:
+
+- disable routes **every** contact, emergency ones included, and makes no
+  international call (§3.4, §3.6);
+- the self-heal is scoped to an empty **entry** ref, for allow-all and
+  contacts (D18);
+- an interim mapping lets P4 reproduce v0. Sync =
+  `apply({HOURS}, contacts=all)` until D7. The re-enable restore =
+  `ADMISSION` off with the resolved line until D10. The stored line is used
+  until D11;
+- `policy_for` scoping mirrors `get_provider`'s legacy fallback, with a
+  budget of 5 queries;
+- D16 gets a stale-ref scenario.
+
+Notes adopted:
+
+- the drift check keeps its empty-weekday skip, and the service passes the
+  policy in;
+- the empty-window backstop becomes a plain check;
+- the types move to `models/call_policy.py`;
+- the fate of `close()` is stated;
+- the trailing loop's routing is stated;
+- D16's "otherwise the error stands" is restored.
+
+**[QA]** Required:
+
+- **The end-minute contradiction.** `_is_in_active_window` is half-open;
+  VoIP.ms is inclusive except at reference midnight. Resolved: `decide`
+  keeps the half-open rule unchanged (no diagnostic change, P2 stays
+  behaviour-neutral), and the one-minute VoIP.ms difference is observed and
+  kept. §9.3 is corrected: the rules **disagree** at the end minute.
+- **Isolation wiring.** It is imported from the module unedited, and
+  scenarios seed their own state.
+- **The clock.** A `frozen_clock` monkeypatch, with no new dependency.
+- **Faults.** The teardown check is `fired == times`, each row states its
+  effect and `after=`, and the add/remove-contact injection rows are fixed.
+- **Xfails.** They are listed per variant; D16 joins P3; D12 joins B6.
+- **B20.** It is split into same-side (pass) and across-DST (xfail).
+- **Oracle matching** is pinned to §2.1.
+
+**[Product Manager]** Required:
+
+- the busy-only voicemail decision is binding on 8b-2 (§7, non-goals);
+- the success measure means "registered and imported as an outside package
+  would", with an import-list guard and a stated limit (no claim about a
+  real provider);
+- plainer D6, D11 and D16 wording;
+- a release note for P4–P7.
+
+Notes adopted:
+
+- the fallback covers timeouts and 5xx;
+- the outage trade-off is stated;
+- D7's extra calls are checked against the per-call metrics.
+
+B11 is reused for the `start == end` case (422, zero writes); its version 1
+meaning (unrepresentable window) is gone.
+
+**Synthesis.** No reviewer blocks the revision.
+
+### Standards Gate Report (spec version 2, pre-implementation)
+
+| Standard | Scope | Severity | Verdict |
+|---|---|---|---|
+| backend-layered-architecture | backend | must | ✅ PASSES — the service keeps no mechanism; `policy_for` is a service, `decide` and `in_ringing_hours` are pure core; the snapshot service passes the policy into the repository (no repository→service call); the guard test covers both services |
+| extension-architecture | backend/api/frontend | must | ✅ PASSES — `policy_for` mirrors `get_provider`'s ownership and legacy fallback; contracts stay provisional; the memory adapter registers through `register_provider` as an extension would |
+| type-flow | api/backend/frontend | must | ✅ PASSES — no API schema change; the new types are internal frozen dataclasses |
+| timezone-strategy | backend | must | ✅ PASSES — `decide` uses the line's zone; the in-hours rule moves unchanged; the standard's paths are updated in P8; CD-006 is kept as an accepted xfail |
+| auth-strategy | backend/api | must | ✅ PASSES — no auth surface. ℹ️ Webhook signature verification belongs to whoever mounts the endpoint |
+| quality-gate | all | must | ✅ PASSES — every step is one PR with the full gate green; P1–P3 are tests and a pure move |
+| frontend-state-management | frontend | must | ✅ PASSES — one frontend test only (no automatic retry) |
+| compliance-awareness | all | core philosophy | ✅ PASSES — `policy_for` keeps contact numbers in memory and logs none; handle and orphan logs carry the DID and the ref only |
+| separation-of-concerns | all | core philosophy | ✅ PASSES |
+
+No `❌ VIOLATION` and no `⚠️ WARNING`. The gate **passes**.
+
+### Handoff (2026-12-17)
+
+The spec is ready for `/glados:implement-feature`, starting at **P1**:
+
+- the mock additions;
+- the `frozen_clock` fixture;
+- the v0 baseline at `origin/main` `99b76a2` or later.
+
+8b-2 (provisioning) needs its own spec session when Path B is chosen.

@@ -6,7 +6,7 @@ History lives in the dated `specs/` directories and `git log`; this page keeps o
 
 ## Project Overview
 **Mission**: [MISSION.md](MISSION.md) — A management application that makes VoIP-based home phones accessible for families, providing screen-free communication for kids with parental controls.
-**Current Phase**: v1.0 MVP complete and released (latest tag `v1.3.0`); post-MVP iteration. The core is AGPL-3.0 and self-hostable, with default-inert extension hooks (`backend/app/extensions.py`, `create_app(extensions=...)`).
+**Current Phase**: v1.0 MVP complete and released (latest tag `v1.8.5`); post-MVP iteration. The core is AGPL-3.0 and self-hostable, with default-inert extension hooks (`backend/app/extensions.py`, `create_app(extensions=...)`).
 
 ## Architecture
 **Stack**: FastAPI (Python 3.12+) + React/Vite (TypeScript) + PostgreSQL + SQLModel/Alembic
@@ -18,7 +18,7 @@ History lives in the dated `specs/` directories and `git log`; this page keeps o
 
 ## Current Focus
 - **VoIP.ms mock server** — specced (`specs/2026-12-10_feature_voipmsMockServer/`): run the app and the onboarding wizard locally against an HTTP mock of the VoIP.ms API, with seedable scenarios, a control API and one browser happy-path test. Awaiting owner review; then `/glados:implement-feature` in four PRs.
-- **Provider intent contracts (WS8b)** — specced (`specs/2026-11-30_feature_providerIntentContracts/`); owner decisions pending before implementation.
+- **Provider intent contracts (WS8b-1)** — spec version 2 ready (`specs/2026-11-30_feature_providerIntentContracts/`), re-drafted 2026-12-17 after re-evaluation: owner chose Path A (call-policy half + call-time enablers `decide`/`policy_for`/capabilities); provisioning is 8b-2. Persona review + standards gate passed; next `/glados:implement-feature` from P1.
 - **VoIP.ms API reliability** — every provider call logs `voipms_call method=… outcome=… duration_ms=…` (logger `app.metrics.voipms`, since v1.3.0); summarise with `scripts/voipms_api_stats.py`.
 
 ## Backlog
