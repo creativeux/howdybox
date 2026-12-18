@@ -912,12 +912,15 @@ caller, at)`):
 1. A matching filter is used if one exists; otherwise the number's routing.
    A filter matches by §2.1's rule: the last 10 digits, and `caller=None`
    (withheld) never matches.
-2. `account:<line>` gives RING, `vm:` gives VOICEMAIL, `sys:busy` gives BUSY.
-3. `tc:` is evaluated on the reference clock by parsing the TC's
-   `;`-joined ranges, end minute inclusive. It is followed recursively, to
-   a depth of 4.
-4. A missing `tc:` target gives `BROKEN`, which fails any assertion except
-   where a scenario expects it (B12).
+2. `account:<line>` gives RING, `vm:` gives VOICEMAIL, `sys:busy` gives
+   BUSY, when that line or mailbox exists. The oracle also returns the
+   target, and the suite checks it is the household's own line or box.
+3. `tc:` is evaluated on the reference clock (US Eastern, held by the
+   oracle, not read from the app) by parsing the TC's `;`-joined ranges,
+   end minute inclusive. It is followed recursively, to a depth of 4.
+4. Anything else gives `BROKEN`: a missing target, a day span that wraps
+   the week, or two filters for one caller. `BROKEN` fails any assertion
+   except where a scenario expects it (B12).
 
 **Scenarios.**
 
@@ -976,9 +979,11 @@ From P5, the memory variant carries only the D10 xfail until P7.
 - anything about a real provider.
 
 **User-visible errors.** For every failure path, the response carries a
-`detail` string that the existing frontend shows. No mutation is retried
-automatically. A frontend test checks this for one parental-controls
-mutation.
+non-empty `detail` string; the behaviour suite asserts it on every injected
+failure. The parental-controls screens show their own wording for a failed
+change (for example "We couldn't add Theo."), not the `detail`, and
+`Controls.test.tsx` pins that for one mutation. No mutation is retried
+automatically (TanStack Query's mutation default).
 
 ---
 

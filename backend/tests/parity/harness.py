@@ -282,7 +282,7 @@ def environment(
 # --- running and recording -----------------------------------------------------
 
 
-def _send(env: Env, step: Step) -> tuple[int, Any]:
+def send(env: Env, step: Step) -> tuple[int, Any]:
     ids = {f"contact{i}": cid for i, cid in enumerate(env.contact_ids())}
     path = step.path.format(did=DID, **ids)
     if not path.startswith("/"):
@@ -298,7 +298,7 @@ def _send(env: Env, step: Step) -> tuple[int, Any]:
 def run(env: Env, scenario: Scenario) -> dict[str, Any]:
     """Run the scenario in ``env`` and return its (unnormalised) record."""
     for step in scenario.setup:
-        status, body = _send(env, step)
+        status, body = send(env, step)
         assert status < 300, f"setup {step} failed: {status} {body}"
     if scenario.prepare is not None:
         scenario.prepare(env)
@@ -307,7 +307,7 @@ def run(env: Env, scenario: Scenario) -> dict[str, Any]:
     steps = []
     for step in scenario.steps:
         env.world.clear_calls()
-        status, body = _send(env, step)
+        status, body = send(env, step)
         steps.append(
             {
                 "request": f"{step.method} {step.path}",
